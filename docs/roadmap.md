@@ -768,6 +768,18 @@ agreed first:
       Wizarr's line `wizarr_doctor_accounts`. One `svc_local_url` replaces
       the 15 copies of the same line in each `<svc>_url`. Watch items 10
       and 18 moved to the watchlist. `test-authentik`, `check-registries`.
+      *F5b, the longest functions split (done):* `cmd_update` (197 lines)
+      into `update_args`, `_targets`, `_dry_report`, `_household_start`,
+      `_pull_apply`, `_health`, `_failed`, the ordering it is tested on kept
+      in `cmd_update`; `cmd_frontdoor_install` (193) into its numbered steps
+      (`fd_user_ensure` … `fd_verify`); `wire_seerr` (174) into the sign-in,
+      the libraries, the arrs and the hub agent; `wire_cleanuparr` (167)
+      into the account, the key, the download client, the arrs, the queue
+      cleaner and the hub. No behaviour changed, shown by running old and
+      new side by side with the same stubs: `update` (a new
+      `scripts/test-update.sh`, the same results on both), frontdoor-install
+      (116 calls, identical), wire seerr and wire cleanuparr (four cases
+      each, identical traces).
     - **A failure summary names its role twice** (`wizarr: wizarr: …`,
       `authentik: authentik: …`): the summary adds the role, and the
       messages already start with it. *Done (P1, 25 Nov 2026):* a message

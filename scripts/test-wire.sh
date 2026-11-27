@@ -226,7 +226,11 @@ ks() { # ks DRY STORED -> SEERR_API_KEY after, fails=N
 [[ "$(ks 0 SEERROLD)" == "SEERRNEW fails=0" ]] || fail_ "a key regenerated in Seerr: stored: $(ks 0 SEERROLD)"; pass
 [[ "$(ks 1 SEERROLD)" == "SEERROLD fails=0" ]] || fail_ "a dry run: reported, .env untouched: $(ks 1 SEERROLD)"; pass
 [[ "$(ks 0 SEERRNEW)" == "SEERRNEW fails=0" ]] || fail_ "already Seerr's: nothing to do: $(ks 0 SEERRNEW)"; pass
-grep -q 'seerr_initialized; then' services/seerr/seerr.sh && awk '/if \$seerr_initialized; then/,/return 0/' services/seerr/seerr.sh | grep seerr_key_store >/dev/null \
+( seerr_api() { [[ "$2" == /settings/public ]] && echo '{"initialized":true}'; return 0; }
+  env_get() { echo set; }; w_would() { return 0; }; ok() { :; }; WIRE_DRY=0
+  seerr_sign_in() { :; }; seerr_arrs() { :; }; seerr_hub_agent() { :; }; seerr_brand_apply() { :; }
+  seerr_key_store() { echo KEYSTORE; }
+  [[ "$(seerr_wire_steps /tmp/jar)" == KEYSTORE ]] ) \
     || fail_ "an initialised Seerr has its key checked on every wire, not only at its first"; pass
 
 # ---- an arr's key in Cleanuparr follows the arr (found live Nov 2026: a new

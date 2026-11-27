@@ -233,18 +233,10 @@ fd_panel_restart() { # the panel's sign-in settings load only at its start (Oliv
         || warn "the panel's new settings need a restart: sudo docker restart $(svc_cname olivetin)"
 }
 
-cmd_frontdoor_install() {
-    load_env
-    need_cmd argon2; need_cmd openssl; need_cmd ssh-keygen
-    local script="$SCRIPT_DIR/mediastack.sh"
-    # mediastack.sh sources lib/*.sh, and sudo runs the lot as root — so every lib
-    # is part of the same root-executed surface and must be non-writable too.
-    local sudo_targets=("$script" "$SCRIPT_DIR"/lib/*.sh) t
-    local otdir keydir ent
-    otdir="$(env_get CONFIG_ROOT)/olivetin"; keydir="$otdir/ssh"; ent="$otdir/entities"
-
-    hr "OliveTin front door — install"
-
+# ---- frontdoor-install's steps: cmd_frontdoor_install (below) runs them in
+# order. Each reads and sets its locals (bash's dynamic scope): script
+# sudo_targets otdir keydir ent, ot_uid ot_gid ot_home, akdir, hash ----
+fd_user_ensure() { # 1 -> ot_uid ot_gid ot_home: the panel's own host user, no login of its own
     # 1. Unprivileged, no-login host user. --system + nologin: it can never open
     #    an interactive session; its ONLY reachable path is the forced-command
     #    key below. Distinct from the repo owner so mode-755 on the script is a
@@ -264,7 +256,6 @@ cmd_frontdoor_install() {
         sudo useradd --system --create-home --shell /bin/sh "$FRONTDOOR_USER"
         ok "created host user '$FRONTDOOR_USER' (system, /bin/sh)"
     fi
-    local ot_uid ot_gid ot_home
     # sshd execs the forced command via this shell
     [[ "$(getent passwd "$FRONTDOOR_USER" | cut -d: -f7)" == /bin/sh ]] || sudo usermod -s /bin/sh "$FRONTDOOR_USER"
     ot_uid=$(id -u "$FRONTDOOR_USER"); ot_gid=$(id -g "$FRONTDOOR_USER")
@@ -273,7 +264,10 @@ cmd_frontdoor_install() {
     # The container runs as this same numeric uid/gid so it can read its key and
     # write its own entity cache, without any file being world-readable.
     env_set OLIVETIN_UID "$ot_uid"; env_set OLIVETIN_GID "$ot_gid"
+}
 
+fd_sudo_target_lock() { # 2-3: the script and its libraries unwritable by that user — or nothing changes
+    local t
     # 2. Harden the sudo target: owner keeps write (upgrade git-pulls as the repo
     #    owner), group/other read-only. With a distinct olivetin user this makes
     #    the script unwritable by the front door — asserted next.
@@ -289,7 +283,9 @@ cmd_frontdoor_install() {
         fi
     done
     ok "verified: '$FRONTDOOR_USER' cannot write the sudo target ($script) or its libraries"
+}
 
+fd_sudoers_install() { # 4: it may sudo this script only
     # 4. Narrow sudoers: olivetin may sudo ONLY this script (no password). The
     #    wrapper (step 5) is what bounds WHICH verbs; sudoers bounds WHICH binary.
     #    Validated with visudo -c before install so a typo can't wedge sudo.
@@ -298,7 +294,9 @@ cmd_frontdoor_install() {
     sudo visudo -cf "$stmp" >/dev/null || { rm -f "$stmp"; die "sudoers validation failed — not installed."; }
     sudo install -m 0440 -o root -g root "$stmp" "$FRONTDOOR_SUDOERS"; rm -f "$stmp"
     ok "sudoers installed: $FRONTDOOR_USER may sudo only $script"
+}
 
+fd_ssh_install() { # 5-6 -> akdir: its key, the forced-command wrapper, the pinned authorized_keys and the host's key
     # 5. Dedicated key + forced-command wrapper + pinned authorized_keys.
     sudo mkdir -p "$keydir"
     if sudo test -f "$keydir/id_ed25519"; then
@@ -314,7 +312,8 @@ cmd_frontdoor_install() {
     sudo install -m 0755 -o root -g root "$wtmp" "$FRONTDOOR_WRAPPER"; rm -f "$wtmp"
     ok "forced-command wrapper installed at $FRONTDOOR_WRAPPER"
 
-    local akdir="$ot_home/.ssh" pub
+    local pub
+    akdir="$ot_home/.ssh"
     pub=$(sudo cat "$keydir/id_ed25519.pub")
     sudo mkdir -p "$akdir"
     _fd_authkeys_render "$FRONTDOOR_WRAPPER" "$pub" | sudo tee "$akdir/authorized_keys" >/dev/null
@@ -330,14 +329,16 @@ cmd_frontdoor_install() {
     # authoritative source; ssh-keyscan can capture the banner line instead of the key
     sudo cat "$hostpub" | _fd_known_hosts_render | sudo tee "$keydir/known_hosts" >/dev/null
     ok "pinned host key for host.docker.internal (from $hostpub)"
+}
 
+fd_config_install() { # 7-9: the panel's admin, its config, theme and passwd, its folder's owner
+    local old="" hash
     # 7. The panel's admin: one of the stack's own logins (lib/logins.sh) — its
     #    name and password in .env, recorded here when missing, as configure
     #    records the others. The config holds only the password's argon2id hash,
     #    kept while it is still that password's (no needless restart). The
     #    password reaches argon2 on stdin, never argv or the process list.
     login_ensure "$(logins_of olivetin)"
-    local old="" hash
     old=$(panel_installed_login | cut -f2)
     hash=$(panel_hash "$(env_get PANEL_ADMIN_PASSWORD)" "$old") || die "argon2 did not produce an argon2id hash — aborting."
     if [[ -n "$old" && "$hash" == "$old" ]]; then ok "the panel's admin: unchanged ($(env_get PANEL_ADMIN_USER))"
@@ -373,7 +374,9 @@ cmd_frontdoor_install() {
     sudo chmod 600 "$keydir/id_ed25519"
     sudo chmod 644 "$keydir/id_ed25519.pub" "$keydir/known_hosts" "$otdir/passwd"
     sudo chmod 640 "$otdir/config.yaml"
+}
 
+fd_enable() { # 10: in the profiles, its refresh timer on, its lists filled now
     # 10. Enable the profile (container defined in services/olivetin/compose.yml).
     if svc_enabled olivetin; then
         ok "'olivetin' already in COMPOSE_PROFILES"
@@ -392,7 +395,10 @@ cmd_frontdoor_install() {
         || die "the panel's refresh timer did not start — its lists would go stale: systemctl status mediastack-frontdoor-refresh.timer"
     ok "entity-refresh timer installed (every 5 min)"
     cmd_frontdoor_refresh   # populate now so dropdowns render on first start
+}
 
+fd_verify() { # 11: both narrowings hold, before it says it is ready
+    local t
     # 11. Re-verify both narrowings before declaring success.
     for t in "${sudo_targets[@]}"; do
         sudo -u "$FRONTDOOR_USER" /usr/bin/test -w "$t" \
@@ -404,7 +410,28 @@ cmd_frontdoor_install() {
         || sudo grep -q '^command=' "$akdir/authorized_keys" \
         || die "post-check FAILED: authorized_keys is not forced-command pinned."
     ok "both narrowings verified (forced-command key + narrow sudoers)"
+}
 
+cmd_frontdoor_install() {
+    load_env
+    need_cmd argon2; need_cmd openssl; need_cmd ssh-keygen
+    local script="$SCRIPT_DIR/mediastack.sh"
+    # mediastack.sh sources lib/*.sh, and sudo runs the lot as root — so every lib
+    # is part of the same root-executed surface and must be non-writable too.
+    local sudo_targets=("$script" "$SCRIPT_DIR"/lib/*.sh)
+    local otdir keydir ent
+    otdir="$(env_get CONFIG_ROOT)/olivetin"; keydir="$otdir/ssh"; ent="$otdir/entities"
+
+    hr "OliveTin front door — install"
+
+    local ot_uid ot_gid ot_home akdir
+    fd_user_ensure
+    fd_sudo_target_lock
+    fd_sudoers_install
+    fd_ssh_install
+    fd_config_install
+    fd_enable
+    fd_verify
     if (( FD_CFG_CHANGED )); then fd_panel_restart; fi
 
     echo

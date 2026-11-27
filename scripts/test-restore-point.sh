@@ -351,7 +351,7 @@ out=$(sumr "" ""); [[ "$out" != *Wiring* && "$out" != *TRaSH* ]] || fail_ "no ve
 grep -q 'healthcheck:' services/flaresolverr/compose.yml || fail_ "flaresolverr needs a healthcheck (the start waits on it)"; pass
 grep -q '^    prowlarr_indexers_retest' <(awk '/^cmd_up\(\)/,/^}/' mediastack.sh) \
     && grep -q '^    prowlarr_indexers_retest' <(awk '/^backup_take\(\)/,/^}/' lib/backup.sh) \
-    && grep -q '^    prowlarr_indexers_retest' <(awk '/^cmd_update\(\)/,/^}/' lib/backup.sh) \
+    && grep -q '^    prowlarr_indexers_retest' <(awk '/^update_health\(\)/,/^}/' lib/backup.sh) \
     || fail_ "up, a restore point and an update each end with prowlarr_indexers_retest"; pass
 ( info() { echo ":: $*"; }; ok() { echo "OK $*"; }; warn() { echo "WARN $*"; }
   svc_enabled() { return 0; }; c_state() { echo running; }; svc_cname() { echo "$1"; }
