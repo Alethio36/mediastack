@@ -246,7 +246,7 @@ service needs is refused with an explanation.
 | jellyfin | the media server your users watch |
 | meilisearch + jellysearch | instant, typo-tolerant Jellyfin search |
 | traefik | HTTPS edge: hostnames + certificates for every UI |
-| npm | Nginx Proxy Manager — GUI reverse proxy, the alternative edge (shipped, not wired: add hosts in its UI) |
+| npm | Nginx Proxy Manager — GUI reverse proxy, the alternative edge (shipped, not wired: add hosts in its UI). Its admin UI listens on this host only — whoever opens it first sets its login: `ssh -L 81:127.0.0.1:81 <host>`, then http://localhost:81; `NPM_ADMIN_ADDRESS=0.0.0.0` in `.env` once the login is yours |
 | seerr | request/discovery site for your users |
 | bazarr | subtitle automation |
 | wizarr | invitation links — "set up my account" becomes a URL (the simple account model; each app keeps its own accounts) |

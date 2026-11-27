@@ -306,6 +306,7 @@
           "target": 443
         },
         {
+          "host_ip": "127.0.0.1",
           "protocol": "tcp",
           "published": "81",
           "target": 81
