@@ -188,7 +188,14 @@ test through the hub), `update` (`<name>_update_probe`: its check after an
 update, rc 1 when it fails), `brand` (`<name>_brand_apply`: the kit onto
 the running app; the hub's colours aside) and a download client's
 `set-credentials` (`<name>_dl_login_resync PROVIDER`: the app's own copy of
-that client's login follows; the arrs' entries follow by name first). Every `<name>_<hook>` lives in its
+that client's login follows; the arrs' entries follow by name first). So do
+`set-credentials arr` (`<name>_arr_login_follow OLD-USER OLD-PASS`: an app
+whose page takes the arr login), `set-email` (`<name>_email_follow OLD NEW
+USER`: an app that signs people in by email), doctor's accounts section
+(`<name>_doctor_accounts`: a sign-in model's own checks) and `link-account`
+(an app with `<name>_link_users`, `_link_candidates`, `_link_conflict`,
+`_link_plan` and `_link_do` takes part; services/authentik/link.sh says
+what each one gets and gives). Every `<name>_<hook>` lives in its
 service's folder (the arr family's in `services/_arr/`), and a hook found by
 its service's name needs a service of that name — `check-registries` fails
 one outside its folder, and one named for no service (a typo never runs).

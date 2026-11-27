@@ -4,7 +4,7 @@
 # Sourced by the entrypoint; relies on lib/wire.sh, lib/addr.sh and the
 # entrypoint's helpers at call time.
 
-ll_url() { local p; p=$(svc_hostport lazylibrarian) || return 1; echo "http://127.0.0.1:$p"; }
+ll_url() { svc_local_url lazylibrarian; }
 ll_key() { # LazyLibrarian mints its API key on first run into config.ini
     local f
     f="$(env_get CONFIG_ROOT)/lazylibrarian/config.ini"
@@ -26,6 +26,7 @@ ll_qbit_login_set() { # ll_qbit_login_set USER PASS — LazyLibrarian's qBittorr
         && ll_api loadCFG >/dev/null
 }
 
+lazylibrarian_arr_login_follow() { ll_login || true; }   # set-credentials arr: its page takes the same login (none behind the portal); ll_login reports a failure
 lazylibrarian_dl_login_resync() { # lazylibrarian_dl_login_resync PROVIDER — after its login changed (set-credentials): LazyLibrarian's copy follows
     [[ "$1" == qbittorrent ]] || return 0   # wire sets up only qBittorrent in it
     svc_enabled lazylibrarian && [[ -n "$(ll_key)" ]] || return 0

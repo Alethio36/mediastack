@@ -10,7 +10,7 @@
 # by upstream design — no bootstrap API exists. One documented first-run in
 # the UI, then wire holds the API key and './mediastack.sh invite' does the
 # rest forever.
-wizarr_url() { local p; p=$(svc_hostport wizarr) || return 1; echo "http://127.0.0.1:$p"; }
+wizarr_url() { svc_local_url wizarr; }
 wizarr_public_base() { # where people open Wizarr's links: its subdomain, or this host's LAN address without a domain
     local domain; domain=$(env_get STACK_DOMAIN)
     if [[ -n "$domain" ]]; then echo "https://$(svc_subdomain wizarr).$domain"
@@ -216,3 +216,5 @@ wizarr_credentials() { # credentials (lib/access.sh): its admin is its own, not 
     echo "its Add Server form asks for Jellyfin's API key (under: keys for your apps)"
 }
 wizarr_api_key() { env_get WIZARR_API_KEY; }   # credentials' keys for your apps (lib/access.sh)
+
+wizarr_doctor_accounts() { info "accounts: Wizarr (each app keeps its own accounts)"; }   # doctor: accounts

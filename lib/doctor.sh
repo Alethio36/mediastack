@@ -38,6 +38,8 @@ doctor_tell_ops() {
 #     reporting via ok/warn/info/d_fail into the file-scope D_FAILS accumulator). ---
 _doctor_environment() {
     hr "doctor: environment"
+    local np; np=$(network_problems)
+    [[ -z "$np" ]] || d_fail "the stack network's addressing: $np" "a fixed address (Traefik's, gluetun's) would clash or fall outside the network" "fix MEDIASTACK_SUBNET / MEDIASTACK_IP_RANGE / TRAEFIK_ADDRESS in .env, then: ./mediastack.sh up"
     local root
     for root in "${ROOTS[@]}"; do
         if [[ -z "$(env_get "$root")" ]]; then
@@ -441,6 +443,23 @@ _doctor_upstream() { # mediastack itself against its branch (SCRIPT_UPDATES): be
         unknown) warn "mediastack could not check its branch: $SB_WHY" ;;
     esac
     (( SB_AHEAD == 0 )) || warn "this checkout has $SB_AHEAD commit(s) that $SB_UP does not — upgrade cannot fast-forward past them (git -C $SCRIPT_DIR log $SB_UP..HEAD)"
+}
+
+_doctor_accounts() { # the account model: no two services that do the same job, then the sign-in model's own checks (<svc>_doctor_accounts, its folder)
+    hr "doctor: accounts"
+    local s c seen=""
+    for s in $(svc_enabled_managed); do
+        for c in $(svc_conflicts "$s"); do
+            [[ " $seen " == *" $c "* ]] && continue
+            svc_enabled "$c" && d_fail "'$s' and '$c' are both enabled" "they do the same job two ways; users end up in two places" \
+                "keep one: ./mediastack.sh disable $c   (or disable $s)"
+        done
+        seen+=" $s"
+    done
+    for s in $(svc_enabled_managed); do
+        if declare -F "${s//-/_}_doctor_accounts" >/dev/null; then "${s//-/_}_doctor_accounts"; fi
+    done
+    return 0
 }
 
 DOCTOR_SECTIONS=(env environment containers ports permissions resources storage neighbours vpn_backups apps runtime_audit accounts notify brand audit recycle runs footprint upstream)

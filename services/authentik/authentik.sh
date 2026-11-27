@@ -204,7 +204,7 @@ AUTHENTIK_BLUEPRINT="Mediastack - Portal"   # metadata.name in services/authenti
 AUTHENTIK_JOIN_FLOW=mediastack-join          # its sign-up flow's slug (the invitation links)
 
 authentik_portal() { echo "https://$(svc_subdomain authentik).$(env_get STACK_DOMAIN)"; }   # where people go
-authentik_url()    { local p; p=$(svc_hostport authentik) || return 1; echo "http://127.0.0.1:$p"; }   # where the script goes (no port: its error, never a URL without one)
+authentik_url()    { svc_local_url authentik; }   # where the script goes
 
 AUTHENTIK_STAGE_WAIT=90   # seconds: saving a stage took 22s on a first start (Nov 2026), past ak_api's 20
 ak_api() { # ak_api METHOD PATH [json] -> body on stdout; rc from HTTP (authentik's API, as the script's token); API_TIMEOUT=N for one slow call
@@ -660,107 +660,94 @@ authentik_set_email() { # authentik_set_email USER ADDRESS YES — an admin chan
     out=$(ak_api PATCH "/core/users/$pk/" "$(jq -cn --arg e "$email" '{email:$e}')") || die "authentik rejected the new email: $(oneline "$out")"
     [[ "$(jq -r '.email' <<<"$out")" == "$email" ]] || die "authentik answered, but $user's email did not change"
     ok "portal: $user's email is now $email${old:+ (was $old)}"
-    # the apps that find people by email must find the same account under the new one
-    if [[ -n "$old" ]] && svc_enabled kavita; then
-        [[ -n "$(env_get KAVITA_ADMIN_PASSWORD)" ]] || { warn "kavita: no stored admin login — change $user's email there by hand (Users → $user), or their next sign-in starts a new account"; return 0; }
-        kav_email_move "$old" "$email" || warn "kavita still has $old for $user — change it there by hand (Users → $user), or their next sign-in starts a new, empty account"
-    fi
+    # the apps that find people by email must find the same account under the
+    # new one: each enabled one's <svc>_email_follow OLD NEW USER, found by its name
+    [[ -n "$old" ]] || return 0
+    local s
+    for s in $(svc_enabled_managed); do
+        if declare -F "${s//-/_}_email_follow" >/dev/null; then "${s//-/_}_email_follow" "$old" "$email" "$user"; fi
+    done
+    return 0
 }
 
 # ------------------------------------------------------------------ doctor --
-_doctor_accounts() { # the account model: one of the services that conflict, and authentik's release mark
-    hr "doctor: accounts"
-    local np; np=$(network_problems)
-    [[ -z "$np" ]] || d_fail "the stack network's addressing: $np" "a fixed address (Traefik's, gluetun's) would clash or fall outside the network" "fix MEDIASTACK_SUBNET / MEDIASTACK_IP_RANGE / TRAEFIK_ADDRESS in .env, then: ./mediastack.sh up"
-    local s c seen=""
-    for s in $(svc_enabled_managed); do
-        for c in $(svc_conflicts "$s"); do
-            [[ " $seen " == *" $c "* ]] && continue
-            svc_enabled "$c" && d_fail "'$s' and '$c' are both enabled" "they do the same job two ways; users end up in two places" \
-                "keep one: ./mediastack.sh disable $c   (or disable $s)"
-        done
-        seen+=" $s"
-    done
-    if svc_enabled authentik; then
-        authentik_release_record
-        local mark run
-        mark=$(sudo cat "$(authentik_dir)/$AUTHENTIK_MARK" 2>/dev/null || true)
-        run=$(authentik_release_of "$(c_version "$(svc_cname authentik)")" 2>/dev/null || true)
-        if [[ -z "$mark" ]]; then
-            warn "authentik has not been healthy yet, so its release is not recorded — updates check the next step against it (check again once it is healthy)"
-        elif [[ -n "$run" && "$run" != "$mark" ]]; then
-            warn "authentik runs $run but its database is recorded at $mark — it is not healthy on $run yet"
-        else
-            ok "authentik on release $mark (the next update may only step to the release after it)"
+authentik_doctor_accounts() { # doctor: accounts — the portal's own checks: its release, its setup, people, email, the gates
+    authentik_release_record
+    local mark run
+    mark=$(sudo cat "$(authentik_dir)/$AUTHENTIK_MARK" 2>/dev/null || true)
+    run=$(authentik_release_of "$(c_version "$(svc_cname authentik)")" 2>/dev/null || true)
+    if [[ -z "$mark" ]]; then
+        warn "authentik has not been healthy yet, so its release is not recorded — updates check the next step against it (check again once it is healthy)"
+    elif [[ -n "$run" && "$run" != "$mark" ]]; then
+        warn "authentik runs $run but its database is recorded at $mark — it is not healthy on $run yet"
+    else
+        ok "authentik on release $mark (the next update may only step to the release after it)"
+    fi
+    if [[ "$(c_health "$(svc_cname authentik)")" == healthy ]]; then
+        local st; st=$(authentik_blueprint_status)
+        case "$st" in
+            successful)
+                local rc=0
+                authentik_applied_by_this_worker || rc=$?
+                case $rc in
+                    0) ok "authentik: mediastack's portal setup applied (groups, sign-up by invitation)" ;;
+                    1) warn "authentik: mediastack's portal setup was applied before its worker was made — its values may have changed since: ./mediastack.sh wire authentik" ;;
+                    *) warn "authentik: the worker's values are unreadable, so whether the portal setup has them is unknown — is authentik-worker running? ./mediastack.sh status" ;;
+                esac ;;
+            "") warn "authentik has not applied mediastack's portal setup yet (it does within minutes of starting): ./mediastack.sh wire authentik" ;;
+            outdated) warn "authentik runs an earlier version of mediastack's portal setup — apply the current one: ./mediastack.sh wire authentik" ;;
+            *) d_fail "authentik rejected mediastack's portal setup ($st): $(authentik_blueprint_why | tr '\n' ' ')" \
+                   "groups, sign-up and LDAP may be missing or incomplete" "fix the entry named above in services/authentik/blueprints/, then: ./mediastack.sh up && ./mediastack.sh wire authentik" ;;
+        esac
+        local dup
+        if dup=$(authentik_email_dupes); then
+            [[ -z "$dup" ]] && ok "authentik: every person's email is their own" \
+                || d_fail "authentik: people share an email — $(tr '\n' ';' <<<"$dup" | sed 's/;$//')" \
+                    "each person's email should be their own (apps that sign people in by email treat them as one)" \
+                    "give each their own: ./mediastack.sh set-email <user> <address>"
+        else warn "authentik: its users are unreadable — emails not checked"; fi
+        if smtp_configured; then
+            local sp; sp=$(smtp_problems)
+            if [[ -n "$sp" ]]; then d_fail "email: $(tr '\n' ';' <<<"$sp" | sed 's/;$//')" "the portal cannot send email" "./mediastack.sh configure (docs/email.md)"
+            elif [[ -n "$(smtp_live_stale)" ]]; then warn "email: authentik still runs older email settings — ./mediastack.sh up"
+            elif [[ "$(state_get SMTP_TESTED)" != "$(smtp_fingerprint)" ]]; then warn "email: these settings have not passed a test — ./mediastack.sh email test <your address>"
+            else ok "email: $(env_get SMTP_HOST) — these settings passed a test"; fi
         fi
-        if [[ "$(c_health "$(svc_cname authentik)")" == healthy ]]; then
-            local st; st=$(authentik_blueprint_status)
-            case "$st" in
-                successful)
-                    local rc=0
-                    authentik_applied_by_this_worker || rc=$?
-                    case $rc in
-                        0) ok "authentik: mediastack's portal setup applied (groups, sign-up by invitation)" ;;
-                        1) warn "authentik: mediastack's portal setup was applied before its worker was made — its values may have changed since: ./mediastack.sh wire authentik" ;;
-                        *) warn "authentik: the worker's values are unreadable, so whether the portal setup has them is unknown — is authentik-worker running? ./mediastack.sh status" ;;
-                    esac ;;
-                "") warn "authentik has not applied mediastack's portal setup yet (it does within minutes of starting): ./mediastack.sh wire authentik" ;;
-                outdated) warn "authentik runs an earlier version of mediastack's portal setup — apply the current one: ./mediastack.sh wire authentik" ;;
-                *) d_fail "authentik rejected mediastack's portal setup ($st): $(authentik_blueprint_why | tr '\n' ' ')" \
-                       "groups, sign-up and LDAP may be missing or incomplete" "fix the entry named above in services/authentik/blueprints/, then: ./mediastack.sh up && ./mediastack.sh wire authentik" ;;
-            esac
-            local dup
-            if dup=$(authentik_email_dupes); then
-                [[ -z "$dup" ]] && ok "authentik: every person's email is their own" \
-                    || d_fail "authentik: people share an email — $(tr '\n' ';' <<<"$dup" | sed 's/;$//')" \
-                        "each person's email should be their own (apps that sign people in by email treat them as one)" \
-                        "give each their own: ./mediastack.sh set-email <user> <address>"
-            else warn "authentik: its users are unreadable — emails not checked"; fi
-            if smtp_configured; then
-                local sp; sp=$(smtp_problems)
-                if [[ -n "$sp" ]]; then d_fail "email: $(tr '\n' ';' <<<"$sp" | sed 's/;$//')" "the portal cannot send email" "./mediastack.sh configure (docs/email.md)"
-                elif [[ -n "$(smtp_live_stale)" ]]; then warn "email: authentik still runs older email settings — ./mediastack.sh up"
-                elif [[ "$(state_get SMTP_TESTED)" != "$(smtp_fingerprint)" ]]; then warn "email: these settings have not passed a test — ./mediastack.sh email test <your address>"
-                else ok "email: $(env_get SMTP_HOST) — these settings passed a test"; fi
-            fi
-            authentik_recovery_doctor
-            local sset
-            if sset=$(ak_api GET /admin/settings/); then
-                jq -e '.default_user_change_email == false and .default_user_change_username == false' <<<"$sset" >/dev/null \
-                    || d_fail "authentik lets people change their own email or username" \
-                        "anyone could take another person's email, and with it their account in Kavita (and ROMM)" \
-                        "./mediastack.sh wire authentik"
-            fi
-            local web
-            if web=$(authentik_web_backends) && [[ -n "$web" ]]; then
-                if jq -e --arg t "$AUTHENTIK_TOKEN_BACKEND" 'index($t)' <<<"${web#*$'\t'}" >/dev/null; then
-                    d_fail "authentik: an app password signs into the portal's website" \
-                        "a device's password (a TV's) opens its owner's whole account: their password, their other app passwords" \
-                        "./mediastack.sh wire authentik"
-                else ok "authentik: the portal's website refuses app passwords"; fi
-            fi
-            authentik_app_passwords_doctor
-            if [[ -z "$(env_get AUTHENTIK_LDAP_TOKEN)" ]]; then
-                warn "authentik's LDAP outpost has no token yet (it keeps restarting until it does): ./mediastack.sh wire authentik"
-            fi
-            local g open=""
-            for g in $(authentik_gated); do svc_bound_local "$g" || open+="$g "; done
-            [[ -z "$open" ]] || d_fail "gated tools reachable by IP, around the portal: $open" \
-                "their host ports are not bound to 127.0.0.1 yet" "./mediastack.sh up"   # addr-ok: host bind, not app-to-app
-            if [[ -n "$(authentik_gated)" ]]; then
-                local hg=""; for g in $(authentik_household); do [[ -n "$(svc_label "$g" mediastack.auth.group)" ]] && hg+="$g "; done
-                [[ -n "$hg" ]] && ok "authentik: household gate — ${hg}ask the portal first ($PORTAL_FRONTEND and $PORTAL_ADMIN)"
-                authentik_rename_check d_fail
-                authentik_app_gates_doctor
-                if authentik_gate_attached; then ok "authentik: the gate is up — $(authentik_gated | tr '\n' ' ')ask the portal first ($PORTAL_ADMIN only)"
-                else d_fail "authentik: the gate is not on its built-in outpost" "routes marked gate ($(authentik_gated | tr '\n' ' '| sed 's/ $//')) refuse everyone" "./mediastack.sh wire authentik"; fi
-                local oh; oh=$(authentik_outpost_host_get || echo "(unreadable)")
-                if [[ "$oh" == "$(authentik_portal)" ]]; then ok "authentik: the gates send sign-ins to $oh"
-                else d_fail "authentik: the gates send sign-ins to ${oh:-localhost}, not the portal" "a browser not signed in yet is sent there — nobody gets through a gate" "./mediastack.sh wire authentik"; fi   # addr-ok: authentik's fallback, named in a message
-            fi
+        authentik_recovery_doctor
+        local sset
+        if sset=$(ak_api GET /admin/settings/); then
+            jq -e '.default_user_change_email == false and .default_user_change_username == false' <<<"$sset" >/dev/null \
+                || d_fail "authentik lets people change their own email or username" \
+                    "anyone could take another person's email, and with it their account in Kavita (and ROMM)" \
+                    "./mediastack.sh wire authentik"
         fi
-    elif svc_enabled wizarr; then
-        info "accounts: Wizarr (each app keeps its own accounts)"
+        local web
+        if web=$(authentik_web_backends) && [[ -n "$web" ]]; then
+            if jq -e --arg t "$AUTHENTIK_TOKEN_BACKEND" 'index($t)' <<<"${web#*$'\t'}" >/dev/null; then
+                d_fail "authentik: an app password signs into the portal's website" \
+                    "a device's password (a TV's) opens its owner's whole account: their password, their other app passwords" \
+                    "./mediastack.sh wire authentik"
+            else ok "authentik: the portal's website refuses app passwords"; fi
+        fi
+        authentik_app_passwords_doctor
+        if [[ -z "$(env_get AUTHENTIK_LDAP_TOKEN)" ]]; then
+            warn "authentik's LDAP outpost has no token yet (it keeps restarting until it does): ./mediastack.sh wire authentik"
+        fi
+        local g open=""
+        for g in $(authentik_gated); do svc_bound_local "$g" || open+="$g "; done
+        [[ -z "$open" ]] || d_fail "gated tools reachable by IP, around the portal: $open" \
+            "their host ports are not bound to 127.0.0.1 yet" "./mediastack.sh up"   # addr-ok: host bind, not app-to-app
+        if [[ -n "$(authentik_gated)" ]]; then
+            local hg=""; for g in $(authentik_household); do [[ -n "$(svc_label "$g" mediastack.auth.group)" ]] && hg+="$g "; done
+            [[ -n "$hg" ]] && ok "authentik: household gate — ${hg}ask the portal first ($PORTAL_FRONTEND and $PORTAL_ADMIN)"
+            authentik_rename_check d_fail
+            authentik_app_gates_doctor
+            if authentik_gate_attached; then ok "authentik: the gate is up — $(authentik_gated | tr '\n' ' ')ask the portal first ($PORTAL_ADMIN only)"
+            else d_fail "authentik: the gate is not on its built-in outpost" "routes marked gate ($(authentik_gated | tr '\n' ' '| sed 's/ $//')) refuse everyone" "./mediastack.sh wire authentik"; fi
+            local oh; oh=$(authentik_outpost_host_get || echo "(unreadable)")
+            if [[ "$oh" == "$(authentik_portal)" ]]; then ok "authentik: the gates send sign-ins to $oh"
+            else d_fail "authentik: the gates send sign-ins to ${oh:-localhost}, not the portal" "a browser not signed in yet is sent there — nobody gets through a gate" "./mediastack.sh wire authentik"; fi   # addr-ok: authentik's fallback, named in a message
+        fi
     fi
     return 0
 }

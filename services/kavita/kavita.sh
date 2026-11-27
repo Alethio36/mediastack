@@ -11,7 +11,7 @@ kavita_logins() { printf "Kavita's admin\tKAVITA_ADMIN_USER\tKAVITA_ADMIN_PASSWO
 # the authority, client or secret needs one restart; the rest (defaults,
 # auto-login) is read per request.
 KAV_ADMIN_ROLE="Admin"
-kav_url() { local p; p=$(svc_hostport kavita) || return 1; echo "http://127.0.0.1:$p"; }
+kav_url() { svc_local_url kavita; }
 kav_api() { # kav_api METHOD PATH TOKEN [json] -> body; rc from HTTP
     local out code
     out=$(scurl -sS -m 30 -X "$1" -H "Content-Type: application/json" ${3:+-H "Authorization: Bearer $3"} \
@@ -118,6 +118,10 @@ kav_account_body() { # kav_account_body USER-JSON -> its account update, everyth
                          else {ageRating: .ageRestriction.ageRating, includeUnknowns: .ageRestriction.includeUnknowns} end) }' <<<"$1"
 }
 
+kavita_email_follow() { # kavita_email_follow OLD NEW USER — set-email: Kavita signs portal people in by email, so the account it has under OLD takes NEW
+    [[ -n "$(env_get KAVITA_ADMIN_PASSWORD)" ]] || { warn "kavita: no stored admin login — change $3's email there by hand (Users → $3), or their next sign-in starts a new account"; return 0; }
+    kav_email_move "$1" "$2" || warn "kavita still has $1 for $3 — change it there by hand (Users → $3), or their next sign-in starts a new, empty account"
+}
 kav_email_move() { # kav_email_move OLD NEW — the Kavita account signed in by OLD now answers to NEW; rc 1 after saying why
     local out tok u back
     tok=$(kav_login) || { fail "$tok"; return 1; }
@@ -326,19 +330,35 @@ kavita_doctor() { # claimed; with the portal, who among its people lacks a libra
     fi
 }
 
-# ---- link-account: Kavita's part (the verb: lib/link.sh) ----
-link_kav_candidates() { # USERS-JSON -> its local accounts, the stack's admin left out
+# ---- link-account: Kavita's part (the verb: services/authentik/link.sh) ----
+# shellcheck disable=SC2034  # LINK_GOT_*: read by link-account (services/authentik/link.sh)
+kavita_link_users() { # -> LINK_GOT_TOK, LINK_GOT_USERS; rc 1 when it cannot be linked here (no stored admin login)
+    [[ -n "$(env_get KAVITA_ADMIN_PASSWORD)" ]] || return 1
+    LINK_GOT_TOK=$(kav_login) || die "$LINK_GOT_TOK"
+    LINK_GOT_USERS=$(kav_api GET "/api/users?includePending=true" "$LINK_GOT_TOK") || die "kavita: users unreadable"
+}
+kavita_link_candidates() { # USERS-JSON -> its local accounts, the stack's admin left out
     jq -c --arg s "$(env_get KAVITA_ADMIN_USER)" '[.[] | select(.identityProvider == 0 and (.username | ascii_downcase) != ($s | ascii_downcase))
         | {name: .username, id: .id, admin: ([.roles[]?] | index("Admin") != null)}]' <<<"$1"
 }
-link_kav_conflict() { # USERS-JSON CANDIDATE PORTAL-USER EMAIL -> why the link would collide ("" = none)
-    jq -r --argjson id "$(jq '.id' <<<"$2")" --arg w "${3,,}" --arg e "${4,,}" '[.[] | select(.id != $id) |
+# shellcheck disable=SC2154  # LINK_EMAIL, LINK_PORTAL: set by link-account (services/authentik/link.sh)
+kavita_link_conflict() { # USERS-JSON CANDIDATE PORTAL-USER -> why the link would collide ("" = none); the portal's LINK_EMAIL, LINK_PORTAL
+    # Kavita links a portal sign-in by email: the person needs one, theirs alone
+    [[ -n "$LINK_EMAIL" ]] || { echo "$3's portal account has no email — Kavita links a sign-in by email"; return 0; }
+    [[ "$(jq --arg e "${LINK_EMAIL,,}" '[.results[] | select(((.email // "") | ascii_downcase) == $e)] | length' <<<"$LINK_PORTAL")" == 1 ]] \
+        || { echo "more than one portal account has the email $LINK_EMAIL — Kavita would link whichever signs in first. Give each their own in authentik (Directory → Users)."; return 0; }
+    local why
+    why=$(jq -r --argjson id "$(jq '.id' <<<"$2")" --arg w "${3,,}" --arg e "${LINK_EMAIL,,}" '[.[] | select(.id != $id) |
         if (.username | ascii_downcase) == $w then "Kavita already has an account named \(.username)"
         elif ((.email // "") | ascii_downcase) == $e then "Kavita account \(.username) already has \($e)"
-        else empty end] | first // empty' <<<"$1"
+        else empty end] | first // empty' <<<"$1")
+    [[ -z "$why" ]] || echo "$why — resolve it in Kavita first."
 }
-link_kav_do() { # TOKEN CANDIDATE PORTAL-USER EMAIL
-    local tok="$1" id who="$3" email="$4" users u body
+# shellcheck disable=SC2154  # LINK_EMAIL: set by link-account
+kavita_link_plan() { echo "'$(jq -r .name <<<"$1")' → $2 — renamed, email set to $LINK_EMAIL, its own password replaced; linked at $2's next portal sign-in"; }   # CANDIDATE PORTAL-USER
+# shellcheck disable=SC2154  # LINK_EMAIL: set by link-account
+kavita_link_do() { # TOKEN CANDIDATE PORTAL-USER — the portal's LINK_EMAIL becomes its email
+    local tok="$1" id who="$3" email="$LINK_EMAIL" users u body
     id=$(jq '.id' <<<"$2")
     users=$(kav_api GET "/api/users?includePending=true" "$tok") || { fail "kavita: users unreadable: $(oneline "$users")"; return 1; }
     u=$(jq -c --argjson i "$id" '.[] | select(.id == $i)' <<<"$users")

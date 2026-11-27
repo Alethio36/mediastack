@@ -11,9 +11,16 @@
 #   Audiobookshelf  its API cannot set the link, so username matching opens
 #                   for one sign-in, fenced: no other account could match,
 #                   closed by a subshell's EXIT trap (the caller's traps untouched)
-# The stack's own accounts are never offered. Each app's part (candidates,
-# conflicts, the link itself) is link_<app>_* in its service's folder; this
-# file keeps the verb, its order and its questions.
+# The stack's own accounts are never offered. Each app's part is in its own
+# folder, found by its name — an app with <svc>_link_do takes part:
+#   <svc>_link_users        LINK_GOT_TOK, LINK_GOT_USERS; rc 1: it cannot be linked here
+#   <svc>_link_candidates   USERS -> the accounts that may be someone's
+#   <svc>_link_conflict     USERS CANDIDATE WHO -> why the link would collide ("" = none)
+#   <svc>_link_plan         CANDIDATE WHO -> the plan's line
+#   <svc>_link_do           TOKEN CANDIDATE WHO
+# with the portal's LINK_EMAIL, LINK_PORTAL (its people) and LINK_NAMES set;
+# then its <svc>_people_follow puts admin rights and access in step. This file
+# keeps the verb, its order and its questions.
 
 link_secret() { local s; s=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9'); printf '%s' "${s:0:24}"; }
 
@@ -44,7 +51,7 @@ link_admin_note() { # link_admin_note APP CANDIDATE PORTAL-USER — what the nex
 # ---- the verb ----
 cmd_link_account() {
     load_env; render
-    local who="${1:-}" enc out pu email portal names jtok ktok atok jf kv ab
+    local who="${1:-}" enc out pu email portal names
     [[ -n "$who" ]] || die "usage: link-account <portal-user>"
     signin_is authentik || die "link-account ties local accounts to portal accounts — the portal (authentik) is not enabled"
     [[ -t 0 ]] || die "link-account is interactive — run it at a terminal."
@@ -60,48 +67,36 @@ cmd_link_account() {
     LINK_ADMINS=" $(jq -r '[.results[].username] | join(" ")' <<<"$out") "
 
     hr "link-account: which accounts are $who's"
-    local jusers kusers ausers
-    if svc_enabled jellyfin && [[ -n "$(env_get JELLYFIN_API_KEY)" ]]; then
-        jtok=$(env_get JELLYFIN_API_KEY)
-        jusers=$(jf_api GET /Users "$jtok") || die "jellyfin: users unreadable [HTTP $(jf_code)]"
-        link_pick jellyfin "$(link_jf_candidates "$jusers")" "$who"; jf=$LINK_PICK
-        if [[ -n "$jf" ]]; then out=$(link_jf_conflict "$jusers" "$jf" "$who")
-            [[ -z "$out" ]] || die "jellyfin already has an account named '$out' (made when $who signed in through the portal?). If it holds nothing, delete it in Jellyfin's dashboard, then run this again."; fi
-    fi
-    if svc_enabled kavita && [[ -n "$(env_get KAVITA_ADMIN_PASSWORD)" ]]; then
-        ktok=$(kav_login) || die "$ktok"
-        kusers=$(kav_api GET "/api/users?includePending=true" "$ktok") || die "kavita: users unreadable"
-        link_pick kavita "$(link_kav_candidates "$kusers")" "$who"; kv=$LINK_PICK
-        if [[ -n "$kv" ]]; then
-            [[ -n "$email" ]] || die "$who's portal account has no email — Kavita links a sign-in by email"
-            [[ "$(jq --arg e "${email,,}" '[.results[] | select(((.email // "") | ascii_downcase) == $e)] | length' <<<"$portal")" == 1 ]] \
-                || die "more than one portal account has the email $email — Kavita would link whichever signs in first. Give each their own in authentik (Directory → Users)."
-            out=$(link_kav_conflict "$kusers" "$kv" "$who" "$email"); [[ -z "$out" ]] || die "$out — resolve it in Kavita first."
-        fi
-    fi
-    if svc_enabled audiobookshelf && [[ -n "$(env_get ABS_ADMIN_PASSWORD)" ]]; then
-        atok=$(abs_login) || die "$atok"
-        ausers=$(abs_api GET /api/users "$atok") || die "audiobookshelf: users unreadable"
-        link_pick audiobookshelf "$(link_abs_candidates "$ausers")" "$who"; ab=$LINK_PICK
-        if [[ -n "$ab" ]]; then out=$(link_abs_conflict "$ausers" "$ab" "$who" "$names"); [[ -z "$out" ]] || die "$out."; fi
-    fi
-    [[ -n "$jf$kv$ab" ]] || { info "nothing chosen — nothing changes"; return 0; }
+    # shellcheck disable=SC2034  # read by the apps' hooks (each service's folder)
+    LINK_EMAIL=$email LINK_PORTAL=$portal LINK_NAMES=$names
+    local -A LINK_TOK=() LINK_USERS=() LINK_SEL=()
+    local s f apps=() LINK_GOT_TOK LINK_GOT_USERS
+    for s in $(svc_enabled_managed); do
+        f=${s//-/_}
+        declare -F "${f}_link_do" >/dev/null || continue
+        LINK_GOT_TOK="" LINK_GOT_USERS=""
+        "${f}_link_users" || continue
+        LINK_TOK[$s]=$LINK_GOT_TOK LINK_USERS[$s]=$LINK_GOT_USERS
+        link_pick "$s" "$("${f}_link_candidates" "${LINK_USERS[$s]}")" "$who"
+        [[ -n "$LINK_PICK" ]] || continue
+        out=$("${f}_link_conflict" "${LINK_USERS[$s]}" "$LINK_PICK" "$who"); [[ -z "$out" ]] || die "$out"
+        LINK_SEL[$s]=$LINK_PICK; apps+=("$s")
+    done
+    (( ${#apps[@]} )) || { info "nothing chosen — nothing changes"; return 0; }
 
     hr "The plan"
-    [[ -n "$jf" ]] && { echo "  jellyfin: '$(jq -r .name <<<"$jf")' → $who — renamed, signs in with the portal password; history kept"; link_admin_note jellyfin "$jf" "$who"; }
-    [[ -n "$kv" ]] && { echo "  kavita: '$(jq -r .name <<<"$kv")' → $who — renamed, email set to $email, its own password replaced; linked at $who's next portal sign-in"; link_admin_note kavita "$kv" "$who"; }
-    [[ -n "$ab" ]] && { echo "  audiobookshelf: '$(jq -r .name <<<"$ab")' → $who — renamed, its own password replaced; linked when $who signs in during a $((LINK_ABS_WAIT / 60))-minute window"; link_admin_note audiobookshelf "$ab" "$who"; }
+    for s in "${apps[@]}"; do
+        echo "  $s: $("${s//-/_}_link_plan" "${LINK_SEL[$s]}" "$who")"; link_admin_note "$s" "${LINK_SEL[$s]}" "$who"
+    done
     echo "  Their old passwords stop working in these apps; the portal password is the one."
     confirm "Go ahead?" || { info "nothing changed"; return 0; }
 
     local fails=0 WIRE_FAILS=0
-    [[ -n "$jf" ]] && { link_jf_do "$jtok" "$jf" "$who" || fails=$((fails + 1)); }
-    [[ -n "$kv" ]] && { link_kav_do "$ktok" "$kv" "$who" "$email" || fails=$((fails + 1)); }
-    [[ -n "$ab" ]] && { link_abs_do "$atok" "$ab" "$who" || fails=$((fails + 1)); }
-    # admin rights in step with the portal now, as the plan said
-    [[ -n "$jf" ]] && jf_admin_sync "$jtok"
-    [[ -n "$kv" ]] && kav_admin_sync "$ktok"
-    [[ -n "$ab" ]] && abs_admin_sync "$atok"
+    for s in "${apps[@]}"; do "${s//-/_}_link_do" "${LINK_TOK[$s]}" "${LINK_SEL[$s]}" "$who" || fails=$((fails + 1)); done
+    # admin rights and access in step with the portal now, as the plan said
+    for s in "${apps[@]}"; do
+        if declare -F "${s//-/_}_people_follow" >/dev/null; then "${s//-/_}_people_follow"; fi
+    done
     (( fails + WIRE_FAILS )) && die "link-account finished with failures — see the FAIL lines above"
     ok "$who's accounts are linked to the portal"
 }

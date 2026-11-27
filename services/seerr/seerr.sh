@@ -9,7 +9,7 @@
 # seerr only: first sign-in as the jellyfin admin (which creates seerr's
 # owner), library sync + enable, one server entry per arr, initialise. An
 # initialised seerr is never touched — its settings are GUI territory.
-seerr_url() { local p; p=$(svc_hostport seerr) || return 1; echo "http://127.0.0.1:$p"; }
+seerr_url() { svc_local_url seerr; }
 SEERR_CODE_F="${TMPDIR:-/tmp}/.mediastack-seerr-code.$$"
 seerr_code() { cat "$SEERR_CODE_F" 2>/dev/null || echo 000; }
 seerr_api() { # seerr_api METHOD PATH JAR [json-body] -> body; rc = http 2xx

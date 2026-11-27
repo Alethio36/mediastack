@@ -251,7 +251,7 @@ rc() { ( OLD=$1; ak_group_pk() { [[ " $OLD " == *" $1 "* ]] && echo "pk-$1"; ret
 [[ "$(rc 'media-users admins' d_fail)" == "DFAIL authentik: the portal's groups are not renamed — still there: media-users admins" ]] \
     || fail_ "doctor: both old groups still there, named: $(rc 'media-users admins' d_fail)"; pass
 [[ "$(rc 'admins' wfail)" == "WFAIL authentik: the portal's groups are not renamed — still there: admins"* ]] || fail_ "wire: one left, a failure naming it: $(rc admins wfail)"; pass
-grep -q 'authentik_rename_check d_fail' <(awk '/^_doctor_accounts\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "doctor runs the rename check"; pass
+grep -q 'authentik_rename_check d_fail' <(awk '/^authentik_doctor_accounts\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "doctor runs the rename check"; pass
 ! grep -qE 'KeyOf group-(media-users|admins)\b' "$bp" || fail_ "nothing in the blueprint points at the old groups' entries"; pass
 grep -q 'continue_flow_without_invitation: false' <<<"$(sed -n '/name: mediastack-join-invitation/,/^  - /p' "$bp")" \
     || fail_ "sign-up must need an invitation"; pass
@@ -1341,12 +1341,12 @@ printf 'JELLYFIN_ADMIN_USER=mediastack\nKAVITA_ADMIN_USER=mediastack\n' > "$ENV_
 JU='[{"Name":"mediastack","Id":"s","Policy":{"AuthenticationProviderId":"Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider","IsAdministrator":true}},
      {"Name":"Bob","Id":"b","Policy":{"AuthenticationProviderId":"Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider","IsAdministrator":true}},
      {"Name":"test-thio","Id":"t","Policy":{"AuthenticationProviderId":"'"$JF_LDAP_PROVIDER"'","IsAdministrator":false}}]'
-[[ "$(link_jf_candidates "$JU" | jq -c '[.[].name]')" == '["Bob"]' ]] || fail_ "jellyfin: only local accounts are offered, never the stack's admin or a portal account"; pass
-[[ "$(link_jf_conflict "$JU" '{"id":"b"}' TEST-THIO)" == test-thio && -z "$(link_jf_conflict "$JU" '{"id":"b"}' bob)" ]] \
+[[ "$(jellyfin_link_candidates "$JU" | jq -c '[.[].name]')" == '["Bob"]' ]] || fail_ "jellyfin: only local accounts are offered, never the stack's admin or a portal account"; pass
+[[ "$(jellyfin_link_conflict "$JU" '{"id":"b"}' TEST-THIO)" == "jellyfin already has an account named 'test-thio'"* && -z "$(jellyfin_link_conflict "$JU" '{"id":"b"}' bob)" ]] \
     || fail_ "jellyfin: another account already named like the portal user is a conflict (names are case-insensitive); the chosen one is not"; pass
 # the picker: the account named like the person is the default, 0 leaves the app alone
-link_pick jellyfin "$(link_jf_candidates "$JU")" bob <<<"" >/dev/null; [[ "$(jq -r .id <<<"$LINK_PICK")" == b ]] || fail_ "the same name (any case) is the default choice"; pass
-link_pick jellyfin "$(link_jf_candidates "$JU")" robert <<<"" >/dev/null; [[ -z "$LINK_PICK" ]] || fail_ "no same-named account: the default is none"; pass
+link_pick jellyfin "$(jellyfin_link_candidates "$JU")" bob <<<"" >/dev/null; [[ "$(jq -r .id <<<"$LINK_PICK")" == b ]] || fail_ "the same name (any case) is the default choice"; pass
+link_pick jellyfin "$(jellyfin_link_candidates "$JU")" robert <<<"" >/dev/null; [[ -z "$LINK_PICK" ]] || fail_ "no same-named account: the default is none"; pass
 # jellyfin: renamed, then its login method becomes the plugin's — the same user
 echo '{"Name":"Bob","Id":"b","Configuration":{"x":1},"Policy":{"AuthenticationProviderId":"D","PasswordResetProviderId":"DR","IsAdministrator":true}}' > "$T/jf-b"
 jf_code() { echo 204; }
@@ -1357,7 +1357,7 @@ jf_api() { echo "$1 $2 ${4:-}" >> "$T/calls"
         "POST /Users/b/Policy") jq -c --argjson p "$4" '.Policy = $p' "$T/jf-b" > "$T/jf-b.n" && mv "$T/jf-b.n" "$T/jf-b" ;;
     esac; }
 rm -f "$T/calls"
-link_jf_do tok '{"id":"b","name":"Bob"}' robert >/dev/null || fail_ "jellyfin link failed"
+jellyfin_link_do tok '{"id":"b","name":"Bob"}' robert >/dev/null || fail_ "jellyfin link failed"
 grep -q '^POST /Users?userId=b {"Name":"robert","Id":"b","Configuration":{"x":1}' "$T/calls" || fail_ "jellyfin: renamed, the rest of the account sent back as it was"; pass
 [[ "$(jq -c '.Policy | [.AuthenticationProviderId, .PasswordResetProviderId, .IsAdministrator]' "$T/jf-b")" == "[\"$JF_LDAP_PROVIDER\",\"$JF_LDAP_PROVIDER\",true]" ]] \
     || fail_ "jellyfin: its login method and password reset become the LDAP plugin's (then the plugin adopts it by name); nothing else in the policy changes"; pass
@@ -1365,9 +1365,14 @@ grep -q '^POST /Users?userId=b {"Name":"robert","Id":"b","Configuration":{"x":1}
 KU='[{"id":1,"username":"mediastack","email":"m@x.invalid","identityProvider":0,"roles":["Admin"],"libraries":[],"ageRestriction":null},
      {"id":5,"username":"bob","email":"bob@home.lan","identityProvider":0,"roles":["Login","Bookmark"],"libraries":[{"id":1},{"id":3}],"ageRestriction":{"ageRating":4,"includeUnknowns":false}},
      {"id":6,"username":"test-thio","email":"t@b.c","identityProvider":1,"roles":["Login"],"libraries":[],"ageRestriction":null}]'
-[[ "$(link_kav_candidates "$KU" | jq -c '[.[].name]')" == '["bob"]' ]] || fail_ "kavita: only local accounts, never the stack's admin"; pass
-[[ "$(link_kav_conflict "$KU" '{"id":5}' robert T@B.C)" == *"test-thio already has t@b.c"* && -z "$(link_kav_conflict "$KU" '{"id":5}' robert r@b.c)" ]] \
+[[ "$(kavita_link_candidates "$KU" | jq -c '[.[].name]')" == '["bob"]' ]] || fail_ "kavita: only local accounts, never the stack's admin"; pass
+LINK_PORTAL='{"results":[{"username":"robert","email":"t@b.c"},{"username":"r2","email":"r@b.c"}]}'
+[[ "$(LINK_EMAIL=T@B.C kavita_link_conflict "$KU" '{"id":5}' robert)" == *"test-thio already has t@b.c — resolve it in Kavita first."* && -z "$(LINK_EMAIL=r@b.c kavita_link_conflict "$KU" '{"id":5}' robert)" ]] \
     || fail_ "kavita: the portal email on another account is refused (it would link that one)"; pass
+[[ "$(LINK_EMAIL="" kavita_link_conflict "$KU" '{"id":5}' robert)" == "robert's portal account has no email"* ]] \
+    || fail_ "kavita: a portal account with no email cannot be linked (Kavita links by email)"; pass
+[[ "$(LINK_EMAIL=dup@b.c LINK_PORTAL='{"results":[{"email":"dup@b.c"},{"email":"DUP@b.c"}]}' kavita_link_conflict "$KU" '{"id":5}' robert)" == "more than one portal account has the email dup@b.c"* ]] \
+    || fail_ "kavita: an email two portal accounts share is refused (whichever signs in first would get it)"; pass
 echo "$KU" > "$T/kav-users"
 kav_api() { echo "$1 $2 ${4:-}" >> "$T/calls"
     case "$1 $2" in
@@ -1376,7 +1381,7 @@ kav_api() { echo "$1 $2 ${4:-}" >> "$T/calls"
         *) echo '{}' ;;
     esac; }
 rm -f "$T/calls"
-link_kav_do tok '{"id":5,"name":"bob"}' robert Robert@Home.lan >/dev/null || fail_ "kavita link failed"
+LINK_EMAIL=Robert@Home.lan kavita_link_do tok '{"id":5,"name":"bob"}' robert >/dev/null || fail_ "kavita link failed"
 grep -q '^POST /api/account/update {"userId":5,"username":"robert","email":"Robert@Home.lan","identityProvider":1,"roles":\["Login","Bookmark"\],"libraries":\[1,3\],"ageRestriction":{"ageRating":4,"includeUnknowns":false}}$' "$T/calls" \
     || fail_ "kavita: renamed, the portal email, marked a portal account — roles, libraries and age rating exactly as they were"; pass
 grep -q '^POST /api/account/reset-password {"userName":"robert","password":"[A-Za-z0-9]\{24\}"}$' "$T/calls" || fail_ "kavita: its own password replaced with a random one"; pass
@@ -1385,11 +1390,11 @@ AU='{"users":[{"id":"r","username":"mediastack","type":"root","hasOpenIDLink":fa
              {"id":"b","username":"bob","type":"user","hasOpenIDLink":false},
              {"id":"c","username":"Carol","type":"user","hasOpenIDLink":false},
              {"id":"t","username":"test-thio","type":"user","hasOpenIDLink":true}]}'
-[[ "$(link_abs_candidates "$AU" | jq -c '[.[].name]')" == '["bob","Carol"]' ]] || fail_ "audiobookshelf: unlinked accounts, never root"; pass
-[[ -z "$(link_abs_conflict "$AU" '{"id":"b"}' robert '["robert","test-thio","akadmin"]')" ]] || fail_ "no other account claimable: the window may open"; pass
-[[ "$(link_abs_conflict "$AU" '{"id":"b"}' robert '["robert","carol"]')" == *"Carol is unlinked and a portal account has that name"* ]] \
+[[ "$(audiobookshelf_link_candidates "$AU" | jq -c '[.[].name]')" == '["bob","Carol"]' ]] || fail_ "audiobookshelf: unlinked accounts, never root"; pass
+[[ -z "$(LINK_NAMES='["robert","test-thio","akadmin"]' audiobookshelf_link_conflict "$AU" '{"id":"b"}' robert)" ]] || fail_ "no other account claimable: the window may open"; pass
+[[ "$(LINK_NAMES='["robert","carol"]' audiobookshelf_link_conflict "$AU" '{"id":"b"}' robert)" == *"Carol is unlinked and a portal account has that name"* ]] \
     || fail_ "another unlinked account a portal name matches (any case) refuses the window"; pass
-[[ "$(link_abs_conflict "$AU" '{"id":"b"}' robert '["robert","MediaStack"]')" == *"mediastack is unlinked"* ]] || fail_ "root is covered too"; pass
+[[ "$(LINK_NAMES='["robert","MediaStack"]' audiobookshelf_link_conflict "$AU" '{"id":"b"}' robert)" == *"mediastack is unlinked"* ]] || fail_ "root is covered too"; pass
 # audiobookshelf: renamed, own password replaced, matching on, linked at their sign-in, matching off
 echo "$AU" > "$T/abs-users"; echo '{"authOpenIDMatchExistingBy":null}' > "$T/abs-auth"; echo 0 > "$T/abs-polls"
 abs_api() { echo "$1 $2 ${4:-}" >> "$T/calls"
@@ -1404,7 +1409,7 @@ abs_api() { echo "$1 $2 ${4:-}" >> "$T/calls"
     esac; }
 sleep() { :; }
 rm -f "$T/calls"
-link_abs_do tok '{"id":"b","name":"bob"}' robert >/dev/null || fail_ "audiobookshelf link failed"
+audiobookshelf_link_do tok '{"id":"b","name":"bob"}' robert >/dev/null || fail_ "audiobookshelf link failed"
 grep -q '^PATCH /api/users/b {"username":"robert"}' "$T/calls" && grep -q '^PATCH /api/users/b {"password":"[A-Za-z0-9]\{24\}"}' "$T/calls" \
     || fail_ "audiobookshelf: renamed, its own password replaced"; pass
 [[ "$(grep '^PATCH /api/auth-settings' "$T/calls" | sed 's/.* //' | tr '\n' ' ')" == '{"authOpenIDMatchExistingBy":"username"} {"authOpenIDMatchExistingBy":null} ' \
@@ -1412,7 +1417,7 @@ grep -q '^PATCH /api/users/b {"username":"robert"}' "$T/calls" && grep -q '^PATC
     || fail_ "audiobookshelf: matching opens for the sign-in and is off again once linked"; pass
 # nobody signs in: the window still closes, and it says what to do
 echo "$AU" > "$T/abs-users"; echo -1000 > "$T/abs-polls"; LINK_ABS_WAIT=10; rm -f "$T/calls"
-out=$(link_abs_do tok '{"id":"b","name":"bob"}' robert 2>&1) && fail_ "no sign-in must fail"
+out=$(audiobookshelf_link_do tok '{"id":"b","name":"bob"}' robert 2>&1) && fail_ "no sign-in must fail"
 [[ "$out" == *"did not sign in within"*"run link-account again"* && "$(jq -r .authOpenIDMatchExistingBy "$T/abs-auth")" == null ]] \
     || fail_ "audiobookshelf: on a timeout the window closes too: $out"; pass
 LINK_ABS_WAIT=600; unset -f sleep
@@ -1528,7 +1533,7 @@ ak_api() { echo "$1 $2 ${3:-}" >> "$T/calls"
         "GET /core/users/?page_size=1000") echo "$USERS" ;;
         "PATCH /core/users/1/") jq -c '{email}' <<<"$3" ;;
     esac; }
-authentik_portal() { echo https://portal.example; }; svc_enabled() { [[ "$1" == authentik ]]; }
+authentik_portal() { echo https://portal.example; }; svc_enabled() { [[ "$1" == authentik ]]; }; svc_enabled_managed() { echo authentik; }
 se() { rm -f "$T/calls"; ( ok() { echo "OK $*"; }; warn() { echo "WARN $*"; }; info() { echo ":: $*"; }; authentik_set_email "$@" ) 2>&1 </dev/null; }
 out=$(se ana not-an-email 0) && fail_ "a malformed address must refuse"; [[ "$out" == *"not an email address"* ]] || fail_ "malformed: $out"; pass
 out=$(se nobody a@b.c 0) && fail_ "an unknown user must refuse"; pass
@@ -1541,6 +1546,11 @@ out=$(se ana Tom@home.lan 0) && fail_ "a shared address without a terminal or --
     || fail_ "shared: warned, says why, nothing written: $out"; pass
 out=$(se ana Tom@home.lan 1); [[ "$out" == *WARN*"tom"* && "$out" == *"now Tom@home.lan"* ]] && grep -q '^PATCH' "$T/calls" \
     || fail_ "shared with --yes: warned, then the admin's decision stands: $out"; pass
+# each enabled app that finds people by email follows: <svc>_email_follow OLD NEW USER, found by its name
+out=$( ( svc_enabled_managed() { printf '%s\n' authentik kavita jellyfin; }
+         kavita_email_follow() { echo "FOLLOW $*"; }; se ana new@home.lan 0 ) )
+[[ "$out" == *"FOLLOW ana@home.lan new@home.lan ana"* ]] || fail_ "set-email: Kavita's own hook follows, from its folder: $out"; pass
+! grep -nE 'kav_|kavita' <(awk '/^authentik_set_email\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "set-email names no app"; pass
 # Kavita follows: the account holding the old email answers to the new one, nothing else changes
 echo "$KAV_USERS" > "$T/kav-users"
 kav_api() { echo "$1 $2 ${4:-}" >> "$T/calls"
@@ -1728,7 +1738,7 @@ WN='["authentik.core.auth.InbuiltBackend","authentik.sources.kerberos.auth.Kerbe
 [[ "$(PATCH_DROP=1 webtok "$WT")" == *"WFAIL authentik did not stop its website taking app passwords: no answer within 90s"*"after=$WT" ]] \
     || fail_ "no answer, read back as not made: a failure: $(PATCH_DROP=1 webtok "$WT")"; pass
 grep -q 'wire_authentik_web_tokens' <(awk '/^wire_authentik\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "wire authentik makes the website refuse app passwords"; pass
-grep -q 'an app password signs into the portal.s website' <(awk '/^_doctor_accounts\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "doctor fails while the website takes app passwords"; pass
+grep -q 'an app password signs into the portal.s website' <(awk '/^authentik_doctor_accounts\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "doctor fails while the website takes app passwords"; pass
 # authentik's default sign-in flow puts TokenBackend on the website each time it is applied
 # (found live 15 Nov 2026): our blueprint takes it out too, beside wire_authentik_web_tokens
 bpf=services/authentik/blueprints/mediastack-portal.yaml
@@ -1782,7 +1792,7 @@ r=$(alt yes '{}' '{}' 1); [[ "$r" != *PATCH* && "$r" != *WFAIL* && "$r" == *"aft
 r=$(PATCH_DROP=1 alt yes '{}' '{}'); [[ "$r" == *"WFAIL authentik did not take the app-password lifetime on frontend,admin"* ]] \
     || fail_ "a write not made: a failure naming the groups: $r"; pass
 grep -q 'wire_authentik_app_password_lifetime' <(awk '/^wire_authentik\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "wire authentik sets the lifetime"; pass
-grep -q 'authentik_app_passwords_doctor' <(awk '/^_doctor_accounts\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "doctor checks the switch against authentik"; pass
+grep -q 'authentik_app_passwords_doctor' <(awk '/^authentik_doctor_accounts\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "doctor checks the switch against authentik"; pass
 # doctor: the live step and groups against the switch
 apd() { # apd SWITCH LDAP-BACKENDS-JSON LIFETIME(-|days=365) -> doctor's word
     ( SW=$1 LB=$2 LT=$3; env_get() { [[ "$1" == LDAP_APP_PASSWORDS ]] && echo "$SW"; }
@@ -2136,7 +2146,7 @@ GA='{"results":[{"slug":"mediastack-app-sonarr","pk":"a-s","provider":50},{"slug
     || fail_ "doctor: a gate missing from the outpost fails, named: $(gd '[6,50]' "$GA" none)"; pass
 [[ "$(gd '[6,50,42]' "$GA" a-s | sed -n 1p)" == "FAIL authentik: cards with no rule: mediastack-app-sonarr" ]] \
     || fail_ "doctor: our card with a gate and no binding (open to everyone signed in) fails: $(gd '[6,50,42]' "$GA" a-s)"; pass
-grep -q 'authentik_app_gates_doctor' <(awk '/^_doctor_accounts\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "doctor runs the per-app gate check"; pass
+grep -q 'authentik_app_gates_doctor' <(awk '/^authentik_doctor_accounts\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "doctor runs the per-app gate check"; pass
 
 # ---- a card opens at its address, then its mediastack.card.path ----
 ( svc_url() { echo "https://books.x"; }; svc_label() { [[ $2 == mediastack.card.path ]] && echo /oidc/login; return 0; }
@@ -2153,5 +2163,31 @@ grep -qx '      mediastack.card.path: "/oidc/login"' services/kavita/compose.yml
 eval "$(grep '^authentik_url()' services/authentik/authentik.sh | sed 's/^authentik_url()/real_authentik_url()/')"   # the real one: stubbed above
 ( svc_port() { echo ""; }; out=$(real_authentik_url 2>/dev/null) && exit 1; [[ -z "$out" ]] ) || fail_ "authentik with no host port: authentik_url fails and prints no URL"; pass
 ( svc_port() { echo 9000; }; [[ "$(real_authentik_url)" == http://127.0.0.1:9000 ]] ) || fail_ "authentik_url: its host port"; pass
+
+# link-account takes every app with the hooks, found by name — a new one needs no change to the verb
+cat > "$T/link-run.sh" <<EOF
+source "$PWD/$lib"; ENV_FILE=$T/link.env; : > "\$ENV_FILE"
+signin_is() { true; }; c_health() { echo healthy; }; svc_cname() { echo "c-\$1"; }; load_env() { :; }; render() { :; }
+ak_api() { case "\$2" in "/core/users/?username=robert") echo '{"results":[{"username":"robert","type":"internal","email":"r@b.c"}]}' ;;
+                         *) echo '{"results":[{"username":"robert","email":"r@b.c"}]}' ;; esac; }
+signin_admins() { echo '{"results":[]}'; }
+svc_enabled_managed() { printf '%s\n' authentik ghost-app; }
+ghost_app_link_users() { LINK_GOT_TOK=GT; LINK_GOT_USERS='[{"name":"rob","id":"g1","admin":false}]'; }
+ghost_app_link_candidates() { echo "\$1"; }
+ghost_app_link_conflict() { :; }
+ghost_app_link_plan() { echo "'rob' → \$2 — the ghost's way"; }
+ghost_app_link_do() { echo "DO \$1 \$(jq -r .id <<<"\$2") \$3"; }
+ghost_app_people_follow() { echo FOLLOW; }
+confirm() { true; }
+cmd_link_account robert
+EOF
+out=$(printf '1\n' | script -qec "bash $T/link-run.sh" /dev/null 2>&1 | tr -d '\r')
+[[ "$out" == *"ghost-app — local accounts"*"ghost-app: 'rob' → robert — the ghost's way"*"DO GT g1 robert"*FOLLOW*"robert's accounts are linked to the portal"* ]] \
+    || fail_ "link-account: an app with the hooks is offered, planned, linked, then follows the portal: $out"; pass
+! grep -nE 'jellyfin|kavita|audiobookshelf|jf_|kav_|abs_' <(sed -n '/^cmd_link_account()/,/^}/p' services/authentik/link.sh) \
+    || fail_ "link-account names no app: each app's part is its own folder's"; pass
+
+! grep -nE 'authentik|wizarr' <(sed -n '/^_doctor_accounts()/,/^}/p' lib/doctor.sh) || fail_ "doctor's accounts section names no sign-in model: each one's checks are its own folder's"; pass
+! grep -rnE 'echo "http://127\.0\.0\.1:\$p' services || fail_ "a service's URL comes from svc_local_url, not a copy of it"; pass
 
 echo "OK authentik: $checks checks"

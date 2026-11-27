@@ -754,6 +754,20 @@ agreed first:
       NPM's admin port open to the LAN before its first sign-in; the leak
       test's unpinned `curlimages/curl`; Traefik's DNS-check resolvers fixed
       at 1.1.1.1/8.8.8.8.
+      *F5a, hooks by name (done):* `link-account` named Jellyfin, Kavita and
+      Audiobookshelf and called each one's parts by hand: it now takes any
+      app with `<svc>_link_users/_candidates/_conflict/_plan/_do` (Kavita's
+      email checks moved into its own conflict hook), and after a link runs
+      each app's `<svc>_people_follow` — admin rights and access in step, as
+      people-sync would 15 minutes later. `set-email` called Kavita by name:
+      `<svc>_email_follow`. `set-credentials arr` hand-coded LazyLibrarian,
+      Bazarr and Cleanuparr: `<svc>_arr_login_follow`, for each running one.
+      doctor's accounts section lived in authentik's file: the conflicts stay
+      in `lib/doctor.sh`, the network check moved to the environment
+      section, the portal's checks are `authentik_doctor_accounts` and
+      Wizarr's line `wizarr_doctor_accounts`. One `svc_local_url` replaces
+      the 15 copies of the same line in each `<svc>_url`. Watch items 10
+      and 18 moved to the watchlist. `test-authentik`, `check-registries`.
     - **A failure summary names its role twice** (`wizarr: wizarr: …`,
       `authentik: authentik: …`): the summary adds the role, and the
       messages already start with it. *Done (P1, 25 Nov 2026):* a message
@@ -814,15 +828,8 @@ agreed first:
       password every made login already has pass; a different one is still
       refused, with the command that changes it (`test-answers`: the same
       file run twice, then each difference; failing on the old code).
-    - **`scripts/test-runs.sh` failed once in CI** (lint #528 on 31fed10,
-      15 Nov 2026) and never since; not reproduced locally (22 runs, 10 under
-      full CPU load). If it fails again, save the step's log before re-running.
-      *Again 16 Nov 2026*, locally, in a full run of every CI step: "the
-      panel's" check (the record's `by:` line), while the record it dumped
-      said `by: panel` — the message read the record a second time, so what
-      the check saw was lost; 0 failures in 40 runs under full CPU load after.
-      The checks now print what they read and the records folder then.
-      *Watched (P2): nothing to do until it recurs.*
+    - **`scripts/test-runs.sh` failed twice, never reproduced** — *moved
+      to the watchlist (26 Nov 2026)*: nothing to do until it recurs.
     - **Tests that call the code through `$( )` cannot see a `set -e` stop**
       (24 Nov 2026, `login_opt`, above): read every test for calls whose
       failure only a real run would hit — `test-credentials`' `strict` is
@@ -943,12 +950,9 @@ agreed first:
       wire sets Network Access for streams and the XC API to private
       ranges (Jellyfin and the LAN keep working; playing in its own page
       from outside stops), perhaps only while the portal is off.
-    - **The leak gate closed once on `up` right after gluetun was recreated**
-      (16 Nov 2026, anzac4, 18:55): a FAIL, not shown because the run's
-      output was discarded; `leak-test` passed minutes later and every
-      `up` since. gluetun's log: the tunnel up at 18:55:16, DNS ready only
-      at :23 — perhaps the gate ran inside that window. If it recurs, keep
-      the FAIL line (the ops notification quotes it).
+    - **The leak gate closed once on `up` right after gluetun was
+      recreated** — *moved to the watchlist (26 Nov 2026)*: nothing to do
+      until it recurs.
 12. **The README as a chapter-style tutorial** and the built-in how-to page.
     *Agreed 18 Nov 2026:* documentation split by audience — each
     `services/<name>/README.md` the reference for that service (what it is,

@@ -31,7 +31,7 @@ HUB_TEMPLATES_DIR=mediastack-templates   # under its /config: mediastack's Disco
 
 hub_enabled() { svc_enabled "$HUB_SVC"; }
 hub_running() { [[ "$(c_state "$(svc_cname "$HUB_SVC")")" == running ]]; }
-hub_local_url() { local p; p=$(svc_hostport "$HUB_SVC") || return 1; echo "http://127.0.0.1:$p"; }
+hub_local_url() { svc_local_url "$HUB_SVC"; }
 
 hub_notify_url() { echo "http://$(svc_addr "$HUB_SVC")/notify/$HUB_KEY"; }
 

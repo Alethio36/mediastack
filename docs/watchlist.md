@@ -129,6 +129,25 @@ tool that names the container is the answer then.
 
 ## Parked
 
+### `test-runs.sh` failing once in a while *(Nov 2026, watched)*
+
+It failed in CI on 15 Nov 2026 (lint #528, 31fed10) and once locally on 16
+Nov in a full run, on "the panel's" check (the record's `by:` line), while
+the record it dumped said `by: panel`. Not reproduced in 22 runs before
+that (10 under full CPU load), nor in 40 after it (all under full load). Its checks now print what they read and the
+records folder. A lead, not a cause (26 Nov 2026): it reads its stdin, and
+once ate the rest of a local CI loop's list that way.
+**Revisit when:** it fails again — save the step's log before re-running.
+
+### The leak gate closing on an `up` right after gluetun is recreated *(Nov 2026, watched)*
+
+Once, 16 Nov 2026 on anzac4 at 18:55: a FAIL nobody saw (the run's output
+was discarded); `leak-test` passed minutes later, and every `up` since.
+gluetun's log had the tunnel up at 18:55:16 and DNS ready only at :23 —
+perhaps the gate ran inside that window.
+**Revisit when:** it recurs — keep the FAIL line (the ops notification
+quotes it), and compare its time with gluetun's DNS-ready line.
+
 ### Email from a custom-domain address (alias) *(Oct 2026, to review)*
 
 Today the portal's mail comes from the SMTP login's own address (e.g. the

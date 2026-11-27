@@ -394,7 +394,7 @@ jf_auth_hdr() { printf '%s%s' "$JF_AUTH_HDR" "${1:+, Token=\"$1\"}"; }
 # to the subshell — the last HTTP code crosses back via a per-PID file.
 JF_CODE_F="${TMPDIR:-/tmp}/.mediastack-jf-code.$$"
 jf_code() { cat "$JF_CODE_F" 2>/dev/null || echo 000; }
-jf_url() { local p; p=$(svc_hostport jellyfin) || return 1; echo "http://127.0.0.1:$p"; }
+jf_url() { svc_local_url jellyfin; }
 jf_api() { # jf_api METHOD PATH TOKEN [json-body] -> body on stdout; rc = http 2xx
     local m="$1" p="$2" tok="$3" b="${4:-}" out code
     out=$(scurl -sS -m 20 -X "$m" -H "$(jf_auth_hdr "$tok")" \
@@ -681,15 +681,24 @@ jellyfin_doctor_transcodes() { # jellyfin_doctor_transcodes <CONFIG_ROOT> (docto
 }
 
 # ---- link-account: Jellyfin's part (the verb: lib/link.sh) ----
-link_jf_candidates() { # USERS-JSON -> its local accounts, the stack's admin left out
+# ---- link-account: Jellyfin's part (the verb: services/authentik/link.sh) ----
+# shellcheck disable=SC2034  # LINK_GOT_*: read by link-account (services/authentik/link.sh)
+jellyfin_link_users() { # -> LINK_GOT_TOK, LINK_GOT_USERS; rc 1 when it cannot be linked here (no API key yet)
+    LINK_GOT_TOK=$(env_get JELLYFIN_API_KEY); [[ -n "$LINK_GOT_TOK" ]] || return 1
+    LINK_GOT_USERS=$(jf_api GET /Users "$LINK_GOT_TOK") || die "jellyfin: users unreadable [HTTP $(jf_code)]"
+}
+jellyfin_link_candidates() { # USERS-JSON -> its local accounts, the stack's admin left out
     jq -c --arg p "$JF_LDAP_PROVIDER" --arg s "$(env_get JELLYFIN_ADMIN_USER)" '[.[]
         | select(.Policy.AuthenticationProviderId != $p and (.Name | ascii_downcase) != ($s | ascii_downcase))
         | {name: .Name, id: .Id, admin: .Policy.IsAdministrator}]' <<<"$1"
 }
-link_jf_conflict() { # USERS-JSON CANDIDATE PORTAL-USER -> the name of another account already called that (Jellyfin names are case-insensitive)
-    jq -r --arg id "$(jq -r '.id' <<<"$2")" --arg w "${3,,}" '[.[] | select(.Id != $id and (.Name | ascii_downcase) == $w) | .Name] | first // empty' <<<"$1"
+jellyfin_link_conflict() { # USERS-JSON CANDIDATE PORTAL-USER -> why the link would collide ("" = none): another account already has the name (case-insensitive)
+    local n
+    n=$(jq -r --arg id "$(jq -r '.id' <<<"$2")" --arg w "${3,,}" '[.[] | select(.Id != $id and (.Name | ascii_downcase) == $w) | .Name] | first // empty' <<<"$1")
+    [[ -z "$n" ]] || echo "jellyfin already has an account named '$n' (made when $3 signed in through the portal?). If it holds nothing, delete it in Jellyfin's dashboard, then run this again."
 }
-link_jf_do() { # TOKEN CANDIDATE PORTAL-USER
+jellyfin_link_plan() { echo "'$(jq -r .name <<<"$1")' → $2 — renamed, signs in with the portal password; history kept"; }   # CANDIDATE PORTAL-USER
+jellyfin_link_do() { # TOKEN CANDIDATE PORTAL-USER
     local tok="$1" id who="$3" u
     id=$(jq -r '.id' <<<"$2")
     u=$(jf_api GET "/Users/$id" "$tok") || { fail "jellyfin: the account is unreadable [HTTP $(jf_code)]"; return 1; }
