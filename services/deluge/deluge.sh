@@ -13,7 +13,7 @@ DELUGE_FIRST_PASSWORD=deluge                  # the image's first-run web passwo
 DELUGE_SAVE=/data/torrent                     # the data tree's torrent folder, as every app mounts it
 DELUGE_JAR="${TMPDIR:-/tmp}/.mediastack-deluge.$$"
 
-deluge_url() { local p; p=$(svc_hostport deluge) || return 1; echo "http://127.0.0.1:$p"; }
+deluge_url() { svc_local_url deluge; }
 deluge_rpc() { # deluge_rpc METHOD PARAMS-JSON-ARRAY -> its .result (JSON); rc 1 with the reason on stdout
     local out
     out=$(scurl -sS -m 20 -b "$DELUGE_JAR" -c "$DELUGE_JAR" -H 'Content-Type: application/json' \

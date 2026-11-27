@@ -8,7 +8,7 @@
 # Bootstrap the account (reusing the stack's arr login), store the API key,
 # point it at qBittorrent and every arr, and switch the queue cleaner on
 # with its conservative upstream defaults. Existing entries: untouched.
-cup_url() { local p; p=$(svc_hostport cleanuparr) || return 1; echo "http://127.0.0.1:$p"; }
+cup_url() { svc_local_url cleanuparr; }
 CUP_CODE_F="${TMPDIR:-/tmp}/.mediastack-cup-code.$$"
 cup_code() { cat "$CUP_CODE_F" 2>/dev/null || echo 000; }
 CUP_MASKED='••••••••'   # how Cleanuparr shows a stored secret; sent back, it means "keep the one you hold"
@@ -271,6 +271,22 @@ cleanuparr_gate_login() { # `disable authentik` (GATE_UNTRUSTED=1): its portal b
     [[ -n "$akey" ]] || { wfail "cleanuparr: no API key in .env, so its sign-in settings cannot be read — run: ./mediastack.sh wire cleanuparr"; return 0; }
     http_ready cleanuparr "$(cup_url)/health" '^2' || return 0
     cup_oidc "X-Api-Key: $akey"
+}
+
+cleanuparr_arr_login_follow() { # cleanuparr_arr_login_follow OLD-USER OLD-PASS — set-credentials arr: its account's password follows (the new one in .env)
+    local olduser="$1" oldpass="$2" user pass lout ltok
+    user=$(env_get ARR_USER); pass=$(env_get ARR_PASSWORD)
+    lout=$(cup_api POST /auth/login "" "$(jq -cn --arg u "$olduser" --arg p "$oldpass" '{username:$u,password:$p}')" || true)
+    ltok=$(jq -r '.tokens.accessToken // empty' <<<"$lout" 2>/dev/null)
+    if [[ -n "$ltok" ]]; then
+        cup_api PUT /account/password "Authorization: Bearer $ltok" \
+            "$(jq -cn --arg c "$oldpass" --arg n "$pass" '{currentPassword:$c,newPassword:$n}')" >/dev/null \
+            && ok "cleanuparr account password rotated in step" \
+            || warn "cleanuparr refused the password change [HTTP $(cup_code)] — change it in its UI (login: '$olduser' + the OLD password)"
+    else
+        warn "could not sign in to cleanuparr with the previous login — rotate its password in its UI"
+    fi
+    [[ "$user" == "$olduser" ]] || warn "cleanuparr's username stays '$olduser' (no API to change it)"
 }
 
 cleanuparr_dl_login_resync() { # cleanuparr_dl_login_resync PROVIDER — after its login changed: Cleanuparr's entry for it takes the new one

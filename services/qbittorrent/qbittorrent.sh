@@ -98,7 +98,7 @@ qbittorrent_listen_port() { # qbittorrent_listen_port PORT [check] — (check: o
     out=$(qb_api /app/preferences) || { echo "its settings are unreadable: $(oneline "$out")"; return 1; }
     jq -e --argjson p "$1" "$want" <<<"$out" >/dev/null 2>&1 || { echo "it reads back port $(jq -r '.listen_port' <<<"$out" 2>/dev/null), random $(jq -r '.random_port' <<<"$out" 2>/dev/null), UPnP $(jq -r '.upnp' <<<"$out" 2>/dev/null)"; return 1; }
 }
-qb_url() { local p; p=$(svc_hostport qbittorrent) || return 1; echo "http://127.0.0.1:$p"; }
+qb_url() { svc_local_url qbittorrent; }
 qb_login() { # rc: 0 = logged in (QB_COOKIE set), 1 = credentials rejected, 2 = unreachable
              # QB_LOGIN_BODY always carries the server's reply / curl error
     local r

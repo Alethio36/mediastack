@@ -364,6 +364,10 @@ svc_hostport() { # svc_port, but a missing host port is an error (API callers)
     [[ -n "$p" ]] || die "$1 publishes no host port for its mediastack.port label — unreachable from this host"
     echo "$p"
 }
+svc_local_url() { # svc_local_url SVC -> where the script reaches it: its host port on this host (no port: its error, never a URL without one)
+    local p; p=$(svc_hostport "$1") || return 1
+    echo "http://127.0.0.1:$p"
+}
 uvar()         { echo "${1^^}" | tr '-' '_' | tr -cd 'A-Z0-9_'; } # service -> env var stem (radarr-4k -> RADARR_4K)
 svc_enabled()  { [[ ",$(env_get COMPOSE_PROFILES)," == *",$1,"* ]]; }
 svc_subdomain() { # svc_subdomain SVC -> its HTTPS name's first label: <SVC>_HOST in .env, else its mediastack.subdomain (the per-service default, which its compose fallback repeats)

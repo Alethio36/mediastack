@@ -12,7 +12,7 @@ arr_key() { # arr_key <svc> -> api key from its config.xml ("" while initialisin
     sudo grep -oP '<ApiKey>\K[^<]+' "$(env_get CONFIG_ROOT)/$1/config.xml" 2>/dev/null | sed -n 1p || true
 }
 
-arr_url() { local p; p=$(svc_hostport "$1") || return 1; echo "http://127.0.0.1:$p"; }
+arr_url() { svc_local_url "$1"; }
 
 arr_repoint() { # arr_repoint [--force] <api base> <key> <resource> <list JSON> <entry name> field=value...
     # PUT the entry back with just those fields changed. Secrets the API masked
@@ -343,7 +343,7 @@ account password follows it, as does LazyLibrarian's page (unless the
 portal guards it). Cleanuparr's USERNAME cannot be changed via
 its API: if you change the username here, sign-in to cleanuparr keeps the
 old one."; }   # set-credentials arr (lib/access.sh)
-sc_rotate_arr() { # USER PASS — every arr-family app + cleanuparr follows
+sc_rotate_arr() { # USER PASS — every arr-family app, then each app whose page takes the arr login
         local user="$1" pass="$2" olduser oldpass s
         olduser=$(env_get ARR_USER); oldpass=$(env_get ARR_PASSWORD)
         env_set ARR_USER "$user"; env_set ARR_PASSWORD "$pass"
@@ -352,24 +352,13 @@ sc_rotate_arr() { # USER PASS — every arr-family app + cleanuparr follows
             arr_forms_login "$s" force   # the new password is stored either way (the login it falls back to)
             arr_login "$s"               # and, behind the portal, it goes back to trusting it
         done
-        # LazyLibrarian's page takes the same login (none behind the portal)
-        if svc_enabled lazylibrarian && [[ "$(c_state "$(svc_cname lazylibrarian)")" == running ]]; then ll_login || true; fi   # a failure is reported by ll_login; the rest still rotates
-        # Bazarr's page takes it too (none behind the portal); it was left out until 18 Nov 2026
-        if svc_enabled bazarr && [[ "$(c_state "$(svc_cname bazarr)")" == running ]]; then bazarr_login force || true; fi
-        if svc_enabled cleanuparr && [[ "$(c_state "$(svc_cname cleanuparr)")" == running ]]; then
-            local lout ltok
-            lout=$(cup_api POST /auth/login "" "$(jq -cn --arg u "$olduser" --arg p "$oldpass" '{username:$u,password:$p}')" || true)
-            ltok=$(jq -r '.tokens.accessToken // empty' <<<"$lout" 2>/dev/null)
-            if [[ -n "$ltok" ]]; then
-                cup_api PUT /account/password "Authorization: Bearer $ltok" \
-                    "$(jq -cn --arg c "$oldpass" --arg n "$pass" '{currentPassword:$c,newPassword:$n}')" >/dev/null \
-                    && ok "cleanuparr account password rotated in step" \
-                    || warn "cleanuparr refused the password change [HTTP $(cup_code)] — change it in its UI (login: '$olduser' + the OLD password)"
-            else
-                warn "could not sign in to cleanuparr with the previous login — rotate its password in its UI"
-            fi
-            [[ "$user" != "$olduser" ]] && warn "cleanuparr's username stays '$olduser' (no API to change it)"
-        fi
+        # the other apps whose page takes the same login follow, each running one's
+        # own <svc>_arr_login_follow OLD-USER OLD-PASS (the new one is in .env), found by its name
+        for s in $(svc_enabled_managed); do
+            declare -F "${s//-/_}_arr_login_follow" >/dev/null || continue
+            [[ "$(c_state "$(svc_cname "$s")")" == running ]] || { info "$s is not running — it takes the new login at: ./mediastack.sh wire $s"; continue; }
+            "${s//-/_}_arr_login_follow" "$olduser" "$oldpass"
+        done
         ok "arr login rotated — view: ./mediastack.sh credentials"
 }
 

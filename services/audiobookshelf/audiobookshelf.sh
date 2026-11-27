@@ -7,7 +7,7 @@
 audiobookshelf_logins() { printf "Audiobookshelf's root\tABS_ADMIN_USER\tABS_ADMIN_PASSWORD\treserve\n"; }   # lib/logins.sh
 
 # ---- Audiobookshelf: the stack's own root account, then sign-in through the portal ----
-abs_url() { local p; p=$(svc_hostport audiobookshelf) || return 1; echo "http://127.0.0.1:$p"; }
+abs_url() { svc_local_url audiobookshelf; }
 abs_api() { # abs_api METHOD PATH TOKEN [json] -> body; rc from HTTP
     local out code
     out=$(scurl -sS -m 20 -X "$1" -H "Content-Type: application/json" ${3:+-H "Authorization: Bearer $3"} \
@@ -246,21 +246,31 @@ sc_rotate_audiobookshelf() { # PASS — its root account; every root session end
         ok "Audiobookshelf root password rotated and verified — every root session has ended"
 }
 
-# ---- link-account: Audiobookshelf's part (the verb: lib/link.sh) ----
+# ---- link-account: Audiobookshelf's part (the verb: services/authentik/link.sh) ----
 LINK_ABS_WAIT=600   # seconds the Audiobookshelf window stays open for the person's sign-in
-link_abs_candidates() { # USERS-JSON -> its unlinked accounts, root left out
+# shellcheck disable=SC2034  # LINK_GOT_*: read by link-account (services/authentik/link.sh)
+audiobookshelf_link_users() { # -> LINK_GOT_TOK, LINK_GOT_USERS; rc 1 when it cannot be linked here (no stored admin login)
+    [[ -n "$(env_get ABS_ADMIN_PASSWORD)" ]] || return 1
+    LINK_GOT_TOK=$(abs_login) || die "$LINK_GOT_TOK"
+    LINK_GOT_USERS=$(abs_api GET /api/users "$LINK_GOT_TOK") || die "audiobookshelf: users unreadable"
+}
+audiobookshelf_link_candidates() { # USERS-JSON -> its unlinked accounts, root left out
     jq -c '[.users[] | select(.type != "root" and .hasOpenIDLink != true) | {name: .username, id: .id, admin: (.type == "admin")}]' <<<"$1"
 }
-link_abs_conflict() { # USERS-JSON CANDIDATE PORTAL-USER PORTAL-NAMES-JSON -> why the window is unsafe ("" = none)
+# shellcheck disable=SC2154  # LINK_NAMES: set by link-account (services/authentik/link.sh)
+audiobookshelf_link_conflict() { # USERS-JSON CANDIDATE PORTAL-USER -> why the window is unsafe ("" = none); the portal's LINK_NAMES
     # while username matching is on, an unlinked account whose name any portal
     # account has would be claimed by it (Audiobookshelf compares in lower case)
-    jq -r --arg id "$(jq -r '.id' <<<"$2")" --arg w "${3,,}" --argjson p "$4" '
+    local why
+    why=$(jq -r --arg id "$(jq -r '.id' <<<"$2")" --arg w "${3,,}" --argjson p "$LINK_NAMES" '
         ($p | map(ascii_downcase)) as $pl | [.users[] | select(.id != $id) |
         if (.username | ascii_downcase) == $w then "Audiobookshelf already has an account named \(.username)"
         elif .hasOpenIDLink != true and ((.username | ascii_downcase) as $u | $pl | index($u)) != null
             then "Audiobookshelf account \(.username) is unlinked and a portal account has that name — it would be claimed while the window is open"
-        else empty end] | first // empty' <<<"$1"
+        else empty end] | first // empty' <<<"$1")
+    [[ -z "$why" ]] || echo "$why."
 }
+audiobookshelf_link_plan() { echo "'$(jq -r .name <<<"$1")' → $2 — renamed, its own password replaced; linked when $2 signs in during a $((LINK_ABS_WAIT / 60))-minute window"; }   # CANDIDATE PORTAL-USER
 link_abs_match() { # TOKEN "username"|null — set username matching, and read it back
     local tok="$1" v="$2" cur
     abs_api PATCH /api/auth-settings "$tok" "$(jq -cn --argjson v "$v" '{authOpenIDMatchExistingBy: $v}')" >/dev/null || return 1
@@ -270,7 +280,7 @@ link_abs_close() { # TOKEN — the window shuts, whatever happened
     link_abs_match "$1" null && info "audiobookshelf: username matching is off again" \
         || fail "audiobookshelf: username matching could NOT be turned off — do it now: ./mediastack.sh wire audiobookshelf"
 }
-link_abs_do() { # TOKEN CANDIDATE PORTAL-USER
+audiobookshelf_link_do() { # TOKEN CANDIDATE PORTAL-USER
     local tok="$1" id who="$3" out
     id=$(jq -r '.id' <<<"$2")
     if [[ "$(jq -r '.name' <<<"$2")" != "$who" ]]; then

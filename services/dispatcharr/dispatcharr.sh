@@ -17,7 +17,7 @@ dispatcharr_logins() { printf "Dispatcharr's admin\tDISPATCHARR_ADMIN_USER\tDISP
 
 DSP_HEADER=X-Mediastack-User   # the header Traefik adds past the gate, and Dispatcharr reads
 
-dsp_url() { local p; p=$(svc_hostport dispatcharr) || return 1; echo "http://127.0.0.1:$p"; }
+dsp_url() { svc_local_url dispatcharr; }
 dsp_api() { # dsp_api METHOD PATH TOKEN [json] -> body; rc from HTTP
     local out code
     out=$(scurl -sS -m 30 -X "$1" -H "Content-Type: application/json" ${3:+-H "Authorization: Bearer $3"} \

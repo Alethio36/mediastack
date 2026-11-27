@@ -31,7 +31,7 @@ transmission_gate_login() { # `disable authentik` (GATE_UNTRUSTED=1): its own lo
     else wfail "transmission: answers without a login (HTTP $code) — check TRANSMISSION_USER / TRANSMISSION_PASSWORD, then: ./mediastack.sh up"; fi
 }
 
-transmission_url() { local p; p=$(svc_hostport transmission) || return 1; echo "http://127.0.0.1:$p/transmission/rpc"; }
+transmission_url() { local u; u=$(svc_local_url transmission) || return 1; echo "$u/transmission/rpc"; }
 transmission_code_anon() { # -> the RPC's HTTP status without a login: 401 when it asks for one
     scurl -s -m 10 -o /dev/null -w '%{http_code}' "$(transmission_url)" 2>/dev/null || echo 000
 }

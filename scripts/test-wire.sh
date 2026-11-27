@@ -338,7 +338,16 @@ bl() { # bl TRUSTED(0|1) TYPE USER DRY NOTAKE [force] -> "fails=N posts=N type=T
     || fail_ "its settings unreadable: a failure, nothing written: $(cat "$T/bl-out")"; pass
 awk '/^wire_bazarr\(\)/,/^}/' services/bazarr/bazarr.sh | grep '^    bazarr_login$' >/dev/null && ! grep -q 'settings-auth-' <(awk '/^wire_bazarr\(\)/,/^}/' services/bazarr/bazarr.sh) \
     || fail_ "wire bazarr: its login is bazarr_login's, and the pairing form carries none"; pass
-awk '/^sc_rotate_arr\(\)/,/^}/' services/_arr/arr.sh | grep 'bazarr_login force' >/dev/null || fail_ "set-credentials arr: Bazarr takes the new login too"; pass
+declare -f bazarr_arr_login_follow | grep 'bazarr_login force' >/dev/null || fail_ "set-credentials arr: Bazarr takes the new login too"; pass
+# set-credentials arr: every running app with <svc>_arr_login_follow follows, found by its name, with the old login
+( arr_instances() { :; }; svc_enabled() { return 1; }; env_set() { :; }; env_get() { echo "old-$1"; }; info() { :; }; ok() { :; }
+  svc_enabled_managed() { printf '%s\n' bazarr cleanuparr lazylibrarian sonarr; }
+  svc_cname() { echo "c-$1"; }; c_state() { [[ "$1" == c-lazylibrarian ]] && echo exited || echo running; }
+  bazarr_arr_login_follow() { echo "bazarr $*" >> "$T/alf"; }; cleanuparr_arr_login_follow() { echo "cleanuparr $*" >> "$T/alf"; }
+  lazylibrarian_arr_login_follow() { echo lazylibrarian >> "$T/alf"; }
+  : > "$T/alf"; sc_rotate_arr newu newp
+  [[ "$(paste -sd, "$T/alf")" == "bazarr old-ARR_USER old-ARR_PASSWORD,cleanuparr old-ARR_USER old-ARR_PASSWORD" ]] ) \
+    || fail_ "set-credentials arr: each running follower, with the old login; a stopped one is skipped: $(paste -sd, "$T/alf")"; pass
 
 # ---- qBittorrent: no login for the portal's requests alone (docs/design-logins.md) ----
 qg() { # qg TRUSTED(0|1) PREFS-JSON DRY NOTAKE -> "fails=N posts=N en=E list=L rp=R"

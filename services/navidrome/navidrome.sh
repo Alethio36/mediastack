@@ -11,7 +11,7 @@ navidrome_logins() { printf "Navidrome's admin\tNAVIDROME_ADMIN_USER\tNAVIDROME_
 #   POST /auth/createAdmin {username,password}   only while it has no account at all (403 after)
 #   POST /auth/login {username,password}          -> {token,…}; the token goes in X-ND-Authorization
 #   GET /api/user, GET|PUT /api/user/<id>         an admin's; a PUT writes the whole account
-nd_url() { local p; p=$(svc_hostport navidrome) || return 1; echo "http://127.0.0.1:$p"; }
+nd_url() { svc_local_url navidrome; }
 nd_api() { # nd_api METHOD PATH TOKEN [json] -> body; rc from HTTP (2xx)
     local out code
     out=$(scurl -sS -m 30 -X "$1" -H "Content-Type: application/json" ${3:+-H "X-ND-Authorization: Bearer $3"} \
