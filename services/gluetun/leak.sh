@@ -502,15 +502,19 @@ lt_dns_host_path() { # lt_dns_host_path GLUETUN — a name nobody knows, looked 
 
 # ------------------------------------------------------------------ the rest --
 lt_control_server() { # lt_control_server GLUETUN — gluetun's control API: refused from the stack network, a password inside
-    local gcn=$1 r code rc out
-    r=$(sudo docker run --rm --network mediastack curlimages/curl:latest \
-        -s -o /dev/null -m 5 -w '%{http_code} %{exitcode}' http://gluetun:8008/v1/vpn/status 2>/dev/null || true)   # addr-ok: gluetun's control server, probed from the stack network
-    code=${r% *}; rc=${r#* }
-    case "$code:$rc" in
-        000:7) lt_pass "control server: refused from the stack network (bound to gluetun's own localhost)" ;;   # addr-ok: a message, no address
-        000:*) lt_unproven "control server: the probe from the stack network ended unclear (curl exit ${rc:-none}: 6 = gluetun's name unresolved, 28 = timeout)" ;;
-        *) lt_fail "control server: answers the whole stack network (HTTP $code) — any container can reach the VPN's controls (HTTP_CONTROL_SERVER_ADDRESS must be 127.0.0.1:8008)" ;;   # addr-ok: a message, no address
-    esac
+    local gcn=$1 img r code out
+    # the probe: gluetun's own image (the one running, by its ID: nothing pulled), its
+    # wget, on the stack network; busybox wget has one exit code, so its words say which
+    img=$(sudo docker inspect -f '{{.Image}}' "$gcn" 2>/dev/null) || img=""
+    if [[ -z "$img" ]]; then lt_unproven "control server: gluetun's image is unreadable — no probe from the stack network"
+    else
+        r=$(sudo docker run --rm --network mediastack --entrypoint wget "$img" \
+            -S -O /dev/null -T 5 http://gluetun:8008/v1/vpn/status 2>&1 || true)   # addr-ok: gluetun's control server, probed from the stack network
+        code=$(sed -n 's/^ *HTTP\/[0-9.]* \([0-9][0-9]*\).*/\1/p' <<<"$r" | sed -n 1p)
+        if [[ -n "$code" ]]; then lt_fail "control server: answers the whole stack network (HTTP $code) — any container can reach the VPN's controls (HTTP_CONTROL_SERVER_ADDRESS must be 127.0.0.1:8008)"   # addr-ok: a message, no address
+        elif grep -qi 'refused' <<<"$r"; then lt_pass "control server: refused from the stack network (bound to gluetun's own localhost)"   # addr-ok: a message, no address
+        else lt_unproven "control server: the probe from the stack network ended unclear ($(oneline "$r"))"; fi
+    fi
     out=$(sudo docker exec "$gcn" wget -qS -O /dev/null --timeout=5 http://127.0.0.1:8008/v1/vpn/status 2>&1 || true)   # addr-ok: gluetun's control server, probed from inside its namespace
     if grep -q ' 401' <<<"$out"; then lt_pass "control server: asks for credentials from inside the namespace (401)"
     elif grep -q ' 200' <<<"$out"; then lt_fail "control server: answers WITHOUT credentials from inside the namespace (HTTP 200) — gluetun's auth default changed"
@@ -522,7 +526,8 @@ lt_ipv6() { # lt_ipv6 GLUETUN — only meaningful where the host has IPv6 to lea
     if ! ip -6 route show default 2>/dev/null | grep . >/dev/null; then
         info "IPv6: this host has no IPv6 route — nothing to leak (not tested)"; return 0
     fi
-    if sudo docker run --rm --network "container:$gcn" curlimages/curl:latest -6 -fsS -m 8 -o /dev/null https://ipv6.google.com >/dev/null 2>&1; then
+    # ipv6.google.com has only an IPv6 address: reaching it from the namespace means IPv6 gets out
+    if sudo docker exec "$gcn" wget -q -T 8 -O /dev/null https://ipv6.google.com >/dev/null 2>&1; then
         lt_fail "IPv6 egress SUCCEEDED inside the tunnel's namespace — IPv6 leaks past the VPN"
     else
         lt_pass "IPv6: the host has it, the tunnel's namespace has none"

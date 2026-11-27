@@ -780,6 +780,19 @@ agreed first:
       `scripts/test-update.sh`, the same results on both), frontdoor-install
       (116 calls, identical), wire seerr and wire cleanuparr (four cases
       each, identical traces).
+      *F6, exposure (done):* NPM's admin UI listened on every address, and
+      whoever opens it first sets its login: it listens on this host only
+      now (`NPM_ADMIN_ADDRESS`, default 127.0.0.1 — `ssh -L`, or 0.0.0.0
+      once the login is yours). The leak test pulled `curlimages/curl:latest`
+      — unpinned, outside update and its pins — to probe from gluetun's
+      namespace and the stack network: gluetun's own `wget` does it now,
+      inside its namespace (`docker exec`) and from the stack network
+      (gluetun's own image, the running one by ID: nothing pulled);
+      busybox wget's words replace curl's exit codes. Traefik's DNS-check
+      servers were fixed at 1.1.1.1 and 8.8.8.8: `ACME_DNS_RESOLVERS`, the
+      same two by default (its traefik.yml unchanged), a bad entry refused
+      before a traefik.yml is written. `test-leak`, `test-certs`, the npm
+      snapshot (port 81's `host_ip`).
     - **A failure summary names its role twice** (`wizarr: wizarr: …`,
       `authentik: authentik: …`): the summary adds the role, and the
       messages already start with it. *Done (P1, 25 Nov 2026):* a message

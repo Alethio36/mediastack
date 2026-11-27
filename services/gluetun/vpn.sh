@@ -207,9 +207,8 @@ killswitch_tunnel_drop() { # killswitch_tunnel_drop GLUETUN-CONTAINER — the tu
     fi
 }
 
-killswitch_egress() { # killswitch_egress GLUETUN-CONTAINER — rc 0 when github.com answers from inside gluetun's namespace
-    sudo docker run --rm --network "container:$1" curlimages/curl:latest \
-        -fsS --max-time 6 https://github.com -o /dev/null >/dev/null 2>&1
+killswitch_egress() { # killswitch_egress GLUETUN-CONTAINER — rc 0 when github.com answers from inside gluetun's namespace (its own wget)
+    sudo docker exec "$1" wget -q -T 6 -O /dev/null https://github.com >/dev/null 2>&1
 }
 
 leak_test_run() { # leak_test_run KILLSWITCH LOCAL -> returns the verdict (0/1/2); dies when it cannot run at all

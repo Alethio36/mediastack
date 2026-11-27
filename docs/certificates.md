@@ -13,7 +13,10 @@ later.
 | **Staging** | as Let's Encrypt | automatic — test certificates browsers warn about |
 
 Let's Encrypt proves the domain is yours through DNS (DNS-01): nothing is
-opened to the internet. Production allows 5 identical certificates a week,
+opened to the internet. Before it asks, Traefik checks that the TXT record
+is out by asking public DNS servers (1.1.1.1 and 8.8.8.8). On a network that
+blocks outbound DNS, name the resolver it may use in `.env`:
+`ACME_DNS_RESOLVERS=192.168.1.1:53` (host:port, comma-separated), then `up`. Production allows 5 identical certificates a week,
 so test installs use **staging**. Apps that check the portal's certificate
 themselves refuse a staging one: Kavita's portal sign-in waits for a real
 certificate (wire says so), Audiobookshelf's is expected to fail, and

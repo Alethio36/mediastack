@@ -308,13 +308,21 @@ dh hit; [[ $(lt_exit_code) == 1 ]] && grep -q "left the host as a query" "$T/out
 dh "" 0; [[ $(lt_exit_code) == 2 ]] && grep -q "the capture did not start" "$T/out" || fail_ "a capture that never started: UNPROVEN, never a pass — $(cat "$T/out")"; pass
 
 # ---- control server ----
-CURL_R="" WGET_OUT=""
-sudo() { case "$2" in run) echo "$CURL_R" ;; exec) echo "$WGET_OUT" ;; esac; }
-ctl() { CURL_R=$1 WGET_OUT=$2; lt_reset; lt_control_server mediastack-gluetun > "$T/out" 2>&1; }
-ctl "000 7" "  HTTP/1.1 401 Unauthorized"; [[ $(lt_exit_code) == 0 ]] || fail_ "refused outside, 401 inside: PASS — $(cat "$T/out")"; pass
-ctl "401 0" "  HTTP/1.1 401 Unauthorized"; [[ $(lt_exit_code) == 1 ]] || fail_ "answers the network: FAIL"; pass
-ctl "000 6" "  HTTP/1.1 401 Unauthorized"; [[ $(lt_exit_code) == 2 ]] || fail_ "name unresolved: UNPROVEN, not a pass"; pass
-ctl "000 7" "  HTTP/1.1 200 OK"; [[ $(lt_exit_code) == 1 ]] || fail_ "no password inside: FAIL"; pass
+# the probe from the stack network: gluetun's own image (by its ID: nothing pulled), busybox wget
+RUN_OUT="" WGET_OUT="" IMG=sha256:abc
+sudo() { case "$2" in inspect) echo "$IMG" ;; run) echo "$*" > "$T/run.args"; echo "$RUN_OUT" ;; exec) echo "$WGET_OUT" ;; esac; }
+ctl() { RUN_OUT=$1 WGET_OUT=$2; lt_reset; lt_control_server mediastack-gluetun > "$T/out" 2>&1; }
+REFUSED="wget: can't connect to remote host (172.31.250.130): Connection refused"
+ctl "$REFUSED" "  HTTP/1.1 401 Unauthorized"; [[ $(lt_exit_code) == 0 ]] || fail_ "refused outside, 401 inside: PASS — $(cat "$T/out")"; pass
+[[ "$(cat "$T/run.args")" == "docker run --rm --network mediastack --entrypoint wget sha256:abc "* && "$(cat "$T/run.args")" != *curlimages* ]] \
+    || fail_ "the probe is gluetun's own image, by ID — no image pulled for it: $(cat "$T/run.args")"; pass
+ctl "  HTTP/1.1 401 Unauthorized
+wget: server returned error: HTTP/1.1 401 Unauthorized" "  HTTP/1.1 401 Unauthorized"; [[ $(lt_exit_code) == 1 ]] || fail_ "answers the network: FAIL"; pass
+ctl "wget: bad address 'gluetun'" "  HTTP/1.1 401 Unauthorized"; [[ $(lt_exit_code) == 2 ]] || fail_ "name unresolved: UNPROVEN, not a pass"; pass
+ctl "wget: download timed out" "  HTTP/1.1 401 Unauthorized"; [[ $(lt_exit_code) == 2 ]] || fail_ "a timeout: UNPROVEN, not a pass"; pass
+ctl "$REFUSED" "  HTTP/1.1 200 OK"; [[ $(lt_exit_code) == 1 ]] || fail_ "no password inside: FAIL"; pass
+IMG="" ctl "$REFUSED" "  HTTP/1.1 401 Unauthorized"; [[ $(lt_exit_code) == 2 ]] && grep -q "gluetun's image is unreadable" "$T/out" || fail_ "no image to probe with: UNPROVEN"; pass
+! grep -rn 'curlimages' lib services || fail_ "no probe pulls an image of its own: gluetun's is the one"; pass
 unset -f sudo scurl date
 
 # ---- attachment: the container joined, then the namespace itself ----

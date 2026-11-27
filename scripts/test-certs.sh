@@ -152,4 +152,14 @@ grep -q "your certificate cannot be kept — $T/gone/fullchain.pem cannot be rea
 printf 'COMPOSE_PROFILES=traefik\nSTACK_DOMAIN=%s\nTLS_SOURCE=letsencrypt\nACME_EMAIL=a@b.c\nCF_DNS_API_TOKEN=x\n' "$D" > "$ENV_FILE"
 [[ -z "$(traefik_cert_why)" ]] || fail_ "Let's Encrypt: nothing of yours to check"; pass
 
+# ---- the DNS servers Traefik checks a certificate's TXT record with: a setting, today's two by default ----
+res() { ( env_get() { [[ "$1" == ACME_DNS_RESOLVERS ]] && echo "$RES"; }; acme_resolvers_yaml ) 2>&1; }
+RES=""; [[ "$(res)" == '          - "1.1.1.1:53"
+          - "8.8.8.8:53"' ]] || fail_ "unset: 1.1.1.1 and 8.8.8.8, as before: $(res)"; pass
+RES="192.168.1.1:53,[2606:4700:4700::1111]:53"; [[ "$(res)" == '          - "192.168.1.1:53"
+          - "[2606:4700:4700::1111]:53"' ]] || fail_ "yours, IPv6 in brackets: $(res)"; pass
+RES="1.1.1.1"; out=$(res) && fail_ "a server without its port is refused"
+[[ "$out" == *"'1.1.1.1' is not a DNS server as host:port"* ]] || fail_ "and says how to write one: $out"; pass
+grep -F 'resl=$(acme_resolvers_yaml) || exit 1' services/traefik/edge.sh >/dev/null || fail_ "traefik_gen stops on a bad list: never a traefik.yml without it"; pass
+
 echo "OK certs: $checks checks"

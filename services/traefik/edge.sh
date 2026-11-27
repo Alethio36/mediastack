@@ -35,6 +35,19 @@ traefik_missing() { # the first of Traefik's answers not recorded yet ("" when n
     for k in "${keys[@]}"; do [[ -n "$(env_get "$k")" ]] || { echo "$k"; return 0; }; done
 }
 
+ACME_RESOLVERS_DEFAULT="1.1.1.1:53,8.8.8.8:53"
+acme_resolvers_yaml() { # ACME_DNS_RESOLVERS as traefik.yml's list: the DNS servers Traefik asks whether the certificate's TXT record is out yet
+    local list r out=""
+    list=$(env_get ACME_DNS_RESOLVERS); list=${list:-$ACME_RESOLVERS_DEFAULT}
+    for r in ${list//,/ }; do
+        [[ "$r" =~ ^[A-Za-z0-9.-]+:[0-9]{1,5}$ || "$r" =~ ^\[[0-9A-Fa-f:]+\]:[0-9]{1,5}$ ]] \
+            || die "ACME_DNS_RESOLVERS: '$r' is not a DNS server as host:port (e.g. 1.1.1.1:53, [2606:4700:4700::1111]:53) — fix it in .env"
+        out+="          - \"$r\""$'\n'
+    done
+    [[ -n "$out" ]] || die "ACME_DNS_RESOLVERS names no DNS server — remove it from .env for the default ($ACME_RESOLVERS_DEFAULT)"
+    printf '%s' "${out%$'\n'}"
+}
+
 traefik_gen() {
     local croot domain acmeenv caline hash duser dpass prehash posthash
     croot=$(env_get CONFIG_ROOT); domain=$(env_get STACK_DOMAIN)
@@ -76,6 +89,7 @@ tls:
         certFile: /certs/fullchain.pem
         keyFile: /certs/privkey.pem'
     else
+        local resl; resl=$(acme_resolvers_yaml) || exit 1   # its error is said; never a traefik.yml without the list
         resolver="certificatesResolvers:
   le:
     acme:
@@ -85,8 +99,7 @@ $caline
       dnsChallenge:
         provider: cloudflare
         resolvers:
-          - \"1.1.1.1:53\"
-          - \"8.8.8.8:53\""
+$resl"
         dashtls="      tls:
         certResolver: le
         domains:
