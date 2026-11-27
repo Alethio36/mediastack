@@ -49,6 +49,181 @@ seerr_key_store() { # seerr_key_store JAR — .env holds Seerr's own API key (do
     env_set SEERR_API_KEY "$skey"; ok "seerr: its API key stored (SEERR_API_KEY)"
 }
 
+# ---- wire seerr's steps: wire_seerr (below) runs them with one cookie jar;
+# each returns 1 after its own wfail when the rest cannot go on ----
+seerr_sign_in() { # seerr_sign_in JAR INITIALISED — the jellyfin admin signs in (seerr's owner); the hostname sent only while seerr has none
+    local jar="$1" init="$2" juser jpass jfport out
+    juser=$(env_get JELLYFIN_ADMIN_USER); jpass=$(env_get JELLYFIN_ADMIN_PASSWORD)
+    # the API demands the hostname iff seerr does not have one yet: a prior
+    # partial bootstrap leaves it stored, and re-sending it is a hard 500
+    jfport=$(svc_label jellyfin mediastack.port)
+    out=$(seerr_api POST /auth/jellyfin "$jar" "$(jq -cn --arg u "$juser" --arg p "$jpass" --arg h "$(svc_host jellyfin)" --argjson port "$jfport" \
+          '{username:$u,password:$p,hostname:$h,port:$port,useSsl:false,urlBase:"",serverType:2}')") || {
+        if grep -q "already configured" <<<"$out"; then
+            [[ "$init" == true ]] || info "seerr already holds the jellyfin hostname (earlier attempt) — signing in without it"
+            out=$(seerr_api POST /auth/jellyfin "$jar" "$(jq -cn --arg u "$juser" --arg p "$jpass" \
+                  '{username:$u,password:$p,serverType:2}')") \
+                || { wfail "seerr rejected the jellyfin sign-in [HTTP $(seerr_code)]: $(head -c200 <<<"$out")"; return 1; }
+        else
+            wfail "seerr rejected the jellyfin sign-in [HTTP $(seerr_code)]: $(head -c200 <<<"$out")"; return 1
+        fi
+    }
+    ok "signed in — seerr owner is jellyfin admin '$juser'"
+}
+
+seerr_libraries_enable() { # seerr_libraries_enable JAR — a first bootstrap: jellyfin's libraries fetched, each enabled
+    # v3.5 API (its ?sync= and ?enable= query parameters are gone): POST
+    # .../library/sync fetches from jellyfin and returns the list; each library
+    # is then enabled on its own, PUT .../library/<id> {"enabled":true}
+    local jar="$1" libs id n=0 ids=()
+    libs=$(seerr_api POST /settings/jellyfin/library/sync "$jar") \
+        || { wfail "library sync failed [HTTP $(seerr_code)]: $(head -c200 <<<"$libs")"; return 1; }
+    mapfile -t ids < <(jq -r '.[].id' <<<"$libs" 2>/dev/null)
+    (( ${#ids[@]} )) || { wfail "seerr returned no libraries from jellyfin — are the libraries created? re-run 'wire jellyfin' first: $(head -c200 <<<"$libs")"; return 1; }
+    for id in "${ids[@]}"; do
+        seerr_api PUT "/settings/jellyfin/library/$id" "$jar" '{"enabled":true}' >/dev/null \
+            || { wfail "enabling library $id failed [HTTP $(seerr_code)]"; return 1; }
+        n=$((n + 1))
+    done
+    ok "libraries synced — $n enabled"
+}
+
+seerr_arr_current() { # seerr_arr_current JAR ARR TYPE SERVERS-JSON — an entry already there is yours: its address and the arr's key kept current
+    local jar="$1" s="$2" ty="$3" sentry sst
+    ok "$s already in seerr — yours to manage in the GUI (its address and API key kept current)"
+    sentry=$(jq -c --arg n "$s" '[.[]? | select(.name == $n)][0] // empty' <<<"$4")
+    SEERR_ENTRY=$sentry; seerr_entry_key "$s" "$ty" "$jar"; sentry=$SEERR_ENTRY   # the key first: the address PUT below carries it
+    sst="$(jq -r '.hostname // ""' <<<"$sentry"):$(jq -r '.port // ""' <<<"$sentry")"
+    if addr_stale "seerr -> $s" "$s" "$sst"; then
+        addr_repoint "seerr -> $s" "$sst" "$(svc_addr "$s")" -- \
+            seerr_api PUT "/settings/$ty/$(jq -r '.id' <<<"$sentry")" "$jar" \
+            "$(jq -c --arg h "$(svc_host "$s")" --argjson p "$(svc_cport "$s")" '.hostname = $h | .port = $p | del(.id)' <<<"$sentry")"   # id: read-only in the body
+    fi
+}
+
+seerr_arr_add() { # seerr_arr_add JAR ARR TYPE — a new server entry, connection straight from the stack's labels and keys, tested first
+    local jar="$1" s="$2" ty="$3" key port root profs pid pname is4k body ep out
+    key=$(arr_key "$s"); port=$(svc_label "$s" mediastack.port); root=$(svc_label "$s" mediastack.rootfolder)
+    [[ -n "$key" ]] || { wfail "$s: no ApiKey readable — is it initialised? re-run wire in a minute"; return 0; }
+    profs=$(api GET "$(arr_url "$s")/api/$(arr_apiver "$s")/qualityprofile" "$key" || true)   # soft read: empty FAILs below: that seerr entry is skipped
+    pid=$(jq -r --arg n "$(env_get "TRASH_PROFILE_$(uvar "$s")")" \
+          '(map(select(.name==$n)) + .)[0].id // empty' <<<"$profs" 2>/dev/null)
+    pname=$(jq -r --arg n "$(env_get "TRASH_PROFILE_$(uvar "$s")")" \
+          '(map(select(.name==$n)) + .)[0].name // empty' <<<"$profs" 2>/dev/null)
+    [[ -n "$pid" ]] || { wfail "$s: could not read a quality profile from its API — seerr entry skipped"; return 0; }
+    is4k=false; [[ "$s" == *-4k ]] && is4k=true
+    body=$(jq -cn --arg name "$s" --argjson port "$port" --arg key "$key" \
+                 --argjson pid "$pid" --arg pname "$pname" --arg root "$root" --argjson is4k "$is4k" \
+                 --arg host "$(svc_host "$s")" \
+          '{name:$name,hostname:$host,port:$port,apiKey:$key,useSsl:false,baseUrl:"",
+            activeProfileId:$pid,activeProfileName:$pname,activeDirectory:$root,
+            tags:[],is4k:$is4k,isDefault:true,syncEnabled:true,preventSearch:false,
+            tagRequests:false,overrideRule:[]}')
+    ep="/settings/$ty"
+    [[ "$ty" == radarr ]] && body=$(jq -c '. + {minimumAvailability:"released"}' <<<"$body")
+    [[ "$ty" == sonarr ]] && body=$(jq -c '. + {enableSeasonFolders:true}' <<<"$body")
+    # seerr's default server per type: the base instance, or the 4K one
+    # (4K has its own default slot); any other extra instance is opt-in
+    [[ "$s" == "$ty" || "$is4k" == true ]] || body=$(jq -c '. + {isDefault:false}' <<<"$body")
+    out=$(seerr_api POST "$ep/test" "$jar" "$body") \
+        || { wfail "$s: seerr could not reach it [HTTP $(seerr_code)]: $(head -c200 <<<"$out")"; return 0; }
+    out=$(seerr_api POST "$ep" "$jar" "$body") \
+        && ok "$s added to seerr (profile '$pname'${is4k:+, 4k=$is4k})" \
+        || wfail "$s: seerr rejected the server entry [HTTP $(seerr_code)]: $(head -c200 <<<"$out")"
+    return 0
+}
+
+seerr_arrs() { # seerr_arrs JAR — one server entry per radarr/sonarr instance; existing ones (by name) yours, their address and key kept current
+    # The arrs live in gluetun's network namespace, so 'gluetun' is their in-network hostname.
+    local jar="$1" set_radarr set_sonarr have s ty
+    wire_arrs_ready || true
+    set_radarr=$(seerr_api GET /settings/radarr "$jar") \
+        || { wfail "seerr: could not read its radarr servers — nothing created [HTTP $(seerr_code)]"; return 1; }
+    set_sonarr=$(seerr_api GET /settings/sonarr "$jar") \
+        || { wfail "seerr: could not read its sonarr servers — nothing created [HTTP $(seerr_code)]"; return 1; }
+    for s in $(arr_instances); do
+        ty=$(svc_label "$s" mediastack.arrtype)
+        [[ "$ty" == radarr || "$ty" == sonarr ]] || { info "$s: seerr does not manage $ty — skipped"; continue; }
+        if [[ "$ty" == radarr ]]; then have=$set_radarr; else have=$set_sonarr; fi
+        if [[ " $(jq -r '[.[].name] | join(" ")' <<<"$have" 2>/dev/null || true) " == *" $s "* ]]; then
+            seerr_arr_current "$jar" "$s" "$ty" "$have"
+        else
+            seerr_arr_add "$jar" "$s" "$ty"
+        fi
+    done
+}
+
+seerr_hub_agent() { # seerr_hub_agent JAR — request/media/issue events -> the hub, each tagged with its event name (routed per stream)
+    # An agent mediastack made is kept current (the one from before per-event
+    # routing is upgraded); one edited in Seerr's UI is left alone — except
+    # its address, when mediastack made it and a VPN toggle moved apprise.
+    local jar="$1" wh want_t hub next out wst
+    hub_configured || return 0
+    want_t=$(seerr_hub_types); hub="http://$(svc_addr apprise)/notify/mediastack"
+    if ! wh=$(seerr_api GET /settings/notifications/webhook "$jar"); then
+        wfail "seerr: could not read its webhook settings — left as they are [HTTP $(seerr_code)]"
+    elif [[ "$(jq -r '.enabled' <<<"$wh" 2>/dev/null)" == true ]]; then
+        next=$(seerr_agent_next "$wh")
+        case "$next" in
+            same)  ok "seerr sends its events to the hub, routed per stream" ;;
+            yours) ok "seerr's webhook agent has a template set in its UI — untouched (per-stream routing needs the tag {{notification_type}})" ;;
+            *)     if w_would "seerr: route its events per stream (${NOTIFY_EVENTS[users]// /, } -> users, the rest -> ops) — the events it has on and its poster setting stay as they are"; then
+                       out=$(seerr_api POST /settings/notifications/webhook "$jar" "$next") \
+                           && { ok "seerr's events now route per stream"; wh=$next; } \
+                           || wfail "seerr rejected the updated webhook agent [HTTP $(seerr_code)]: $(head -c200 <<<"$out")"
+                   fi ;;
+        esac
+        wst=$(addr_of "$(jq -r '.options.webhookUrl // ""' <<<"$wh")")
+        if addr_stale "seerr -> apprise" apprise "$wst"; then
+            addr_repoint "seerr -> apprise" "$wst" "$(svc_addr apprise)" -- \
+                seerr_api POST /settings/notifications/webhook "$jar" \
+                "$(jq -c --arg u "$hub" '.options.webhookUrl = $u' <<<"$wh")"
+        fi
+    elif w_would "notify the hub on requests, availability and issues, routed per stream"; then
+        out=$(seerr_api POST /settings/notifications/webhook "$jar" "$(jq -cn --arg u "$hub" --arg p "$SEERR_HUB_PAYLOAD" --argjson t "$want_t" '
+            {enabled:true, embedPoster:false, types:$t,
+             options:{webhookUrl:$u, authHeader:"", jsonPayload:$p}}')") \
+            && ok "seerr now notifies the hub" \
+            || wfail "seerr rejected the webhook agent [HTTP $(seerr_code)]: $(head -c200 <<<"$out")"
+    fi
+    return 0
+}
+
+seerr_wire_steps() { # seerr_wire_steps JAR — sign in, the libraries (first bootstrap), the arrs, the hub, then initialise
+    local jar="$1" pub init=false out
+    pub=$(seerr_api GET /settings/public "$jar" || true)   # soft read: unread = uninitialised: the hostname re-send below is handled as already configured
+    [[ "$(jq -r '.initialized' <<<"$pub" 2>/dev/null)" == true ]] && init=true
+    if [[ -z "$(env_get JELLYFIN_ADMIN_USER)" || -z "$(env_get JELLYFIN_ADMIN_PASSWORD)" ]]; then
+        if (( WIRE_DRY )); then
+            w_would "bootstrap seerr (sign in as the jellyfin admin, sync + enable libraries, add the arrs, initialise)" || true
+        else
+            wfail "seerr bootstrap needs the jellyfin admin login — run 'wire jellyfin' first (a full 'wire' does both in order)"
+        fi
+        return 0
+    fi
+    if [[ "$init" == true ]]; then
+        # initialised = its settings are yours; wire only CREATES missing arr
+        # entries (matched by name), mirroring the jellyfin library contract
+        w_would "verify seerr's arr entries (the missing ones created; existing ones keep their address and the arr's API key current)" || return 0
+    else
+        w_would "bootstrap seerr: jellyfin sign-in ('$(env_get JELLYFIN_ADMIN_USER)'), libraries, arr servers, initialise" || return 0
+    fi
+    seerr_sign_in "$jar" "$init" || return 0
+    if [[ "$init" != true ]]; then seerr_libraries_enable "$jar" || return 0; fi
+    seerr_arrs "$jar" || return 0
+    seerr_hub_agent "$jar"
+    if [[ "$init" == true ]]; then
+        seerr_key_store "$jar"
+        ok "seerr arr entries verified"
+    else
+        out=$(seerr_api POST /settings/initialize "$jar") \
+            || { wfail "seerr initialise call failed [HTTP $(seerr_code)]: $(head -c200 <<<"$out")"; return 0; }
+        seerr_key_store "$jar"
+        ok "seerr initialised — users sign in with their jellyfin logins"
+    fi
+    seerr_brand_apply   # its title: the household's name (services/seerr/kit.sh)
+}
+
 wire_seerr() {
     hr "wire: seerr"
     svc_enabled seerr || { info "seerr not enabled — skipped"; return 0; }
@@ -59,170 +234,9 @@ wire_seerr() {
     # EAI_AGAIN on api.github.com, HTTP 000 for 90s on a healthy seerr)
     http_ready seerr "$(seerr_url)/api/v1/settings/public" '^200$' || return 0
     jf_ready || return 0   # seerr checks jellyfin's address as it signs in: its API must answer
-    local jar pub
-    jar=$(mktemp)
-    pub=$(seerr_api GET /settings/public "$jar" || true)   # soft read: unread = uninitialised: the hostname re-send below is handled as already configured
-    local seerr_initialized=false
-    [[ "$(jq -r '.initialized' <<<"$pub" 2>/dev/null)" == true ]] && seerr_initialized=true
-    local juser jpass
-    juser=$(env_get JELLYFIN_ADMIN_USER); jpass=$(env_get JELLYFIN_ADMIN_PASSWORD)
-    if [[ -z "$juser" || -z "$jpass" ]]; then
-        if (( WIRE_DRY )); then
-            w_would "bootstrap seerr (sign in as the jellyfin admin, sync + enable libraries, add the arrs, initialise)" || true
-        else
-            wfail "seerr bootstrap needs the jellyfin admin login — run 'wire jellyfin' first (a full 'wire' does both in order)"
-        fi
-        rm -f "$jar"; return 0
-    fi
-    if $seerr_initialized; then
-        # initialised = its settings are yours; wire only CREATES missing arr
-        # entries (matched by name), mirroring the jellyfin library contract
-        if ! w_would "verify seerr's arr entries (the missing ones created; existing ones keep their address and the arr's API key current)"; then rm -f "$jar"; return 0; fi
-    else
-        if ! w_would "bootstrap seerr: jellyfin sign-in ('$juser'), libraries, arr servers, initialise"; then rm -f "$jar"; return 0; fi
-    fi
-
-    # the API demands the hostname iff seerr does not have one yet: a prior
-    # partial bootstrap leaves it stored, and re-sending it is a hard 500
-    local jfport out
-    jfport=$(svc_label jellyfin mediastack.port)
-    out=$(seerr_api POST /auth/jellyfin "$jar" "$(jq -cn --arg u "$juser" --arg p "$jpass" --arg h "$(svc_host jellyfin)" --argjson port "$jfport" \
-          '{username:$u,password:$p,hostname:$h,port:$port,useSsl:false,urlBase:"",serverType:2}')") || {
-        if grep -q "already configured" <<<"$out"; then
-            $seerr_initialized || info "seerr already holds the jellyfin hostname (earlier attempt) — signing in without it"
-            out=$(seerr_api POST /auth/jellyfin "$jar" "$(jq -cn --arg u "$juser" --arg p "$jpass" \
-                  '{username:$u,password:$p,serverType:2}')") \
-                || { wfail "seerr rejected the jellyfin sign-in [HTTP $(seerr_code)]: $(head -c200 <<<"$out")"; rm -f "$jar"; return 0; }
-        else
-            wfail "seerr rejected the jellyfin sign-in [HTTP $(seerr_code)]: $(head -c200 <<<"$out")"; rm -f "$jar"; return 0
-        fi
-    }
-    ok "signed in — seerr owner is jellyfin admin '$juser'"
-
-    if ! $seerr_initialized; then
-    # v3.5 API (its ?sync= and ?enable= query parameters are gone): POST
-    # .../library/sync fetches from jellyfin and returns the list; each library
-    # is then enabled on its own, PUT .../library/<id> {"enabled":true}
-    local libs id n=0 ids=()
-    libs=$(seerr_api POST /settings/jellyfin/library/sync "$jar") \
-        || { wfail "library sync failed [HTTP $(seerr_code)]: $(head -c200 <<<"$libs")"; rm -f "$jar"; return 0; }
-    mapfile -t ids < <(jq -r '.[].id' <<<"$libs" 2>/dev/null)
-    (( ${#ids[@]} )) || { wfail "seerr returned no libraries from jellyfin — are the libraries created? re-run 'wire jellyfin' first: $(head -c200 <<<"$libs")"; rm -f "$jar"; return 0; }
-    for id in "${ids[@]}"; do
-        seerr_api PUT "/settings/jellyfin/library/$id" "$jar" '{"enabled":true}' >/dev/null \
-            || { wfail "enabling library $id failed [HTTP $(seerr_code)]"; rm -f "$jar"; return 0; }
-        n=$((n + 1))
-    done
-    ok "libraries synced — $n enabled"
-    fi
-
-    # one server entry per arr instance, connection details straight from the
-    # stack's own labels/keys. The arrs live in gluetun's network namespace,
-    # so 'gluetun' is their in-network hostname. Existing entries (matched by
-    # name) are yours: only their address and the arr's API key are kept current.
-    local have_radarr have_sonarr set_radarr set_sonarr
-    wire_arrs_ready || true
-    set_radarr=$(seerr_api GET /settings/radarr "$jar") \
-        || { wfail "seerr: could not read its radarr servers — nothing created [HTTP $(seerr_code)]"; rm -f "$jar"; return 0; }
-    set_sonarr=$(seerr_api GET /settings/sonarr "$jar") \
-        || { wfail "seerr: could not read its sonarr servers — nothing created [HTTP $(seerr_code)]"; rm -f "$jar"; return 0; }
-    have_radarr=$(jq -r '[.[].name] | join(" ")' <<<"$set_radarr" 2>/dev/null || true)
-    have_sonarr=$(jq -r '[.[].name] | join(" ")' <<<"$set_sonarr" 2>/dev/null || true)
-    local s ty key port root profs pid pname body ep is4k
-    for s in $(arr_instances); do
-        ty=$(svc_label "$s" mediastack.arrtype)
-        [[ "$ty" == radarr || "$ty" == sonarr ]] || { info "$s: seerr does not manage $ty — skipped"; continue; }
-        if [[ "$ty" == radarr && " $have_radarr " == *" $s "* ]] || [[ "$ty" == sonarr && " $have_sonarr " == *" $s "* ]]; then
-            ok "$s already in seerr — yours to manage in the GUI (its address and API key kept current)"
-            local sset sentry sst
-            if [[ "$ty" == radarr ]]; then sset=$set_radarr; else sset=$set_sonarr; fi
-            sentry=$(jq -c --arg n "$s" '[.[]? | select(.name == $n)][0] // empty' <<<"$sset")
-            SEERR_ENTRY=$sentry; seerr_entry_key "$s" "$ty" "$jar"; sentry=$SEERR_ENTRY   # the key first: the address PUT below carries it
-            sst="$(jq -r '.hostname // ""' <<<"$sentry"):$(jq -r '.port // ""' <<<"$sentry")"
-            if addr_stale "seerr -> $s" "$s" "$sst"; then
-                addr_repoint "seerr -> $s" "$sst" "$(svc_addr "$s")" -- \
-                    seerr_api PUT "/settings/$ty/$(jq -r '.id' <<<"$sentry")" "$jar" \
-                    "$(jq -c --arg h "$(svc_host "$s")" --argjson p "$(svc_cport "$s")" '.hostname = $h | .port = $p | del(.id)' <<<"$sentry")"   # id: read-only in the body
-            fi
-            continue
-        fi
-        key=$(arr_key "$s"); port=$(svc_label "$s" mediastack.port); root=$(svc_label "$s" mediastack.rootfolder)
-        [[ -n "$key" ]] || { wfail "$s: no ApiKey readable — is it initialised? re-run wire in a minute"; continue; }
-        profs=$(api GET "$(arr_url "$s")/api/$(arr_apiver "$s")/qualityprofile" "$key" || true)   # soft read: empty FAILs below: that seerr entry is skipped
-        pid=$(jq -r --arg n "$(env_get "TRASH_PROFILE_$(uvar "$s")")" \
-              '(map(select(.name==$n)) + .)[0].id // empty' <<<"$profs" 2>/dev/null)
-        pname=$(jq -r --arg n "$(env_get "TRASH_PROFILE_$(uvar "$s")")" \
-              '(map(select(.name==$n)) + .)[0].name // empty' <<<"$profs" 2>/dev/null)
-        [[ -n "$pid" ]] || { wfail "$s: could not read a quality profile from its API — seerr entry skipped"; continue; }
-        is4k=false; [[ "$s" == *-4k ]] && is4k=true
-        body=$(jq -cn --arg name "$s" --argjson port "$port" --arg key "$key" \
-                     --argjson pid "$pid" --arg pname "$pname" --arg root "$root" --argjson is4k "$is4k" \
-                     --arg host "$(svc_host "$s")" \
-              '{name:$name,hostname:$host,port:$port,apiKey:$key,useSsl:false,baseUrl:"",
-                activeProfileId:$pid,activeProfileName:$pname,activeDirectory:$root,
-                tags:[],is4k:$is4k,isDefault:true,syncEnabled:true,preventSearch:false,
-                tagRequests:false,overrideRule:[]}')
-        ep="/settings/$ty"
-        [[ "$ty" == radarr ]] && body=$(jq -c '. + {minimumAvailability:"released"}' <<<"$body")
-        [[ "$ty" == sonarr ]] && body=$(jq -c '. + {enableSeasonFolders:true}' <<<"$body")
-        # seerr's default server per type: the base instance, or the 4K one
-        # (4K has its own default slot); any other extra instance is opt-in
-        [[ "$s" == "$ty" || "$is4k" == true ]] || body=$(jq -c '. + {isDefault:false}' <<<"$body")
-        out=$(seerr_api POST "$ep/test" "$jar" "$body") \
-            || { wfail "$s: seerr could not reach it [HTTP $(seerr_code)]: $(head -c200 <<<"$out")"; continue; }
-        out=$(seerr_api POST "$ep" "$jar" "$body") \
-            && ok "$s added to seerr (profile '$pname'${is4k:+, 4k=$is4k})" \
-            || wfail "$s: seerr rejected the server entry [HTTP $(seerr_code)]: $(head -c200 <<<"$out")"
-    done
-
-    # request/media/issue events -> the hub, each tagged with its own event
-    # name so the hub routes it to its stream (lib/notify.sh: NOTIFY_EVENTS).
-    # An agent mediastack made is kept current (the one from before per-event
-    # routing is upgraded); one edited in Seerr's UI is left alone — except
-    # its address, when mediastack made it and a VPN toggle moved apprise.
-    if hub_configured; then
-        local wh want_t hub next
-        want_t=$(seerr_hub_types); hub="http://$(svc_addr apprise)/notify/mediastack"
-        if ! wh=$(seerr_api GET /settings/notifications/webhook "$jar"); then
-            wfail "seerr: could not read its webhook settings — left as they are [HTTP $(seerr_code)]"
-        elif [[ "$(jq -r '.enabled' <<<"$wh" 2>/dev/null)" == true ]]; then
-            next=$(seerr_agent_next "$wh")
-            case "$next" in
-                same)  ok "seerr sends its events to the hub, routed per stream" ;;
-                yours) ok "seerr's webhook agent has a template set in its UI — untouched (per-stream routing needs the tag {{notification_type}})" ;;
-                *)     if w_would "seerr: route its events per stream (${NOTIFY_EVENTS[users]// /, } -> users, the rest -> ops) — the events it has on and its poster setting stay as they are"; then
-                           out=$(seerr_api POST /settings/notifications/webhook "$jar" "$next") \
-                               && { ok "seerr's events now route per stream"; wh=$next; } \
-                               || wfail "seerr rejected the updated webhook agent [HTTP $(seerr_code)]: $(head -c200 <<<"$out")"
-                       fi ;;
-            esac
-            local wst; wst=$(addr_of "$(jq -r '.options.webhookUrl // ""' <<<"$wh")")
-            if addr_stale "seerr -> apprise" apprise "$wst"; then
-                addr_repoint "seerr -> apprise" "$wst" "$(svc_addr apprise)" -- \
-                    seerr_api POST /settings/notifications/webhook "$jar" \
-                    "$(jq -c --arg u "$hub" '.options.webhookUrl = $u' <<<"$wh")"
-            fi
-        elif w_would "notify the hub on requests, availability and issues, routed per stream"; then
-            out=$(seerr_api POST /settings/notifications/webhook "$jar" "$(jq -cn --arg u "$hub" --arg p "$SEERR_HUB_PAYLOAD" --argjson t "$want_t" '
-                {enabled:true, embedPoster:false, types:$t,
-                 options:{webhookUrl:$u, authHeader:"", jsonPayload:$p}}')") \
-                && ok "seerr now notifies the hub" \
-                || wfail "seerr rejected the webhook agent [HTTP $(seerr_code)]: $(head -c200 <<<"$out")"
-        fi
-    fi
-    if $seerr_initialized; then
-        seerr_key_store "$jar"
-        rm -f "$jar"
-        ok "seerr arr entries verified"
-        seerr_brand_apply   # its title: the household's name (services/seerr/kit.sh)
-        return 0
-    fi
-    out=$(seerr_api POST /settings/initialize "$jar") \
-        || { wfail "seerr initialise call failed [HTTP $(seerr_code)]: $(head -c200 <<<"$out")"; rm -f "$jar"; return 0; }
-    seerr_key_store "$jar"
+    local jar; jar=$(mktemp)
+    seerr_wire_steps "$jar"
     rm -f "$jar"
-    ok "seerr initialised — users sign in with their jellyfin logins"
-    seerr_brand_apply
 }
 
 seerr_doctor() { # doctor: apps — initialised

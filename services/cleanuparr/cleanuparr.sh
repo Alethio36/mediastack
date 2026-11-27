@@ -41,56 +41,56 @@ cup_api() { # cup_api METHOD PATH AUTHHDR [json-body] -> body; rc = http 2xx
     [[ "$code" =~ ^2 ]]
 }
 
-wire_cleanuparr() {
-    hr "wire: cleanuparr"
-    svc_enabled cleanuparr || { info "cleanuparr not enabled — skipped"; return 0; }
-    wire_gate cleanuparr
-    http_ready cleanuparr "$(cup_url)/health" '^2' || return 0
-
-    local user pass st out
-    user=$(env_get ARR_USER); pass=$(env_get ARR_PASSWORD)
-    [[ -n "$user" && -n "$pass" ]] || { wfail "cleanuparr bootstrap reuses the arr login — run 'wire arr' first (a full 'wire' does both in order)"; return 0; }
-
+# ---- wire cleanuparr's steps: wire_cleanuparr (below) runs them in order;
+# a step returning 1 has said why (wfail) and the rest cannot go on ----
+cup_account_setup() { # cup_account_setup USER PASS — its account (the arr login) made and its setup completed, once
+    local user="$1" pass="$2" st out
     st=$(cup_api GET /auth/status "" || true)   # soft read: unread = not set up: the setup call below answers 409 when it is, which is accepted
     if [[ "$(jq -r '.setupCompleted' <<<"$st" 2>/dev/null)" != true ]]; then
         if w_would "create cleanuparr's account ('$user' — same login as the arrs) and complete setup"; then
             out=$(cup_api POST /auth/setup/account "" "$(jq -cn --arg u "$user" --arg p "$pass" '{username:$u,password:$p}')")
             [[ "$(cup_code)" =~ ^2 || "$(cup_code)" == 409 ]] \
-                || { wfail "cleanuparr account creation rejected [HTTP $(cup_code)]: $(head -c200 <<<"$out")"; return 0; }
+                || { wfail "cleanuparr account creation rejected [HTTP $(cup_code)]: $(head -c200 <<<"$out")"; return 1; }
             out=$(cup_api POST /auth/setup/complete "")
             [[ "$(cup_code)" =~ ^2 || "$(cup_code)" == 409 ]] \
-                || { wfail "cleanuparr setup completion rejected [HTTP $(cup_code)]: $(head -c200 <<<"$out")"; return 0; }
+                || { wfail "cleanuparr setup completion rejected [HTTP $(cup_code)]: $(head -c200 <<<"$out")"; return 1; }
             ok "account created — sign in with the arr login (view: credentials)"
         fi
     else
         ok "account already set up"
     fi
-    local tok akey
+}
+
+CUP_KEY=""
+cup_wire_key() { # cup_wire_key USER PASS -> CUP_KEY: its durable API key (a dry run only reads the stored one)
+    local user="$1" pass="$2" out tok
+    CUP_KEY=""
     if (( WIRE_DRY )); then
         # a dry run does not sign in: the stored key reads Cleanuparr (a key
         # refused or missing is drift, never a quiet stop)
-        akey=$(env_get CLEANUPARR_API_KEY)
-        if [[ -z "$akey" ]] || ! cup_api GET /account/api-key "X-Api-Key: $akey" >/dev/null; then
-            w_would "cleanuparr: sign in and store its API key (CLEANUPARR_API_KEY $([[ -n "$akey" ]] && echo "is refused" || echo "is not stored yet"))" || true
-            return 0
+        CUP_KEY=$(env_get CLEANUPARR_API_KEY)
+        if [[ -z "$CUP_KEY" ]] || ! cup_api GET /account/api-key "X-Api-Key: $CUP_KEY" >/dev/null; then
+            w_would "cleanuparr: sign in and store its API key (CLEANUPARR_API_KEY $([[ -n "$CUP_KEY" ]] && echo "is refused" || echo "is not stored yet"))" || true
+            return 1
         fi
     else
         # login -> bearer -> durable API key
         out=$(cup_api POST /auth/login "" "$(jq -cn --arg u "$user" --arg p "$pass" '{username:$u,password:$p}')") \
             || { wfail "cleanuparr rejected the arr login [HTTP $(cup_code)]: $(head -c200 <<<"$out")
-     if you changed its password in the UI, this is expected — its config stays yours"; return 0; }
+     if you changed its password in the UI, this is expected — its config stays yours"; return 1; }
         tok=$(jq -r '.tokens.accessToken // empty' <<<"$out")
-        [[ -n "$tok" ]] || { wfail "cleanuparr login gave no access token: $(head -c200 <<<"$out")"; return 0; }
-        akey=$(cup_api GET /account/api-key "Authorization: Bearer $tok" | jq -r '.apiKey // empty' 2>/dev/null || true)   # soft read: checked on the next line
-        [[ -n "$akey" ]] || { wfail "could not read cleanuparr's API key [HTTP $(cup_code)]"; return 0; }
-        [[ "$(env_get CLEANUPARR_API_KEY)" == "$akey" ]] || env_set CLEANUPARR_API_KEY "$akey"
+        [[ -n "$tok" ]] || { wfail "cleanuparr login gave no access token: $(head -c200 <<<"$out")"; return 1; }
+        CUP_KEY=$(cup_api GET /account/api-key "Authorization: Bearer $tok" | jq -r '.apiKey // empty' 2>/dev/null || true)   # soft read: checked on the next line
+        [[ -n "$CUP_KEY" ]] || { wfail "could not read cleanuparr's API key [HTTP $(cup_code)]"; return 1; }
+        [[ "$(env_get CLEANUPARR_API_KEY)" == "$CUP_KEY" ]] || env_set CLEANUPARR_API_KEY "$CUP_KEY"
     fi
-    local KH="X-Api-Key: $akey"
-    cup_oidc "$KH"
+}
 
+cup_download_client() { # cup_download_client KEY-HEADER — the stack's download client connected by name, the others switched off once it is
+    local KH="$1"
     # the download client (lib/roles.sh: DOWNLOAD_CLIENT, else the first
     # enabled), create-if-missing by name; the others' entries switched off
-    local cdc="" dl p e name other miss cst cbody dc dl_ok=1
+    local cdc="" dl p e name other miss cst cbody dc out dl_ok=1
     dl=$(role_pick download-client)
     if ! cdc=$(cup_api GET /configuration/download_client "$KH"); then
         wfail "cleanuparr: could not read its download clients — nothing created [HTTP $(cup_code)]"
@@ -116,7 +116,7 @@ wire_cleanuparr() {
         elif w_would "cleanuparr: connect $name (the download client)"; then
             dc=$(jq -c '{enabled: true} + del(.priority)' <<<"$e")
             out=$(cup_api POST /configuration/download_client/test "$KH" "$dc") \
-                || { wfail "cleanuparr could not reach $(jq -r '.typeName' <<<"$e") [HTTP $(cup_code)]: $(head -c200 <<<"$out")"; return 0; }
+                || { wfail "cleanuparr could not reach $(jq -r '.typeName' <<<"$e") [HTTP $(cup_code)]: $(head -c200 <<<"$out")"; return 1; }   # the rest of wire cleanuparr waits for it, as before
             out=$(cup_api POST /configuration/download_client "$KH" "$dc") \
                 && ok "$name connected" \
                 || { wfail "$name entry rejected [HTTP $(cup_code)]: $(head -c200 <<<"$out")"; dl_ok=0; }
@@ -134,9 +134,13 @@ wire_cleanuparr() {
         done; fi
     fi
 
+}
+
+cup_arrs() { # cup_arrs KEY-HEADER — each arr connected (create-if-missing by name, per type); an existing one's address and key kept current
+    local KH="$1"
     # arrs: create-if-missing by name, per type
     wire_arrs_ready || true
-    local s ty key cfg names
+    local s ty key cfg names out ist ibody aver
     for s in $(arr_instances); do
         ty=$(svc_label "$s" mediastack.arrtype)
         arr_known "$ty" || continue
@@ -148,7 +152,7 @@ wire_cleanuparr() {
         if [[ " $names " == *" $s "* ]]; then
             ok "$s already connected — yours to manage (its address and API key kept current)"
             cup_instance_key "$s" "$ty" "$key" "$KH"
-            local ist ibody; ist=$(addr_of "$(jq -r --arg n "$s" '.instances[]? | select(.name==$n) | .url' <<<"$cfg" 2>/dev/null | sed -n 1p)")
+            ist=$(addr_of "$(jq -r --arg n "$s" '.instances[]? | select(.name==$n) | .url' <<<"$cfg" 2>/dev/null | sed -n 1p)")
             if addr_stale "cleanuparr -> $s" "$s" "$ist"; then
                 ibody=$(jq -c --arg n "$s" --arg u "http://$(svc_addr "$s")" '[.instances[]? | select(.name==$n)][0] | .url = $u' <<<"$cfg")
                 addr_repoint "cleanuparr -> $s" "$ist" "$(svc_addr "$s")" -- \
@@ -159,7 +163,7 @@ wire_cleanuparr() {
         # version = the arr application major, exactly the value cleanuparr's
         # own UI offers per type (ARR_META major)
         w_would "cleanuparr: connect $s" || continue
-        local aver; aver=$(arr_meta "$ty" major)
+        aver=$(arr_meta "$ty" major)
         out=$(cup_api POST "/configuration/$ty/instances" "$KH" \
               "$(jq -cn --arg n "$s" --arg u "http://$(svc_addr "$s")" --arg k "$key" --argjson v "$aver" \
                  '{enabled:true,name:$n,url:$u,apiKey:$k,version:$v}')") \
@@ -167,6 +171,11 @@ wire_cleanuparr() {
             || wfail "$s: cleanuparr rejected it [HTTP $(cup_code)]: $(head -c200 <<<"$out")"
     done
 
+}
+
+cup_queue_cleaner() { # cup_queue_cleaner KEY-HEADER — its queue cleaner on, upstream's conservative defaults kept
+    local KH="$1"
+    local cfg out
     # queue cleaner: switch on, keep upstream's conservative defaults
     cfg=$(cup_api GET /configuration/queue_cleaner "$KH" || true)   # soft read: unread = nothing written: the PUT needs the config it read
     if [[ "$(jq -r '.enabled' <<<"$cfg" 2>/dev/null)" == true ]]; then
@@ -181,33 +190,55 @@ wire_cleanuparr() {
         wfail "could not read the queue-cleaner config [HTTP $(cup_code)]"
     fi
 
+}
+
+cup_hub() { # cup_hub KEY-HEADER — ops notifications via the hub, when the hub is wired
+    local KH="$1"
     # ops notifications via the hub, when the hub is wired
-    if hub_configured; then
-        local cnp=""
-        if ! cnp=$(cup_api GET /configuration/notification_providers "$KH"); then
-            wfail "cleanuparr: could not read its notification providers — nothing created [HTTP $(cup_code)]"
-        elif [[ " $(jq -r '[.providers[]?.name] | join(" ")' <<<"$cnp" 2>/dev/null) " == *" mediastack-apprise "* ]]; then
-            ok "already notifies the hub — untouched"
-            local ast abody; ast=$(addr_of "$(jq -r '.providers[]? | select(.name=="mediastack-apprise") | (.url // .configuration.url // "")' <<<"$cnp" 2>/dev/null | sed -n 1p)")
-            if addr_stale "cleanuparr -> apprise" apprise "$ast"; then
-                # GET nests events{} and configuration{}; PUT takes them flat —
-                # a naive round trip would reset every event toggle to false
-                abody=$(jq -c --arg u "http://$(svc_addr apprise)" '[.providers[]? | select(.name=="mediastack-apprise")][0]
-                    | {name, isEnabled} + .events
-                      + (.configuration | {mode, url: $u, key, tags: (.tags // ""), serviceUrls})' <<<"$cnp")
-                addr_repoint "cleanuparr -> apprise" "$ast" "$(svc_addr apprise)" -- \
-                    cup_api PUT "/configuration/notification_providers/apprise/$(jq -r --arg n mediastack-apprise '.providers[]? | select(.name==$n) | .id' <<<"$cnp" | sed -n 1p)" "$KH" "$abody"
-            fi
-        elif w_would "cleanuparr: notify the hub (tag: ops)"; then
-            out=$(cup_api POST /configuration/notification_providers/apprise "$KH" \
-                  "$(jq -cn --arg u "http://$(svc_addr apprise)" '{name:"mediastack-apprise",isEnabled:true,mode:"Api",
-                              url:$u,key:"mediastack",tags:"ops",
-                              onQueueItemDeleted:true,onDownloadCleaned:true,
-                              onStalledStrike:true,onFailedImportStrike:true}')") \
-                && ok "now notifies the hub (tag: ops)" \
-                || wfail "hub connection rejected [HTTP $(cup_code)]: $(head -c200 <<<"$out")"
+    hub_configured || return 0
+    local cnp="" out ast abody
+    if ! cnp=$(cup_api GET /configuration/notification_providers "$KH"); then
+        wfail "cleanuparr: could not read its notification providers — nothing created [HTTP $(cup_code)]"
+    elif [[ " $(jq -r '[.providers[]?.name] | join(" ")' <<<"$cnp" 2>/dev/null) " == *" mediastack-apprise "* ]]; then
+        ok "already notifies the hub — untouched"
+        ast=$(addr_of "$(jq -r '.providers[]? | select(.name=="mediastack-apprise") | (.url // .configuration.url // "")' <<<"$cnp" 2>/dev/null | sed -n 1p)")
+        if addr_stale "cleanuparr -> apprise" apprise "$ast"; then
+            # GET nests events{} and configuration{}; PUT takes them flat —
+            # a naive round trip would reset every event toggle to false
+            abody=$(jq -c --arg u "http://$(svc_addr apprise)" '[.providers[]? | select(.name=="mediastack-apprise")][0]
+                | {name, isEnabled} + .events
+                  + (.configuration | {mode, url: $u, key, tags: (.tags // ""), serviceUrls})' <<<"$cnp")
+            addr_repoint "cleanuparr -> apprise" "$ast" "$(svc_addr apprise)" -- \
+                cup_api PUT "/configuration/notification_providers/apprise/$(jq -r --arg n mediastack-apprise '.providers[]? | select(.name==$n) | .id' <<<"$cnp" | sed -n 1p)" "$KH" "$abody"
         fi
+    elif w_would "cleanuparr: notify the hub (tag: ops)"; then
+        out=$(cup_api POST /configuration/notification_providers/apprise "$KH" \
+              "$(jq -cn --arg u "http://$(svc_addr apprise)" '{name:"mediastack-apprise",isEnabled:true,mode:"Api",
+                          url:$u,key:"mediastack",tags:"ops",
+                          onQueueItemDeleted:true,onDownloadCleaned:true,
+                          onStalledStrike:true,onFailedImportStrike:true}')") \
+            && ok "now notifies the hub (tag: ops)" \
+            || wfail "hub connection rejected [HTTP $(cup_code)]: $(head -c200 <<<"$out")"
     fi
+}
+
+wire_cleanuparr() {
+    hr "wire: cleanuparr"
+    svc_enabled cleanuparr || { info "cleanuparr not enabled — skipped"; return 0; }
+    wire_gate cleanuparr
+    http_ready cleanuparr "$(cup_url)/health" '^2' || return 0
+
+    local user pass
+    user=$(env_get ARR_USER); pass=$(env_get ARR_PASSWORD)
+    [[ -n "$user" && -n "$pass" ]] || { wfail "cleanuparr bootstrap reuses the arr login — run 'wire arr' first (a full 'wire' does both in order)"; return 0; }
+    cup_account_setup "$user" "$pass" || return 0
+    cup_wire_key "$user" "$pass" || return 0
+    local KH="X-Api-Key: $CUP_KEY"
+    cup_oidc "$KH"
+    cup_download_client "$KH" || return 0
+    cup_arrs "$KH"
+    cup_queue_cleaner "$KH"
+    cup_hub "$KH"
 }
 
 # ---- sign-in through the portal (docs/design-logins.md) ----

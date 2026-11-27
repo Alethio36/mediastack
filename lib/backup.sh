@@ -882,10 +882,9 @@ update_probes_failed() { # -> each enabled app whose own check after an update f
     done
 }
 
-cmd_update() {
-    load_env; require_mounts
-    render   # once, here: the target discovery below calls helpers in $( ) subshells, each of which would render again
-    local one="" to_tag="" dry=0 now=0 auto=0
+# ---- update's steps: cmd_update (below) runs them in order. Each reads and
+# sets cmd_update's own locals (bash's dynamic scope), named at each one ----
+update_args() { # update_args ARG... -> one to_tag dry now auto
     while [[ $# -gt 0 ]]; do case "$1" in
         --dry-run) dry=1; shift ;;
         --now) now=1; shift ;;
@@ -898,7 +897,145 @@ cmd_update() {
         *) [[ -z "$one" ]] || die "update takes one service (got '$one' and '$1')"; one="$1"; shift ;;
     esac; done
     [[ -n "$to_tag" && -z "$one" ]] && die "--to requires a service: update <svc> --to <tag>"
-    [[ -n "$one" ]] && { svc_exists "$one" || die "No service '$one'."; }
+    [[ -z "$one" ]] || svc_exists "$one" || die "No service '$one'."
+}
+
+update_targets() { # (one to_tag) -> targets: toggles and pins honoured, a shard as one; rc 1 when there is nothing to update
+    local s
+    [[ -n "$one" ]] && ! svc_enabled "$one" && die "'$one' is not enabled — enable it first or skip it."
+    targets=()
+    for s in $(svc_enabled_managed); do
+        [[ -n "$one" && "$s" != "$one" ]] && continue
+        # a service is updated unless its <SVC>_UPDATE says false
+        [[ -z "$one" ]] && { [[ "$(env_get "$(uvar "$s")_UPDATE")" != false ]] || continue; }
+        [[ -s "$PINS_FILE" ]] && grep -q "^  $s:" "$PINS_FILE" && [[ -z "$to_tag" ]] \
+            && { info "$s is pinned — skipping (unpin to resume updates)."; continue; }
+        targets+=("$s")
+    done
+    (( ${#targets[@]} )) || { ok "Nothing to update."; return 1; }
+    # a shard updates as one: server and worker on the same version, its
+    # database pulled with it (pins and health are checked per container)
+    mapfile -t targets < <(svc_shard "${targets[@]}")
+}
+
+update_dry_report() { # (targets to_tag) — what each would pull
+    local s cur
+    hr "update --dry-run"
+    for s in "${targets[@]}"; do
+        cur=$(c_version "$(svc_cname "$s")")
+        echo "$s: would pull $( [[ -n "$to_tag" ]] && echo "$(svc_image "$s" | cut -d: -f1):$to_tag" || svc_image "$s" ) (currently ${cur:-unknown})"
+    done
+}
+
+update_household_start() { # (one) -> ntitle ndone notify_users; the household warned before a restart it would notice
+    # Only when this run bounces a user-facing service (is_user_facing: the
+    # mediastack.user_facing label, with a per-install set-user-facing
+    # override). Full update / gluetun bounce the whole stack; a targeted update
+    # bounces only $one. Wording matches the scope. The NOTIFY_GRACE pause is a
+    # courtesy that needs a live-session check — only jellyfin has one — so it
+    # fires only when jellyfin is bounced.
+    local nstart jf_affected=0 u grace
+    if [[ -z "$one" || "$one" == gluetun ]]; then
+        for u in $(svc_enabled_managed); do is_user_facing "$u" && { notify_users=1; break; }; done
+        svc_enabled jellyfin && jf_affected=1
+        ntitle="Mediastack maintenance"
+        nstart="Scheduled maintenance is starting — services will restart briefly and anything you're watching or listening to will drop for a moment."
+        ndone="Everything's back up. It can take a few minutes to fully warm up, so if something isn't loading yet, give it a moment."
+    else
+        is_user_facing "$one" && notify_users=1
+        [[ "$one" == jellyfin ]] && jf_affected=1
+        ntitle="${one^} maintenance"
+        nstart="${one^} is restarting briefly for maintenance — back in a moment."
+        ndone="${one^} is back up. It can take a few minutes to fully warm up, so if something isn't loading yet, give it a moment."
+    fi
+    (( notify_users )) || return 0
+    notify_interruption "$ntitle" "$nstart"
+    if (( jf_affected )) && jellyfin_sessions_active; then
+        grace=$(env_get NOTIFY_GRACE)
+        (( grace > 0 )) && { info "active stream(s) — warned users, pausing ${grace}s before maintenance"; sleep "$grace"; }
+    fi
+    return 0
+}
+
+update_pull_apply() { # (one to_tag targets) -> before before_d; a --to pinned, pulled, applied, the VPN group re-joined
+    local s
+    if [[ -n "$to_tag" ]]; then
+        pin_shard_to "$one" "$to_tag"
+        RENDERED_JSON=""
+    fi
+    # authentik takes its releases in order and never goes back: check the
+    # step to what this run would start (a --to pin included) before pulling
+    if printf '%s\n' "${targets[@]}" | grep -x authentik >/dev/null; then
+        # shellcheck disable=SC2034  # render's cache (mediastack.sh): the check renders this run's pins
+        RENDERED_JSON=""; authentik_release_check
+    fi
+    hr "Pulling images"
+    info "pulling from registries — the slowest step on a full update; a minute or two is normal"
+    image_store_init   # here, not in svc_digest's $( ): once for every target
+    for s in "${targets[@]}"; do before[$s]=$(c_version "$(svc_cname "$s")"); before_d[$s]=$(svc_digest "$s"); done
+    DC pull "${targets[@]}"
+    # a new gluetun that no longer knows the provider is refused before anything
+    # is recreated: the running tunnel stays as it is (services/gluetun/provider.sh)
+    if [[ " ${targets[*]} " == *" gluetun "* ]]; then vpn_provider_ready update; fi
+    hr "Applying"
+    # recreating gluetun builds a new namespace and compose does not recreate
+    # its borrowers whose own config is unchanged: update_apply re-joins the
+    # whole group after the gate (vpn_start_group's guard). vpn_reattach_guard
+    # below stays the catch-all for drift from any other path.
+    update_apply "${targets[@]}"
+    sudo docker image prune -f >/dev/null
+    # the catch-all for drift from any other path — once: a gated start just verified it
+    (( UPDATE_GUARDED )) || vpn_reattach_guard
+}
+
+update_health() { # (targets before before_d) -> changed bad: each target's verdict, what changed, a new gluetun's kill-switch, each app's own check
+    local s b line pr krc
+    hr "Health gate"
+    # Docker's verdict per updated service (wait_verdict: live re-inspect,
+    # unhealthy / exited / boot-loop fail at once, capped by START_WAIT)
+    wait_verdict "${targets[@]}" || for b in $VERDICT_BAD; do
+        fail "$b ${VERDICT_WHY[$b]}"; bad+=("$b")
+    done
+    for s in "${targets[@]}"; do
+        line=$(update_change "$s" "${before[$s]}" "${before_d[$s]}" "$(c_version "$(svc_cname "$s")")" "$(svc_digest "$s")")
+        [[ -z "$line" ]] || changed+=("$line")
+    done
+    # a new gluetun image: its kill-switch proven on the update night itself
+    # (disruptive: the tunnel dropped, then gluetun stopped) — a FAIL stops the group
+    if (( UPDATE_GCHG )) && [[ "${before_d[gluetun]}" != "$(svc_digest gluetun)" ]]; then
+        hr "Update: gluetun's new image — proving its kill-switch"
+        krc=0
+        leak_test_run 1 0 || krc=$?
+        leak_verdict "$krc"
+        (( krc != 1 )) || bad+=("gluetun(kill-switch)")
+    fi
+    prowlarr_indexers_retest
+    for pr in $(update_probes_failed); do bad+=("$pr"); done
+}
+
+update_failed() { # (changed bad) — ops told what to do, then the run fails
+    local advice
+    fail "Unhealthy after update: ${bad[*]}"
+    if (( ${#changed[@]} )); then
+        advice="Roll back: \`./mediastack.sh rollback <service>\`"
+        echo "  Roll back any of them with: ./mediastack.sh rollback <service>"
+    else
+        # nothing was updated: a service did not come back from the restart the
+        # restore point needs — a rollback would find nothing to go back to
+        advice="No version changed — it did not come back from the restart. Look: \`./mediastack.sh logs <service> --no-follow\`"
+        echo "  No version changed — it did not come back from the restart. Look: ./mediastack.sh logs <service> --no-follow"
+    fi
+    notify ops "Update failed" "Unhealthy after update: **${bad[*]}**"$'\n'"$advice" failure
+    exit 1
+}
+
+cmd_update() {
+    load_env; require_mounts
+    render   # once, here: the target discovery below calls helpers in $( ) subshells, each of which would render again
+    local one="" to_tag="" dry=0 now=0 auto=0
+    local targets=() changed=() bad=() ntitle="" ndone="" notify_users=0
+    local -A before=() before_d=()
+    update_args "$@"
 
     # one update or backup at a time: a timer's run waits, yours refuses
     if (( ! dry )); then
@@ -919,58 +1056,9 @@ cmd_update() {
     # session deferral (auto runs only)
     if (( auto && ! now )); then defer_while_streaming update || return 0; fi
 
-    # build target list honouring toggles + pins
-    [[ -n "$one" ]] && ! svc_enabled "$one" && die "'$one' is not enabled — enable it first or skip it."
-    local targets=() s
-    for s in $(svc_enabled_managed); do
-        [[ -n "$one" && "$s" != "$one" ]] && continue
-        # a service is updated unless its <SVC>_UPDATE says false
-        [[ -z "$one" ]] && { [[ "$(env_get "$(uvar "$s")_UPDATE")" != false ]] || continue; }
-        [[ -s "$PINS_FILE" ]] && grep -q "^  $s:" "$PINS_FILE" && [[ -z "$to_tag" ]] \
-            && { info "$s is pinned — skipping (unpin to resume updates)."; continue; }
-        targets+=("$s")
-    done
-    (( ${#targets[@]} )) || { ok "Nothing to update."; return 0; }
-    # a shard updates as one: server and worker on the same version, its
-    # database pulled with it (pins and health are checked per container)
-    mapfile -t targets < <(svc_shard "${targets[@]}")
-
-    if (( dry )); then
-        hr "update --dry-run"
-        for s in "${targets[@]}"; do
-            local cn cur; cn=$(svc_cname "$s"); cur=$(c_version "$cn")
-            echo "$s: would pull $( [[ -n "$to_tag" ]] && echo "$(svc_image "$s" | cut -d: -f1):$to_tag" || svc_image "$s" ) (currently ${cur:-unknown})"
-        done
-        return 0
-    fi
-
-    # Household (users) heads-up before the restore-point backup — only when this
-    # run bounces a user-facing service (is_user_facing: the mediastack.user_facing
-    # label, with a per-install set-user-facing override). Full update / gluetun
-    # bounce the whole stack; a targeted update bounces only $one. Wording matches
-    # the scope. The NOTIFY_GRACE pause is a courtesy that needs a live-session
-    # check — only jellyfin has one — so it fires only when jellyfin is bounced.
-    local ntitle="" nstart="" ndone="" notify_users=0 jf_affected=0 u
-    if [[ -z "$one" || "$one" == gluetun ]]; then
-        for u in $(svc_enabled_managed); do is_user_facing "$u" && { notify_users=1; break; }; done
-        svc_enabled jellyfin && jf_affected=1
-        ntitle="Mediastack maintenance"
-        nstart="Scheduled maintenance is starting — services will restart briefly and anything you're watching or listening to will drop for a moment."
-        ndone="Everything's back up. It can take a few minutes to fully warm up, so if something isn't loading yet, give it a moment."
-    else
-        is_user_facing "$one" && notify_users=1
-        [[ "$one" == jellyfin ]] && jf_affected=1
-        ntitle="${one^} maintenance"
-        nstart="${one^} is restarting briefly for maintenance — back in a moment."
-        ndone="${one^} is back up. It can take a few minutes to fully warm up, so if something isn't loading yet, give it a moment."
-    fi
-    if (( notify_users )); then
-        notify_interruption "$ntitle" "$nstart"
-        if (( jf_affected )) && jellyfin_sessions_active; then
-            local grace; grace=$(env_get NOTIFY_GRACE)
-            (( grace > 0 )) && { info "active stream(s) — warned users, pausing ${grace}s before maintenance"; sleep "$grace"; }
-        fi
-    fi
+    update_targets || return 0
+    if (( dry )); then update_dry_report; return 0; fi
+    update_household_start
 
     # Targeted single-service update (not gluetun) → scoped pre-update point:
     # only that service stops, the rest of the stack stays up. Full updates and
@@ -984,79 +1072,12 @@ cmd_update() {
         backup_take update ""
     fi
 
-    if [[ -n "$to_tag" ]]; then
-        pin_shard_to "$one" "$to_tag"
-        RENDERED_JSON=""
-    fi
-
-    # authentik takes its releases in order and never goes back: check the
-    # step to what this run would start (a --to pin included) before pulling
-    if printf '%s\n' "${targets[@]}" | grep -x authentik >/dev/null; then
-        # shellcheck disable=SC2034  # render's cache (mediastack.sh): the check renders this run's pins
-        RENDERED_JSON=""; authentik_release_check
-    fi
-    hr "Pulling images"
-    info "pulling from registries — the slowest step on a full update; a minute or two is normal"
-    local changed=() line
-    local -A before=() before_d=()
-    image_store_init   # here, not in svc_digest's $( ): once for every target
-    for s in "${targets[@]}"; do before[$s]=$(c_version "$(svc_cname "$s")"); before_d[$s]=$(svc_digest "$s"); done
-    DC pull "${targets[@]}"
-    # a new gluetun that no longer knows the provider is refused before anything
-    # is recreated: the running tunnel stays as it is (services/gluetun/provider.sh)
-    if [[ " ${targets[*]} " == *" gluetun "* ]]; then vpn_provider_ready update; fi
-    hr "Applying"
-    # recreating gluetun builds a new namespace and compose does not recreate
-    # its borrowers whose own config is unchanged: update_apply re-joins the
-    # whole group after the gate (vpn_start_group's guard). vpn_reattach_guard
-    # below stays the catch-all for drift from any other path.
-    update_apply "${targets[@]}"
-    local gchg=$UPDATE_GCHG
-    sudo docker image prune -f >/dev/null
-
-    # the catch-all for drift from any other path — once: a gated start just verified it
-    (( UPDATE_GUARDED )) || vpn_reattach_guard
-
-    hr "Health gate"
-    local bad=() b
-    # Docker's verdict per updated service (wait_verdict: live re-inspect,
-    # unhealthy / exited / boot-loop fail at once, capped by START_WAIT)
-    wait_verdict "${targets[@]}" || for b in $VERDICT_BAD; do
-        fail "$b ${VERDICT_WHY[$b]}"; bad+=("$b")
-    done
-    for s in "${targets[@]}"; do
-        line=$(update_change "$s" "${before[$s]}" "${before_d[$s]}" "$(c_version "$(svc_cname "$s")")" "$(svc_digest "$s")")
-        [[ -z "$line" ]] || changed+=("$line")
-    done
-    # a new gluetun image: its kill-switch proven on the update night itself
-    # (disruptive: the tunnel dropped, then gluetun stopped) — a FAIL stops the group
-    if (( gchg )) && [[ "${before_d[gluetun]}" != "$(svc_digest gluetun)" ]]; then
-        hr "Update: gluetun's new image — proving its kill-switch"
-        local krc=0
-        leak_test_run 1 0 || krc=$?
-        leak_verdict "$krc"
-        (( krc != 1 )) || bad+=("gluetun(kill-switch)")
-    fi
-    prowlarr_indexers_retest
-    local pr; for pr in $(update_probes_failed); do bad+=("$pr"); done
+    update_pull_apply
+    update_health
 
     echo; hr "Update summary"
     (( ${#changed[@]} )) && printf '  %s\n' "${changed[@]}" || echo "  no version changes"
-    if (( ${#bad[@]} )); then
-        fail "Unhealthy after update: ${bad[*]}"
-        local advice
-        if (( ${#changed[@]} )); then
-            advice="Roll back: \`./mediastack.sh rollback <service>\`"
-            echo "  Roll back any of them with: ./mediastack.sh rollback <service>"
-        else
-            # nothing was updated: a service did not come back from the restart the
-            # restore point needs — a rollback would find nothing to go back to
-            advice="No version changed — it did not come back from the restart. Look: \`./mediastack.sh logs <service> --no-follow\`"
-            echo "  No version changed — it did not come back from the restart. Look: ./mediastack.sh logs <service> --no-follow"
-        fi
-        notify ops "Update failed" "Unhealthy after update: **${bad[*]}**"$'\n'"$advice" failure
-        exit 1
-    fi
+    (( ${#bad[@]} == 0 )) || update_failed
     ok "All updated services healthy."
     printf '%s\n' "${targets[@]}" | grep -x authentik >/dev/null && authentik_release_record
     # the household hears now (its services are back); ops hears at the end,

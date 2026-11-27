@@ -167,6 +167,8 @@ jobs:
         run: scripts/test-footprint.sh
       - name: a download client's new login reaches every copy, by mediastack's own entry name (scripts/test-dl-login.sh)
         run: scripts/test-dl-login.sh
+      - name: update runs its steps in order — the restore point first, the household told, ops last (scripts/test-update.sh)
+        run: scripts/test-update.sh
       - name: the maintenance lock guards every verb that changes the stack (scripts/test-lock.sh)
         run: scripts/test-lock.sh
       - name: the folders deleted or moved whole — roots of their own, kept roots kept, a move verified, the update's own point kept (scripts/test-roots.sh)
