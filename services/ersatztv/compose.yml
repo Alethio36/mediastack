@@ -50,3 +50,4 @@ services:
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is

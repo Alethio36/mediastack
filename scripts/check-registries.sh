@@ -174,6 +174,23 @@ health_rows() { # -> svc|managed|restart|healthcheck(yes/no)|health label, one p
         svc != "" && /mediastack\.health: / { v = $0; sub(/.*mediastack\.health: "/, "", v); sub(/".*/, "", v); lbl = v }
         END { out() }' services/*/compose.yml
 }
+# privileges: a setuid binary in a hijacked container must gain nothing — every
+# container, managed or a tool, runs with no-new-privileges
+nnp_rows() { # -> svc|yes or no, one per service in services/*/compose.yml
+    awk '
+        function out() { if (svc != "") printf "%s|%s\n", svc, nnp }
+        /^services:/ { ins = 1; next }
+        /^[^ #]/ { out(); svc = ""; ins = 0; next }
+        ins && /^  [a-z0-9-]+:[ ]*$/ { out(); svc = $1; sub(/:$/, "", svc); nnp = "no"; next }
+        svc != "" && /no-new-privileges:true/ { nnp = "yes" }
+        END { out() }' services/*/compose.yml
+}
+n=0
+while IFS='|' read -r s nnp; do
+    n=$((n+1))
+    [[ "$nnp" == yes ]] || { echo "FAIL privileges: $s runs without no-new-privileges — a setuid binary in it could make a hijack root: security_opt: [\"no-new-privileges:true\"]"; rc=1; }
+done < <(nnp_rows)
+(( n )) || { echo "FAIL privileges: no container found — the compose files were not read"; rc=1; }
 checked=0
 while IFS='|' read -r s mgd rst hc lbl; do
     [[ "$mgd" == yes && "$rst" != no ]] || continue

@@ -843,6 +843,20 @@ agreed first:
       silenced, so a port the domain or the portal just closed was never
       said — both say it on stderr now. `test-registries`, `test-gate`,
       `test-addr`, `test-pihole`.
+      *G5, CONFIG_ROOT's modes (done):* every app's keys sit in it (an
+      arr's config.xml is 644), and it was 755 — on anzac4 only a 700 home
+      folder above it kept another account out. Provision makes it the
+      repo owner's, mode 700; doctor fails it open. Not root's 700: about
+      20 host-side checks read it as the operator without sudo (provision's
+      `! -f config.xml`, backup's `-d` per app — closed to the operator,
+      backup would have skipped every app and provision rewritten configs;
+      the audit's first sweep missed them). The apps reach their folders
+      through Docker's bind mounts, made as root. `test-ownership`.
+      *G6, no-new-privileges (done):* 34 of 36 containers ran without it: a
+      setuid binary inside a hijacked one could make its process root in
+      the container. Every container has it, the new-service template too;
+      `check-registries` fails one without. `test-registries`, the
+      snapshots.
     - **A failure summary names its role twice** (`wizarr: wizarr: …`,
       `authentik: authentik: …`): the summary adds the role, and the
       messages already start with it. *Done (P1, 25 Nov 2026):* a message

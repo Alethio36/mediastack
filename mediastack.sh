@@ -520,12 +520,27 @@ domain_bind_sync() {
     else info "the apps people sign in to themselves listen on the LAN — the stack has no domain" >&2; fi
 }
 
+# CONFIG_ROOT holds every app's keys and databases (an arr's config.xml with its
+# API key is 644 inside): this host's other accounts keep out of it. Its apps
+# reach their own folder through Docker's bind mounts, made as root; the script
+# as the repo's owner (its checks) and through sudo — nobody else passes through.
+config_root_close() {
+    local c own; c=$(env_get CONFIG_ROOT); own=$(stat -c '%u:%g' "$SCRIPT_DIR")
+    [[ "$(sudo stat -c '%u:%g %a' "$c")" == "$own 700" ]] && return 0
+    if sudo chown "$own" "$c" && sudo chmod 700 "$c"; then
+        info "$c closed to this host's other accounts (owner $(stat -c %U "$SCRIPT_DIR"), mode 700)" >&2   # stderr: up silences provision
+    else
+        fail "could not close $c to this host's other accounts (chown $own, chmod 700) — every app's keys stay readable to them; doctor says why" >&2
+    fi
+}
+
 provision() {
     hr "Provisioning users, group, folders"
     load_env
     _configure_selfheal   # a service new since the last configure gets its UID before anything starts it
     gate_bind_sync        # gated tools listen on 127.0.0.1 while the portal guards them
     domain_bind_sync      # the apps people sign in to themselves: 127.0.0.1 while the stack has a domain
+    config_root_close     # every app's keys: this host's other accounts keep out
     RENDERED_JSON=""; render
     logins_fill           # a service enabled since configure gets its login the way configure made the others
     local gid; gid=$(env_get MEDIA_GROUP_GID)

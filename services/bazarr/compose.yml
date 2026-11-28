@@ -43,3 +43,4 @@ services:
       start_period: 60s
     logging: *logging
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is

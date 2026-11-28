@@ -36,3 +36,4 @@ services:
       - ${CONFIG_ROOT}/recyclarr:/config
     logging: *logging
     restart: "no"
+    security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is

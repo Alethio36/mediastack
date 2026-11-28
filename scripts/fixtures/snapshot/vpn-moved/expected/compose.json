@@ -41,6 +41,9 @@
       "profiles": [
         "apprise"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "volumes": [
         {
           "source": "@REPO@/services/apprise/config/apprise",
@@ -78,6 +81,9 @@
       "network_mode": "service:gluetun",
       "profiles": [
         "audiobookshelf"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "user": "13026:13000",
       "volumes": [
@@ -130,6 +136,9 @@
       "network_mode": "service:gluetun",
       "profiles": [
         "deluge"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "volumes": [
         {
@@ -335,6 +344,9 @@
       "profiles": [
         "gluetun"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "volumes": [
         {
           "source": "@REPO@/services/gluetun/config/gluetun",
@@ -386,6 +398,9 @@
       ],
       "profiles": [
         "jellyfin"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "user": "13010:13000",
       "volumes": [
@@ -442,6 +457,9 @@
       "profiles": [
         "prowlarr"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "volumes": [
         {
           "source": "@REPO@/services/prowlarr/config/prowlarr",
@@ -479,6 +497,9 @@
       "network_mode": "service:gluetun",
       "profiles": [
         "qbittorrent"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "volumes": [
         {
@@ -525,6 +546,9 @@
       "network_mode": "service:gluetun",
       "profiles": [
         "radarr"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "volumes": [
         {
@@ -588,6 +612,9 @@
       "profiles": [
         "sonarr"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "volumes": [
         {
           "source": "@REPO@/services/sonarr/config/sonarr",
@@ -631,6 +658,9 @@
       "network_mode": "service:gluetun",
       "profiles": [
         "transmission"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "volumes": [
         {

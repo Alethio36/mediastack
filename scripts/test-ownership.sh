@@ -42,4 +42,22 @@ if grep -nE '(^|[;&|] *|^\s+)(install -d|mkdir -p|cp "\$ENV_FILE"|touch "\$(SCRI
     fail_ "a repo-local creation outside sudo (above) does not call repo_owned — a root run would lock the operator out"
 fi; pass
 
+# ---- CONFIG_ROOT: every app's keys, closed to this host's other accounts ----
+# (an arr's config.xml is 644 inside; proven on anzac4, 28 Nov 2026: only a
+# 700 home folder above it kept another account out)
+mkdir -p "$T/cfg"; chmod 755 "$T/cfg"   # SCRIPT_DIR is $T (above): the repo owner is $want
+env_get() { [[ "$1" == CONFIG_ROOT ]] && echo "$T/cfg"; return 0; }
+sudo() { echo "$*" >> "$T/sudo"; "$@"; }
+info() { echo "INFO $*"; }; fail() { echo "FAIL $*"; }
+rm -f "$T/sudo"; o=$(config_root_close 2>&1)
+[[ "$(stat -c '%u:%g %a' "$T/cfg")" == "$want 700" ]] && grep -q "^INFO $T/cfg closed to this host's other accounts" <<<"$o" \
+    || fail_ "an open CONFIG_ROOT: its owner the repo's, mode 700, said: $(stat -c '%u:%g %a' "$T/cfg") / $o"; pass
+grep -q "^chmod 700 $T/cfg$" "$T/sudo" || fail_ "closed through sudo (root's folder): $(cat "$T/sudo")"; pass
+rm -f "$T/sudo"; o=$(config_root_close 2>&1)
+[[ -z "$o" && "$(grep -c '^ch' "$T/sudo")" == 0 ]] || fail_ "closed already: nothing changed, nothing said: $o $(cat "$T/sudo" 2>/dev/null)"; pass
+chmod 755 "$T/cfg"; o=$( sudo() { [[ "$1" != chmod ]] && "$@"; }; config_root_close 2>&1 >/dev/null )
+grep -q "^FAIL could not close $T/cfg" <<<"$o" || fail_ "a refused chmod: said, where up shows it: $o"; pass
+grep -q '^    config_root_close ' <(sed -n '/^provision() {/,/^}/p' mediastack.sh) || fail_ "provision (up, enable) closes it"; pass
+chmod 700 "$T/cfg"
+
 echo "OK ownership: $checks checks"

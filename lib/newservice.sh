@@ -212,5 +212,6 @@ EOF
         max-size: \${LOG_MAX_SIZE:-10m}
         max-file: \${LOG_MAX_FILE:-3}
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is
 EOF
 }
