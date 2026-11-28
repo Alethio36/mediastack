@@ -331,6 +331,7 @@
         "mediastack.auth": "gate",
         "mediastack.config": "true",
         "mediastack.desc": "network-wide ad-blocking DNS",
+        "mediastack.health": "image",
         "mediastack.managed": "true",
         "mediastack.port": "80",
         "mediastack.subdomain": "pihole",

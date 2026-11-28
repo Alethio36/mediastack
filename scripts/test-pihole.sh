@@ -58,6 +58,10 @@ AK=yes
 printf 'MEDIASTACK_GATE_BIND=127.0.0.1:\nMEDIASTACK_GATE_TRUST=172.31.250.2/32\nTRAEFIK_ADDRESS=172.31.250.2\n' > "$ENV_FILE"
 o=$( svc_enabled_managed() { printf '%s\n' pihole sonarr; }; pihole_gate_sync() { echo HOOK-pihole; }; gate_bind_sync )
 [[ "$o" == HOOK-pihole ]] || fail_ "the bind unchanged: the hook still runs: $o"; pass
+# a bind that changes is said on stderr: up runs provision with its stdout silenced
+printf 'MEDIASTACK_GATE_BIND=\nTRAEFIK_ADDRESS=172.31.250.2\n' > "$ENV_FILE"
+o=$( svc_enabled_managed() { :; }; gate_bind_sync 2>&1 >/dev/null )
+grep -q "gated tools' host ports now listen on 127.0.0.1 only" <<<"$o" || fail_ "the bind closed: said where up shows it: $o"; pass
 
 # ---- pihole_gate_login: recreated with its password, proven ----
 gl() { # gl VALID(true|false|none) DCRC -> "fails=N" ($T/gl: its output, $T/dc: compose calls)

@@ -39,6 +39,13 @@ services:
       mediastack.config: "true"
       mediastack.subdomain: "tv"
       mediastack.auth: "gate"   # an admin tool (channels are built here; households watch through Jellyfin)
+    # its image ships none, but has curl (anzac4, 28 Nov 2026)
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8409/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     networks: [mediastack]
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md

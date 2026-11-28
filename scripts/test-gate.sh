@@ -377,6 +377,11 @@ grep -q "qbittorrent held stopped by the leak gate" "$T/out" || fail_ "they are 
 state_del "$LEAK_GATE"; : > "$T/doc"
 _doctor_containers > /dev/null 2>&1
 grep -q "DFAIL qbittorrent is exited" "$T/doc" || fail_ "gate open: a stopped member is a problem again ($(cat "$T/doc"))"; pass
+# an image that dropped the healthcheck its label promised (mediastack.health: image): a finding
+( svc_label() { [[ "$1:$2" == jellyfin:mediastack.health ]] && echo image; return 0; }; : > "$T/doc"
+  _doctor_containers > /dev/null 2>&1; grep 'healthcheck' "$T/doc" | paste -sd'|' - ) > "$T/img"   # qbittorrent and sonarr: exited, above
+[[ "$(cat "$T/img")" == "DFAIL jellyfin has no healthcheck, though its label says its image ships one" ]] \
+    || fail_ "doctor: the image's healthcheck gone: a finding for it alone (gluetun, unlabelled, passes): $(cat "$T/img")"; pass
 grep -q 'leak_gate_closed; then' <(awk '/^cmd_doctor\(\)/,/^}/' lib/doctor.sh) && grep -q 'd_fail "the leak gate stopped the VPN group' lib/doctor.sh \
     || fail_ "doctor counts a gated stop once, at the top, with the fix"; pass
 

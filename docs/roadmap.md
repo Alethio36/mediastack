@@ -829,6 +829,20 @@ agreed first:
       are set up with `http://<host>:8096`): `JELLYFIN_ADDRESS=127.0.0.1`
       closes it; empty keeps IPv4 and IPv6 (0.0.0.0 would drop IPv6).
       `test-addr`, the snapshots (open-edge, portal, wizarr).
+      *G3, health without a check (done):* update passes a container with
+      no healthcheck as soon as it runs (`wait_verdict`). Cloudflared and
+      ErsatzTV had none, and nothing after the update either: Cloudflared
+      asks its own `/ready` (at least one connection to Cloudflare's edge,
+      exec form — its image is distroless), ErsatzTV its page (its image
+      has curl). OliveTin's and Pi-hole's images ship theirs (proven on
+      anzac4; OliveTin's comment said it had no shell — its image has
+      since): `mediastack.health: "image"`, and doctor fails one whose
+      image dropped it. `check-registries` fails a long-running service
+      with neither a healthcheck, an after-update check nor that label.
+      Found on the way (G2's and the portal's): `up` runs provision
+      silenced, so a port the domain or the portal just closed was never
+      said — both say it on stderr now. `test-registries`, `test-gate`,
+      `test-addr`, `test-pihole`.
     - **A failure summary names its role twice** (`wizarr: wizarr: …`,
       `authentik: authentik: …`): the summary adds the role, and the
       messages already start with it. *Done (P1, 25 Nov 2026):* a message

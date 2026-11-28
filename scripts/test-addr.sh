@@ -144,8 +144,9 @@ if grep -nE 'localhost|127\.0\.0\.1|gluetun:' lib/wire.sh lib/addr.sh services/*
 fi; pass
 
 # domain_bind_sync: the apps people sign in to themselves (Seerr, Wizarr) listen on
-# 127.0.0.1 while the stack has a domain, on the LAN without one (their only way in)
-db() { ( info() { echo "said: $*"; }; printf '%b' "$1" > "$ENV_FILE"; o=$(domain_bind_sync); echo "$(grep '^MEDIASTACK_DOMAIN_BIND=' "$ENV_FILE")|${o:+said}" ); }
+# 127.0.0.1 while the stack has a domain, on the LAN without one (their only way in);
+# said on stderr: up silences provision's stdout
+db() { ( info() { echo "said: $*"; }; printf '%b' "$1" > "$ENV_FILE"; o=$(domain_bind_sync 2>&1 >/dev/null); echo "$(grep '^MEDIASTACK_DOMAIN_BIND=' "$ENV_FILE")|${o:+said}" ); }
 eq "a domain: this host only, said"   "$(db 'STACK_DOMAIN=media.example.com\n')" 'MEDIASTACK_DOMAIN_BIND=127.0.0.1:|said'; pass
 eq "set already: nothing said"        "$(db 'STACK_DOMAIN=media.example.com\nMEDIASTACK_DOMAIN_BIND=127.0.0.1:\n')" 'MEDIASTACK_DOMAIN_BIND=127.0.0.1:|'; pass
 eq "the domain gone: the LAN, said"   "$(db 'STACK_DOMAIN=\nMEDIASTACK_DOMAIN_BIND=127.0.0.1:\n')" 'MEDIASTACK_DOMAIN_BIND=|said'; pass

@@ -515,8 +515,9 @@ domain_bind_sync() {
     [[ -z "$(env_get STACK_DOMAIN)" ]] || want="127.0.0.1:"   # addr-ok: host bind, not app-to-app
     [[ "$(env_get MEDIASTACK_DOMAIN_BIND)" == "$want" ]] && return 0
     env_set MEDIASTACK_DOMAIN_BIND "$want"
-    if [[ -n "$want" ]]; then info "the apps people sign in to themselves now listen on 127.0.0.1 only — people use the stack's domain"   # addr-ok: host bind, not app-to-app
-    else info "the apps people sign in to themselves listen on the LAN — the stack has no domain"; fi
+    # on stderr: `up` runs provision silenced, and a bookmark this closes is news
+    if [[ -n "$want" ]]; then info "the apps people sign in to themselves now listen on 127.0.0.1 only — people use the stack's domain" >&2   # addr-ok: host bind, not app-to-app
+    else info "the apps people sign in to themselves listen on the LAN — the stack has no domain" >&2; fi
 }
 
 provision() {

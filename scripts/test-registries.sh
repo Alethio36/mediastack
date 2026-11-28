@@ -28,6 +28,19 @@ broken() { # broken "WHAT" "SHELL EDIT" "EXPECTED FAIL TEXT" — the check, run 
 broken "a doctor check doctor never runs" \
     "sed -i 's/^DOCTOR_APPS=(jellyfin seerr kavita wizarr olivetin pihole)/DOCTOR_APPS=(jellyfin seerr wizarr olivetin pihole)/' lib/doctor.sh" \
     "FAIL kavita_doctor() is kavita's doctor check, but DOCTOR_APPS (lib/doctor.sh) does not list it"
+# health: update passes a container with no healthcheck as soon as it runs
+broken "a long-running service with no proof of health" \
+    "sed -i '/^    healthcheck:/,/^      start_period:/d' services/ersatztv/compose.yml" \
+    "FAIL health: ersatztv has no healthcheck and no ersatztv_update_probe"
+broken "its image's healthcheck said, and one of its own" \
+    "sed -i 's/^      mediastack.managed: \"true\"$/&\n      mediastack.health: \"image\"/' services/ersatztv/compose.yml" \
+    "FAIL health: ersatztv says its image ships its healthcheck, but has one of its own"
+broken "a health label with no meaning" \
+    "sed -i 's/mediastack.health: \"image\"/mediastack.health: \"trust me\"/' services/olivetin/compose.yml" \
+    "FAIL health: olivetin says mediastack.health: \"trust me\""
+broken "an after-update check's service losing it" \
+    "sed -i 's/^jellysearch_update_probe()/jellysrch_probe_gone()/' services/jellysearch/jellysearch.sh" \
+    "FAIL health: jellysearch has no healthcheck and no jellysearch_update_probe"
 broken "an update probe for no service" \
     "printf 'jellysrch_update_probe() { :; }\\n' >> services/jellysearch/jellysearch.sh" \
     "FAIL jellysrch_update_probe() is a hook found by its service's name, but no service is named jellysrch"

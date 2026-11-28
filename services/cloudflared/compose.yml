@@ -19,12 +19,21 @@ services:
     environment:
       - TZ=${TZ:-Etc/UTC}
       - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+      - TUNNEL_METRICS=127.0.0.1:60123   # its /ready, for the healthcheck (inside it only)
     labels:
       <<: *no-foreign-watchtower
       mediastack.managed: "true"
       mediastack.desc: "expose services without port-forwarding"
       mediastack.vpn: "false"
       mediastack.config: "false"
+    # ready: at least one connection to Cloudflare's edge. Exec form — its
+    # image is distroless, no shell (and ships no healthcheck: anzac4, 28 Nov 2026)
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:60123", "ready"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
     networks: [mediastack]
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md

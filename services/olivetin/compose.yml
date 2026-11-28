@@ -50,12 +50,12 @@ services:
     networks: [mediastack-panel]   # the edge's only: docker-compose.yml
     security_opt:
       - no-new-privileges:true
-    # No healthcheck on purpose: the image ships no shell/wget, so a CMD-SHELL
-    # probe can never exec and would peg the container 'unhealthy' forever. The
-    # update health-gate treats a healthcheck-less container as pass.
+    # Its image ships its healthcheck (curl .../readyz — proven on anzac4,
+    # 28 Nov 2026: healthy): none here. Doctor fails it if an image drops it.
     labels:
       <<: *no-foreign-watchtower
       mediastack.managed: "true"
+      mediastack.health: "image"   # its image ships its healthcheck (above)
       mediastack.desc: "web panel: the stack's everyday commands as buttons"
       mediastack.port: "1337"
       mediastack.installer: "frontdoor-install"   # host user, SSH key, wrapper, sudoers: its own verb sets it up, never enable/configure

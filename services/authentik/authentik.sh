@@ -285,8 +285,9 @@ gate_bind_sync() { # MEDIASTACK_GATE_BIND: where a gated tool's host port listen
     svc_enabled authentik && want="127.0.0.1:"   # addr-ok: host bind, not app-to-app
     if [[ "$(env_get MEDIASTACK_GATE_BIND)" != "$want" ]]; then
         env_set MEDIASTACK_GATE_BIND "$want"
-        if [[ -n "$want" ]]; then info "gated tools' host ports now listen on 127.0.0.1 only — reach them through the portal"   # addr-ok: host bind, not app-to-app
-        else info "gated tools' host ports reopen to the LAN (no portal to guard them)"; fi
+        # on stderr: `up` runs provision silenced, and a port this closes is news
+        if [[ -n "$want" ]]; then info "gated tools' host ports now listen on 127.0.0.1 only — reach them through the portal" >&2   # addr-ok: host bind, not app-to-app
+        else info "gated tools' host ports reopen to the LAN (no portal to guard them)" >&2; fi
     fi
     # a tool that reads its login only at its start sets it here, before `up` (its <svc>_gate_sync)
     local s f
