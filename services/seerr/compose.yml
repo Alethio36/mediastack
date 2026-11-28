@@ -27,7 +27,7 @@ services:
       - TZ=${TZ:-Etc/UTC}
       - LOG_LEVEL=${SEERR_LOG_LEVEL:-info}
     ports:
-      - "${SEERR_PORT:-5055}:5055"
+      - "${MEDIASTACK_DOMAIN_BIND:-}${SEERR_PORT:-5055}:5055"   # 127.0.0.1 while the stack has a domain (people use it); the LAN without one
     volumes:
       - ${CONFIG_ROOT}/seerr:/app/config
       - ${CACHE_ROOT}/seerr:/app/config/cache

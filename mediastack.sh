@@ -506,11 +506,25 @@ uid_handover() {
     state_del UID_HANDOVER
 }
 
+# The apps people sign in to themselves (Seerr, Wizarr: their compose binds
+# ${MEDIASTACK_DOMAIN_BIND:-}): with a domain people use its addresses, so their
+# plain-HTTP port is this host's alone (the script's way in); without one their
+# LAN address is people's only way in (wizarr_public_base). Docker's ports skip ufw.
+domain_bind_sync() {
+    local want=""
+    [[ -z "$(env_get STACK_DOMAIN)" ]] || want="127.0.0.1:"   # addr-ok: host bind, not app-to-app
+    [[ "$(env_get MEDIASTACK_DOMAIN_BIND)" == "$want" ]] && return 0
+    env_set MEDIASTACK_DOMAIN_BIND "$want"
+    if [[ -n "$want" ]]; then info "the apps people sign in to themselves now listen on 127.0.0.1 only — people use the stack's domain"   # addr-ok: host bind, not app-to-app
+    else info "the apps people sign in to themselves listen on the LAN — the stack has no domain"; fi
+}
+
 provision() {
     hr "Provisioning users, group, folders"
     load_env
     _configure_selfheal   # a service new since the last configure gets its UID before anything starts it
     gate_bind_sync        # gated tools listen on 127.0.0.1 while the portal guards them
+    domain_bind_sync      # the apps people sign in to themselves: 127.0.0.1 while the stack has a domain
     RENDERED_JSON=""; render
     logins_fill           # a service enabled since configure gets its login the way configure made the others
     local gid; gid=$(env_get MEDIA_GROUP_GID)

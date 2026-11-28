@@ -280,6 +280,7 @@
       },
       "ports": [
         {
+          "host_ip": "127.0.0.1",
           "protocol": "tcp",
           "published": "8096",
           "target": 8096
@@ -544,6 +545,7 @@
       },
       "ports": [
         {
+          "host_ip": "127.0.0.1",
           "protocol": "tcp",
           "published": "5055",
           "target": 5055

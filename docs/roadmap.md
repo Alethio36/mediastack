@@ -818,6 +818,17 @@ agreed first:
       asks it from this host's LAN address with its own image's dig (the
       running one by ID); the README says to firewall port 53 on a public
       host. `test-pihole`.
+      *G2, the people apps' ports (done):* Seerr and Wizarr published plain
+      HTTP on every address — Docker's ports skip ufw, so a public host
+      served their logins to the internet — while Kavita and Navidrome
+      already listened on 127.0.0.1 ("people use the domain"). With a domain
+      they listen on 127.0.0.1 now; without one, on the LAN: their LAN
+      address is people's only way in (Wizarr's links say it).
+      `domain_bind_sync` keeps `MEDIASTACK_DOMAIN_BIND` in step with
+      `STACK_DOMAIN` at every provision. Jellyfin's LAN port stays (TV apps
+      are set up with `http://<host>:8096`): `JELLYFIN_ADDRESS=127.0.0.1`
+      closes it; empty keeps IPv4 and IPv6 (0.0.0.0 would drop IPv6).
+      `test-addr`, the snapshots (open-edge, portal, wizarr).
     - **A failure summary names its role twice** (`wizarr: wizarr: …`,
       `authentik: authentik: …`): the summary adds the role, and the
       messages already start with it. *Done (P1, 25 Nov 2026):* a message

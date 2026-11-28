@@ -243,11 +243,11 @@ service needs is refused with an explanation.
 | sonarr / radarr / lidarr | TV / movie / music automation |
 | radarr-4k / sonarr-anime | separate 4K movie and anime TV instances |
 | prowlarr | indexer manager feeding the arrs |
-| jellyfin | the media server your users watch |
+| jellyfin | the media server your users watch. Besides its domain it listens on the LAN at `http://<host>:8096` (plain HTTP), for TV apps set up with the address; on a host with a public address close it — `JELLYFIN_ADDRESS=127.0.0.1`, then `up` (Docker's ports skip ufw) |
 | meilisearch + jellysearch | instant, typo-tolerant Jellyfin search |
 | traefik | HTTPS edge: hostnames + certificates for every UI |
 | npm | Nginx Proxy Manager — GUI reverse proxy, the alternative edge (shipped, not wired: add hosts in its UI). Its admin UI listens on this host only — whoever opens it first sets its login: `ssh -L 81:127.0.0.1:81 <host>`, then http://localhost:81; `NPM_ADMIN_ADDRESS=0.0.0.0` in `.env` once the login is yours |
-| seerr | request/discovery site for your users |
+| seerr | request/discovery site for your users. With a domain its port listens on this host only — people use `requests.<domain>`; without one, on the LAN (`http://<host>:5055`). Wizarr's the same |
 | bazarr | subtitle automation |
 | wizarr | invitation links — "set up my account" becomes a URL (the simple account model; each app keeps its own accounts) |
 | authentik | the portal (`portal.<domain>`): one login for every app, sign-up by invitation, groups as permissions (the full account model — authentik *or* Wizarr, never both). Its own PostgreSQL and worker run in the same shard; the admin login is in `credentials`. It is also the **gate**: a web interface marked `mediastack.auth: gate` (every admin tool, the panel and Apprise) asks the portal first, and only the `admin` group (or someone given that app) gets through — see "The gate" below |

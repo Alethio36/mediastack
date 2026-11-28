@@ -56,7 +56,7 @@ wire_wizarr() {
     # a virgin wizarr 302s /health to /setup (onboarding middleware) —
     # any 2xx/3xx means the app is up and serving
     http_ready wizarr "$(wizarr_url)/health" '^[23]' || return 0
-    local key host domain
+    local key
     key=$(env_get WIZARR_API_KEY)
     if [[ -n "$key" ]]; then
         if wizarr_key_works "$key"; then ok "API key verified — mint invites with: ./mediastack.sh invite"; wizarr_server_check "$key"; return 0; fi
@@ -77,12 +77,11 @@ wire_wizarr() {
         info "no WIZARR_API_KEY yet — wizarr's first-run is a one-time UI step; run './mediastack.sh wire wizarr' interactively after it"
         return 0
     fi
-    host=$(svc_subdomain wizarr); domain=$(env_get STACK_DOMAIN)
     local jfkey; jfkey=$(env_or_note JELLYFIN_API_KEY "(empty — run 'wire jellyfin' first to mint it)")
     explain "Wizarr first-run (one-time, in its UI)" \
 "Wizarr's admin account and API keys can only be created in its web UI —
 there is no automation API for this by upstream design. Once, ever:
-  1. open ${domain:+https://$host.$domain (or }http://$(hostname -I 2>/dev/null | awk '{print $1}'):$(svc_hostport wizarr)${domain:+)}
+  1. open $(wizarr_public_base)
   2. create the admin account
   3. Settings -> Servers -> Add Server:
        Name            jellyfin
