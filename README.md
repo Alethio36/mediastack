@@ -265,6 +265,13 @@ service needs is refused with an explanation.
 | dispatcharr | Live TV: IPTV playlists and their programme guide, kept in one place and handed to Jellyfin as one tuner ([services/dispatcharr/README.md](services/dispatcharr/README.md)) |
 | olivetin | the web front door — the stack's safe verbs as buttons ([docs/frontdoor.md](docs/frontdoor.md)) |
 
+Pi-hole answers DNS on port 53 of every address the host has, for anyone who
+asks — on Docker's network every LAN client looks like a stranger to it, so it
+cannot tell the LAN from the internet. At home behind a router that is the
+LAN; on a host with a public address it is an open resolver, used in
+amplification attacks: firewall port 53 to your own networks there. `doctor`
+asks it from this host's LAN address, as a LAN client would.
+
 Recyclarr rides along as a tool container (not a service) powering
 `trash-sync`. The recommended "standard" pick: gluetun, qbittorrent, the
 base arrs, prowlarr, jellyfin, search, traefik, seerr.

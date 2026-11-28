@@ -810,6 +810,14 @@ agreed first:
       ended the first 100 sessions and said every one. Every list read goes
       through `ak_api_all`; `test-authentik` fails an `ak_api GET` that asks
       a `page_size`. `test-authentik`, `test-rotate`.
+      *G4, Pi-hole's LAN DNS (done):* on Docker's bridge its default
+      listening mode (LOCAL) ignored every LAN client — proven on anzac4:
+      Harkon1's query timed out, its log "ignoring query from non-local
+      network", while its healthcheck (asked on 127.0.0.1) said healthy. It
+      answers every origin now (`FTLCONF_dns_listeningMode=ALL`); doctor
+      asks it from this host's LAN address with its own image's dig (the
+      running one by ID); the README says to firewall port 53 on a public
+      host. `test-pihole`.
     - **A failure summary names its role twice** (`wizarr: wizarr: …`,
       `authentik: authentik: …`): the summary adds the role, and the
       messages already start with it. *Done (P1, 25 Nov 2026):* a message

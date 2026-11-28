@@ -26,7 +26,7 @@ broken() { # broken "WHAT" "SHELL EDIT" "EXPECTED FAIL TEXT" — the check, run 
 
 # hooks found by their service's name: each one runs
 broken "a doctor check doctor never runs" \
-    "sed -i 's/^DOCTOR_APPS=(jellyfin seerr kavita wizarr olivetin)/DOCTOR_APPS=(jellyfin seerr wizarr olivetin)/' lib/doctor.sh" \
+    "sed -i 's/^DOCTOR_APPS=(jellyfin seerr kavita wizarr olivetin pihole)/DOCTOR_APPS=(jellyfin seerr wizarr olivetin pihole)/' lib/doctor.sh" \
     "FAIL kavita_doctor() is kavita's doctor check, but DOCTOR_APPS (lib/doctor.sh) does not list it"
 broken "an update probe for no service" \
     "printf 'jellysrch_update_probe() { :; }\\n' >> services/jellysearch/jellysearch.sh" \

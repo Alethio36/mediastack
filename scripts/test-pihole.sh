@@ -95,4 +95,24 @@ grep -qF 'traefik.http.routers.pihole.middlewares: "mediastack-gate@file,pihole-
     && grep -qF 'redirectregex.replacement: "$${1}/admin/"' services/pihole/compose.yml \
     || fail_ "compose: the gate first, then Traefik's / to /admin/ (Pi-hole's own names its container's address)"; pass
 
+# ---- LAN DNS: on Docker's bridge its default (LOCAL) ignored every LAN client (found live 28 Nov 2026) ----
+grep -qE '^\s+- FTLCONF_dns_listeningMode=ALL$' services/pihole/compose.yml || fail_ "compose: it answers every origin (listening mode ALL)"; pass
+[[ " ${DOCTOR_APPS[*]} " == *" pihole "* ]] || fail_ "doctor checks it"; pass
+pd() { # pd DIG(ok|timeout|empty) [noroute] -> doctor's verdict, and what dig was asked
+    ( rm -f "$T/dig"; D_FAILS=0; D_FAIL_LINES=()
+      svc_cname() { echo mediastack-pihole; }; warn() { echo "WARN $*"; }; fail() { echo "FAIL $*"; }
+      ip() { [[ "${NOROUTE:-}" == 1 ]] || echo "1.1.1.1 via 192.168.70.1 dev eth0 src 192.168.70.36 uid 1000"; }
+      sudo() { case "$2" in
+          inspect) echo sha256:abc ;;
+          run) echo "${*:2}" > "$T/dig"; case $DIG in ok) echo 192.168.70.36 ;; empty) ;; timeout) echo ';; communications error to 192.168.70.36#53: timed out'; return 9 ;; esac ;;
+      esac; }
+      DIG=$1 NOROUTE=${2:-} pihole_doctor; echo "fails=$D_FAILS dig=$(cat "$T/dig" 2>/dev/null)" )
+}
+o=$(pd ok); grep -q '^OK pihole answers DNS on the LAN (192.168.70.36:53)' <<<"$o" && grep -q 'fails=0 dig=run --rm --network host --entrypoint dig sha256:abc .*@192.168.70.36 pi.hole$' <<<"$o" \
+    || fail_ "doctor: asked from the LAN address, its own image by ID: answered: $o"; pass
+o=$(pd timeout); grep -q '^FAIL pihole does not answer DNS on the LAN (192.168.70.36:53)' <<<"$o" && grep -q 'timed out' <<<"$o" && grep -q 'fails=1' <<<"$o" \
+    || fail_ "doctor: no answer from the LAN: a failure, dig's words: $o"; pass
+o=$(pd empty); grep -q 'fails=1' <<<"$o" || fail_ "doctor: an empty answer is no answer: $o"; pass
+o=$(pd ok 1); grep -q '^WARN pihole: this host has no route out' <<<"$o" && grep -q 'fails=0 dig=$' <<<"$o" || fail_ "doctor: no route: said, nothing asked: $o"; pass
+
 echo "OK pihole: $checks checks"
