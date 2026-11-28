@@ -195,6 +195,9 @@
       "profiles": [
         "gluetun"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "volumes": [
         {
           "source": "@REPO@/services/gluetun/config/gluetun",
@@ -283,6 +286,9 @@
       "profiles": [
         "jellyfin"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "user": "13010:13000",
       "volumes": [
         {
@@ -338,6 +344,9 @@
       "profiles": [
         "prowlarr"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "volumes": [
         {
           "source": "@REPO@/services/prowlarr/config/prowlarr",
@@ -375,6 +384,9 @@
       "network_mode": "service:gluetun",
       "profiles": [
         "qbittorrent"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "volumes": [
         {
@@ -422,6 +434,9 @@
       "profiles": [
         "radarr"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "volumes": [
         {
           "source": "@REPO@/services/radarr/config/radarr",
@@ -467,6 +482,9 @@
       "network_mode": "service:gluetun",
       "profiles": [
         "sonarr"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "volumes": [
         {

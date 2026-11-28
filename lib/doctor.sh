@@ -65,6 +65,9 @@ _doctor_environment() {
     [[ "$fs" =~ ^(nfs|nfs4|cifs|smb3)$ ]] \
         && d_fail "CONFIG_ROOT on $fs" "SQLite databases corrupt on network shares" "move configs to local disk (see docs/migration-existing.md)" \
         || ok "CONFIG_ROOT filesystem: $fs"
+    local croot mode; croot=$(env_get CONFIG_ROOT); mode=$(sudo stat -c '%a' "$croot" 2>/dev/null || echo unreadable)
+    if [[ "$mode" =~ ^[0-7]*00$ ]]; then ok "CONFIG_ROOT closed to this host's other accounts (mode $mode)"
+    else d_fail "CONFIG_ROOT is open to this host's other accounts (mode $mode)" "every app's API keys and databases are inside it — an arr's config.xml is readable to anyone who can reach it" "./mediastack.sh up  # closes it (its owner yours, mode 700)"; fi
     require_mounts && ok "mount identity checks pass"
     # state the script keeps in the repo must belong to the repo's owner — a
     # root-owned one (left by the panel or a timer before repo_owned existed)

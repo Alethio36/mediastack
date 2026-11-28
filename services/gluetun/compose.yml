@@ -102,3 +102,4 @@ services:
     # arrs looked up left the host to the LAN router). Back to gluetun instead.
     dns: [127.0.0.1]
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is

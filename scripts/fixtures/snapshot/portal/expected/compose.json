@@ -67,6 +67,9 @@
       "profiles": [
         "apprise"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "volumes": [
         {
           "source": "@REPO@/services/apprise/config/apprise",
@@ -120,6 +123,9 @@
       ],
       "profiles": [
         "audiobookshelf"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "user": "13026:13000",
       "volumes": [
@@ -216,6 +222,9 @@
       "profiles": [
         "authentik"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "user": "13029:13000",
       "volumes": [
         {
@@ -253,6 +262,9 @@
       },
       "profiles": [
         "authentik"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "user": "13029:13000",
       "volumes": [
@@ -295,6 +307,9 @@
       },
       "profiles": [
         "authentik"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "user": "13029:13000"
     },
@@ -356,6 +371,9 @@
       "profiles": [
         "authentik"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "user": "13029:13000",
       "volumes": [
         {
@@ -408,6 +426,9 @@
       "network_mode": "service:gluetun",
       "profiles": [
         "bazarr"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "volumes": [
         {
@@ -465,6 +486,9 @@
       "profiles": [
         "cleanuparr"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "volumes": [
         {
           "source": "@REPO@/services/cleanuparr/config/cleanuparr",
@@ -512,6 +536,9 @@
       "profiles": [
         "ersatztv"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "volumes": [
         {
           "source": "@REPO@/services/ersatztv/config/ersatztv",
@@ -548,6 +575,9 @@
       "network_mode": "service:gluetun",
       "profiles": [
         "flaresolverr"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ]
     },
     "gluetun": {
@@ -740,6 +770,9 @@
       "profiles": [
         "gluetun"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "volumes": [
         {
           "source": "@REPO@/services/gluetun/config/gluetun",
@@ -791,6 +824,9 @@
       ],
       "profiles": [
         "jellyfin"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "user": "13010:13000",
       "volumes": [
@@ -855,6 +891,9 @@
       "profiles": [
         "jellysearch"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "user": "13010:13000",
       "volumes": [
         {
@@ -908,6 +947,9 @@
       ],
       "profiles": [
         "kavita"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "user": "13027:13000",
       "volumes": [
@@ -963,6 +1005,9 @@
       "profiles": [
         "lazylibrarian"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "volumes": [
         {
           "source": "@REPO@/services/lazylibrarian/config/lazylibrarian",
@@ -1008,6 +1053,9 @@
       "profiles": [
         "lidarr"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "volumes": [
         {
           "source": "@REPO@/services/lidarr/config/lidarr",
@@ -1050,6 +1098,9 @@
       },
       "profiles": [
         "meilisearch"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "user": "13017:13000",
       "volumes": [
@@ -1116,6 +1167,9 @@
       ],
       "profiles": [
         "navidrome"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "user": "13025:13000",
       "volumes": [
@@ -1256,6 +1310,9 @@
       "profiles": [
         "pihole"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "volumes": [
         {
           "source": "@REPO@/services/pihole/config/pihole/config",
@@ -1299,6 +1356,9 @@
       "profiles": [
         "prowlarr"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "volumes": [
         {
           "source": "@REPO@/services/prowlarr/config/prowlarr",
@@ -1336,6 +1396,9 @@
       "network_mode": "service:gluetun",
       "profiles": [
         "qbittorrent"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "volumes": [
         {
@@ -1382,6 +1445,9 @@
       "network_mode": "service:gluetun",
       "profiles": [
         "radarr"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "volumes": [
         {
@@ -1431,6 +1497,9 @@
       "network_mode": "service:gluetun",
       "profiles": [
         "radarr-4k"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "volumes": [
         {
@@ -1492,6 +1561,9 @@
       "profiles": [
         "seerr"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "user": "13012:13000",
       "volumes": [
         {
@@ -1538,6 +1610,9 @@
       "network_mode": "service:gluetun",
       "profiles": [
         "sonarr"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "volumes": [
         {
@@ -1587,6 +1662,9 @@
       "network_mode": "service:gluetun",
       "profiles": [
         "sonarr-anime"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "volumes": [
         {
@@ -1719,6 +1797,9 @@
       ],
       "profiles": [
         "watchstate"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "user": "13024:13000",
       "volumes": [

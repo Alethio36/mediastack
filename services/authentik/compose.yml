@@ -121,6 +121,7 @@ services:
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is
 
   authentik-worker:
     image: ghcr.io/goauthentik/server:2026.8
@@ -169,6 +170,7 @@ services:
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is
 
   authentik-ldap:
     # authentik's LDAP front door (Jellyfin checks passwords here). The same
@@ -217,6 +219,7 @@ services:
     networks: [mediastack]
     logging: *logging
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is
 
   authentik-db:
     # the Debian image, not alpine: it can run as an arbitrary UID (the shard's)
@@ -251,3 +254,4 @@ services:
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is

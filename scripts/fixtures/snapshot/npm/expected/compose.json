@@ -195,6 +195,9 @@
       "profiles": [
         "gluetun"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "volumes": [
         {
           "source": "@REPO@/services/gluetun/config/gluetun",
@@ -246,6 +249,9 @@
       ],
       "profiles": [
         "jellyfin"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "user": "13010:13000",
       "volumes": [
@@ -315,6 +321,9 @@
       "profiles": [
         "npm"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "volumes": [
         {
           "source": "@REPO@/services/npm/config/npm/data",
@@ -358,6 +367,9 @@
       "profiles": [
         "prowlarr"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "volumes": [
         {
           "source": "@REPO@/services/prowlarr/config/prowlarr",
@@ -395,6 +407,9 @@
       "network_mode": "service:gluetun",
       "profiles": [
         "qbittorrent"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "volumes": [
         {
@@ -441,6 +456,9 @@
       "network_mode": "service:gluetun",
       "profiles": [
         "radarr"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "volumes": [
         {
@@ -501,6 +519,9 @@
       "profiles": [
         "seerr"
       ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
       "user": "13012:13000",
       "volumes": [
         {
@@ -547,6 +568,9 @@
       "network_mode": "service:gluetun",
       "profiles": [
         "sonarr"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
       ],
       "volumes": [
         {
