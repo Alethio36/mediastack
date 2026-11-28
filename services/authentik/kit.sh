@@ -54,7 +54,7 @@ authentik_kit_collect() { # the files the kit gives the portal now — yours tha
         f=$(brand_yours "$k"); [[ -n "$f" && -z "$(brand_file_problem "$k" "$f")" ]] || continue
         AK_KIT_FILES+=("$f"$'\t'"$(authentik_kit_name "$f" "$k")")
     done
-    all=$(ak_api GET "/core/applications/?superuser_full_list=true&page_size=500") || { wfail "authentik: applications unreadable — the cards' icons unchecked"; return 1; }
+    all=$(ak_api_all "/core/applications/?superuser_full_list=true") || { wfail "authentik: applications unreadable — the cards' icons unchecked"; return 1; }
     for slug in $(jq -r '.results[].slug | select(startswith("mediastack-app-") or . == "mediastack-getting-started")' <<<"$all"); do
         s=${slug#mediastack-app-}; [[ "$slug" != mediastack-getting-started ]] || s=getting-started
         AK_ICON_APPS+=("$s")
@@ -147,7 +147,7 @@ authentik_brand_apply() { # the kit onto the portal: its brand, the sign-in titl
 
 authentik_app_icons() { # every mediastack card shows its app's icon (yours, else the shipped one; none: authentik's letter) — after authentik_kit_collect and _files
     local all s app want src p n=0
-    all=$(ak_api GET "/core/applications/?superuser_full_list=true&page_size=500") || { wfail "authentik: applications unreadable — the cards' icons unchecked"; return 0; }
+    all=$(ak_api_all "/core/applications/?superuser_full_list=true") || { wfail "authentik: applications unreadable — the cards' icons unchecked"; return 0; }
     for s in "${AK_ICON_APPS[@]}"; do
         app=$(jq -c --arg sl "$(authentik_card_slug "$s")" '[.results[] | select(.slug == $sl)][0] // empty' <<<"$all"); [[ -n "$app" ]] || continue
         src=$(authentik_card_src "$s"); want=""

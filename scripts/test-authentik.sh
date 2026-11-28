@@ -301,7 +301,7 @@ base() { # base CURRENT OURS -> the PATCH body sent, or "none"
         case "$1 $2" in
             "GET /admin/settings/") jq -cn --arg u "$CUR" '{base_url:$u, default_user_change_email:false, default_user_change_username:false}' ;;
             "PATCH /admin/settings/") : ;;
-            "GET /managed/blueprints/?page_size=200") jq -cn --arg h "$BP_CUR" '{results:[{name:"Mediastack - Portal", status:"successful", last_applied_hash:$h, pk:"bp-1"}]}' ;;
+            "GET /managed/blueprints/?page=1&page_size=100") jq -cn --arg h "$BP_CUR" '{results:[{name:"Mediastack - Portal", status:"successful", last_applied_hash:$h, pk:"bp-1"}]}' ;;
         esac; }
     wire_authentik >/dev/null
     if grep -q '^PATCH' "$T/calls"; then grep '^PATCH' "$T/calls" | cut -d' ' -f3-; else echo none; fi
@@ -352,7 +352,7 @@ ak_api() { echo "$1 $2 ${3:-}" >> "$T/calls"
         "GET /core/groups/?search=admin") echo '{"results":[{"pk":"g-adm","name":"admin"},{"pk":"g-x","name":"superadmin"}]}' ;;
         "GET /core/groups/?search=frontend") echo '{"results":[{"pk":"g-mu","name":"frontend"}]}' ;;
         "GET /core/users/?username=akadmin") echo '{"results":[{"pk":1}]}' ;;
-        "GET /core/applications/?superuser_full_list=true&page_size=500")
+        "GET /core/applications/?superuser_full_list=true&page=1&page_size=100")
             echo '{"results":[{"slug":"mediastack-tool-apprise","pk":"a-1","meta_launch_url":"https://apprise.media.example.com"},{"slug":"mediastack-tool-oldsvc","pk":"a-9"},{"slug":"my-own-app","pk":"a-5"}]}' ;;
         "POST /core/applications/") echo '{"pk":"a-new"}' ;;
         "GET /policies/bindings/?target=a-1") echo '{"results":[{"group":"g-adm"}]}' ;;
@@ -372,7 +372,7 @@ rm -f "$T/calls"; wire_authentik_gate >/dev/null
 BP_APPLIED=old; rm -f "$T/calls"
 ak_api() { echo "$1 $2" >> "$T/calls"
     case "$1 $2" in
-        "GET /managed/blueprints/?page_size=200")
+        "GET /managed/blueprints/?page=1&page_size=100")
             h=$BP_CUR; [[ "$BP_APPLIED" == old ]] && h=deadbeef
             jq -cn --arg h "$h" --arg st "${BP_STATUS:-successful}" --arg at "$BP_APPLIED" '{results:([{name:"Mediastack - Portal", status:$st, last_applied_hash:$h, last_applied:$at, pk:"bp-1"}]
                 + ($ARGS.positional | map({path: ., status: "successful"})))}' --args "${AUTHENTIK_BLUEPRINT_NEEDS[@]}" ;;   # authentik's own defaults, listed beside ours
@@ -393,7 +393,7 @@ applies() { # -> "STATUS posts=N looks=M". BUSY: an apply in flight before ours,
     echo "${BUSY:+$RUN}" > "$T/left"; echo "${BUSY:-}" > "$T/brings"
     sleep() { :; }; info() { :; }
     ak_api() { local l left b; case "$1 $2" in
-        "GET /managed/blueprints/?page_size=200")
+        "GET /managed/blueprints/?page=1&page_size=100")
             h=deadbeef; if [[ "$(cat "$T/hash")" == cur ]]; then h=$BP_CUR; fi
             jq -cn --arg h "$h" --arg st "$(cat "$T/st")" '{results:([{name:"Mediastack - Portal", status:$st, last_applied_hash:$h, last_applied:"t1", pk:"bp-1"}]
                 + ($ARGS.positional | map({path: ., status: "successful"})))}' --args "${AUTHENTIK_BLUEPRINT_NEEDS[@]}" ;;
@@ -478,7 +478,7 @@ ai=; ji=; for i in "${!WIRE_ROLES[@]}"; do
 done
 (( ai < ji )) || fail_ "authentik is wired before jellyfin (Jellyfin's portal sign-in needs the LDAP token)"; pass
 ak_api() { case "$1 $2" in
-    "GET /managed/blueprints/?page_size=200")
+    "GET /managed/blueprints/?page=1&page_size=100")
         n=$(( $(cat "$T/seen") + 1 )); echo "$n" > "$T/seen"
         if (( n < BP_FOUND_AT )); then echo '{"results":[]}'
         else jq -cn --arg h "$BP_CUR" '{results:[{name:"Mediastack - Portal", status:"successful", last_applied_hash:$h, pk:"bp-1"}]}'; fi ;;
@@ -531,7 +531,7 @@ first_pass() { # first_pass STATUS-AFTER-THE-WAIT -> "forced|waited-only fails=N
 # they are pending is provisional — wait for them; a clock ticks with each sleep
 bp_clock() { # bp_clock NEEDS-APPLIED-AT -> "STATUS-RETURNED at TICK"
     ( echo 0 > "$T/tick"; sleep() { echo $(( $(cat "$T/tick") + 1 )) > "$T/tick"; }
-      ak_api() { [[ "$1 $2" == "GET /managed/blueprints/?page_size=200" ]] || { echo '{}'; return 0; }
+      ak_api() { [[ "$1 $2" == "GET /managed/blueprints/?page=1&page_size=100" ]] || { echo '{}'; return 0; }
           local st=outdated; (( $(cat "$T/tick") >= NEEDS_AT )) && st=successful
           jq -cn --arg st "$st" '{results:([{name:"Mediastack - Portal", status:"error", last_applied_hash:"", pk:"bp-1"}]
               + ($ARGS.positional | map({path: ., status: $st})))}' --args "${AUTHENTIK_BLUEPRINT_NEEDS[@]}"; }
@@ -822,6 +822,16 @@ done; pass
 api_pages() { ( ak_api() { echo "$2" >> "$T/pg"; case "$2" in *page=1\&*) echo '{"results":[{"pk":1}],"pagination":{"next":2}}' ;; *page=2\&*) echo '{"results":[{"pk":2}],"pagination":{"next":0}}' ;; esac; }
                 rm -f "$T/pg"; ak_api_all "/core/groups/?include_users=false" ) }
 [[ "$(api_pages)" == '{"results":[{"pk":1},{"pk":2}]}' && "$(wc -l < "$T/pg")" == 2 ]] || fail_ "every page, whatever page_size asks (authentik caps a page): $(api_pages)"; pass
+# a list read as one page is a list cut at 100 (found live 28 Nov 2026: 100 of 882) — a person
+# past it reads as deleted from the portal, a session past it outlives rotate-secrets
+pp=$( ( ak_api() { case "$2" in
+          "/core/users/?page=1&page_size=100") echo '{"results":[{"username":"ana"}],"pagination":{"next":2}}' ;;
+          "/core/users/?page=2&page_size=100") echo '{"results":[{"username":"tom"}]}' ;;
+          *) return 1 ;; esac; }
+        signin_people | jq -r '[.results[].username] | join(",")' ) )
+[[ "$pp" == "ana,tom" ]] || fail_ "the portal's people: every page: $pp"; pass
+one=$(grep -rnE 'ak_api GET [^|]*page_size=' mediastack.sh lib services --include=*.sh | grep -vF 'page=$p&page_size=100' || true)   # ak_api_all's own
+[[ -z "$one" ]] || fail_ "a list read as one page (read it with ak_api_all): $one"; pass
 [[ "$( ( gates_run >/dev/null; echo "${AK_SNAP_APPS:-}${AK_SNAP_BINDINGS:-}" ) )" == "" ]] || fail_ "the snapshot is dropped after the cards"; pass
 grep -q '^POST /core/groups/ .*"name":"app-sonarr"' "$T/calls" && grep -q '^POST /core/groups/ .*"name":"app-navidrome"' "$T/calls" \
     || fail_ "each gated app gets its own app-<svc> group"; pass
@@ -1431,7 +1441,7 @@ ak_api() { echo "$1 $2 ${3:-}" >> "$T/calls"
         "GET /core/users/?username=akadmin") echo '{"results":[{"pk":7,"username":"akadmin"}]}' ;;
         "GET /core/users/?username=jo%20ann") echo "{\"results\":[{\"pk\":9,\"username\":\"jo ann\",\"type\":\"$AK_TYPE\",\"is_active\":$AK_ACTIVE}]}" ;;
         "GET /core/users/?username=nobody") echo '{"results":[]}' ;;
-        "GET /policies/reputation/scores/?identifier=jo%20ann&page_size=100") echo '{"results":[{"pk":"a1"},{"pk":"b2"}]}' ;;
+        "GET /policies/reputation/scores/?identifier=jo%20ann&page=1&page_size=100") echo '{"results":[{"pk":"a1"},{"pk":"b2"}]}' ;;
         *) echo '{}' ;;
     esac; }
 sudo() { echo "SUDO $*" >> "$T/calls"
@@ -1530,7 +1540,7 @@ ak_api() { echo "$1 $2 ${3:-}" >> "$T/calls"
         "GET /core/users/?username=ana") jq -c '{results:[.results[0]]}' <<<"$USERS" ;;
         "GET /core/users/?username=svc") jq -c '{results:[.results[2]]}' <<<"$USERS" ;;
         "GET /core/users/?username=nobody") echo '{"results":[]}' ;;
-        "GET /core/users/?page_size=1000") echo "$USERS" ;;
+        "GET /core/users/?page=1&page_size=100") echo "$USERS" ;;
         "PATCH /core/users/1/") jq -c '{email}' <<<"$3" ;;
     esac; }
 authentik_portal() { echo https://portal.example; }; svc_enabled() { [[ "$1" == authentik ]]; }; svc_enabled_managed() { echo authentik; }
@@ -2104,7 +2114,7 @@ o=$( ( ak_api() { echo "$1 $2" >> "$T/gcalls"; echo '{"results":[{"name":"authen
 sgq() { ( ak_api() { echo "$1 $2" >> "$T/sgcalls"; [[ -z "${SGREF:-}" ]] || { echo '{"detail":"no"}'; return 1; }; echo "$SGR"; }
           rm -f "$T/sgcalls"; rc=0; signin_supergroup || rc=$?; echo "rc=$rc" ); }
 o=$(SGR='{"results":[{"name":"authentik Admins","is_superuser":true}]}' sgq)
-[[ "$o" == $'authentik Admins\nrc=0' ]] && grep -qx 'GET /core/groups/?is_superuser=true&page_size=500' "$T/sgcalls" || fail_ "one superuser group: its name, asked by its flag: $o"; pass
+[[ "$o" == $'authentik Admins\nrc=0' ]] && grep -qx 'GET /core/groups/?is_superuser=true&page=1&page_size=100' "$T/sgcalls" || fail_ "one superuser group: its name, asked by its flag: $o"; pass
 o=$(SGR='{"results":[{"name":"admin","is_superuser":false},{"name":"frontend","is_superuser":false},{"name":"authentik Admins","is_superuser":true}]}' sgq)
 [[ "$o" == $'authentik Admins\nrc=0' ]] || fail_ "the filter ignored: a plain group never passes for the superuser one: $o"; pass
 o=$(SGR='{"results":[{"name":"admin","is_superuser":false}]}' sgq); grep -q 'authentik has no superuser group' <<<"$o" && grep -q rc=1 <<<"$o" || fail_ "none: said so: $o"; pass

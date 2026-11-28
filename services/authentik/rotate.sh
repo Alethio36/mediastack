@@ -144,13 +144,13 @@ authentik_rotate_settings() { # its own settings, together: the database role fi
 portal_sessions_secrets() { svc_enabled authentik && printf 'every portal session\tsignout\n'; return 0; }
 portal_sessions_secret_rotate() { # deleted through authentik's own logout path: the gates' sessions end with them (its outposts are told)
     local out ids id n=0 left
-    out=$(ak_api GET "/core/authenticated_sessions/?page_size=1000") || { fail "authentik: its sessions are unreadable"; return 1; }
+    out=$(ak_api_all "/core/authenticated_sessions/") || { fail "authentik: its sessions are unreadable"; return 1; }
     ids=$(jq -r '.results[]?.uuid' <<<"$out")
     for id in $ids; do
         ak_api DELETE "/core/authenticated_sessions/$id/" >/dev/null || { fail "authentik: a session was not ended ($id)"; return 1; }
         n=$((n + 1))
     done
-    out=$(ak_api GET "/core/authenticated_sessions/?page_size=1000") || { fail "authentik: its sessions are unreadable"; return 1; }
+    out=$(ak_api_all "/core/authenticated_sessions/") || { fail "authentik: its sessions are unreadable"; return 1; }
     left=$(jq -r --arg ids "$ids" '[.results[]?.uuid | select(. as $u | ($ids | split("\n") | index($u)))] | length' <<<"$out")
     [[ "$left" == 0 ]] || { fail "authentik: $left of the sessions it ended are still there"; return 1; }
     ok "authentik: $n session(s) ended — the gates' with them"
