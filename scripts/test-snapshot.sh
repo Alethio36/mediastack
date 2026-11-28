@@ -14,7 +14,7 @@
 # over .env.example — every key must be one the schema knows, every value is
 # validated like .env), an optional custom/ (copied in as the repo's custom/),
 # and expected/ (the reviewed outputs). Per case, the `up` order runs on a
-# throwaway copy: gate_bind_sync, vpn_gen, traefik_gen (when Traefik is on),
+# throwaway copy: gate_bind_sync, domain_bind_sync, vpn_gen, traefik_gen (when Traefik is on),
 # then the compose render. Captured:
 #   vpn-overlay.yml          local/vpn-overlay.yml
 #   vpn-provider.yml         local/vpn-provider.yml (the VPN provider's settings for gluetun)
@@ -103,6 +103,7 @@ snap_case() { # snap_case CASE OUT — one fixture through the up order, outputs
     RENDERED_JSON=""; INSPECT_JSON=""
     load_env                       # migrations (none on the example) + every value validated
     gate_bind_sync
+    domain_bind_sync
     vpn_gen
     RENDERED_JSON=""
     mkdir -p "$out"

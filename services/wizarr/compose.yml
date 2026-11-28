@@ -28,7 +28,7 @@ services:
       - PGID=${MEDIA_GROUP_GID:-13000}
       - TZ=${TZ:-Etc/UTC}
     ports:
-      - "${WIZARR_PORT:-5690}:5690"
+      - "${MEDIASTACK_DOMAIN_BIND:-}${WIZARR_PORT:-5690}:5690"   # 127.0.0.1 while the stack has a domain (people use it); the LAN without one
     volumes:
       - ${CONFIG_ROOT}/wizarr:/data/database
     labels:

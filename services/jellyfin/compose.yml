@@ -20,7 +20,10 @@ services:
     profiles: ["jellyfin"]
     user: "${JELLYFIN_UID}:${MEDIA_GROUP_GID:-13000}"
     ports:
-      - "${JELLYFIN_PORT:-8096}:8096"
+      # its LAN port: TV apps on the LAN are set up with http://<host>:8096 (its
+      # auto-discovery is not published). Plain HTTP, and Docker's ports skip
+      # ufw: JELLYFIN_ADDRESS=127.0.0.1 closes it (empty keeps IPv4 and IPv6)
+      - "${JELLYFIN_ADDRESS:+${JELLYFIN_ADDRESS}:}${JELLYFIN_PORT:-8096}:8096"
     environment:
       - TZ=${TZ:-Etc/UTC}
       - JELLYFIN_PublishedServerUrl=${JELLYFIN_PUBLISHED_URL:-}

@@ -105,7 +105,7 @@ done
 set +eE; trap - ERR
 # provision leaves a service with its own installer to it: no user, no file mounts made directories
 PR=$T/prov; mkdir -p "$PR/cfg"; : > "$PR/log"
-( load_env() { :; }; _configure_selfheal() { :; }; gate_bind_sync() { :; }; logins_fill() { :; }; render() { RENDERED_JSON=$PJ; }
+( load_env() { :; }; _configure_selfheal() { :; }; gate_bind_sync() { :; }; domain_bind_sync() { :; }; logins_fill() { :; }; render() { RENDERED_JSON=$PJ; }
   svc_enabled_managed() { printf '%s\n' olivetin sonarr; }
   env_get() { case $1 in CONFIG_ROOT) echo "$PR/cfg" ;; OLIVETIN_UID) echo 999 ;; SONARR_UID) echo 13001 ;; MEDIA_GROUP_GID) echo 13000 ;; *) echo "$PR/x" ;; esac; }
   getent() { [[ "$1" == group ]]; }
