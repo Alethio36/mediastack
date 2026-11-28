@@ -793,6 +793,23 @@ agreed first:
       same two by default (its traefik.yml unchanged), a bad entry refused
       before a traefik.yml is written. `test-leak`, `test-certs`, the npm
       snapshot (port 81's `host_ip`).
+    - **The second-pass audit (28 Nov 2026)** — injection, temp files,
+      file modes, secrets in run records, timeouts, masked failures and the
+      compose files. Clean: no verb takes a secret as an argument (they
+      prompt), no `local x=$(…)` hides a failure, every generated secret is
+      600/700 from its first byte, the host reads app configs through sudo
+      only, the docker socket is Traefik's alone and read-only. Six
+      findings, G1–G6: G1 authentik's lists, G2 the people apps' ports, G3
+      health without a check, G4 Pi-hole's LAN DNS, G5 CONFIG_ROOT's modes,
+      G6 no-new-privileges.
+      *G1, authentik's lists (done):* authentik caps a page at its tenant's
+      maximum, 100, whatever `page_size` asks (proven on anzac4: 100 of
+      882), and 16 reads took one page as the whole list — the portal's
+      people among them. Past 100, a person read as deleted from the portal
+      (Jellyfin and Navidrome disable and rename theirs), and rotate-secrets
+      ended the first 100 sessions and said every one. Every list read goes
+      through `ak_api_all`; `test-authentik` fails an `ak_api GET` that asks
+      a `page_size`. `test-authentik`, `test-rotate`.
     - **A failure summary names its role twice** (`wizarr: wizarr: …`,
       `authentik: authentik: …`): the summary adds the role, and the
       messages already start with it. *Done (P1, 25 Nov 2026):* a message

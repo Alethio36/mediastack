@@ -220,6 +220,17 @@ ss() { # ss LEFT(none|one) -> "rc=N deletes=N"
 }
 [[ "$(ss none)" == "rc=0 deletes=2" ]] || fail_ "sessions: every one ended (one opened since is not ours to fail on): $(ss none)"; pass
 [[ "$(ss one)" == "rc=1 deletes=2" ]] || fail_ "sessions: one still there after its delete: a failure: $(ss one)"; pass
+# authentik caps a page at 100 (found live 28 Nov 2026: 100 of 882): a session on page 2 ends too
+s2=$( ( rm -f "$T/c"; ak_api() { case "$1 $2" in
+          "GET /core/authenticated_sessions/?page=1&page_size=100")
+              if [[ -f "$T/c" ]]; then echo '{"results":[]}'; else echo '{"results":[{"uuid":"s1"},{"uuid":"s2"}],"pagination":{"next":2}}'; fi ;;
+          "GET /core/authenticated_sessions/?page=2&page_size=100") echo '{"results":[{"uuid":"s3"}]}' ;;
+          DELETE*) echo "$2" >> "$T/c" ;;
+          *) return 1 ;;
+      esac; }
+      rc=0; portal_sessions_secret_rotate >/dev/null 2>&1 || rc=$?; echo "rc=$rc ended=$(paste -sd, "$T/c")" ) )
+[[ "$s2" == "rc=0 ended=/core/authenticated_sessions/s1/,/core/authenticated_sessions/s2/,/core/authenticated_sessions/s3/" ]] \
+    || fail_ "sessions: every page ended, not the first 100: $s2"; pass
 
 # the LDAP outpost's token: proven by authentik hearing from the outpost after its restart,
 # not by its container's health (the audit, 26 Nov 2026: healthy says the process runs)

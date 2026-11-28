@@ -61,7 +61,7 @@ cmd_link_account() {
     pu=$(jq -c '.results[0] // empty' <<<"$out")
     [[ -n "$pu" && "$(jq -r '.type' <<<"$pu")" == internal ]] || die "no portal account named '$who' — they join first (./mediastack.sh invite), then link"
     email=$(jq -r '.email // ""' <<<"$pu")
-    portal=$(ak_api GET "/core/users/?type=internal&page_size=500") || die "authentik refused the user list: $(oneline "$portal")"
+    portal=$(ak_api_all "/core/users/?type=internal") || die "authentik refused the user list: $(oneline "$portal")"
     names=$(jq -c '[.results[].username]' <<<"$portal")
     out=$(signin_admins) || die "authentik refused the $PORTAL_ADMIN group lookup: $(oneline "$out")"
     LINK_ADMINS=" $(jq -r '[.results[].username] | join(" ")' <<<"$out") "

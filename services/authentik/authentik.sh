@@ -24,7 +24,7 @@ authentik_dir() { echo "$(env_get CONFIG_ROOT)/authentik"; }
 authentik_has_db() { sudo test -e "$(authentik_dir)/db/pgdata/PG_VERSION"; }
 
 signin_people() { # -> every portal account (authentik's user-list JSON); rc != 0 when unreadable
-    ak_api GET "/core/users/?page_size=1000"
+    ak_api_all "/core/users/"
 }
 
 # The portal's two groups (docs/design-access.md): the household, and its
@@ -104,7 +104,7 @@ signin_group_change() { # signin_group_change add|remove USER-PK GROUP -> rc != 
 signin_supergroup() { # -> the name of authentik's own superuser group ("authentik Admins" on a fresh install); rc 1, saying why, unless there is exactly one
     # found by its flag, not its name; each result's flag checked too, so a filter authentik ignored cannot pass a plain group
     local out n
-    out=$(ak_api GET "/core/groups/?is_superuser=true&page_size=500") || { echo "authentik's groups are unreadable: $(oneline "$out")"; return 1; }
+    out=$(ak_api_all "/core/groups/?is_superuser=true") || { echo "authentik's groups are unreadable: $(oneline "$out")"; return 1; }
     out=$(jq -c '[.results[]? | select(.is_superuser == true) | .name]' <<<"$out")
     n=$(jq 'length' <<<"$out")
     case "$n" in
@@ -125,7 +125,7 @@ signin_app_group_ready() { # signin_app_group_ready SVC -> rc 0 when app-<svc> e
 signin_admins() { # -> the portal's admin group's members (authentik's user-list JSON); rc != 0 when unreadable
     # an unknown group name is refused (400), never answered with nobody:
     # a sync reading this cannot take everyone's admin rights away
-    ak_api GET "/core/users/?groups_by_name=$PORTAL_ADMIN&page_size=500"
+    ak_api_all "/core/users/?groups_by_name=$PORTAL_ADMIN"
 }
 
 authentik_secrets_make() { # generate what is missing — never over a database that already exists
@@ -336,7 +336,7 @@ authentik_prepare() { # before `up`/`enable` start it: the edge, secrets, the re
 
 authentik_blueprint_instance() { # -> the blueprint's instance JSON ("" when authentik has not discovered it yet); rc 1 + reason on stderr when unreadable
     local out
-    out=$(ak_api GET "/managed/blueprints/?page_size=200") || { echo "unreadable ($(head -c120 <<<"$out"))" >&2; return 1; }
+    out=$(ak_api_all "/managed/blueprints/") || { echo "unreadable ($(head -c120 <<<"$out"))" >&2; return 1; }
     jq -c --arg n "$AUTHENTIK_BLUEPRINT" '[.results[] | select(.name == $n)][0] // empty' <<<"$out"
 }
 
@@ -451,7 +451,7 @@ authentik_blueprint_why() { # authentik's own reasons for rejecting mediastack's
 AUTHENTIK_BLUEPRINT_NEEDS=(default/default-brand.yaml default/flow-default-provider-authorization-implicit-consent.yaml default/flow-default-provider-invalidation.yaml system/providers-oauth2.yaml)
 authentik_blueprint_needs_pending() { # -> the prerequisites authentik has not applied successfully yet, space-separated ("" when none); rc 1 when unreadable
     local out p miss=""
-    out=$(ak_api GET "/managed/blueprints/?page_size=200") || return 1
+    out=$(ak_api_all "/managed/blueprints/") || return 1
     for p in "${AUTHENTIK_BLUEPRINT_NEEDS[@]}"; do
         [[ "$(jq -r --arg p "$p" '[.results[]? | select(.path == $p) | .status][0] // "not found"' <<<"$out")" == successful ]] || miss+="$p "
     done
@@ -471,9 +471,9 @@ AUTHENTIK_APPLY_TASK=authentik.blueprints.v1.tasks.apply_blueprint   # authentik
 AUTHENTIK_TASK_INFLIGHT=(waiting_for_dependencies queued consumed preprocess running postprocess)   # its states before done/rejected
 authentik_blueprint_inflight() { # authentik_blueprint_inflight PK -> how many applies of that blueprint authentik has queued or running; rc 1 when unreadable
     local q s out
-    q="actor_name=$AUTHENTIK_APPLY_TASK&rel_obj_id=$1&page_size=50"
+    q="actor_name=$AUTHENTIK_APPLY_TASK&rel_obj_id=$1"
     for s in "${AUTHENTIK_TASK_INFLIGHT[@]}"; do q+="&aggregated_status=$s"; done
-    out=$(ak_api GET "/tasks/tasks/?$q") || return 1
+    out=$(ak_api_all "/tasks/tasks/?$q") || return 1
     jq -er '[.results[]?] | length' <<<"$out" 2>/dev/null || return 1
 }
 authentik_blueprint_settled() { # authentik_blueprint_settled PK -> 0 once no apply of it is queued or running; rc 1 after AUTHENTIK_APPLY_WAIT
@@ -613,7 +613,7 @@ authentik_recover() { # authentik_recover USER — clear their login throttle, p
     [[ "$(jq -r '.type' <<<"$u")" == internal ]] || die "'$user' is a $(jq -r '.type' <<<"$u") account, not a person's — nothing to reset"
     [[ "$(jq -r '.is_active' <<<"$u")" == true ]] || die "'$user' is deactivated — that is deliberate, not a lockout. To let them back in, activate it first: $(authentik_portal)/if/admin/#/identity/users"
     # failed sign-ins lower a reputation score that locks the LDAP path (Jellyfin) out
-    out=$(ak_api GET "/policies/reputation/scores/?identifier=$enc&page_size=100") || die "authentik refused the login-throttle lookup: $(oneline "$out")"
+    out=$(ak_api_all "/policies/reputation/scores/?identifier=$enc") || die "authentik refused the login-throttle lookup: $(oneline "$out")"
     for pk in $(jq -r '.results[].pk' <<<"$out"); do
         ak_api DELETE "/policies/reputation/scores/$pk/" >/dev/null || die "authentik refused to clear a login-throttle entry for '$user'"
         n=$((n+1))
@@ -633,7 +633,7 @@ authentik_recover() { # authentik_recover USER — clear their login throttle, p
 
 authentik_email_dupes() { # -> one line per email two or more people's accounts share: "email: user user…"
     local out
-    out=$(ak_api GET "/core/users/?page_size=1000") || return 1
+    out=$(ak_api_all "/core/users/") || return 1
     jq -r '[.results[] | select(.type == "internal" and (.email // "") != "") | {e: (.email | ascii_downcase), u: .username}]
         | group_by(.e) | map(select(length > 1)) | .[] | "\(.[0].e): \(map(.u) | join(" "))"' <<<"$out"
 }
@@ -648,7 +648,7 @@ authentik_set_email() { # authentik_set_email USER ADDRESS YES — an admin chan
     [[ "$(jq -r '.type' <<<"$u")" == internal ]] || die "'$user' is a $(jq -r '.type' <<<"$u") account, not a person's"
     pk=$(jq -r '.pk' <<<"$u"); old=$(jq -r '.email // ""' <<<"$u")
     [[ "${old,,}" == "${email,,}" ]] && { ok "$user already has $email"; return 0; }
-    out=$(ak_api GET "/core/users/?page_size=1000") || die "authentik refused the user list: $(oneline "$out")"
+    out=$(ak_api_all "/core/users/") || die "authentik refused the user list: $(oneline "$out")"
     others=$(jq -r --arg e "${email,,}" --argjson pk "$pk" '[.results[] | select(.pk != $pk and ((.email // "") | ascii_downcase) == $e) | .username] | join(" ")' <<<"$out")
     if [[ -n "$others" ]]; then
         warn "$email is already the email of: $others — each person's email should be their own."
@@ -1239,7 +1239,7 @@ authentik_app_gates_doctor() { # doctor: each gated app on its own gate; none of
     local out apps provs s missing="" open="" a pk
     out=$(ak_api GET "/outposts/instances/?managed__iexact=goauthentik.io/outposts/embedded") || { warn "authentik: its built-in outpost is unreadable — the apps' gates unchecked"; return 0; }
     provs=$(jq -c '.results[0].providers // []' <<<"$out")
-    apps=$(ak_api GET "/core/applications/?superuser_full_list=true&page_size=500") || { warn "authentik: applications unreadable — the apps' gates unchecked"; return 0; }
+    apps=$(ak_api_all "/core/applications/?superuser_full_list=true") || { warn "authentik: applications unreadable — the apps' gates unchecked"; return 0; }
     for s in $(authentik_gated) $(for a in $(authentik_household); do [[ -n "$(svc_label "$a" mediastack.auth.group)" ]] && echo "$a"; done); do
         pk=$(jq -r --arg sl "mediastack-app-$s" '[.results[] | select(.slug == $sl)][0].provider // empty' <<<"$apps")
         [[ -n "$pk" ]] && jq -e --argjson p "$pk" 'index($p) != null' <<<"$provs" >/dev/null || missing+="$s "
@@ -1527,11 +1527,11 @@ support_authentik() { # support: its version, the blueprints that are not applie
     local out pk name h
     sp_running authentik || return 0
     out=$(ak_api GET /admin/version/) && jq -r '"version \(.version_current)\(if .outdated then " (a newer one exists: \(.version_latest))" else "" end)"' <<<"$out" || echo "version unreadable: $(oneline "$out")"
-    if out=$(ak_api GET "/managed/blueprints/?page_size=200"); then
+    if out=$(ak_api_all "/managed/blueprints/"); then
         jq -r '"blueprints: \(.results | length), \([.results[] | select(.status == "successful")] | length) applied"' <<<"$out"
         jq -r '.results[] | select(.status != "successful" or (.path | startswith("mediastack/"))) | "blueprint \(.path): \(.status), last applied \(.last_applied[0:19])"' <<<"$out"
     else echo "blueprints unreadable: $(oneline "$out")"; fi
-    out=$(ak_api GET "/outposts/instances/?page_size=50") || { echo "outposts unreadable: $(oneline "$out")"; return 0; }
+    out=$(ak_api_all "/outposts/instances/") || { echo "outposts unreadable: $(oneline "$out")"; return 0; }
     while IFS=$'\t' read -r pk name; do
         [[ -n "$pk" ]] || continue
         if h=$(ak_api GET "/outposts/instances/$pk/health/"); then
