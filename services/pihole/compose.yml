@@ -45,6 +45,7 @@ services:
     labels:
       <<: *no-foreign-watchtower
       mediastack.managed: "true"
+      mediastack.health: "image"   # its image ships its healthcheck (dig pi.hole on 127.0.0.1 — LAN DNS: pihole_doctor)
       mediastack.port: "80"
       traefik.enable: "true"
       traefik.http.routers.pihole.rule: "Host(`${PIHOLE_HOST:-pihole}.${STACK_DOMAIN:-unset.invalid}`)"

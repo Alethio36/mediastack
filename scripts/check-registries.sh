@@ -157,6 +157,35 @@ for n in $(ls services | sed 's/^_//; s/-/_/g'); do
             || { echo "FAIL by name: $f is called but defined nowhere"; rc=1; }
     done
 done
+# health: update passes a container with no healthcheck as soon as it runs
+# (wait_verdict), so every long-running managed service proves its health —
+# a healthcheck of its own, an after-update check (<svc>_update_probe), or
+# mediastack.health: "image" (its image ships one: doctor fails it once gone)
+health_rows() { # -> svc|managed|restart|healthcheck(yes/no)|health label, one per service in services/*/compose.yml
+    awk '
+        function out() { if (svc != "") printf "%s|%s|%s|%s|%s\n", svc, mgd, rst, hc, lbl }
+        /^services:/ { ins = 1; next }
+        /^[^ #]/ { out(); svc = ""; ins = 0; next }
+        ins && /^  [a-z0-9-]+:[ ]*$/ { out(); svc = $1; sub(/:$/, "", svc); mgd = rst = lbl = ""; hc = "no"; next }
+        svc != "" && /^    healthcheck:/ { hc = "yes" }
+        svc != "" && /^      disable: true/ { hc = "no" }
+        svc != "" && /^    restart: / { v = $0; sub(/.*restart: */, "", v); gsub(/"/, "", v); sub(/ .*/, "", v); rst = v }
+        svc != "" && /mediastack\.managed: "true"/ { mgd = "yes" }
+        svc != "" && /mediastack\.health: / { v = $0; sub(/.*mediastack\.health: "/, "", v); sub(/".*/, "", v); lbl = v }
+        END { out() }' services/*/compose.yml
+}
+checked=0
+while IFS='|' read -r s mgd rst hc lbl; do
+    [[ "$mgd" == yes && "$rst" != no ]] || continue
+    checked=$((checked+1))
+    case "$lbl" in
+        "")    [[ "$hc" == yes ]] || grep -qE "^${s//-/_}_update_probe\(\)" services/*/*.sh \
+                   || { echo "FAIL health: $s has no healthcheck and no ${s//-/_}_update_probe — update would pass it as soon as it runs; give it one, or label it mediastack.health: \"image\" if its image ships one"; rc=1; } ;;
+        image) [[ "$hc" == no ]] || { echo "FAIL health: $s says its image ships its healthcheck, but has one of its own — drop the label"; rc=1; } ;;
+        *)     echo "FAIL health: $s says mediastack.health: \"$lbl\" — the only value is image"; rc=1 ;;
+    esac
+done < <(health_rows)
+(( checked )) || { echo "FAIL health: no long-running service found — the compose files were not read"; rc=1; }
 
 (( rc == 0 )) && echo "OK registries: every listed name has its function under services/"
 exit $rc

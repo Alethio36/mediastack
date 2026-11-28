@@ -92,7 +92,10 @@ _doctor_containers() {
             info "$s held stopped by the leak gate (counted once, at the top)"; continue
         fi
         case "$st:$h" in
-            running:healthy|running:-) ok "$s ($st${h:+, $h})" ;;
+            running:healthy) ok "$s ($st, $h)" ;;
+            running:-) if [[ "$(svc_label "$s" mediastack.health)" == image ]]; then
+                           d_fail "$s has no healthcheck, though its label says its image ships one" "its image dropped it: update passes it as soon as it runs" "give it its own in services/$p/compose.yml (healthcheck:, then drop mediastack.health), then: ./mediastack.sh up"
+                       else ok "$s ($st, -)"; fi ;;
             running:starting) pending+=("$s") ;;   # verdict deferred
             absent:*) if svc_enabled "$p"; then
                           d_fail "$s enabled but not running" "container was never created or was removed" "./mediastack.sh up"

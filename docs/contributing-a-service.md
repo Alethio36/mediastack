@@ -42,7 +42,12 @@ evaluation and the decisions go under "Decisions pending" in
   `dns_search: ["."]` unless it shares gluetun's namespace or is a VPN
   toggle (`vpn_gen` writes it for those; `test-render`
   fails a missing log limit or a wrong `dns_search`), and a healthcheck that
-  asks the app, not the process.
+  asks the app, not the process — exec form (`["CMD", …]`) where its image
+  has no shell. `update` passes a container with none as soon as it runs, so
+  `check-registries` fails a long-running service without one, unless it has
+  an after-update check (`<name>_update_probe`) or its image ships its own
+  (`mediastack.health: "image"`, proven live: doctor fails it once an image
+  drops it).
 - Labels, not code, for everything the stack derives
   ([the label contract](adding-a-service.md#the-label-contract)):
   `mediastack.managed`, `.port`, `.subdomain`, `.desc`, `.vpn` and
