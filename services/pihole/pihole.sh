@@ -49,4 +49,23 @@ sc_rotate_pihole() { # PASS — env-driven; recreate applies it
             || wfail "Pi-hole recreate failed — apply with: ./mediastack.sh up"
 }
 
+pihole_lan_ip() { ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p'; }   # this host's LAN address (addr-ok: the route's source, nothing reached)
+
+# doctor: its own healthcheck asks 127.0.0.1, so it says healthy while the LAN
+# gets no answer (found live 28 Nov 2026). Asked from this host's LAN address,
+# as a LAN client is: Pi-hole's own dig, its running image by ID (nothing pulled)
+pihole_doctor() {
+    local ip img out
+    ip=$(pihole_lan_ip)
+    [[ -n "$ip" ]] || { warn "pihole: this host has no route out — its LAN DNS not checked"; return 0; }
+    img=$(sudo docker inspect -f '{{.Image}}' "$(svc_cname pihole)" 2>&1) || { warn "pihole: its image unreadable — its LAN DNS not checked: $(oneline "$img")"; return 0; }
+    if out=$(sudo docker run --rm --network host --entrypoint dig "$img" +time=3 +tries=1 +short @"$ip" pi.hole 2>&1) && [[ -n "$out" ]]; then
+        ok "pihole answers DNS on the LAN ($ip:53)"
+    else
+        d_fail "pihole does not answer DNS on the LAN ($ip:53)" \
+            "its clients get no DNS: $(oneline "$out")" \
+            "./mediastack.sh up  # recreates it with its listening mode (ALL); still failing: a firewall on port 53"
+    fi
+}
+
 pihole_logins() { printf "Pi-hole's admin page (a password, no name)\t-\tPIHOLE_PASSWORD\n"; }   # lib/logins.sh

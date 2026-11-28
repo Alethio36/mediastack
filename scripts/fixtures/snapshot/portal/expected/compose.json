@@ -1206,6 +1206,7 @@
         "."
       ],
       "environment": {
+        "FTLCONF_dns_listeningMode": "ALL",
         "FTLCONF_webserver_api_password": "",
         "FTLCONF_webserver_domain": "pihole.media.example.com",
         "TZ": "Etc/UTC"

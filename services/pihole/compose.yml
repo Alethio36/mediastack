@@ -31,6 +31,11 @@ services:
       # its dashboard answers only an address or this name (403 to any other
       # Host — found live 18 Nov 2026, through the portal): the name of its route
       - FTLCONF_webserver_domain=${PIHOLE_HOST:-pihole}.${STACK_DOMAIN:-unset.invalid}
+      # on Docker's bridge every LAN client is "non-local" to it: its default
+      # (LOCAL) ignored them all (found live 28 Nov 2026) — answer every
+      # origin. Port 53 is open wherever the host is: on a public address,
+      # firewall it (docs: README, Pi-hole); pihole_doctor asks from the LAN
+      - FTLCONF_dns_listeningMode=ALL
     volumes:
       - ${CONFIG_ROOT}/pihole/config:/etc/pihole
       - ${CONFIG_ROOT}/pihole/dns:/etc/dnsmasq.d
