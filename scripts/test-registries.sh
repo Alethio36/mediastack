@@ -44,6 +44,9 @@ broken "an after-update check's service losing it" \
 broken "a container without no-new-privileges" \
     "sed -i '/no-new-privileges:true/d' services/recyclarr/compose.yml" \
     "FAIL privileges: recyclarr runs without no-new-privileges"
+broken "a second container with the Docker socket" \
+    "sed -i 's|^      - \${CONFIG_ROOT}/jellyfin:/config$|&\\n      - /var/run/docker.sock:/var/run/docker.sock:ro|' services/jellyfin/compose.yml" \
+    "FAIL privileges: jellyfin mounts the Docker socket"
 broken "an update probe for no service" \
     "printf 'jellysrch_update_probe() { :; }\\n' >> services/jellysearch/jellysearch.sh" \
     "FAIL jellysrch_update_probe() is a hook found by its service's name, but no service is named jellysrch"

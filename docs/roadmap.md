@@ -857,6 +857,35 @@ agreed first:
       the container. Every container has it, the new-service template too;
       `check-registries` fails one without. `test-registries`, the
       snapshots.
+    - **A hijacked container (28 Nov 2026)** — if a CVE hands one container
+      to an attacker, what else do they get? Holding up: `BACKUP_ROOT` is in
+      no container, authentik's database on its own network, nothing
+      privileged, admin ports on 127.0.0.1, G5 and G6. Proven on anzac4 from
+      inside Jellyfin: Sonarr's page answers with no login and hands out its
+      API key (H2); from inside Prowlarr, on gluetun's localhost, the same
+      (H3); qBittorrent refuses (its bypass is Traefik's address); Pi-hole's
+      API is not open. Findings: H1 Traefik held the Docker socket (root on
+      the host, and the Cloudflare DNS token beside it); H2 behind the portal
+      the tools trust the Docker network — any container walks in; H3
+      everything in gluetun's namespace shares one localhost (FlareSolverr's
+      browser, qBittorrent's peers, the arrs); H4 the arrs and download
+      clients write the library, and media is in no backup (snapshots below
+      DATA_ROOT are the defence); H5 root containers keep NET_RAW (Traefik's
+      address can be faked on the bridge); H6 keys travel (Seerr holds the
+      arrs' and Jellyfin's, Wizarr a Jellyfin admin key). Order: H1, H5, H2
+      as a design (people apps on a network without the admin tools), H3's
+      trade-off, H4 and H6 in step 12's docs (with an incident runbook).
+      *H1, the Docker socket (done):* Traefik mounted it — `:ro` does not
+      narrow the API, so a Traefik hijack was root on this host. It is gone
+      from Traefik: `traefik-socket` (linuxserver's socket-proxy, a member
+      of Traefik's shard) holds it and passes CONTAINERS, EVENTS, PING and
+      VERSION reads only, no writes; read-only filesystem, no capabilities,
+      on `mediastack-docker` with Traefik alone and no route out.
+      `check-registries` fails any other container mounting the socket.
+      With it: doctor names a container on the stack's networks the stack
+      did not start (a test's Dispatcharr sat on it three days); the leak
+      test's own probe is labelled one. `test-registries`, `test-gate`,
+      `test-leak`, the snapshots.
     - **A failure summary names its role twice** (`wizarr: wizarr: …`,
       `authentik: authentik: …`): the summary adds the role, and the
       messages already start with it. *Done (P1, 25 Nov 2026):* a message

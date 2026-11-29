@@ -17,7 +17,7 @@
 #   ldap       the LDAP route answers the stack network only
 #   authorize  with the portal on, its authorize page is rate-limited per
 #              address — a page retrying a gated call cannot flood authentik
-#   socket     only Traefik mounts the Docker socket, and read-only
+#   socket     only traefik-socket (the proxy that passes Traefik its read calls) mounts the Docker socket, and read-only
 #   acme       the certificate server is staging exactly when ACME_ENV says so
 #   panelauth  the panel trusts the gate's identity headers only while the
 #              portal runs, and its network holds nothing but the edge — no
@@ -121,7 +121,7 @@ rule_authorize() {
 }
 rule_socket() {
     jq -r '.services | to_entries[] | .key as $s | (.value.volumes // [])[] | select(.source == "/var/run/docker.sock")
-        | select($s != "traefik" or .read_only != true) | "\($s): mounts the Docker socket (read_only: \(.read_only // false))"' "$(cj "$1")"
+        | select($s != "traefik-socket" or .read_only != true) | "\($s): mounts the Docker socket (read_only: \(.read_only // false))"' "$(cj "$1")"
 }
 rule_acme() {
     local f=$1/expected/traefik/traefik.yml staging=0

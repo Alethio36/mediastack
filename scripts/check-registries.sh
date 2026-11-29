@@ -191,6 +191,15 @@ while IFS='|' read -r s nnp; do
     [[ "$nnp" == yes ]] || { echo "FAIL privileges: $s runs without no-new-privileges — a setuid binary in it could make a hijack root: security_opt: [\"no-new-privileges:true\"]"; rc=1; }
 done < <(nnp_rows)
 (( n )) || { echo "FAIL privileges: no container found — the compose files were not read"; rc=1; }
+# the Docker socket is root on the host (:ro does not narrow its API): one
+# container holds it, the proxy that passes Traefik its read calls (H1)
+while IFS='|' read -r s; do
+    [[ "$s" == traefik-socket ]] || { echo "FAIL privileges: $s mounts the Docker socket — root on this host to whoever takes it over; reach the Docker API through a proxy that allows only what it needs (traefik-socket's way)"; rc=1; }
+done < <(awk '
+        /^services:/ { ins = 1; next }
+        /^[^ #]/ { svc = ""; ins = 0; next }
+        ins && /^  [a-z0-9-]+:[ ]*$/ { svc = $1; sub(/:$/, "", svc); next }
+        svc != "" && /docker\.sock/ && !/^[ ]*#/ { print svc }' services/*/compose.yml)
 checked=0
 while IFS='|' read -r s mgd rst hc lbl; do
     [[ "$mgd" == yes && "$rst" != no ]] || continue

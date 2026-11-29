@@ -382,6 +382,19 @@ grep -q "DFAIL qbittorrent is exited" "$T/doc" || fail_ "gate open: a stopped me
   _doctor_containers > /dev/null 2>&1; grep 'healthcheck' "$T/doc" | paste -sd'|' - ) > "$T/img"   # qbittorrent and sonarr: exited, above
 [[ "$(cat "$T/img")" == "DFAIL jellyfin has no healthcheck, though its label says its image ships one" ]] \
     || fail_ "doctor: the image's healthcheck gone: a finding for it alone (gluetun, unlabelled, passes): $(cat "$T/img")"; pass
+# a container on the stack's networks the stack did not start: named (found live 28 Nov 2026:
+# a test's Dispatcharr, three days on it); the stack's own, a custom one and the leak test's probe are not
+st() { ( RENDERED_JSON='{"services":{"jellyfin":{"container_name":"mediastack-jellyfin"},"hello":{}}}'; render() { :; }
+         sudo() { case "$2 $3" in
+             "network ls") echo mediastack; echo mediastack-panel; echo bridge-mediastack-old ;;
+             "network inspect") [[ "${*: -1}" == mediastack ]] && echo "mediastack-jellyfin hello $STRANGER probe-1" ;;
+             "inspect -f") [[ "${*: -1}" == probe-1 ]] && echo leak-test ;;
+         esac; return 0; }
+         D_FAILS=0; : > "$T/doc"; _doctor_strangers; echo "fails=$D_FAILS $(cat "$T/doc")" ) 2>&1 | tail -1; }
+[[ "$(STRANGER="" st)" == "fails=0 " ]] || fail_ "strangers: the stack's own, a custom service and the leak test's probe pass: $(STRANGER="" st)"; pass
+[[ "$(STRANGER=dispatcharr-spike-probe st)" == "fails=1 DFAIL on the stack's networks, not the stack's: dispatcharr-spike-probe (mediastack)" ]] \
+    || fail_ "strangers: one the stack did not start is named, with its network: $(STRANGER=dispatcharr-spike-probe st)"; pass
+grep -q 'label mediastack.probe=leak-test' services/gluetun/leak.sh || fail_ "the leak test's probe says it is one"; pass
 grep -q 'leak_gate_closed; then' <(awk '/^cmd_doctor\(\)/,/^}/' lib/doctor.sh) && grep -q 'd_fail "the leak gate stopped the VPN group' lib/doctor.sh \
     || fail_ "doctor counts a gated stop once, at the top, with the fix"; pass
 
