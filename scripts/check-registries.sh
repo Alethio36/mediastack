@@ -191,6 +191,19 @@ while IFS='|' read -r s nnp; do
     [[ "$nnp" == yes ]] || { echo "FAIL privileges: $s runs without no-new-privileges — a setuid binary in it could make a hijack root: security_opt: [\"no-new-privileges:true\"]"; rc=1; }
 done < <(nnp_rows)
 (( n )) || { echo "FAIL privileges: no container found — the compose files were not read"; rc=1; }
+# raw sockets: a root process with NET_RAW can fake another container's
+# address on the bridge, past every rule that trusts Traefik's (H5) — every
+# container drops it (or every capability), or says why it keeps it
+while IFS='|' read -r s v; do
+    [[ "$v" == yes ]] || { echo "FAIL privileges: $s keeps NET_RAW — cap_drop: [NET_RAW], or a '# NET_RAW kept: <why>' line in its block"; rc=1; }
+done < <(awk '
+        function out() { if (svc != "") printf "%s|%s\n", svc, ok }
+        /^services:/ { ins = 1; next }
+        /^[^ #]/ { out(); svc = ""; ins = 0; next }
+        ins && /^  [a-z0-9-]+:[ ]*$/ { out(); svc = $1; sub(/:$/, "", svc); ok = "no"; next }
+        svc != "" && /^    cap_drop: \[(NET_RAW|ALL)\]/ { ok = "yes" }
+        svc != "" && /# NET_RAW kept: [^ ]/ { ok = "yes" }
+        END { out() }' services/*/compose.yml)
 # the Docker socket is root on the host (:ro does not narrow its API): one
 # container holds it, the proxy that passes Traefik its read calls (H1)
 while IFS='|' read -r s; do

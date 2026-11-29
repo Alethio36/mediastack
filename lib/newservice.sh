@@ -213,5 +213,6 @@ EOF
         max-file: \${LOG_MAX_FILE:-3}
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is
+    cap_drop: [NET_RAW]   # no raw sockets: a root process in it cannot fake another container's address on the bridge (H5)
 EOF
 }

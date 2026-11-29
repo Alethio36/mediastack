@@ -192,6 +192,13 @@ DYNAMIC
     TRAEFIK_CERT_CHANGED=""
     if [[ -n "$why" ]] \
         && sudo docker ps --format '{{.Names}}' 2>/dev/null | grep -x "$(svc_cname traefik)" >/dev/null; then
+        # its own definition changed too (an update since its start): compose
+        # recreates it at the next up, and that start loads both — a restart
+        # now would stop it twice (found live 29 Nov 2026, H1's up)
+        if traefik_recreate_due; then
+            info "$why — not restarted now: its own definition changed too, so up recreates it, and that start loads both"
+            return 0
+        fi
         info "$why — restarting traefik to load it"
         # shellcheck disable=SC2034  # the inspect cache lives in the entrypoint (CACHE RULE at c_inspect)
         INSPECT_JSON=""
@@ -199,6 +206,13 @@ DYNAMIC
             && ok "traefik restarted" \
             || wfail "traefik restart failed — restart it manually: sudo docker restart $(svc_cname traefik)"
     fi
+}
+
+traefik_recreate_due() { # 0 when compose's next up recreates Traefik: its definition's hash is not the running container's
+    local want have
+    want=$(DC config --hash traefik 2>/dev/null | awk '$1 == "traefik" { print $2 }')
+    have=$(sudo docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$(svc_cname traefik)" 2>/dev/null)
+    [[ -n "$want" && -n "$have" && "$want" != "$have" ]]
 }
 
 traefik_service_middlewares() { # each catalogue service's own middleware past the gate (mediastack.auth.inject: its <svc>_login_middleware; check-registries holds the two together)

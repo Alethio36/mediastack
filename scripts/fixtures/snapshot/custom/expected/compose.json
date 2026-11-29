@@ -245,6 +245,9 @@
       ]
     },
     "jellyfin": {
+      "cap_drop": [
+        "NET_RAW"
+      ],
       "container_name": "mediastack-jellyfin",
       "dns_search": [
         "."
@@ -318,6 +321,9 @@
       ]
     },
     "prowlarr": {
+      "cap_drop": [
+        "NET_RAW"
+      ],
       "container_name": "mediastack-prowlarr",
       "depends_on": {
         "gluetun": "service_healthy"
@@ -359,6 +365,9 @@
       ]
     },
     "qbittorrent": {
+      "cap_drop": [
+        "NET_RAW"
+      ],
       "container_name": "mediastack-qbittorrent",
       "depends_on": {
         "gluetun": "service_healthy"
@@ -405,6 +414,9 @@
       ]
     },
     "radarr": {
+      "cap_drop": [
+        "NET_RAW"
+      ],
       "container_name": "mediastack-radarr",
       "depends_on": {
         "gluetun": "service_healthy"
@@ -454,6 +466,9 @@
       ]
     },
     "sonarr": {
+      "cap_drop": [
+        "NET_RAW"
+      ],
       "container_name": "mediastack-sonarr",
       "depends_on": {
         "gluetun": "service_healthy"
@@ -503,6 +518,9 @@
       ]
     },
     "traefik": {
+      "cap_drop": [
+        "NET_RAW"
+      ],
       "container_name": "mediastack-traefik",
       "depends_on": {
         "traefik-socket": "service_started"
