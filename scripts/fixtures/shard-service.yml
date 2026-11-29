@@ -8,9 +8,9 @@ services:
     depends_on:
       shardapp-db:
         condition: service_started
-    networks: [mediastack]
     labels:
       mediastack.managed: "true"
+      mediastack.zone: "backend"
       mediastack.desc: "test shard primary"
       mediastack.vpn: "false"
       mediastack.config: "true"
@@ -18,6 +18,6 @@ services:
     image: traefik/whoami:v1.10
     profiles: ["shardapp"]
     user: "${SHARDAPP_UID:-13090}:${MEDIA_GROUP_GID}"
-    networks: [mediastack]
     labels:
       mediastack.shard: "shardapp"
+      mediastack.zone: "backend"

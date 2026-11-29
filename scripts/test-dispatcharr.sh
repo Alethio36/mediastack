@@ -140,7 +140,7 @@ grep -q '^        local pf; pf="${s//-/_}_provision"$' mediastack.sh && grep -q 
 
 # ---- its fragment: Traefik's address alone, no route past the gate ----
 f=services/dispatcharr/compose.yml
-grep -qF -- '- DISPATCHARR_TRUSTED_PROXIES=${TRAEFIK_ADDRESS:-172.31.250.2}/32' "$f" || fail_ "it trusts Traefik's address alone (a /32)"; pass
+grep -qF -- '- DISPATCHARR_TRUSTED_PROXIES=${TRAEFIK_BACKEND_ADDRESS:-172.31.250.2}/32' "$f" || fail_ "it trusts Traefik's address alone (a /32)"; pass
 grep -qE '^\s*mediastack\.auth: "gate"' "$f" && grep -qE '^\s*mediastack\.auth\.inject: "true"' "$f" && ! grep -q 'mediastack.auth.bypass' "$f" \
     || fail_ "gated, the header added past the gate, and no route that skips it"; pass
 

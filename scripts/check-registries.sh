@@ -204,6 +204,54 @@ done < <(awk '
         svc != "" && /^    cap_drop: \[(NET_RAW|ALL)\]/ { ok = "yes" }
         svc != "" && /# NET_RAW kept: [^ ]/ { ok = "yes" }
         END { out() }' services/*/compose.yml)
+# the networks (lib/networks.tsv): docker-compose.yml defines exactly its
+# rows; a service says where it sits by label — one zone, bridges to further
+# zones each with why, links — never by a networks: line of its own (vpn_gen
+# writes them), unless its networks are its own (fixed addresses:
+# mediastack.networks.fixed) or it lives in gluetun's namespace. Every
+# user-facing app is on the frontend.
+reg=$(grep -vE '^(#|[[:space:]]*$)' lib/networks.tsv)
+zones=" $(awk -F'\t' '$2 == "zone" { printf "%s ", $1 }' <<<"$reg")"
+links=" $(awk -F'\t' '$2 == "link" { printf "%s ", $1 }' <<<"$reg")"
+[[ "$zones" == *" backend "* && "$zones" == *" frontend "* ]] || { echo "FAIL networks: lib/networks.tsv lost a zone the stack relies on (backend, frontend)"; rc=1; }
+defined=$(awk '/^networks:/ { in_n = 1; next } /^[^ #]/ { in_n = 0 } in_n && /^  [a-z0-9-]+:/ { n = $1; sub(/:$/, "", n); print n }' docker-compose.yml | sort)
+[[ "$defined" == "$(awk -F'\t' '{ print "mediastack-" $1 }' <<<"$reg" | sort)" ]] \
+    || { echo "FAIL networks: docker-compose.yml defines $(echo $defined), lib/networks.tsv lists $(awk -F'\t' '{ printf "mediastack-%s ", $1 }' <<<"$reg") — one row and one definition each"; rc=1; }
+while IFS=$'\t' read -r n _ internal addrs _; do
+    blk=$(awk -v n="  mediastack-$n:" '$0 == n { on = 1; next } on && /^  [a-z]/ { on = 0 } on' docker-compose.yml)
+    if { [[ "$internal" == yes ]] && ! grep -q 'internal: true' <<<"$blk"; } || { [[ "$internal" == no ]] && grep -q 'internal: true' <<<"$blk"; }; then
+        echo "FAIL networks: mediastack-$n is internal: $internal in lib/networks.tsv, not so in docker-compose.yml"; rc=1
+    fi
+    [[ "$addrs" == auto ]] && continue
+    for k in "MEDIASTACK_${n^^}_SUBNET" "MEDIASTACK_${n^^}_IP_RANGE" $addrs; do
+        grep -qE "^${k//-/_}"$'\t' lib/env.schema.tsv || { echo "FAIL networks: mediastack-$n has fixed addresses, but lib/env.schema.tsv has no $k"; rc=1; }
+    done
+done <<<"$reg"
+while IFS='|' read -r s nm fixed uf zone bridges links nets; do
+    [[ -n "$s" ]] || continue
+    if [[ -n "$nets" && "$fixed" != true ]]; then echo "FAIL networks: $s has a networks: line — say where it sits by label (mediastack.zone, .bridges, .links: lib/networks.tsv), vpn_gen writes the line"; rc=1; fi
+    [[ -n "$nm" ]] && continue   # in gluetun's namespace: its networks are gluetun's
+    [[ -n "$zone$links" || "$fixed" == true ]] || { echo "FAIL networks: $s says nowhere — label its zone (mediastack.zone: lib/networks.tsv)"; rc=1; }
+    for z in $zone; do [[ "$zones" == *" $z "* ]] || { echo "FAIL networks: $s's zone '$z' is no zone in lib/networks.tsv"; rc=1; }; done
+    [[ "$(wc -w <<<"$zone")" -le 1 ]] || { echo "FAIL networks: $s is in two zones ($zone) — one zone, and mediastack.bridges for the other, with why"; rc=1; }
+    for z in ${bridges%%#*}; do [[ "$zones" == *" $z "* ]] || { echo "FAIL networks: $s bridges to '$z', which is no zone in lib/networks.tsv"; rc=1; }; done
+    [[ -z "$bridges" || "$bridges" == *"#"?* ]] || { echo "FAIL networks: $s bridges zones without saying why — a comment on its mediastack.bridges line"; rc=1; }
+    for l in $links; do [[ "$(awk -F'\t' -v n="$l" '$1 == n { print $2 }' <<<"$reg")" == link ]] || { echo "FAIL networks: $s's link '$l' is no link in lib/networks.tsv"; rc=1; }; done
+    if [[ "$uf" == true && "$zone" != frontend ]]; then echo "FAIL networks: $s is user-facing but not on the frontend — mediastack.zone: \"frontend\""; rc=1; fi
+done < <(awk '
+        function out() { if (svc != "") printf "%s|%s|%s|%s|%s|%s|%s|%s\n", svc, nm, fx, uf, zone, br, lk, nets }
+        function val(k,   v, i) { i = index($0, k ": \""); v = substr($0, i + length(k) + 3); sub(/".*/, "", v); return v }   # plain text, no regex: mawk
+        /^services:/ { ins = 1; next }
+        /^[^ #]/ { out(); svc = ""; ins = 0; next }
+        ins && /^  [a-z0-9-]+:[ ]*$/ { out(); svc = $1; sub(/:$/, "", svc); nm = fx = uf = zone = br = lk = nets = ""; next }
+        svc != "" && /^    network_mode: / { nm = "yes" }
+        svc != "" && /^    networks:/ { nets = "yes" }
+        svc != "" && /mediastack\.networks\.fixed: "true"/ { fx = "true" }
+        svc != "" && /mediastack\.user_facing: "/ { uf = val("mediastack.user_facing") }
+        svc != "" && /mediastack\.zone: "/ { zone = val("mediastack.zone") }
+        svc != "" && /mediastack\.bridges: "/ { br = val("mediastack.bridges"); if ($0 ~ /" *# *[^ ]/) br = br " #why" }
+        svc != "" && /mediastack\.links: "/ { lk = val("mediastack.links") }
+        END { out() }' services/*/compose.yml)
 # the Docker socket is root on the host (:ro does not narrow its API): one
 # container holds it, the proxy that passes Traefik its read calls (H1)
 while IFS='|' read -r s; do

@@ -1,0 +1,31 @@
+# lib/networks.tsv — every network the stack makes, one row each. The Docker
+# name is mediastack-<name>; docker-compose.yml defines each one (it must:
+# compose renders the fragments without the overlay too) and check-registries
+# holds the two together. A service says where it sits with labels, never a
+# networks: line of its own (vpn_gen writes them: docs/adding-a-service.md):
+#   mediastack.zone      its one zone
+#   mediastack.bridges   further zones it must reach, each with why (a comment on the line)
+#   mediastack.links     the private links it is on
+# Zone and tier are different things: the zone is where a container sits on
+# the network, the tier (mediastack.tier, `access tier`) who may open it.
+#
+# Columns (TAB-separated):
+#   name       the network's short name (mediastack-<name> in Docker)
+#   kind       zone (a side of the stack: every service is in exactly one) or
+#              link (a private network between a few named services)
+#   internal   yes: no route out at all (Docker's internal: true)
+#   addresses  fixed: its range and its fixed addresses are settings —
+#              MEDIASTACK_<NAME>_SUBNET, MEDIASTACK_<NAME>_IP_RANGE, and the
+#              keys listed here, each in the range and outside the pool;
+#              auto: Docker picks a range
+#   purpose    who is on it, and why
+#
+# name	kind	internal	addresses	purpose
+edge	zone	no	auto	the DMZ, what faces the internet: Traefik, NPM and Cloudflared (a hijacked tunnel reaches the edge alone)
+frontend	zone	no	TRAEFIK_FRONTEND_ADDRESS	what the household opens: Jellyfin, Seerr, Wizarr, Audiobookshelf, Kavita, Navidrome, JellySearch
+backend	zone	no	TRAEFIK_BACKEND_ADDRESS GLUETUN_ADDRESS	the tools behind the portal, gluetun and its namespace, the portal itself
+livetv	link	yes	auto	Jellyfin and its tuners (Dispatcharr, ErsatzTV)
+search	link	yes	auto	meilisearch, and JellySearch its one consumer
+authentik-db	link	yes	auto	authentik's database, and authentik and its worker
+docker	link	yes	auto	traefik-socket, and Traefik its one consumer
+panel	link	no	auto	the web panel and the edge: while the portal runs, the panel's identity headers come from the gate alone

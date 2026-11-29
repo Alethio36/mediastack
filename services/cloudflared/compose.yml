@@ -22,6 +22,7 @@ services:
       - TUNNEL_METRICS=127.0.0.1:60123   # its /ready, for the healthcheck (inside it only)
     labels:
       <<: *no-foreign-watchtower
+      mediastack.zone: "edge"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
       mediastack.managed: "true"
       mediastack.desc: "expose services without port-forwarding"
       mediastack.vpn: "false"
@@ -34,7 +35,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 30s
-    networks: [mediastack]
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md
     restart: unless-stopped

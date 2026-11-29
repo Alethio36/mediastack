@@ -36,6 +36,7 @@ services:
       - ${CONFIG_ROOT}/apprise:/config
     labels:
       <<: *no-foreign-watchtower
+      mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
       mediastack.managed: "true"
       mediastack.port: "8000"
       mediastack.desc: "one notification hub for the whole stack"

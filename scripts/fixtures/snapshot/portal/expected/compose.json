@@ -1,6 +1,9 @@
 {
   "networks": {
-    "mediastack": {
+    "mediastack-authentik-db": {
+      "name": "mediastack-authentik-db"
+    },
+    "mediastack-backend": {
       "ipam": {
         "config": [
           {
@@ -9,13 +12,27 @@
           }
         ]
       },
-      "name": "mediastack"
-    },
-    "mediastack-authentik-db": {
-      "name": "mediastack-authentik-db"
+      "name": "mediastack-backend"
     },
     "mediastack-docker": {
       "name": "mediastack-docker"
+    },
+    "mediastack-edge": {
+      "name": "mediastack-edge"
+    },
+    "mediastack-frontend": {
+      "ipam": {
+        "config": [
+          {
+            "ip_range": "172.31.251.128/25",
+            "subnet": "172.31.251.0/24"
+          }
+        ]
+      },
+      "name": "mediastack-frontend"
+    },
+    "mediastack-livetv": {
+      "name": "mediastack-livetv"
     },
     "mediastack-panel": {
       "name": "mediastack-panel"
@@ -51,6 +68,7 @@
         "mediastack.subdomain": "notify",
         "mediastack.vpn": "false",
         "mediastack.vpntoggle": "true",
+        "mediastack.zone": "backend",
         "traefik.enable": "true",
         "traefik.http.routers.apprise.entrypoints": "websecure",
         "traefik.http.routers.apprise.middlewares": "mediastack-portal-only@file",
@@ -60,7 +78,7 @@
         "traefik.http.services.apprise.loadbalancer.server.port": "8000"
       },
       "networks": {
-        "mediastack": {}
+        "mediastack-backend": {}
       },
       "ports": [
         {
@@ -112,6 +130,8 @@
         "mediastack.user_facing": "true",
         "mediastack.vpn": "false",
         "mediastack.vpntoggle": "true",
+        "mediastack.zone": "frontend",
+        "traefik.docker.network": "mediastack-frontend",
         "traefik.enable": "true",
         "traefik.http.routers.audiobookshelf.entrypoints": "websecure",
         "traefik.http.routers.audiobookshelf.rule": "Host(`audiobooks.media.example.com`)",
@@ -120,7 +140,7 @@
         "traefik.http.services.audiobookshelf.loadbalancer.server.port": "13378"
       },
       "networks": {
-        "mediastack": {}
+        "mediastack-frontend": {}
       },
       "ports": [
         {
@@ -203,11 +223,13 @@
         "mediastack.conflicts": "wizarr",
         "mediastack.desc": "one login for every app — sign-up by invitation, groups as permissions",
         "mediastack.errors": "\"level\": ?\"(error|critical|fatal|panic)\"",
+        "mediastack.links": "authentik-db",
         "mediastack.managed": "true",
         "mediastack.people": "source",
         "mediastack.port": "9000",
         "mediastack.subdomain": "portal",
         "mediastack.vpn": "false",
+        "mediastack.zone": "backend",
         "traefik.enable": "true",
         "traefik.http.routers.authentik-authorize.entrypoints": "websecure",
         "traefik.http.routers.authentik-authorize.middlewares": "mediastack-authorize-limit@file",
@@ -220,8 +242,8 @@
         "traefik.http.services.authentik.loadbalancer.server.port": "9000"
       },
       "networks": {
-        "mediastack": {},
-        "mediastack-authentik-db": {}
+        "mediastack-authentik-db": {},
+        "mediastack-backend": {}
       },
       "ports": [
         {
@@ -270,6 +292,7 @@
       "labels": {
         "com.centurylinklabs.watchtower.enable": "false",
         "mediastack.errors": "(FATAL|PANIC):",
+        "mediastack.links": "authentik-db",
         "mediastack.shard": "authentik"
       },
       "networks": {
@@ -313,6 +336,7 @@
         "com.centurylinklabs.watchtower.enable": "false",
         "mediastack.errors": "\"level\": ?\"(error|critical|fatal|panic)\"",
         "mediastack.shard": "authentik",
+        "mediastack.zone": "backend",
         "traefik.enable": "true",
         "traefik.tcp.routers.authentik-ldap.entrypoints": "websecure",
         "traefik.tcp.routers.authentik-ldap.middlewares": "mediastack-ldap-allow@file",
@@ -321,7 +345,7 @@
         "traefik.tcp.services.authentik-ldap.loadbalancer.server.port": "3389"
       },
       "networks": {
-        "mediastack": {}
+        "mediastack-backend": {}
       },
       "profiles": [
         "authentik"
@@ -383,11 +407,13 @@
       "labels": {
         "com.centurylinklabs.watchtower.enable": "false",
         "mediastack.errors": "\"level\": ?\"(error|critical|fatal|panic)\"",
-        "mediastack.shard": "authentik"
+        "mediastack.links": "authentik-db",
+        "mediastack.shard": "authentik",
+        "mediastack.zone": "backend"
       },
       "networks": {
-        "mediastack": {},
-        "mediastack-authentik-db": {}
+        "mediastack-authentik-db": {},
+        "mediastack-backend": {}
       },
       "profiles": [
         "authentik"
@@ -445,7 +471,8 @@
         "mediastack.port": "6767",
         "mediastack.subdomain": "bazarr",
         "mediastack.vpn": "true",
-        "mediastack.vpntoggle": "true"
+        "mediastack.vpntoggle": "true",
+        "mediastack.zone": "backend"
       },
       "network_mode": "service:gluetun",
       "profiles": [
@@ -492,6 +519,7 @@
         "mediastack.port": "11011",
         "mediastack.subdomain": "cleanup",
         "mediastack.vpn": "false",
+        "mediastack.zone": "backend",
         "traefik.enable": "true",
         "traefik.http.routers.cleanuparr.entrypoints": "websecure",
         "traefik.http.routers.cleanuparr.middlewares": "mediastack-gate@file",
@@ -500,7 +528,7 @@
         "traefik.http.services.cleanuparr.loadbalancer.server.port": "11011"
       },
       "networks": {
-        "mediastack": {}
+        "mediastack-backend": {}
       },
       "ports": [
         {
@@ -541,10 +569,12 @@
         "mediastack.auth": "gate",
         "mediastack.config": "true",
         "mediastack.desc": "virtual live-TV channels from your library",
+        "mediastack.links": "livetv",
         "mediastack.managed": "true",
         "mediastack.port": "8409",
         "mediastack.subdomain": "tv",
         "mediastack.vpn": "false",
+        "mediastack.zone": "backend",
         "traefik.enable": "true",
         "traefik.http.routers.ersatztv.entrypoints": "websecure",
         "traefik.http.routers.ersatztv.middlewares": "mediastack-gate@file",
@@ -553,7 +583,8 @@
         "traefik.http.services.ersatztv.loadbalancer.server.port": "8409"
       },
       "networks": {
-        "mediastack": {}
+        "mediastack-backend": {},
+        "mediastack-livetv": {}
       },
       "ports": [
         {
@@ -657,8 +688,10 @@
         "mediastack.config": "true",
         "mediastack.desc": "VPN gateway — all download traffic exits through this tunnel",
         "mediastack.managed": "true",
+        "mediastack.networks.fixed": "true",
         "mediastack.preset": "standard",
         "mediastack.vpn": "false",
+        "mediastack.zone": "backend",
         "traefik.enable": "true",
         "traefik.http.routers.bazarr.entrypoints": "websecure",
         "traefik.http.routers.bazarr.middlewares": "mediastack-gate@file",
@@ -728,7 +761,7 @@
         "traefik.http.services.transmission.loadbalancer.server.port": "9091"
       },
       "networks": {
-        "mediastack": {
+        "mediastack-backend": {
           "ipv4_address": "172.31.250.3"
         }
       },
@@ -833,6 +866,7 @@
         "mediastack.cache": "true",
         "mediastack.config": "true",
         "mediastack.desc": "the media server your users watch",
+        "mediastack.links": "livetv",
         "mediastack.managed": "true",
         "mediastack.people": "follow",
         "mediastack.port": "8096",
@@ -842,6 +876,8 @@
         "mediastack.transcode": "true",
         "mediastack.user_facing": "true",
         "mediastack.vpn": "false",
+        "mediastack.zone": "frontend",
+        "traefik.docker.network": "mediastack-frontend",
         "traefik.enable": "true",
         "traefik.http.routers.jellyfin.entrypoints": "websecure",
         "traefik.http.routers.jellyfin.rule": "Host(`jellyfin.media.example.com`)",
@@ -849,7 +885,8 @@
         "traefik.http.services.jellyfin.loadbalancer.server.port": "8096"
       },
       "networks": {
-        "mediastack": {}
+        "mediastack-frontend": {},
+        "mediastack-livetv": {}
       },
       "ports": [
         {
@@ -913,9 +950,12 @@
         "com.centurylinklabs.watchtower.enable": "false",
         "mediastack.config": "false",
         "mediastack.desc": "instant, typo-tolerant Jellyfin search",
+        "mediastack.links": "search",
         "mediastack.managed": "true",
         "mediastack.preset": "standard",
         "mediastack.vpn": "false",
+        "mediastack.zone": "frontend",
+        "traefik.docker.network": "mediastack-frontend",
         "traefik.enable": "true",
         "traefik.http.routers.jellysearch.entrypoints": "websecure",
         "traefik.http.routers.jellysearch.priority": "100",
@@ -924,7 +964,7 @@
         "traefik.http.services.jellysearch.loadbalancer.server.port": "5000"
       },
       "networks": {
-        "mediastack": {},
+        "mediastack-frontend": {},
         "mediastack-search": {}
       },
       "profiles": [
@@ -970,6 +1010,8 @@
         "mediastack.tier": "frontend",
         "mediastack.user_facing": "true",
         "mediastack.vpn": "false",
+        "mediastack.zone": "frontend",
+        "traefik.docker.network": "mediastack-frontend",
         "traefik.enable": "true",
         "traefik.http.routers.kavita.entrypoints": "websecure",
         "traefik.http.routers.kavita.rule": "Host(`books.media.example.com`)",
@@ -977,7 +1019,7 @@
         "traefik.http.services.kavita.loadbalancer.server.port": "5000"
       },
       "networks": {
-        "mediastack": {}
+        "mediastack-frontend": {}
       },
       "ports": [
         {
@@ -1044,7 +1086,8 @@
         "mediastack.port": "5299",
         "mediastack.subdomain": "books-dl",
         "mediastack.vpn": "true",
-        "mediastack.vpntoggle": "true"
+        "mediastack.vpntoggle": "true",
+        "mediastack.zone": "backend"
       },
       "network_mode": "service:gluetun",
       "profiles": [
@@ -1095,7 +1138,8 @@
         "mediastack.rootfolder": "/data/media/music",
         "mediastack.subdomain": "lidarr",
         "mediastack.vpn": "true",
-        "mediastack.vpntoggle": "true"
+        "mediastack.vpntoggle": "true",
+        "mediastack.zone": "backend"
       },
       "network_mode": "service:gluetun",
       "profiles": [
@@ -1140,6 +1184,7 @@
         "mediastack.cache": "true",
         "mediastack.config": "false",
         "mediastack.desc": "search engine backing JellySearch",
+        "mediastack.links": "search",
         "mediastack.managed": "true",
         "mediastack.preset": "standard",
         "mediastack.vpn": "false"
@@ -1174,7 +1219,7 @@
         "ND_BASEURL": "",
         "ND_DATAFOLDER": "/data",
         "ND_ENABLEINSIGHTSCOLLECTOR": "false",
-        "ND_EXTAUTH_TRUSTEDSOURCES": "172.31.250.2/32",
+        "ND_EXTAUTH_TRUSTEDSOURCES": "172.31.251.2/32",
         "ND_EXTAUTH_USERHEADER": "X-authentik-username",
         "ND_LOGLEVEL": "info",
         "ND_MUSICFOLDER": "/music",
@@ -1196,6 +1241,8 @@
         "mediastack.subdomain": "music",
         "mediastack.user_facing": "true",
         "mediastack.vpn": "false",
+        "mediastack.zone": "frontend",
+        "traefik.docker.network": "mediastack-frontend",
         "traefik.enable": "true",
         "traefik.http.routers.navidrome-api.entrypoints": "websecure",
         "traefik.http.routers.navidrome-api.middlewares": "mediastack-strip@file",
@@ -1209,7 +1256,7 @@
         "traefik.http.services.navidrome.loadbalancer.server.port": "4533"
       },
       "networks": {
-        "mediastack": {}
+        "mediastack-frontend": {}
       },
       "ports": [
         {
@@ -1259,10 +1306,10 @@
         "mediastack.desc": "web panel: the stack's everyday commands as buttons",
         "mediastack.health": "image",
         "mediastack.installer": "frontdoor-install",
+        "mediastack.links": "panel",
         "mediastack.managed": "true",
         "mediastack.port": "1337",
         "mediastack.subdomain": "panel",
-        "traefik.docker.network": "mediastack-panel",
         "traefik.enable": "true",
         "traefik.http.routers.olivetin.entrypoints": "websecure",
         "traefik.http.routers.olivetin.middlewares": "mediastack-gate@file",
@@ -1337,6 +1384,7 @@
         "mediastack.port": "80",
         "mediastack.subdomain": "pihole",
         "mediastack.vpn": "false",
+        "mediastack.zone": "backend",
         "traefik.enable": "true",
         "traefik.http.middlewares.pihole-admin.redirectregex.regex": "^(https?://[^/]+)/?$$",
         "traefik.http.middlewares.pihole-admin.redirectregex.replacement": "$${1}/admin/",
@@ -1347,7 +1395,7 @@
         "traefik.http.services.pihole.loadbalancer.server.port": "80"
       },
       "networks": {
-        "mediastack": {}
+        "mediastack-backend": {}
       },
       "ports": [
         {
@@ -1413,7 +1461,8 @@
         "mediastack.preset": "standard",
         "mediastack.subdomain": "prowlarr",
         "mediastack.vpn": "true",
-        "mediastack.vpntoggle": "true"
+        "mediastack.vpntoggle": "true",
+        "mediastack.zone": "backend"
       },
       "network_mode": "service:gluetun",
       "profiles": [
@@ -1457,7 +1506,8 @@
         "mediastack.subdomain": "qbit",
         "mediastack.torrent": "true",
         "mediastack.vpn": "true",
-        "mediastack.vpntoggle": "true"
+        "mediastack.vpntoggle": "true",
+        "mediastack.zone": "backend"
       },
       "network_mode": "service:gluetun",
       "profiles": [
@@ -1509,7 +1559,8 @@
         "mediastack.rootfolder": "/data/media/movies",
         "mediastack.subdomain": "radarr",
         "mediastack.vpn": "true",
-        "mediastack.vpntoggle": "true"
+        "mediastack.vpntoggle": "true",
+        "mediastack.zone": "backend"
       },
       "network_mode": "service:gluetun",
       "profiles": [
@@ -1564,7 +1615,8 @@
         "mediastack.subdomain": "radarr-4k",
         "mediastack.trashprofile": "uhd",
         "mediastack.vpn": "true",
-        "mediastack.vpntoggle": "true"
+        "mediastack.vpntoggle": "true",
+        "mediastack.zone": "backend"
       },
       "network_mode": "service:gluetun",
       "profiles": [
@@ -1606,6 +1658,7 @@
         "com.centurylinklabs.watchtower.enable": "false",
         "mediastack.access.of": "jellyfin",
         "mediastack.auth": "native",
+        "mediastack.bridges": "backend",
         "mediastack.cache": "true",
         "mediastack.config": "true",
         "mediastack.desc": "request/discovery site for your users",
@@ -1616,6 +1669,8 @@
         "mediastack.subdomain": "requests",
         "mediastack.user_facing": "true",
         "mediastack.vpn": "false",
+        "mediastack.zone": "frontend",
+        "traefik.docker.network": "mediastack-frontend",
         "traefik.enable": "true",
         "traefik.http.routers.seerr.entrypoints": "websecure",
         "traefik.http.routers.seerr.rule": "Host(`requests.media.example.com`)",
@@ -1623,7 +1678,8 @@
         "traefik.http.services.seerr.loadbalancer.server.port": "5055"
       },
       "networks": {
-        "mediastack": {}
+        "mediastack-backend": {},
+        "mediastack-frontend": {}
       },
       "ports": [
         {
@@ -1683,7 +1739,8 @@
         "mediastack.rootfolder": "/data/media/tv",
         "mediastack.subdomain": "sonarr",
         "mediastack.vpn": "true",
-        "mediastack.vpntoggle": "true"
+        "mediastack.vpntoggle": "true",
+        "mediastack.zone": "backend"
       },
       "network_mode": "service:gluetun",
       "profiles": [
@@ -1738,7 +1795,8 @@
         "mediastack.subdomain": "sonarr-anime",
         "mediastack.trashprofile": "anime",
         "mediastack.vpn": "true",
-        "mediastack.vpntoggle": "true"
+        "mediastack.vpntoggle": "true",
+        "mediastack.zone": "backend"
       },
       "network_mode": "service:gluetun",
       "profiles": [
@@ -1782,10 +1840,12 @@
         "mediastack.conflicts": "npm",
         "mediastack.desc": "HTTPS names for every service, one certificate through Cloudflare DNS (recommended)",
         "mediastack.managed": "true",
-        "mediastack.port": "443"
+        "mediastack.networks.fixed": "true",
+        "mediastack.port": "443",
+        "mediastack.zone": "edge"
       },
       "networks": {
-        "mediastack": {
+        "mediastack-backend": {
           "aliases": [
             "ldap.media.example.com",
             "portal.media.example.com"
@@ -1793,6 +1853,14 @@
           "ipv4_address": "172.31.250.2"
         },
         "mediastack-docker": {},
+        "mediastack-edge": {},
+        "mediastack-frontend": {
+          "aliases": [
+            "ldap.media.example.com",
+            "portal.media.example.com"
+          ],
+          "ipv4_address": "172.31.251.2"
+        },
         "mediastack-panel": {}
       },
       "ports": [
@@ -1856,6 +1924,7 @@
       "image": "lscr.io/linuxserver/socket-proxy:latest",
       "labels": {
         "com.centurylinklabs.watchtower.enable": "false",
+        "mediastack.links": "docker",
         "mediastack.shard": "traefik"
       },
       "networks": {
@@ -1893,12 +1962,14 @@
       "labels": {
         "com.centurylinklabs.watchtower.enable": "false",
         "mediastack.auth": "gate",
+        "mediastack.bridges": "frontend",
         "mediastack.config": "true",
         "mediastack.desc": "syncs + backs up per-user watch state across media servers",
         "mediastack.managed": "true",
         "mediastack.port": "8080",
         "mediastack.subdomain": "watch",
         "mediastack.vpn": "false",
+        "mediastack.zone": "backend",
         "traefik.enable": "true",
         "traefik.http.routers.watchstate.entrypoints": "websecure",
         "traefik.http.routers.watchstate.middlewares": "mediastack-gate@file",
@@ -1907,7 +1978,8 @@
         "traefik.http.services.watchstate.loadbalancer.server.port": "8080"
       },
       "networks": {
-        "mediastack": {}
+        "mediastack-backend": {},
+        "mediastack-frontend": {}
       },
       "ports": [
         {

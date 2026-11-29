@@ -29,6 +29,7 @@ services:
       - ${CONFIG_ROOT}/cleanuparr:/config
     labels:
       <<: *no-foreign-watchtower
+      mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
       mediastack.managed: "true"
       mediastack.logins: "arr"   # the one login the arrs share (arr_logins, services/_arr/arr.sh)
       mediastack.port: "11011"
@@ -49,7 +50,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 60s
-    networks: [mediastack]
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md
     restart: unless-stopped

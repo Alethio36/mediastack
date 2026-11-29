@@ -28,7 +28,7 @@ pass()  { checks=$((checks+1)); }
 fail_() { echo "FAIL: $*" >&2; exit 1; }
 
 TRAEFIK=on POST_OK=1 LOSE=0
-env_get()      { [[ $1 == TRAEFIK_ADDRESS ]] && echo 172.31.250.2; }
+env_get()      { [[ $1 == TRAEFIK_FRONTEND_ADDRESS ]] && echo 172.31.251.2; }   # Traefik reaches it from the frontend (lib/networks.tsv)
 svc_enabled()  { [[ $1 == traefik && $TRAEFIK == on ]]; }
 is_user_facing() { return 1; }
 jf_ready()     { :; }
@@ -46,18 +46,18 @@ proxies() { jq -c '.KnownProxies' "$T/net.json"; }
 run() { { jf_known_proxies tok; jf_restart_pending tok; } > "$T/out" 2>&1 || true; }   # as wire runs them: the restart queued, done once
 
 fresh '{"KnownProxies":[],"EnableIPv6":false}'; run
-[[ $(proxies) == '["172.31.250.2"]' ]] || fail_ "Traefik on: its address is added ($(proxies))"; pass
+[[ $(proxies) == '["172.31.251.2"]' ]] || fail_ "Traefik on: its address is added ($(proxies))"; pass
 [[ $(jq -r .EnableIPv6 "$T/net.json") == false ]] || fail_ "the rest of the network settings is kept"; pass
 [[ $(cat "$T/dc") == "DC restart jellyfin" ]] || fail_ "one restart: $(cat "$T/dc" 2>/dev/null)"; pass
 (( WIRE_FAILS == 0 )) && grep -q 'OK.*now trusts Traefik' "$T/out" || fail_ "read back after the restart: $(cat "$T/out")"; pass
 
 rm -f "$T/dc" "$T/posts"; run
-[[ ! -e "$T/dc" && ! -e "$T/posts" ]] && grep -q 'OK.*trusts Traefik (172.31.250.2)' "$T/out" || fail_ "already right: no write, no restart"; pass
+[[ ! -e "$T/dc" && ! -e "$T/posts" ]] && grep -q 'OK.*trusts Traefik (172.31.251.2)' "$T/out" || fail_ "already right: no write, no restart"; pass
 
 fresh '{"KnownProxies":["10.9.9.9"]}'; run
-[[ $(proxies) == '["10.9.9.9","172.31.250.2"]' ]] || fail_ "an owner's entry stays when ours is added ($(proxies))"; pass
+[[ $(proxies) == '["10.9.9.9","172.31.251.2"]' ]] || fail_ "an owner's entry stays when ours is added ($(proxies))"; pass
 
-fresh '{"KnownProxies":["10.9.9.9","172.31.250.2"]}'; TRAEFIK=off; run
+fresh '{"KnownProxies":["10.9.9.9","172.31.251.2"]}'; TRAEFIK=off; run
 [[ $(proxies) == '["10.9.9.9"]' && $(cat "$T/dc") == "DC restart jellyfin" ]] || fail_ "Traefik off: ours goes, the owner's stays ($(proxies))"; pass
 
 fresh '{"KnownProxies":null}'; TRAEFIK=off; run
@@ -80,7 +80,7 @@ fresh '{"KnownProxies":[]}'; WIRE_DRY=1; jf_known_proxies tok > "$T/out" 2>&1 ||
 # ---- doctor ----
 fresh '{"KnownProxies":[]}'; jellyfin_doctor_proxies key > "$T/out" 2>&1
 (( D_FAILS == 1 )) && grep -q 'does not trust Traefik' "$T/out" && grep -q 'wire jellyfin' "$T/out" || fail_ "doctor: untrusted Traefik is a problem with its fix — $(cat "$T/out")"; pass
-fresh '{"KnownProxies":["172.31.250.2"]}'; jellyfin_doctor_proxies key > "$T/out" 2>&1
+fresh '{"KnownProxies":["172.31.251.2"]}'; jellyfin_doctor_proxies key > "$T/out" 2>&1
 (( D_FAILS == 0 )) && grep -q '^OK.*trusts Traefik' "$T/out" || fail_ "doctor: trusted is OK"; pass
 fresh '{"KnownProxies":[]}'; TRAEFIK=off; jellyfin_doctor_proxies key > "$T/out" 2>&1
 (( D_FAILS == 0 )) && [[ ! -s "$T/out" ]] || fail_ "doctor: Traefik off — nothing to check"; pass

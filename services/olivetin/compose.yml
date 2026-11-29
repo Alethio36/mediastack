@@ -47,7 +47,6 @@ services:
     extra_hosts:
       # lets the container SSH back to the host (StrictHostKeyChecking stays on)
       - "host.docker.internal:host-gateway"
-    networks: [mediastack-panel]   # the edge's only: docker-compose.yml
     security_opt:
       - no-new-privileges:true
     cap_drop: [NET_RAW]   # no raw sockets: a root process in it cannot fake another container's address on the bridge (H5)
@@ -55,6 +54,7 @@ services:
     # 28 Nov 2026: healthy): none here. Doctor fails it if an image drops it.
     labels:
       <<: *no-foreign-watchtower
+      mediastack.links: "panel"
       mediastack.managed: "true"
       mediastack.health: "image"   # its image ships its healthcheck (above)
       mediastack.desc: "web panel: the stack's everyday commands as buttons"
@@ -62,7 +62,6 @@ services:
       mediastack.installer: "frontdoor-install"   # host user, SSH key, wrapper, sudoers: its own verb sets it up, never enable/configure
       mediastack.subdomain: "panel"
       mediastack.auth: "gate"   # behind the portal (mediastack-gate), which also signs people in to it
-      traefik.docker.network: "mediastack-panel"
       traefik.enable: "true"
       traefik.http.routers.olivetin.rule: "Host(`${OLIVETIN_HOST:-panel}.${STACK_DOMAIN:-unset.invalid}`)"
       traefik.http.routers.olivetin.entrypoints: "websecure"

@@ -948,8 +948,8 @@ follow tool by tool: docs/design-logins.md. The panel needs no login of its own 
 the gate (its own admin is only the way in without the portal): it trusts the portal's identity headers, on a network only the edge
 joins (`mediastack-panel`; docs/frontdoor.md). Every route past a gate strips the portal's
 identity headers, and Navidrome trusts only Traefik's address — Traefik keeps
-one fixed address on the stack network's fixed range (`MEDIASTACK_SUBNET`,
-`MEDIASTACK_IP_RANGE`, `TRAEFIK_ADDRESS`; change them only if they clash with
+one fixed address on the stack network's fixed range (`MEDIASTACK_BACKEND_SUBNET`,
+`MEDIASTACK_BACKEND_IP_RANGE`, `TRAEFIK_BACKEND_ADDRESS`; change them only if they clash with
 your LAN — the first `up` after the change recreates the network once). Your
 household apps appear on everyone's dashboard under Media.
 

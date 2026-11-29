@@ -376,7 +376,7 @@ jq -n '[{IPAM:{Config:[{Subnet:"172.31.250.0/24", Gateway:"172.31.250.128"}]},
          Containers:{a:{Name:"mediastack-jellyfin", IPv4Address:"172.31.250.129/24"},
                      b:{Name:"mediastack-gluetun", IPv4Address:"172.31.250.3/24"}}}]' > "$T/net"
 hub_doctor() { # -> doctor's lines about the hub's failed sends
-    ( sudo() { case "$*" in "docker logs --since 168h"*) cat "$T/hublog" ;; "docker network inspect mediastack") cat "$T/net" ;; *) return 1 ;; esac; }
+    ( sudo() { case "$*" in "docker logs --since 168h"*) cat "$T/hublog" ;; "docker network inspect mediastack-backend") cat "$T/net" ;; *) return 1 ;; esac; }
       svc_cname() { echo "mediastack-$1"; }; vpn_group() { printf 'qbittorrent\nradarr\n'; }
       ok() { echo "OK $*"; }; warn() { echo "WARN $*"; }
       _doctor_hub_failures )

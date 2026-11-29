@@ -33,6 +33,7 @@ services:
       - ${DATA_ROOT}/torrent:/data/torrent
     labels:
       <<: *no-foreign-watchtower
+      mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
       mediastack.managed: "true"
       mediastack.torrent: "true"
       mediastack.port: "9091"

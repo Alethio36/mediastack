@@ -356,7 +356,7 @@ declare -f bazarr_arr_login_follow | grep 'bazarr_login force' >/dev/null || fai
 # ---- qBittorrent: no login for the portal's requests alone (docs/design-logins.md) ----
 qg() { # qg TRUSTED(0|1) PREFS-JSON DRY NOTAKE -> "fails=N posts=N en=E list=L rp=R"
     ( WIRE_DRY=$3 WIRE_FAILS=0 TR=$1 NOTAKE=$4 QB_COOKIE=${NOCOOKIE-jar}; rm -f "$T/qg-posts"; printf '%s' "$2" > "$T/qg"
-      gate_trusted() { (( TR )); }; env_get() { [[ "$1" == TRAEFIK_ADDRESS ]] && echo 172.31.250.2; return 0; }
+      gate_trusted() { (( TR )); }; env_get() { [[ "$1" == TRAEFIK_BACKEND_ADDRESS ]] && echo 172.31.250.2; return 0; }
       qb_api() { case "$1" in
           /app/preferences) cat "$T/qg" ;;
           /app/setPreferences) echo "${2#json=}" >> "$T/qg-posts"

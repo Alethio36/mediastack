@@ -72,7 +72,7 @@ printf 'ACME_ENV=production\n' > "$ENV_FILE"; certs_trusted || fail_ "production
 printf 'TLS_SOURCE=own\nSTACK_DOMAIN=%s\n' "$D" > "$ENV_FILE"
 [[ "$(traefik_missing)" == TLS_CERT_FILE ]] || fail_ "own: the files are what is missing, not a Cloudflare token: $(traefik_missing)"; pass
 sudo() { "$@"; }   # as this user, on the test's folders
-printf 'TLS_SOURCE=own\nSTACK_DOMAIN=%s\nCONFIG_ROOT=%s/cfg\nTLS_CERT_FILE=%s\nTLS_KEY_FILE=%s\nTRAEFIK_DASH_USER=admin\nTRAEFIK_DASH_PASSWORD=pw\nMEDIASTACK_SUBNET=172.31.250.0/24\n' \
+printf 'TLS_SOURCE=own\nSTACK_DOMAIN=%s\nCONFIG_ROOT=%s/cfg\nTLS_CERT_FILE=%s\nTLS_KEY_FILE=%s\nTRAEFIK_DASH_USER=admin\nTRAEFIK_DASH_PASSWORD=pw\nMEDIASTACK_BACKEND_SUBNET=172.31.250.0/24\n' \
     "$D" "$T" "$c/good.full" "$c/good.key" > "$ENV_FILE"
 ( signin_is() { false; }; svc_cname() { echo x; }; docker() { :; }; traefik_gen ) > "$T/out" 2>&1 || fail_ "traefik_gen, own"
 ! grep -q certificatesResolvers "$T/cfg/traefik/traefik.yml" && grep -q 'certFile: /certs/fullchain.pem' "$T/cfg/traefik/dynamic/00-mediastack.yml" \

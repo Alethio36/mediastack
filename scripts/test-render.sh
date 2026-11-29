@@ -106,6 +106,12 @@ bad=$(shard_problems); [[ -z "$bad" ]] || t_fail "a well-formed drop-in shard re
 grep -qx shardapp-db <<<"$(svc_managed)" && t_fail "a member must not be listed as a managed service"
 rm custom/compose.d/shardapp.yml; vpn_gen
 echo "OK shard rules hold for the shipped fragments and a rendered drop-in shard"
+# a file of yours from before the zones names the network 'mediastack': said, with compose's words and the fix
+printf 'services:\n  oldnet:\n    image: traefik/whoami:v1.10\n    networks: [mediastack]\n' > custom/compose.d/oldnet.yml
+out=$( (vpn_gen) 2>&1 ) && t_fail "a drop-in on the old network rendered"
+grep -q "naming the network 'mediastack'" <<<"$out" && grep -q "mediastack" <<<"$out" || t_fail "the old network's drop-in: not said how to fix it: $out"
+rm custom/compose.d/oldnet.yml; vpn_gen
+echo "OK a drop-in on the old network: refused, with compose's words and the fix"
 
 echo ":: 6. every web interface declares who logs it in; gated routes carry the gate"
 RENDERED_JSON=""; render
@@ -166,15 +172,19 @@ while read -r s auth ip; do
     else [[ "$ip" == "$before" ]] || t_fail "$s is $auth but closing the gate moved its host port ($before -> $ip)"; fi
 done < <(web_ips)
 env_set MEDIASTACK_GATE_BIND ""; RENDERED_JSON=""
-# the stack network's fixed range, Traefik's fixed address in it
+# the zones with a fixed range (lib/networks.tsv): their ranges, Traefik's fixed address on each
 render
-net=$(jq -c '.networks.mediastack.ipam.config[0]' <<<"$RENDERED_JSON")
-[[ "$(jq -r '.subnet' <<<"$net")" == 172.31.250.0/24 && "$(jq -r '.ip_range' <<<"$net")" == 172.31.250.128/25 ]] \
-    || t_fail "the stack network has no fixed range: $net"
-[[ "$(jq -r '.services.traefik.networks.mediastack.ipv4_address' <<<"$RENDERED_JSON")" == 172.31.250.2 ]] \
-    || t_fail "Traefik has no fixed address"
-jq -e '.services.traefik.networks.mediastack.aliases | any(startswith("portal.")) and any(startswith("ldap."))' <<<"$RENDERED_JSON" >/dev/null \
-    || t_fail "inside the stack, the portal's and LDAP's names must lead to Traefik"
+for z in backend:172.31.250 frontend:172.31.251; do
+    p=${z#*:}; z=${z%%:*}
+    net=$(jq -c --arg n "mediastack-$z" '.networks[$n].ipam.config[0]' <<<"$RENDERED_JSON")
+    [[ "$(jq -r '.subnet' <<<"$net")" == "$p.0/24" && "$(jq -r '.ip_range' <<<"$net")" == "$p.128/25" ]] \
+        || t_fail "mediastack-$z has no fixed range: $net"
+    [[ "$(jq -r --arg n "mediastack-$z" '.services.traefik.networks[$n].ipv4_address' <<<"$RENDERED_JSON")" == "$p.2" ]] \
+        || t_fail "Traefik has no fixed address on mediastack-$z"
+    # an app signs in from either side: the portal's and LDAP's names lead to Traefik on both
+    jq -e --arg n "mediastack-$z" '.services.traefik.networks[$n].aliases | any(startswith("portal.")) and any(startswith("ldap."))' <<<"$RENDERED_JSON" >/dev/null \
+        || t_fail "on mediastack-$z, the portal's and LDAP's names must lead to Traefik"
+done
 # the script reaches Audiobookshelf on 127.0.0.1 only (mediastack.hostport: local)
 [[ "$(jq -r '[.services.audiobookshelf.ports[]? | select(.target == 13378) | .host_ip][0] // "none"' <<<"$RENDERED_JSON")" == 127.0.0.1 ]] \
     || t_fail "Audiobookshelf's port must be 127.0.0.1 only"
@@ -202,7 +212,8 @@ echo "OK $(jq '.services | length' <<<"$RENDERED_JSON") services cap their logs"
 
 echo ":: 9. a one-consumer data store: on an internal network with its consumer alone"
 for pair in "mediastack-authentik-db|authentik-db|authentik authentik-db authentik-worker" \
-            "mediastack-search|meilisearch|jellysearch meilisearch"; do
+            "mediastack-search|meilisearch|jellysearch meilisearch" \
+            "mediastack-docker|traefik-socket|traefik traefik-socket"; do
     IFS='|' read -r net store members <<<"$pair"
     [[ "$(jq -r --arg n "$net" '.networks[$n].internal' <<<"$RENDERED_JSON")" == true ]] \
         || t_fail "$net must be internal: the data store on it has no route out"
@@ -211,4 +222,21 @@ for pair in "mediastack-authentik-db|authentik-db|authentik authentik-db authent
     got=$(jq -r --arg n "$net" '[.services | to_entries[] | select((.value.networks // {}) | has($n)) | .key] | sort | join(" ")' <<<"$RENDERED_JSON")
     [[ "$got" == "$members" ]] || t_fail "$net joins exactly $members (got: $got)"
 done
-echo "OK authentik-db and meilisearch: internal networks, their consumers alone"
+echo "OK authentik-db, meilisearch, traefik-socket: internal networks, their consumers alone"
+
+echo ":: 10. the zones (lib/networks.tsv): every container on its labels' networks, none on compose's default"
+RENDERED_JSON=""; render
+bad=$(jq -r '.services | to_entries[] | select(.value.network_mode == null)
+    | select(((.value.networks // {}) | keys | length) == 0 or ((.value.networks // {}) | keys | any(startswith("mediastack-") | not))) | .key' <<<"$RENDERED_JSON")
+[[ -z "$bad" ]] || t_fail "on compose's default network, or one the stack does not make (vpn_gen writes the membership from labels): $bad"
+bj=$(vpn_base_json)
+while read -r s; do
+    want=$(net_members "$s" "$bj" | tr -d ' ' | tr ',' '\n' | sort | paste -sd' ' -)
+    got=$(jq -r --arg s "$s" '.services[$s].networks | keys | join(" ")' <<<"$RENDERED_JSON")
+    [[ "$got" == "$want" ]] || t_fail "$s is on '$got', its labels say '$want'"
+done < <(jq -r '.services | to_entries[] | select(.value.network_mode == null and .value.labels["mediastack.networks.fixed"] != "true") | .key' <<<"$RENDERED_JSON")
+# the proof the zones exist for: no frontend app on the backend, unless it bridges (and says why)
+bad=$(jq -r '.services | to_entries[] | select(.value.labels["mediastack.zone"] == "frontend")
+    | select((.value.networks // {}) | has("mediastack-backend")) | select((.value.labels["mediastack.bridges"] // "") | test("backend") | not) | .key' <<<"$RENDERED_JSON")
+[[ -z "$bad" ]] || t_fail "a frontend app on the backend without a bridge: $bad"
+echo "OK every container on its zone and links; the frontend apart from the backend"

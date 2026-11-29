@@ -508,7 +508,7 @@ lt_control_server() { # lt_control_server GLUETUN — gluetun's control API: ref
     img=$(sudo docker inspect -f '{{.Image}}' "$gcn" 2>/dev/null) || img=""
     if [[ -z "$img" ]]; then lt_unproven "control server: gluetun's image is unreadable — no probe from the stack network"
     else
-        r=$(sudo docker run --rm --network mediastack --label mediastack.probe=leak-test --entrypoint wget "$img" \
+        r=$(sudo docker run --rm --network "${NET_PREFIX}backend" --label mediastack.probe=leak-test --entrypoint wget "$img" \
             -S -O /dev/null -T 5 http://gluetun:8008/v1/vpn/status 2>&1 || true)   # addr-ok: gluetun's control server, probed from the stack network
         code=$(sed -n 's/^ *HTTP\/[0-9.]* \([0-9][0-9]*\).*/\1/p' <<<"$r" | sed -n 1p)
         if [[ -n "$code" ]]; then lt_fail "control server: answers the whole stack network (HTTP $code) — any container can reach the VPN's controls (HTTP_CONTROL_SERVER_ADDRESS must be 127.0.0.1:8008)"   # addr-ok: a message, no address

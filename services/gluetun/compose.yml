@@ -70,6 +70,8 @@ services:
     labels:
       <<: *no-foreign-watchtower
       mediastack.managed: "true"
+      mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv)
+      mediastack.networks.fixed: "true"   # its network is in this fragment: a fixed address
       # routers for namespace-shared services: they have no IP of their
       # own, so their edge identity lives here with their port map
       traefik.enable: "true"
@@ -87,8 +89,8 @@ services:
       timeout: 10s
       retries: 5
       start_period: 90s
-    networks:   # explicit: without this compose isolates gluetun on an implicit second network (mediastack_default)
-      mediastack:
+    networks:   # its own (mediastack.networks.fixed): one fixed address, on the backend
+      mediastack-backend:
         # fixed, outside the pool the other containers draw from: a gluetun
         # restarted on a dynamic address inherited the connections the host
         # still tracked for that address's last owner (Seerr's, found live

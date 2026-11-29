@@ -88,6 +88,8 @@ services:
         condition: service_started
     labels:
       <<: *no-foreign-watchtower
+      mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
+      mediastack.links: "authentik-db"
       mediastack.managed: "true"
       mediastack.desc: "one login for every app — sign-up by invitation, groups as permissions"
       # its logs are structured: count by level. The word "error" appears in
@@ -117,7 +119,6 @@ services:
       traefik.http.routers.authentik-authorize.service: "authentik"
       traefik.http.routers.authentik-authorize.middlewares: "mediastack-authorize-limit@file"
     healthcheck: *authentik-health
-    networks: [mediastack, mediastack-authentik-db]   # its database's network (docker-compose.yml)
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md
     restart: unless-stopped
@@ -148,7 +149,7 @@ services:
       MEDIASTACK_CLEANUPARR_URL: https://${CLEANUPARR_HOST:-cleanup}.${STACK_DOMAIN:-unset.invalid}
       MEDIASTACK_CLEANUPARR_CLIENT_SECRET: ${AUTHENTIK_CLEANUPARR_CLIENT_SECRET}
       # the stack's own accounts in the apps: nobody may sign up with these names
-      MEDIASTACK_TRAEFIK_ADDRESS: ${TRAEFIK_ADDRESS:-172.31.250.2}   # the LDAP throttle counts the Jellyfin path by it
+      MEDIASTACK_TRAEFIK_ADDRESS: ${TRAEFIK_BACKEND_ADDRESS:-172.31.250.2}   # the LDAP throttle counts the Jellyfin path by it
       MEDIASTACK_RESERVED_USERNAMES: ${AUTHENTIK_RESERVED_USERNAMES:-}   # up writes it from the logins marked reserve (lib/logins.sh)
       MEDIASTACK_LDAP_APP_PASSWORDS: ${AUTHENTIK_LDAP_APP_PASSWORDS:-}   # up writes it from LDAP_APP_PASSWORDS: "yes" or empty
     volumes:
@@ -163,11 +164,12 @@ services:
         condition: service_healthy
     labels:
       <<: *no-foreign-watchtower
+      mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
+      mediastack.links: "authentik-db"
       mediastack.shard: "authentik"
       # its logs carry a level: count by it (the word "error" fills its warnings)
       mediastack.errors: '"level": ?"(error|critical|fatal|panic)"'
     healthcheck: *authentik-health
-    networks: [mediastack, mediastack-authentik-db]   # its database's network (docker-compose.yml)
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md
     restart: unless-stopped
@@ -208,6 +210,7 @@ services:
         exec /ldap
     labels:
       <<: *no-foreign-watchtower
+      mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
       mediastack.shard: "authentik"
       # its logs carry a level: count by it (the word "error" fills its warnings)
       mediastack.errors: '"level": ?"(error|critical|fatal|panic)"'
@@ -218,7 +221,6 @@ services:
       traefik.tcp.routers.authentik-ldap.middlewares: "mediastack-ldap-allow@file"
       traefik.tcp.services.authentik-ldap.loadbalancer.server.port: "3389"
     healthcheck: *authentik-outpost-health
-    networks: [mediastack]
     logging: *logging
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is
@@ -241,6 +243,7 @@ services:
     shm_size: 256mb
     labels:
       <<: *no-foreign-watchtower
+      mediastack.links: "authentik-db"
       mediastack.shard: "authentik"
       # PostgreSQL's own trouble: FATAL (a session refused or ended) and PANIC.
       # ERROR is one statement refused and handed back to authentik, which
@@ -253,7 +256,6 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
-    networks: [mediastack-authentik-db]   # its consumers' only: authentik and its worker (docker-compose.yml)
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md
     restart: unless-stopped

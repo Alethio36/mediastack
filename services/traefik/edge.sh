@@ -129,7 +129,7 @@ providers:
   docker:
     endpoint: "tcp://traefik-socket:2375"   # the proxy, read calls only: never the socket itself
     exposedByDefault: false
-    network: mediastack
+    network: mediastack-backend   # a frontend app says its own (traefik.docker.network, written by vpn_gen)
   file:
     directory: /dynamic
     watch: true
@@ -164,7 +164,7 @@ tcp:
     # the LDAP route answers the stack network only — never the LAN
     mediastack-ldap-allow:
       ipAllowList:
-        sourceRange: ["$(env_get MEDIASTACK_SUBNET)"]
+        sourceRange: ["$(env_get MEDIASTACK_BACKEND_SUBNET)"]
 DYNAMIC
     [[ -z "$ownstore" ]] || printf '%s\n' "$ownstore" >> "$tmp"
     sudo install -d -m 700 "$croot/traefik/dynamic"
