@@ -42,6 +42,7 @@ services:
       mediastack-docker: {}  # its Docker API, through traefik-socket (below): read calls only
     security_opt:
       - no-new-privileges:true
+    cap_drop: [NET_RAW]   # no raw sockets: a root process in it cannot fake another container's address on the bridge (H5)
     healthcheck:
       test: ["CMD", "traefik", "healthcheck", "--ping"]
       interval: 30s

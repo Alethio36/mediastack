@@ -47,8 +47,10 @@ evaluation and the decisions go under "Decisions pending" in
   `check-registries` fails a long-running service without one, unless it has
   an after-update check (`<name>_update_probe`) or its image ships its own
   (`mediastack.health: "image"`, proven live: doctor fails it once an image
-  drops it). `security_opt: ["no-new-privileges:true"]` on every
-  container (`check-registries` fails one without).
+  drops it). `security_opt: ["no-new-privileges:true"]` and
+  `cap_drop: [NET_RAW]` on every container (`check-registries` fails one
+  without; one that needs raw sockets says why in a `# NET_RAW kept:` line,
+  as gluetun does), and the Docker socket in none.
 - Labels, not code, for everything the stack derives
   ([the label contract](adding-a-service.md#the-label-contract)):
   `mediastack.managed`, `.port`, `.subdomain`, `.desc`, `.vpn` and

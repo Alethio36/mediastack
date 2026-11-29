@@ -50,6 +50,7 @@ services:
     networks: [mediastack-panel]   # the edge's only: docker-compose.yml
     security_opt:
       - no-new-privileges:true
+    cap_drop: [NET_RAW]   # no raw sockets: a root process in it cannot fake another container's address on the bridge (H5)
     # Its image ships its healthcheck (curl .../readyz — proven on anzac4,
     # 28 Nov 2026: healthy): none here. Doctor fails it if an image drops it.
     labels:

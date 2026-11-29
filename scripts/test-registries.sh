@@ -47,6 +47,12 @@ broken "a container without no-new-privileges" \
 broken "a second container with the Docker socket" \
     "sed -i 's|^      - \${CONFIG_ROOT}/jellyfin:/config$|&\\n      - /var/run/docker.sock:/var/run/docker.sock:ro|' services/jellyfin/compose.yml" \
     "FAIL privileges: jellyfin mounts the Docker socket"
+broken "a container keeping NET_RAW unsaid" \
+    "sed -i '/cap_drop: \\[NET_RAW\\]/d' services/seerr/compose.yml" \
+    "FAIL privileges: seerr keeps NET_RAW"
+broken "gluetun keeping it without saying why" \
+    "sed -i '/# NET_RAW kept:/d' services/gluetun/compose.yml" \
+    "FAIL privileges: gluetun keeps NET_RAW"
 broken "an update probe for no service" \
     "printf 'jellysrch_update_probe() { :; }\\n' >> services/jellysearch/jellysearch.sh" \
     "FAIL jellysrch_update_probe() is a hook found by its service's name, but no service is named jellysrch"

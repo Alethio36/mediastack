@@ -103,3 +103,4 @@ services:
     dns: [127.0.0.1]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is
+    # NET_RAW kept: its own health check pings through the tunnel (ICMP needs a raw socket); NET_ADMIN is its firewall

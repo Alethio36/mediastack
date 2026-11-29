@@ -93,7 +93,8 @@ own_cert_install > "$T/out" 2>&1; [[ ! -s "$T/out" ]] || fail_ "unchanged: nothi
 #      set-credentials all restarted it twice for its watched dynamic folder) ----
 gen() { # gen -> "restart" lines Traefik got, then its words
     ( signin_is() { false; }; svc_cname() { echo traefik-c; }
-      docker() { case "$1" in ps) echo traefik-c ;; restart) echo "RESTART" >> "$T/restarts" ;; esac; }
+      docker() { case "$1" in ps) echo traefik-c ;; restart) echo "RESTART" >> "$T/restarts" ;; inspect) echo hash-running ;; esac; }
+      DC() { [[ "$*" == "config --hash traefik" ]] && echo "traefik ${WANT_HASH:-hash-running}"; }
       rm -f "$T/restarts"; traefik_gen > "$T/gen.out" 2>&1; cat "$T/restarts" 2>/dev/null; grep -o '[a-z ]* — restarting traefik' "$T/gen.out" || true )
 }
 gen >/dev/null   # settled: this pair, these values
@@ -107,6 +108,11 @@ r=$(TRAEFIK_CERT_CHANGED=1 gen)
 printf 'ACME_EMAIL=a@b.c\n' >> "$ENV_FILE"; sed -i 's/^TLS_SOURCE=own/TLS_SOURCE=letsencrypt/' "$ENV_FILE"
 r=$(gen)
 [[ "$r" == *RESTART*"its static config changed — restarting traefik"* ]] || fail_ "a static change (the certificate's source): restarted: $r"; pass
+# its definition changed too (an update since its start): up recreates it — one stop, not two (found live 29 Nov 2026)
+sed -i 's/^TLS_SOURCE=letsencrypt/TLS_SOURCE=own/' "$ENV_FILE"
+r=$(WANT_HASH=hash-new gen); [[ "$r" != *RESTART* ]] && grep -q "its static config changed — not restarted now: its own definition changed too, so up recreates it" "$T/gen.out" \
+    || fail_ "a static change while up recreates it anyway: no restart now, said why: $r / $(cat "$T/gen.out")"; pass
+sed -i 's/^TLS_SOURCE=own/TLS_SOURCE=letsencrypt/' "$ENV_FILE"; gen >/dev/null
 sed -i 's/^TLS_SOURCE=letsencrypt/TLS_SOURCE=own/' "$ENV_FILE"; gen >/dev/null
 sed -i "s|^TLS_CERT_FILE=.*|TLS_CERT_FILE=$c/nowild.full|; s|^TLS_KEY_FILE=.*|TLS_KEY_FILE=$c/nowild.key|" "$ENV_FILE"
 ( own_cert_install ) > "$T/out" 2>&1 && fail_ "a pair that cannot serve is refused"

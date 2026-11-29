@@ -885,7 +885,19 @@ agreed first:
       With it: doctor names a container on the stack's networks the stack
       did not start (a test's Dispatcharr sat on it three days); the leak
       test's own probe is labelled one. `test-registries`, `test-gate`,
-      `test-leak`, the snapshots.
+      `test-leak`, the snapshots. Found validating it: `up` restarted
+      Traefik for its new static config, then recreated it for its new
+      definition — two stops. A restart is skipped when compose recreates it
+      anyway (its definition's hash is not the running one's), and said.
+      `test-certs`.
+      *H5, raw sockets (done):* every container ran with Docker's default
+      NET_RAW, so a root process in one could fake Traefik's address on the
+      bridge and walk past every rule trusting it (qBittorrent's bypass,
+      Navidrome's, Dispatcharr's and WatchState's header trust). Every
+      container drops it, the new-service template too; gluetun keeps it —
+      its own health check pings (ICMP) — and says so. `check-registries`
+      fails a container that keeps it unsaid. `test-registries`, the
+      snapshots.
     - **A failure summary names its role twice** (`wizarr: wizarr: …`,
       `authentik: authentik: …`): the summary adds the role, and the
       messages already start with it. *Done (P1, 25 Nov 2026):* a message
