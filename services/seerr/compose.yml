@@ -33,6 +33,8 @@ services:
       - ${CACHE_ROOT}/seerr:/app/config/cache
     labels:
       <<: *no-foreign-watchtower
+      mediastack.zone: "frontend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
+      mediastack.bridges: "backend"   # its requests go to the arrs, whose keys it holds already
       mediastack.managed: "true"
       mediastack.port: "5055"
       traefik.enable: "true"
@@ -57,7 +59,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 60s
-    networks: [mediastack]
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md
     restart: unless-stopped

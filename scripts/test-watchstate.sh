@@ -80,7 +80,7 @@ gl() { # gl ANSWER(trusted|asks|none|silent|junk) DCRC TRAEFIK(running|exited) -
 # ---- the compose lines ----
 grep -qF -- '- WS_TRUST_LOCAL=${WATCHSTATE_TRUST_TRAEFIK:-false}' services/watchstate/compose.yml \
     || fail_ "compose: the trust off unless .env says so"; pass
-grep -qF -- '- WS_TRUST_LOCAL_NET=${TRAEFIK_ADDRESS:-172.31.250.2}/32' services/watchstate/compose.yml \
+grep -qF -- '- WS_TRUST_LOCAL_NET=${TRAEFIK_BACKEND_ADDRESS:-172.31.250.2}/32' services/watchstate/compose.yml \
     || fail_ "compose: the trust names Traefik's address alone (its default: every private range)"; pass
 ! grep -q 'WS_TRUST_PROXY' services/watchstate/compose.yml || fail_ "compose: its forwarded-header trust never set (a header could name Traefik)"; pass
 

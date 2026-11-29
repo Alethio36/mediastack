@@ -31,6 +31,7 @@ services:
     # No ports, and on an internal network with JellySearch alone. Never publish 7700.
     labels:
       <<: *no-foreign-watchtower
+      mediastack.links: "search"
       mediastack.managed: "true"
       mediastack.desc: "search engine backing JellySearch"
       mediastack.preset: "standard"
@@ -44,7 +45,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 30s
-    networks: [mediastack-search]   # JellySearch's only (docker-compose.yml)
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md
     restart: unless-stopped

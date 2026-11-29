@@ -33,7 +33,7 @@ qb_bind_tun0() { # requires QB_COOKIE
 # (webapplication.cpp resolveClientAddress). docs/design-logins.md.
 qb_gate_want() { # -> the preferences qBittorrent should hold for the gate (JSON): the bypass for Traefik alone when gate_trusted, off otherwise
     if gate_trusted qbittorrent; then
-        jq -cn --arg s "$(env_get TRAEFIK_ADDRESS)/32" '{bypass_auth_subnet_whitelist_enabled: true, bypass_auth_subnet_whitelist: $s, web_ui_reverse_proxy_enabled: false}'
+        jq -cn --arg s "$(env_get TRAEFIK_BACKEND_ADDRESS)/32" '{bypass_auth_subnet_whitelist_enabled: true, bypass_auth_subnet_whitelist: $s, web_ui_reverse_proxy_enabled: false}'
     else
         jq -cn '{bypass_auth_subnet_whitelist_enabled: false}'
     fi
@@ -43,7 +43,7 @@ qb_gate_trust() { # requires QB_COOKIE — the gate's bypass set (or taken away)
     local cur want ours
     cur=$(qb_api /app/preferences) || { wfail "qbittorrent: its preferences are unreadable — its portal sign-in unchecked: $(oneline "$cur")"; return 0; }
     want=$(qb_gate_want)
-    ours="$(env_get TRAEFIK_ADDRESS)/32"
+    ours="$(env_get TRAEFIK_BACKEND_ADDRESS)/32"
     if ! gate_trusted qbittorrent; then
         # only the stack's own bypass is taken away; a whitelist someone set up themselves stays —
         # but one that covers Traefik's address lets anyone through Traefik in without a login
@@ -54,8 +54,8 @@ qb_gate_trust() { # requires QB_COOKIE — the gate's bypass set (or taken away)
             local e
             if jq -e '.bypass_auth_subnet_whitelist_enabled' <<<"$cur" >/dev/null; then
                 while IFS= read -r e; do
-                    [[ -n "$e" ]] && ipv4_in_cidr "$(env_get TRAEFIK_ADDRESS)" "$e" || continue
-                    wfail "qbittorrent: its bypass list's '$e' covers Traefik's address ($(env_get TRAEFIK_ADDRESS)) — with no portal in front, anyone who reaches Traefik gets in without a login; take it out (Tools → Options → WebUI → Authentication)"
+                    [[ -n "$e" ]] && ipv4_in_cidr "$(env_get TRAEFIK_BACKEND_ADDRESS)" "$e" || continue
+                    wfail "qbittorrent: its bypass list's '$e' covers Traefik's address ($(env_get TRAEFIK_BACKEND_ADDRESS)) — with no portal in front, anyone who reaches Traefik gets in without a login; take it out (Tools → Options → WebUI → Authentication)"
                     return 0
                 done < <(jq -r '.bypass_auth_subnet_whitelist // "" | split("\n")[] | split(",")[]' <<<"$cur")
             fi

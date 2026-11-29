@@ -28,13 +28,15 @@ services:
       # guards it (watchstate_gate_sync, watchstate.sh beside this file); the
       # host's port and every other container still meet its login
       - WS_TRUST_LOCAL=${WATCHSTATE_TRUST_TRAEFIK:-false}
-      - WS_TRUST_LOCAL_NET=${TRAEFIK_ADDRESS:-172.31.250.2}/32
+      - WS_TRUST_LOCAL_NET=${TRAEFIK_BACKEND_ADDRESS:-172.31.250.2}/32
     ports:
       - "${MEDIASTACK_GATE_BIND:-}${WATCHSTATE_PORT:-8080}:8080"   # 127.0.0.1 while the portal guards it
     volumes:
       - ${CONFIG_ROOT}/watchstate:/config
     labels:
       <<: *no-foreign-watchtower
+      mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
+      mediastack.bridges: "frontend"   # it reads Jellyfin; behind the portal it trusts Traefik's backend address alone
       mediastack.managed: "true"
       mediastack.port: "8080"
       traefik.enable: "true"
@@ -56,7 +58,6 @@ services:
       # every start runs database maintenance that grows with watch history
       # (~2 min on a loaded cold start); a passing check still ends it early
       start_period: 180s
-    networks: [mediastack]
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md
     restart: unless-stopped

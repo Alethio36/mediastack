@@ -350,7 +350,7 @@ jf_proxy_trusted() { # jf_proxy_trusted NETWORK-JSON ADDRESS -> "true" | "false"
 }
 jf_known_proxies() {
     local tok="$1" cfg addr have want new
-    addr=$(env_get TRAEFIK_ADDRESS)
+    addr=$(env_get TRAEFIK_FRONTEND_ADDRESS)   # Traefik reaches it from the frontend (lib/networks.tsv)
     if svc_enabled traefik; then want=true; else want=false; fi
     cfg=$(jf_api GET /System/Configuration/network "$tok") \
         || { wfail "could not read jellyfin's network settings [HTTP $(jf_code)]: $(head -c200 <<<"$cfg")"; return 0; }
@@ -650,7 +650,7 @@ jellyfin_doctor_plugins() { # jellyfin_doctor_plugins KEY — the plugins the st
 
 jellyfin_doctor_proxies() { # jellyfin_doctor_proxies KEY — behind Traefik, Jellyfin trusts it (else every client looks like Traefik)
     svc_enabled traefik || return 0
-    local cfg addr; addr=$(env_get TRAEFIK_ADDRESS)
+    local cfg addr; addr=$(env_get TRAEFIK_FRONTEND_ADDRESS)   # Traefik reaches it from the frontend (lib/networks.tsv)
     cfg=$(jf_api GET /System/Configuration/network "$1" 2>/dev/null) \
         || { warn "jellyfin's network settings unreadable [HTTP $(jf_code)] — Known proxies not checked"; return 0; }
     case "$(jf_proxy_trusted "$cfg" "$addr")" in

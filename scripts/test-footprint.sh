@@ -117,8 +117,11 @@ host_pkg_mark conntrack; host_pkg_mark conntrack
 unset -f sudo host_pkg_installed
 
 want=$(awk '/^networks:/{n=1; next} n && /^[^ #]/{n=0} n && /^    name:/{print $2}' docker-compose.yml | sort | tr '\n' ' ')
-got=$(grep -oE 'for net in [a-z -]+; do' lib/lifecycle.sh | sed -E 's/for net in (.*); do/\1/' | tr ' ' '\n' | sort | tr '\n' ' ')
+# uninstall removes every network the registry lists (lib/networks.tsv) and the one before the zones
+grep -qF 'for net in "${NET_LEGACY[@]}" $(net_names | sed "s/^/$NET_PREFIX/"); do' lib/lifecycle.sh || fail_ "uninstall takes its networks from the registry"; pass
+got=$(net_names | sed "s/^/$NET_PREFIX/" | sort | tr '\n' ' ')
 [[ -n "$want" && "$want" == "$got" ]] || fail_ "uninstall removes networks '$got', docker-compose.yml names '$want'"; pass
+[[ " ${NET_LEGACY[*]} " == *" mediastack "* ]] || fail_ "uninstall removes the network from before the zones too"; pass
 
 # ---- uninstall and nuke remove mediastack's users only, and say what happened (the audit, 26 Nov 2026:
 #      uninstall removed users by service name — a host's own "jellyfin" too — and said "users removed" whatever) ----

@@ -31,12 +31,17 @@ services:
       - ${CONFIG_ROOT}/traefik/certs:/certs:ro
       # generated dir; custom/proxy.d/*.yml are copied in by traefik-setup/up
       - ${CONFIG_ROOT}/traefik/dynamic:/dynamic:ro
+    # Its networks are its own (mediastack.networks.fixed): a fixed address on
+    # each zone that has them (lib/networks.tsv) — the one the apps that trust
+    # a proxy name — and the portal's and LDAP's names on both sides an app
+    # signs in from (LDAPS and OIDC reach authentik through it)
     networks:
-      mediastack:
-        # fixed: the one address trusted to say who a user is (MEDIASTACK_GATE_TRUST)
-        ipv4_address: ${TRAEFIK_ADDRESS:-172.31.250.2}
-        # inside the stack, the LDAP name leads to Traefik (LDAPS with the wildcard certificate)
-        # and the portal's name too: an app's server talks to authentik (OIDC) at its public address
+      mediastack-edge: {}   # the DMZ: Cloudflared reaches it here, and nothing else
+      mediastack-frontend:
+        ipv4_address: ${TRAEFIK_FRONTEND_ADDRESS:-172.31.251.2}   # Jellyfin's known proxies, Navidrome's header trust
+        aliases: ["${AUTHENTIK_LDAP_HOST:-ldap}.${STACK_DOMAIN:-unset.invalid}", "${AUTHENTIK_HOST:-portal}.${STACK_DOMAIN:-unset.invalid}"]
+      mediastack-backend:
+        ipv4_address: ${TRAEFIK_BACKEND_ADDRESS:-172.31.250.2}   # qBittorrent's bypass, Dispatcharr's and WatchState's header trust
         aliases: ["${AUTHENTIK_LDAP_HOST:-ldap}.${STACK_DOMAIN:-unset.invalid}", "${AUTHENTIK_HOST:-portal}.${STACK_DOMAIN:-unset.invalid}"]
       mediastack-panel: {}   # the edge reaches the panel; nothing else does
       mediastack-docker: {}  # its Docker API, through traefik-socket (below): read calls only
@@ -51,6 +56,8 @@ services:
     labels:
       <<: *no-foreign-watchtower
       mediastack.managed: "true"
+      mediastack.zone: "edge"   # its side of the stack (lib/networks.tsv)
+      mediastack.networks.fixed: "true"   # its networks are in this fragment: a fixed address on each zone that has them
       # its folder is in every restore point (Let's Encrypt's certificates come
       # back with a rebuild, instead of counting against its 5-a-week limit)
       # but never provisioned: up writes its files (mediastack.config would make
@@ -84,7 +91,6 @@ services:
     read_only: true
     tmpfs: ["/run"]   # its HAProxy config, rendered at start
     cap_drop: [ALL]
-    networks: [mediastack-docker]   # Traefik's alone (docker-compose.yml)
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2375/_ping"]
       interval: 30s
@@ -93,6 +99,7 @@ services:
       start_period: 15s
     labels:
       <<: *no-foreign-watchtower
+      mediastack.links: "docker"
       mediastack.shard: "traefik"
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md

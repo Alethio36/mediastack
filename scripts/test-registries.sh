@@ -16,7 +16,7 @@ scripts/check-registries.sh >/dev/null || fail_ "the real tree fails the check: 
 broken() { # broken "WHAT" "SHELL EDIT" "EXPECTED FAIL TEXT" — the check, run on a copy with one thing broken
     local d out
     d=$(mktemp -d)
-    cp -r services scripts lib mediastack.sh "$d"/
+    cp -r services scripts lib mediastack.sh docker-compose.yml "$d"/
     (cd "$d" && eval "$2")
     if out=$(cd "$d" && scripts/check-registries.sh 2>&1); then rm -rf "$d"; fail_ "$1: the check passed"; fi
     rm -rf "$d"
@@ -53,6 +53,28 @@ broken "a container keeping NET_RAW unsaid" \
 broken "gluetun keeping it without saying why" \
     "sed -i '/# NET_RAW kept:/d' services/gluetun/compose.yml" \
     "FAIL privileges: gluetun keeps NET_RAW"
+# the networks (lib/networks.tsv): by label, from the registry
+broken "a frontend app with a networks line of its own" \
+    "sed -i 's/^    restart: unless-stopped$/    networks: [mediastack-backend]\n&/' services/wizarr/compose.yml" \
+    "FAIL networks: wizarr has a networks: line"
+broken "a zone the registry does not have" \
+    "sed -i 's/mediastack.zone: \"backend\"/mediastack.zone: \"admin\"/' services/ersatztv/compose.yml" \
+    "FAIL networks: ersatztv's zone 'admin' is no zone in lib/networks.tsv"
+broken "a bridge without why" \
+    "sed -i 's/^\(      mediastack.bridges: \"backend\"\).*$/\1/' services/seerr/compose.yml" \
+    "FAIL networks: seerr bridges zones without saying why"
+broken "a link the registry does not have" \
+    "sed -i 's/mediastack.links: \"livetv\"/mediastack.links: \"tv\"/' services/ersatztv/compose.yml" \
+    "FAIL networks: ersatztv's link 'tv' is no link in lib/networks.tsv"
+broken "a user-facing app off the frontend" \
+    "sed -i 's/mediastack.zone: \"frontend\"/mediastack.zone: \"backend\"/' services/kavita/compose.yml" \
+    "FAIL networks: kavita is user-facing but not on the frontend"
+broken "a network the registry lists and docker-compose.yml does not define" \
+    "printf 'extra\tlink\tyes\tauto\ta test\n' >> lib/networks.tsv" \
+    "FAIL networks: docker-compose.yml defines"
+broken "a service that says nowhere" \
+    "sed -i '/mediastack.zone: \"frontend\"/d' services/navidrome/compose.yml" \
+    "FAIL networks: navidrome says nowhere"
 broken "an update probe for no service" \
     "printf 'jellysrch_update_probe() { :; }\\n' >> services/jellysearch/jellysearch.sh" \
     "FAIL jellysrch_update_probe() is a hook found by its service's name, but no service is named jellysrch"

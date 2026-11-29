@@ -42,30 +42,42 @@ include:
   - services/olivetin/compose.yml
   - services/authentik/compose.yml
 
+# Every network the stack makes: lib/networks.tsv says what each is for and
+# who is on it (check-registries holds this block to it). Services join them
+# by label, never here or in their fragments: vpn_gen writes the membership.
 networks:
-  mediastack:
-    name: mediastack
-    # a fixed range so Traefik keeps one address: services that trust the
-    # portal's username header (Navidrome) trust exactly that address.
-    # Containers draw from ip_range; Traefik's address sits outside it.
+  # the DMZ: what faces the internet
+  mediastack-edge:
+    name: mediastack-edge
+  # what the household opens. A fixed range: Traefik keeps one address here,
+  # the one Jellyfin's known proxies and Navidrome's header trust name
+  mediastack-frontend:
+    name: mediastack-frontend
     ipam:
       config:
-        - subnet: ${MEDIASTACK_SUBNET:-172.31.250.0/24}
-          ip_range: ${MEDIASTACK_IP_RANGE:-172.31.250.128/25}
-  # the panel's own network: it holds the panel and the edge only, so while
-  # the portal runs, the identity headers the panel trusts can come from the
-  # gate alone — no other container can reach the panel to send them
-  mediastack-panel:
-    name: mediastack-panel
-  # a data store with one consumer sits on a network with that consumer
-  # alone: nothing else in the stack can reach it, or even resolve its name,
-  # and internal: it has no route out at all (docs/adding-a-service.md)
-  mediastack-authentik-db:   # authentik-db; authentik and its worker
-    name: mediastack-authentik-db
+        - subnet: ${MEDIASTACK_FRONTEND_SUBNET:-172.31.251.0/24}
+          ip_range: ${MEDIASTACK_FRONTEND_IP_RANGE:-172.31.251.128/25}
+  # the tools behind the portal, gluetun, the portal. A fixed range: Traefik's
+  # address here is what qBittorrent, Dispatcharr and WatchState trust;
+  # gluetun's is fixed too (outside the pool: see its fragment)
+  mediastack-backend:
+    name: mediastack-backend
+    ipam:
+      config:
+        - subnet: ${MEDIASTACK_BACKEND_SUBNET:-172.31.250.0/24}
+          ip_range: ${MEDIASTACK_BACKEND_IP_RANGE:-172.31.250.128/25}
+  # private links. internal: no route out at all
+  mediastack-livetv:
+    name: mediastack-livetv
     internal: true
-  mediastack-search:         # meilisearch; JellySearch
+  mediastack-search:
     name: mediastack-search
     internal: true
-  mediastack-docker:         # traefik-socket; Traefik
+  mediastack-authentik-db:
+    name: mediastack-authentik-db
+    internal: true
+  mediastack-docker:
     name: mediastack-docker
     internal: true
+  mediastack-panel:
+    name: mediastack-panel

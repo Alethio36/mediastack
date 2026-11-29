@@ -33,6 +33,7 @@ services:
       - ${CONFIG_ROOT}/wizarr:/data/database
     labels:
       <<: *no-foreign-watchtower
+      mediastack.zone: "frontend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
       mediastack.managed: "true"
       mediastack.port: "5690"
       traefik.enable: "true"
@@ -53,7 +54,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 60s
-    networks: [mediastack]
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md
     restart: unless-stopped

@@ -44,6 +44,7 @@ services:
     # a drop-in override (custom/override.yml: cap_add NET_ADMIN, 67:67/udp).
     labels:
       <<: *no-foreign-watchtower
+      mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
       mediastack.managed: "true"
       mediastack.health: "image"   # its image ships its healthcheck (dig pi.hole on 127.0.0.1 — LAN DNS: pihole_doctor)
       mediastack.port: "80"
@@ -63,7 +64,6 @@ services:
       mediastack.subdomain: "pihole"
       mediastack.auth: "gate"   # an admin tool: behind the portal (mediastack-gate)
     # Pi-hole ships its own image HEALTHCHECK; keep it.
-    networks: [mediastack]
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md
     restart: unless-stopped

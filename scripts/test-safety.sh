@@ -85,10 +85,13 @@ rule_strip() {
         | select(($m | contains("mediastack-strip")) | not)
         | "router \(.r) reaches gated \(.svc) without the gate and without stripping identity headers"' "$(cj "$1")"
 }
-rule_trust() {
-    local want=""
-    portal_on "$1" && want="$(jq -r '.services.traefik.networks.mediastack.ipv4_address' "$(cj "$1")")/32"
-    jq -r --arg w "$want" '.services | to_entries[] | .key as $s | (.value.environment // {}) | to_entries[]
+rule_trust() {   # a header-trusting app trusts Traefik's address on the side it is reached from (the frontend's for a frontend app: lib/networks.tsv)
+    local on=0
+    portal_on "$1" && on=1
+    jq -r --argjson on "$on" '.services.traefik.networks as $tn | .services | to_entries[] | .key as $s
+        | (.value.labels["traefik.docker.network"] // "mediastack-backend") as $n
+        | (if $on == 1 then "\($tn[$n].ipv4_address)/32" else "" end) as $w
+        | (.value.environment // {}) | to_entries[]
         | select(.key | test("TRUSTEDSOURCES|REVERSEPROXYWHITELIST")) | select(.value != $w)
         | "\($s): \(.key)=\(.value) (want \"\($w)\")"' "$(cj "$1")"
 }
@@ -104,7 +107,7 @@ rule_ldap() {
     local f=$1/expected/traefik/dynamic/00-mediastack.yml subnet range
     [[ "$(jq -r '[.services[].labels // {} | to_entries[] | select(.key == "traefik.tcp.routers.authentik-ldap.middlewares") | .value][0] // ""' "$(cj "$1")")" \
         == mediastack-ldap-allow@file ]] || echo "authentik-ldap: the tcp router lacks mediastack-ldap-allow"
-    subnet=$(jq -r '.networks.mediastack.ipam.config[0].subnet' "$(cj "$1")")
+    subnet=$(jq -r '.networks["mediastack-backend"].ipam.config[0].subnet' "$(cj "$1")")
     range=$(awk '/mediastack-ldap-allow:/{m=1} m && /sourceRange:/{sub(/^ +/, ""); print; exit}' "$f")
     [[ "$range" == *"[\"$subnet\"]"* ]] || echo "mediastack-ldap-allow: '$range' (want only the stack network $subnet)"
 }

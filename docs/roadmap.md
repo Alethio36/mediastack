@@ -898,6 +898,31 @@ agreed first:
       its own health check pings (ICMP) — and says so. `check-registries`
       fails a container that keeps it unsaid. `test-registries`, the
       snapshots.
+      *H2, the zones (done):* one network held every app with Traefik, so
+      a hijacked app the household opens walked into every tool behind the
+      portal (proven: Jellyfin got Sonarr's key). The networks are a
+      registry now, `lib/networks.tsv` — zones (`edge`, the DMZ: Traefik,
+      NPM, Cloudflared; `frontend`, what the household opens; `backend`, the
+      tools, gluetun, the portal) and links (`livetv`, `search`,
+      `authentik-db`, `docker`, `panel`) — named as zones are elsewhere:
+      edge and frontend/backend; zone is placement, tier (`access tier`) is
+      access. A service says where it sits by label (`mediastack.zone`,
+      `.bridges` with why, `.links`) and `vpn_gen` writes every service's
+      networks from them: moving a service is one label, a network one row.
+      Traefik has a fixed address on the frontend and the backend (what
+      Jellyfin's and Navidrome's, and qBittorrent's, Dispatcharr's and
+      WatchState's trust name); Seerr and WatchState bridge, and say why;
+      behind the VPN a provider is on the backend and its consumers join it
+      (Jellyfin, for Dispatcharr). The one network `mediastack` becomes
+      `mediastack-backend`: schema 57 renames its settings
+      (`MEDIASTACK_BACKEND_SUBNET`, `..._IP_RANGE`, `TRAEFIK_BACKEND_ADDRESS`)
+      and adds the frontend's; the first up removes the old network (every
+      container restarts once); a file of yours naming it is refused with
+      compose's words and the fix. `check-registries` holds the registry,
+      `docker-compose.yml` and every fragment's labels together;
+      `test-render` that every container sits where its labels say.
+      `test-registries`, `test-render`, `test-authentik`, `test-jf-proxies`,
+      `test-footprint`, the snapshots (vpn-moved: Dispatcharr behind the VPN).
     - **A failure summary names its role twice** (`wizarr: wizarr: …`,
       `authentik: authentik: …`): the summary adds the role, and the
       messages already start with it. *Done (P1, 25 Nov 2026):* a message

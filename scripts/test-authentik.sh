@@ -704,20 +704,40 @@ grep -q 'also sends a device password as a header' lib/access.sh || fail_ "behin
 cidr_has 172.31.250.0/24 172.31.250.2 && ! cidr_has 172.31.250.128/25 172.31.250.2 && cidr_has 10.0.0.0/8 10.200.3.4 \
     || fail_ "cidr_has"; pass
 printf '' > "$ENV_FILE"; [[ -z "$(network_problems)" ]] || fail_ "the defaults agree: $(network_problems)"; pass
-printf 'TRAEFIK_ADDRESS=172.31.250.200\n' > "$ENV_FILE"
-[[ "$(network_problems)" == *"inside MEDIASTACK_IP_RANGE"* ]] || fail_ "Traefik inside the pool is a problem"; pass
-printf 'TRAEFIK_ADDRESS=10.9.9.9\n' > "$ENV_FILE"
-[[ "$(network_problems)" == *"not inside MEDIASTACK_SUBNET"* ]] || fail_ "Traefik outside the network is a problem"; pass
+printf 'TRAEFIK_BACKEND_ADDRESS=172.31.250.200\n' > "$ENV_FILE"
+[[ "$(network_problems)" == *"inside MEDIASTACK_BACKEND_IP_RANGE"* ]] || fail_ "Traefik inside the pool is a problem"; pass
+printf 'TRAEFIK_BACKEND_ADDRESS=10.9.9.9\n' > "$ENV_FILE"
+[[ "$(network_problems)" == *"not inside MEDIASTACK_BACKEND_SUBNET"* ]] || fail_ "Traefik outside the network is a problem"; pass
 # gluetun's too: in the pool, another container's tracked connections are taken for its own
 printf 'GLUETUN_ADDRESS=172.31.250.131\n' > "$ENV_FILE"
-[[ "$(network_problems)" == *"GLUETUN_ADDRESS (172.31.250.131) is inside MEDIASTACK_IP_RANGE"* ]] || fail_ "gluetun inside the pool is a problem"; pass
+[[ "$(network_problems)" == *"GLUETUN_ADDRESS (172.31.250.131) is inside MEDIASTACK_BACKEND_IP_RANGE"* ]] || fail_ "gluetun inside the pool is a problem"; pass
 printf 'GLUETUN_ADDRESS=172.31.250.2\n' > "$ENV_FILE"
 [[ "$(network_problems)" == *"the same address"* ]] || fail_ "gluetun on Traefik's address is a problem"; pass
+# the frontend (lib/networks.tsv): its own range, Traefik's address in it outside the pool, apart from the backend's
+printf 'TRAEFIK_FRONTEND_ADDRESS=172.31.251.200\n' > "$ENV_FILE"
+[[ "$(network_problems)" == *"TRAEFIK_FRONTEND_ADDRESS (172.31.251.200) is inside MEDIASTACK_FRONTEND_IP_RANGE"* ]] || fail_ "Traefik inside the frontend's pool is a problem"; pass
+printf 'TRAEFIK_FRONTEND_ADDRESS=172.31.250.2\n' > "$ENV_FILE"
+[[ "$(network_problems)" == *"TRAEFIK_FRONTEND_ADDRESS (172.31.250.2) is not inside MEDIASTACK_FRONTEND_SUBNET"* ]] || fail_ "Traefik's frontend address outside the frontend is a problem"; pass
+printf 'MEDIASTACK_FRONTEND_SUBNET=172.31.250.0/24\nMEDIASTACK_FRONTEND_IP_RANGE=172.31.250.128/25\nTRAEFIK_FRONTEND_ADDRESS=172.31.250.5\n' > "$ENV_FILE"
+[[ "$(network_problems)" == *"overlap"* ]] || fail_ "two zones sharing a range is a problem: $(network_problems)"; pass
+# the one network from before the zones goes at the next up: the stack down once, then the network removed
+ne() { # ne LEGACY(yes|no) -> what was done
+    ( printf '' > "$ENV_FILE"; : > "$T/ne"
+      DC() { echo "DC $*" >> "$T/ne"; }; warn() { echo "WARN" >> "$T/ne"; }; ok() { :; }
+      sudo() { case "$*" in
+          "docker network inspect mediastack") [[ "$LEG" == yes ]] ;;
+          "docker network inspect mediastack-"*) n=${4#mediastack-}; env_get "MEDIASTACK_${n^^}_SUBNET" ;;   # each where it should be
+          "docker network rm mediastack") echo "RM mediastack" >> "$T/ne" ;;
+      esac; }
+      LEG=$1 network_ensure >/dev/null 2>&1; paste -sd'|' "$T/ne" )
+}
+[[ "$(ne no)" == "" ]] || fail_ "no old network: nothing done: $(ne no)"; pass
+[[ "$(ne yes)" == "WARN|DC down --remove-orphans|RM mediastack" ]] || fail_ "the old network: said, the stack down once, then it goes: $(ne yes)"; pass
 
-# ---- who may name the user: Traefik's address while the portal runs, nobody otherwise ----
-printf 'TRAEFIK_ADDRESS=172.31.250.2\n' > "$ENV_FILE"
+# ---- who may name the user: Traefik's frontend address while the portal runs (Navidrome is on the frontend), nobody otherwise ----
+printf 'TRAEFIK_BACKEND_ADDRESS=172.31.250.2\nTRAEFIK_FRONTEND_ADDRESS=172.31.251.2\n' > "$ENV_FILE"
 svc_enabled() { [[ "$1" == authentik && -n "${AK_ON:-}" ]]; }
-AK_ON=1; gate_bind_sync >/dev/null; [[ "$(env_get MEDIASTACK_GATE_TRUST)" == 172.31.250.2/32 ]] || fail_ "trust: Traefik only"; pass
+AK_ON=1; gate_bind_sync >/dev/null; [[ "$(env_get MEDIASTACK_GATE_TRUST)" == 172.31.251.2/32 ]] || fail_ "trust: Traefik's frontend address only"; pass
 AK_ON='';  gate_bind_sync >/dev/null; [[ "$(env_get MEDIASTACK_GATE_TRUST)" == "" ]] || fail_ "no portal: trust nobody"; pass
 grep -q 'ND_EXTAUTH_TRUSTEDSOURCES=${MEDIASTACK_GATE_TRUST:-}' services/navidrome/compose.yml || fail_ "Navidrome trusts exactly MEDIASTACK_GATE_TRUST"; pass
 for AK_ON in 1 ''; do
@@ -921,7 +941,7 @@ wire_authentik_ldap_token >/dev/null
 rm -f "$T/calls"; wire_authentik_ldap_token >/dev/null
 ! grep -q '^DC ' "$T/calls" || fail_ "the same token: nothing restarts"; pass
 AK_ON=1; svc_enabled() { [[ "$1" == authentik && -n "${AK_ON:-}" ]]; }
-grep -q 'mediastack-ldap-allow:' services/traefik/edge.sh && grep -q 'sourceRange: \["$(env_get MEDIASTACK_SUBNET)"\]' services/traefik/edge.sh \
+grep -q 'mediastack-ldap-allow:' services/traefik/edge.sh && grep -q 'sourceRange: \["$(env_get MEDIASTACK_BACKEND_SUBNET)"\]' services/traefik/edge.sh \
     || fail_ "the LDAP route answers the stack network only"; pass
 grep -q 'traefik.tcp.routers.authentik-ldap.middlewares: "mediastack-ldap-allow@file"' services/authentik/compose.yml || fail_ "the LDAP route carries the allow-list"; pass
 bp=services/authentik/blueprints/mediastack-portal.yaml
@@ -942,7 +962,7 @@ grep -q 'policy: !KeyOf policy-ldap-throttle' <<<"$(sed -n '/target: !KeyOf bind
     && ! grep -q 'negate: true' <<<"$(sed -n '/target: !KeyOf binding-ldap-login/,/^  - /p' "$bp")" || fail_ "throttle: at the login step, not negated (True = let in)"; pass
 grep -q 'state: absent' <<<"$(sed -n '/name: mediastack-ldap-reputation$/,/^  - /p' "$bp")" || grep -q 'state: absent' <<<"$(grep -B2 'name: mediastack-ldap-reputation$' "$bp")" \
     || fail_ "the summing reputation policy is removed (its bindings with it)"; pass
-grep -q 'MEDIASTACK_TRAEFIK_ADDRESS: ${TRAEFIK_ADDRESS:-172.31.250.2}' "$T/worker" || fail_ "the worker passes Traefik's address to the throttle"; pass
+grep -q 'MEDIASTACK_TRAEFIK_ADDRESS: ${TRAEFIK_BACKEND_ADDRESS:-172.31.250.2}' "$T/worker" || fail_ "the worker passes Traefik's address to the throttle"; pass
 # run the expression itself against scores: per person, only the Jellyfin path, floor -5
 expr=$(awk '/name: mediastack-ldap-throttle$/{f=1} f && /^        - \|$/{g=1; next} g && /^        - !Env/{exit} g{sub(/^          /, ""); print}' "$bp")
 [[ "$expr" == *'ip="%s"'* ]] || fail_ "throttle expression not found in the blueprint"; pass

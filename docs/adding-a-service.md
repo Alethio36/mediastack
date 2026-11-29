@@ -143,12 +143,40 @@ Every service with its own network namespace declares `dns_search: ["."]`
 (`network_mode: service:gluetun`) must not, Docker refuses it, and gets
 gluetun's instead. test-render fails a fragment that breaks either.
 
-A data store with one consumer (a database, a search engine) does not join
-the stack network: it gets a network of its own in `docker-compose.yml`,
-`internal: true` (no route out), joined by it and its consumer alone — see
-`mediastack-authentik-db` and `mediastack-search`. Nothing else can reach it,
-or even resolve its name. Add the network's name to uninstall's list
-(`lib/lifecycle.sh`), and the pair to test-render's rule 9.
+Every network the stack makes is a row in `lib/networks.tsv` (and its
+definition in `docker-compose.yml`; `check-registries` holds the two
+together). Zones are its sides — `edge` (the DMZ: Traefik, NPM, Cloudflared),
+`frontend` (what the household opens), `backend` (the tools behind the
+portal, gluetun, the portal) — and links are private networks between a few
+named services. A service says where it sits with labels, never a `networks:`
+line (`vpn_gen` writes the membership into the overlay):
+
+* `mediastack.zone` — its one zone. Every `mediastack.user_facing` app is on
+  the frontend; a tool behind the portal on the backend. A hijacked frontend
+  app then reaches no tool (proven otherwise before: Sonarr's page handed
+  Jellyfin its key).
+* `mediastack.bridges` — a further zone it must reach, with why as a comment
+  on the line (Seerr's requests go to the arrs; WatchState reads Jellyfin).
+* `mediastack.links` — the private links it is on (`livetv`, `search` …).
+* `mediastack.reached_by` (a VPN toggle) — who joins the backend to reach it
+  while it is behind the VPN (gluetun's namespace is on the backend).
+
+Zone is placement, tier is access: `mediastack.tier` and `access tier` decide
+who may open an app, and change at any time; the zone does not. A service
+whose networks are its own — a fixed address on each, Traefik's and
+gluetun's — says so (`mediastack.networks.fixed: "true"`). A new network is
+a row in the registry and its definition; a zone with a fixed range brings
+its settings (`MEDIASTACK_<NAME>_SUBNET`, `_IP_RANGE`, and its addresses).
+`check-registries` fails a label naming a network the registry lacks, a
+service in two zones or none, a bridge without why, a `networks:` line, and
+a user-facing app off the frontend.
+
+A data store with one consumer (a database, a search engine) is in no zone:
+it gets a link of its own, `internal` (no route out), joined by it and its
+consumer alone — see `authentik-db` and `search` in the registry — and
+carries `mediastack.links` only. Nothing else can reach it, or even resolve
+its name. Uninstall removes every network in the registry; add the pair to
+test-render's rule 9.
 
 What the stack generates is pinned too: `scripts/test-snapshot.sh` runs the
 `up` order for one fixture per branch (`scripts/fixtures/snapshot/`: the

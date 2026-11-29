@@ -24,6 +24,7 @@ services:
       - ${CONFIG_ROOT}/prowlarr:/config
     labels:
       <<: *no-foreign-watchtower
+      mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
       mediastack.managed: "true"
       mediastack.logins: "arr"   # the one login the arrs share (arr_logins, services/_arr/arr.sh)
       mediastack.desc: "indexer manager feeding the arrs"

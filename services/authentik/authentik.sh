@@ -277,9 +277,10 @@ authentik_templates_sync() { # authentik renders CONFIG_ROOT/authentik/templates
 
 gate_bind_sync() { # MEDIASTACK_GATE_BIND: where a gated tool's host port listens — 127.0.0.1 while the portal guards it (addr-ok: host bind, not app-to-app)
     # MEDIASTACK_GATE_TRUST: who may name the user to an app that trusts a
-    # header (Navidrome) — Traefik's fixed address while the portal runs, nobody otherwise
+    # header (Navidrome, on the frontend: lib/networks.tsv) — Traefik's fixed address
+    # there while the portal runs, nobody otherwise
     local trust=""
-    svc_enabled authentik && trust="$(env_get TRAEFIK_ADDRESS)/32"
+    svc_enabled authentik && trust="$(env_get TRAEFIK_FRONTEND_ADDRESS)/32"
     [[ "$(env_get MEDIASTACK_GATE_TRUST)" == "$trust" ]] || env_set MEDIASTACK_GATE_TRUST "$trust"
     local want=""
     svc_enabled authentik && want="127.0.0.1:"   # addr-ok: host bind, not app-to-app

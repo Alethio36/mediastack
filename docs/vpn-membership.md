@@ -71,9 +71,13 @@ Toggle-enabled services carry `mediastack.vpntoggle: "true"` and are wired by
 * **Inside:** `network_mode: "service:gluetun"` plus a gluetun health gate on
   the service; its host port and Traefik router are published on gluetun,
   which owns the shared namespace IP — and gluetun's resolv.conf (no host
-  search domain).
-* **Outside:** its own `networks: [mediastack]`, `dns_search: ["."]` (no host
-  search domain), host port, and Traefik router on the service itself.
+  search domain). gluetun's namespace is on the backend: a frontend app moved
+  inside shares it with the tools behind the portal (vpn_gen warns), and the
+  apps that must reach a provider there (`mediastack.reached_by`) join the
+  backend while it is inside.
+* **Outside:** its own networks — its zone and links, from its labels
+  (`lib/networks.tsv`) — `dns_search: ["."]` (no host search domain), host
+  port, and Traefik router on the service itself.
 
 ### Other apps follow the move
 

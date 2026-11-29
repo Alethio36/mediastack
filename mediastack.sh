@@ -36,7 +36,7 @@ CGROUP_FILE=/proc/self/cgroup                     # scheduled_run reads it (a te
 STATE_DIR="$LOCAL_DIR/state"                      # pending work: one file per marker (state_get/state_set)
 ENV_BACKUP_DIR="$LOCAL_DIR/env-backups"           # .env before each schema migration
 ENV_BACKUP_KEEP=10                                # the oldest (your original) + the newest 9
-SCRIPT_SCHEMA=56
+SCRIPT_SCHEMA=57
 
 # Libraries — sourced, never executed (mode 644); every source line lives
 # here so the load order is visible in one place. Each lib says at its top
@@ -56,6 +56,8 @@ source "$SCRIPT_DIR/lib/frontdoor.sh"
 source "$SCRIPT_DIR/lib/wire.sh"
 # shellcheck source=lib/addr.sh
 source "$SCRIPT_DIR/lib/addr.sh"
+# shellcheck source=lib/networks.sh
+source "$SCRIPT_DIR/lib/networks.sh"
 # shellcheck source=lib/roles.sh
 source "$SCRIPT_DIR/lib/roles.sh"
 for _svc_lib in "$SCRIPT_DIR"/services/*/*.sh; do
@@ -307,30 +309,6 @@ cidr_has() { # cidr_has CIDR IP -> 0 when IP is inside CIDR
     mask=$(( bits == 0 ? 0 : (0xFFFFFFFF << (32 - bits)) & 0xFFFFFFFF ))
     (( ($(ip_int "$2") & mask) == ($(ip_int "$net") & mask) ))
 }
-network_problems() { # the stack network's addressing, as .env sets it — one line per problem
-    local sub rng k a
-    sub=$(env_get MEDIASTACK_SUBNET); rng=$(env_get MEDIASTACK_IP_RANGE)
-    cidr_has "$sub" "${rng%/*}" || echo "MEDIASTACK_IP_RANGE ($rng) is not inside MEDIASTACK_SUBNET ($sub)"
-    for k in TRAEFIK_ADDRESS GLUETUN_ADDRESS; do   # the fixed addresses: in the network, never in the pool
-        a=$(env_get "$k")
-        cidr_has "$sub" "$a" || echo "$k ($a) is not inside MEDIASTACK_SUBNET ($sub)"
-        ! cidr_has "$rng" "$a" || echo "$k ($a) is inside MEDIASTACK_IP_RANGE ($rng) — a container could take it first"
-    done
-    [[ "$(env_get TRAEFIK_ADDRESS)" != "$(env_get GLUETUN_ADDRESS)" ]] || echo "TRAEFIK_ADDRESS and GLUETUN_ADDRESS are the same address ($(env_get GLUETUN_ADDRESS))"
-    return 0
-}
-network_ensure() { # an older stack network (no fixed range) is recreated once, before anything starts on it
-    local want cur bad
-    bad=$(network_problems); [[ -z "$bad" ]] || die "the stack network's settings in .env disagree:
-$bad"
-    want=$(env_get MEDIASTACK_SUBNET)
-    cur=$(sudo docker network inspect mediastack --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null | awk '{print $1}' || true)   # soft read: no network yet — up creates it
-    [[ -z "$cur" || "$cur" == "$want" ]] && return 0
-    warn "the stack network moves to its fixed range ($cur -> $want) so Traefik keeps one address — a one-time restart of every container"
-    DC down --remove-orphans >/dev/null
-    ok "old network removed; 'up' recreates it with the fixed range"
-}
-
 shard_problems() { # every shard rule the rendered config breaks, one line each (CI: test-render)
     render
     jq -r '.services as $all | $all | to_entries[] | select(.value.labels["mediastack.shard"] != null)

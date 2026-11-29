@@ -39,7 +39,7 @@ doctor_tell_ops() {
 _doctor_environment() {
     hr "doctor: environment"
     local np; np=$(network_problems)
-    [[ -z "$np" ]] || d_fail "the stack network's addressing: $np" "a fixed address (Traefik's, gluetun's) would clash or fall outside the network" "fix MEDIASTACK_SUBNET / MEDIASTACK_IP_RANGE / TRAEFIK_ADDRESS in .env, then: ./mediastack.sh up"
+    [[ -z "$np" ]] || d_fail "the stack network's addressing: $np" "a fixed address (Traefik's, gluetun's) would clash or fall outside the network" "fix MEDIASTACK_BACKEND_SUBNET / MEDIASTACK_BACKEND_IP_RANGE / TRAEFIK_BACKEND_ADDRESS in .env, then: ./mediastack.sh up"
     local root
     for root in "${ROOTS[@]}"; do
         if [[ -z "$(env_get "$root")" ]]; then

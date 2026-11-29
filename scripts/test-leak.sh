@@ -314,7 +314,7 @@ sudo() { case "$2" in inspect) echo "$IMG" ;; run) echo "$*" > "$T/run.args"; ec
 ctl() { RUN_OUT=$1 WGET_OUT=$2; lt_reset; lt_control_server mediastack-gluetun > "$T/out" 2>&1; }
 REFUSED="wget: can't connect to remote host (172.31.250.130): Connection refused"
 ctl "$REFUSED" "  HTTP/1.1 401 Unauthorized"; [[ $(lt_exit_code) == 0 ]] || fail_ "refused outside, 401 inside: PASS — $(cat "$T/out")"; pass
-[[ "$(cat "$T/run.args")" == "docker run --rm --network mediastack --label mediastack.probe=leak-test --entrypoint wget sha256:abc "* && "$(cat "$T/run.args")" != *curlimages* ]] \
+[[ "$(cat "$T/run.args")" == "docker run --rm --network mediastack-backend --label mediastack.probe=leak-test --entrypoint wget sha256:abc "* && "$(cat "$T/run.args")" != *curlimages* ]] \
     || fail_ "the probe is gluetun's own image, by ID — no image pulled for it, labelled a probe (doctor knows it): $(cat "$T/run.args")"; pass
 ctl "  HTTP/1.1 401 Unauthorized
 wget: server returned error: HTTP/1.1 401 Unauthorized" "  HTTP/1.1 401 Unauthorized"; [[ $(lt_exit_code) == 1 ]] || fail_ "answers the network: FAIL"; pass

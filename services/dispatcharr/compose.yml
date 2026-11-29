@@ -37,7 +37,7 @@ services:
       # the one address whose header names who signs in: Traefik's (the admin
       # gate in front, dispatcharr_login_middleware past it). Set, never left
       # to its private-network default — that one it never trusts for sign-in.
-      - DISPATCHARR_TRUSTED_PROXIES=${TRAEFIK_ADDRESS:-172.31.250.2}/32
+      - DISPATCHARR_TRUSTED_PROXIES=${TRAEFIK_BACKEND_ADDRESS:-172.31.250.2}/32
       # no phone-home it lets us turn off: its public-IP lookup (ipify)
       - DISPATCHARR_ENABLE_IP_LOOKUP=false
     volumes:
@@ -46,11 +46,14 @@ services:
       - ${DATA_ROOT}/media/recordings:/data/recordings
     labels:
       <<: *no-foreign-watchtower
+      mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
+      mediastack.links: "livetv"
       mediastack.managed: "true"
       mediastack.port: "9191"
       mediastack.desc: "Live TV — IPTV channels and their guide, one tuner in Jellyfin"
       mediastack.vpn: "false"
       mediastack.vpntoggle: "true"
+      mediastack.reached_by: "jellyfin"   # behind the VPN it is on the backend (gluetun's namespace): Jellyfin joins the backend to reach it (vpn_gen)
       mediastack.config: "true"
       mediastack.datadirs: "media/recordings"
       mediastack.subdomain: "iptv"

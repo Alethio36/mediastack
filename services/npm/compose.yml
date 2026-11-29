@@ -38,6 +38,9 @@ services:
       - ${CONFIG_ROOT}/npm/letsencrypt:/etc/letsencrypt
     labels:
       <<: *no-foreign-watchtower
+      mediastack.zone: "edge"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
+      mediastack.bridges: "frontend backend"   # the alternative edge: it reaches every app, as Traefik does
+      mediastack.links: "panel"
       mediastack.managed: "true"
       mediastack.port: "81"
       mediastack.desc: "GUI reverse proxy + certificates (alternative to traefik)"
@@ -50,7 +53,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 60s
-    networks: [mediastack, mediastack-panel]   # the edge reaches the panel (docker-compose.yml)
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md
     restart: unless-stopped

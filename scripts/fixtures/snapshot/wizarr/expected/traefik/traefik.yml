@@ -19,7 +19,7 @@ providers:
   docker:
     endpoint: "tcp://traefik-socket:2375"   # the proxy, read calls only: never the socket itself
     exposedByDefault: false
-    network: mediastack
+    network: mediastack-backend   # a frontend app says its own (traefik.docker.network, written by vpn_gen)
   file:
     directory: /dynamic
     watch: true

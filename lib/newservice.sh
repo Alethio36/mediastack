@@ -205,6 +205,7 @@ EOF
       mediastack.config: "$cfg"
       mediastack.subdomain: "$host"
       mediastack.auth: "native"   # its own login; "gate" puts it behind the portal (authentik)
+      mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv): "frontend" for an app the household opens
       mediastack.port: "$cport"
     logging:
       driver: json-file
