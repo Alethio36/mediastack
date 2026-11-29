@@ -731,6 +731,11 @@ ne() { # ne LEGACY(yes|no) -> what was done
       esac; }
       LEG=$1 network_ensure >/dev/null 2>&1; paste -sd'|' "$T/ne" )
 }
+# schema 57: the old settings renamed, values kept; the overlay from before (naming 'mediastack') gone
+mig=$( ( printf 'MEDIASTACK_SUBNET=10.20.0.0/24\nTRAEFIK_ADDRESS=10.20.0.2\n' > "$ENV_FILE"; OVERLAY_FILE=$T/old-overlay.yml; echo 'networks: [mediastack]' > "$OVERLAY_FILE"
+         info() { :; }; migrate_env_56_to_57; echo "$(grep -E '^(MEDIASTACK_|TRAEFIK_)' "$ENV_FILE" | sort | paste -sd' ' -) overlay=$([[ -e "$OVERLAY_FILE" ]] && echo kept || echo gone)" ) )
+[[ "$mig" == "MEDIASTACK_BACKEND_SUBNET=10.20.0.0/24 MEDIASTACK_FRONTEND_IP_RANGE=172.31.251.128/25 MEDIASTACK_FRONTEND_SUBNET=172.31.251.0/24 TRAEFIK_BACKEND_ADDRESS=10.20.0.2 TRAEFIK_FRONTEND_ADDRESS=172.31.251.2 overlay=gone" ]] \
+    || fail_ "schema 57: renamed with their values, the frontend added, the stale overlay gone: $mig"; pass
 [[ "$(ne no)" == "" ]] || fail_ "no old network: nothing done: $(ne no)"; pass
 [[ "$(ne yes)" == "WARN|DC down --remove-orphans|RM mediastack" ]] || fail_ "the old network: said, the stack down once, then it goes: $(ne yes)"; pass
 
