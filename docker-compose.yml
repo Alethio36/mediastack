@@ -66,3 +66,6 @@ networks:
   mediastack-search:         # meilisearch; JellySearch
     name: mediastack-search
     internal: true
+  mediastack-docker:         # traefik-socket; Traefik
+    name: mediastack-docker
+    internal: true

@@ -116,7 +116,28 @@ _doctor_containers() {
             d_fail "$b ${VERDICT_WHY[$b]}" "the service did not come up after its start" "./mediastack.sh logs $b"
         done
     fi
+    _doctor_strangers
+}
 
+# a container on the stack's networks that the stack did not start reaches
+# every app the way a hijacked one would — past the edge and the portal (found
+# live 28 Nov 2026: a test's Dispatcharr, three days on the stack network)
+_doctor_strangers() {
+    local nets n c known strangers=""
+    nets=$(sudo docker network ls --filter name=mediastack --format '{{.Name}}' 2>&1) \
+        || { d_fail "the stack's networks are unreadable — strangers on them not checked" "$(oneline "$nets")" "sudo docker network ls"; return 0; }
+    render
+    known=" $(jq -r '.services | to_entries[] | .value.container_name // .key' <<<"$RENDERED_JSON" | tr '\n' ' ') "
+    for n in $nets; do
+        [[ "$n" =~ ^mediastack(-[a-z0-9-]+)?$ ]] || continue
+        for c in $(sudo docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' "$n" 2>/dev/null); do
+            [[ "$known" == *" $c "* ]] && continue
+            [[ -n "$(sudo docker inspect -f '{{index .Config.Labels "mediastack.probe"}}' "$c" 2>/dev/null)" ]] && continue   # the leak test's own, for a few seconds
+            strangers+="$c ($n) "
+        done
+    done
+    if [[ -z "$strangers" ]]; then ok "no container on the stack's networks that the stack did not start"
+    else d_fail "on the stack's networks, not the stack's: ${strangers% }" "it reaches every app directly, past the edge and the portal, as a hijacked one would" "remove it (sudo docker container rm -f NAME), or take it off the network (sudo docker network disconnect NETWORK NAME) — your own service belongs in custom/ (docs/adding-a-service.md)"; fi
 }
 
 _doctor_ports() {

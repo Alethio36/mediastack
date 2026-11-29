@@ -127,6 +127,7 @@ entryPoints:
     address: ":443"
 providers:
   docker:
+    endpoint: "tcp://traefik-socket:2375"   # the proxy, read calls only: never the socket itself
     exposedByDefault: false
     network: mediastack
   file:

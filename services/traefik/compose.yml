@@ -25,7 +25,6 @@ services:
       TZ: ${TZ:-Etc/UTC}
       CF_DNS_API_TOKEN: ${CF_DNS_API_TOKEN}
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
       - ${CONFIG_ROOT}/traefik/traefik.yml:/etc/traefik/traefik.yml:ro
       - ${CONFIG_ROOT}/traefik/acme:/letsencrypt
       # your own certificate (TLS_SOURCE=own), copied in by up: services/traefik/certs.sh
@@ -40,6 +39,7 @@ services:
         # and the portal's name too: an app's server talks to authentik (OIDC) at its public address
         aliases: ["${AUTHENTIK_LDAP_HOST:-ldap}.${STACK_DOMAIN:-unset.invalid}", "${AUTHENTIK_HOST:-portal}.${STACK_DOMAIN:-unset.invalid}"]
       mediastack-panel: {}   # the edge reaches the panel; nothing else does
+      mediastack-docker: {}  # its Docker API, through traefik-socket (below): read calls only
     security_opt:
       - no-new-privileges:true
     healthcheck:
@@ -61,3 +61,39 @@ services:
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md
     restart: unless-stopped
+    depends_on: [traefik-socket]
+
+  # Traefik's Docker API (its labels: which app, which route). The socket is
+  # root on the host — :ro does not narrow the API — so Traefik, which faces
+  # the internet, never holds it: this proxy does, and passes Traefik reads
+  # alone (the audit, 28 Nov 2026: H1). CONTAINERS, plus the image's defaults
+  # EVENTS, PING and VERSION; every other endpoint and every write refused.
+  # On a network with Traefik alone, with no route out.
+  traefik-socket:
+    image: lscr.io/linuxserver/socket-proxy:latest
+    container_name: ${TRAEFIK_SOCKET_NAME:-mediastack-traefik-socket}
+    profiles: ["traefik"]
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      CONTAINERS: "1"
+      POST: "0"
+      LOG_LEVEL: "warning"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    read_only: true
+    tmpfs: ["/run"]   # its HAProxy config, rendered at start
+    cap_drop: [ALL]
+    networks: [mediastack-docker]   # Traefik's alone (docker-compose.yml)
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2375/_ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    labels:
+      <<: *no-foreign-watchtower
+      mediastack.shard: "traefik"
+    logging: *logging
+    dns_search: ["."]   # no host search domain: docs/adding-a-service.md
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is

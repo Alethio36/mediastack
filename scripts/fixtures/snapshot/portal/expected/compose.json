@@ -14,6 +14,9 @@
     "mediastack-authentik-db": {
       "name": "mediastack-authentik-db"
     },
+    "mediastack-docker": {
+      "name": "mediastack-docker"
+    },
     "mediastack-panel": {
       "name": "mediastack-panel"
     },
@@ -1681,6 +1684,9 @@
     },
     "traefik": {
       "container_name": "mediastack-traefik",
+      "depends_on": {
+        "traefik-socket": "service_started"
+      },
       "dns_search": [
         "."
       ],
@@ -1705,6 +1711,7 @@
           ],
           "ipv4_address": "172.31.250.2"
         },
+        "mediastack-docker": {},
         "mediastack-panel": {}
       },
       "ports": [
@@ -1728,12 +1735,6 @@
       "volumes": [
         {
           "read_only": true,
-          "source": "/var/run/docker.sock",
-          "target": "/var/run/docker.sock",
-          "type": "bind"
-        },
-        {
-          "read_only": true,
           "source": "@REPO@/services/traefik/config/traefik/traefik.yml",
           "target": "/etc/traefik/traefik.yml",
           "type": "bind"
@@ -1753,6 +1754,43 @@
           "read_only": true,
           "source": "@REPO@/services/traefik/config/traefik/dynamic",
           "target": "/dynamic",
+          "type": "bind"
+        }
+      ]
+    },
+    "traefik-socket": {
+      "cap_drop": [
+        "ALL"
+      ],
+      "container_name": "mediastack-traefik-socket",
+      "dns_search": [
+        "."
+      ],
+      "environment": {
+        "CONTAINERS": "1",
+        "LOG_LEVEL": "warning",
+        "POST": "0",
+        "TZ": "Etc/UTC"
+      },
+      "image": "lscr.io/linuxserver/socket-proxy:latest",
+      "labels": {
+        "com.centurylinklabs.watchtower.enable": "false",
+        "mediastack.shard": "traefik"
+      },
+      "networks": {
+        "mediastack-docker": {}
+      },
+      "profiles": [
+        "traefik"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "volumes": [
+        {
+          "read_only": true,
+          "source": "/var/run/docker.sock",
+          "target": "/var/run/docker.sock",
           "type": "bind"
         }
       ]
