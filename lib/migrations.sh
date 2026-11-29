@@ -298,6 +298,11 @@ migrate_env_56_to_57() {
     grep -qE '^MEDIASTACK_FRONTEND_SUBNET=' "$ENV_FILE" || env_set MEDIASTACK_FRONTEND_SUBNET 172.31.251.0/24
     grep -qE '^MEDIASTACK_FRONTEND_IP_RANGE=' "$ENV_FILE" || env_set MEDIASTACK_FRONTEND_IP_RANGE 172.31.251.128/25
     grep -qE '^TRAEFIK_FRONTEND_ADDRESS=' "$ENV_FILE" || env_set TRAEFIK_FRONTEND_ADDRESS 172.31.251.2
+    # the generated overlay from before names the network 'mediastack', gone
+    # now: every command would fail to render until up regenerated it (found
+    # live 29 Nov 2026: status, right after the pull). Without it the stack
+    # renders; up (vpn_gen) writes it again from the labels
+    rm -f "$OVERLAY_FILE"
     info "New: the stack's network splits into zones (lib/networks.tsv) — edge (what faces the internet), frontend (what the household opens: Jellyfin, Seerr, Wizarr, Audiobookshelf, Kavita, Navidrome) and backend (the tools behind the portal) — so a hijacked app the household opens reaches no tool. up moves every container once. If 172.31.251.0/24 clashes with your LAN, change MEDIASTACK_FRONTEND_SUBNET first. Your own services in custom/ that name the network 'mediastack' must name 'mediastack-backend' (or carry mediastack.zone)."
 }
 

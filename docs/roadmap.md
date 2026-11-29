@@ -918,7 +918,10 @@ agreed first:
       (`MEDIASTACK_BACKEND_SUBNET`, `..._IP_RANGE`, `TRAEFIK_BACKEND_ADDRESS`)
       and adds the frontend's; the first up removes the old network (every
       container restarts once); a file of yours naming it is refused with
-      compose's words and the fix. `check-registries` holds the registry,
+      compose's words and the fix. Found validating it: the generated
+      overlay from before named the old network, so every command between
+      the pull and the next up failed to render (`status`, on anzac4) —
+      schema 57 removes it; up writes it again. `check-registries` holds the registry,
       `docker-compose.yml` and every fragment's labels together;
       `test-render` that every container sits where its labels say.
       `test-registries`, `test-render`, `test-authentik`, `test-jf-proxies`,

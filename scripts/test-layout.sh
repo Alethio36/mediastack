@@ -55,13 +55,15 @@ migrate_env
 ENV_BACKUP_KEEP=$keep_was
 [[ "$(env_get ENV_SCHEMA)" == "$SCRIPT_SCHEMA" ]] || fail_ "schema not current: $(env_get ENV_SCHEMA)"; pass
 for f in custom/override.yml custom/proxy.d/nas.yml custom/trash-overrides.yml local/pins.yml local/wired \
-         local/vpn-overlay.yml local/env-backups/.env.bak.20260101000000.schema3 local/env-backups/.env.bak.20260202000000.schema4; do
+         local/env-backups/.env.bak.20260101000000.schema3 local/env-backups/.env.bak.20260202000000.schema4; do
     [[ -e "$I/$f" ]] || fail_ "$f missing after the move"; pass
 done
 for f in docker-compose.override.yml .pins.yml .wired local/proxy.d local/trash-overrides.yml .env.bak.20260101000000.schema3; do
     [[ ! -e "$I/$f" ]] || fail_ "$f still at its old place"; pass
 done
 [[ "$(cat "$I/custom/override.yml")" == 'services: {}' && "$(cat "$I/local/pins.yml")" == pins ]] || fail_ "contents changed in the move"; pass
+# the generated overlay from before the zones names a network that is gone: schema 57 removes it, up writes it again
+[[ ! -e "$I/local/vpn-overlay.yml" ]] || fail_ "the overlay from before the zones is left behind (every command would fail to render)"; pass
 [[ -z "$(env_get TRAEFIK_LOCAL_PROXY)" && "$(env_get KEEP)" == me ]] || fail_ "only the dead TRAEFIK_LOCAL_PROXY may leave .env"; pass
 [[ $(find "$I/local/env-backups" -name '.env.bak.*schema27' | wc -l) == 1 ]] || fail_ "the migration's own .env backup is not in local/env-backups"; pass
 
