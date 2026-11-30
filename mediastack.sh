@@ -1368,6 +1368,11 @@ main() {
     entry=$(verb_entry "$cmd") || { fail "Unknown command '$cmd'"; echo; cmd_help; exit 1; }
     local spec; spec=$(cut -d'~' -f3 <<<"$entry")
     args_check "$spec" "$@"
+    # install brings jq and checks it itself; every other verb trusts jq -e
+    if [[ "$cmd" != help && "$cmd" != install ]]; then
+        local why; why=$(jq_unsupported)
+        [[ -z "$why" ]] || die "$why. $JQ_FLOOR_HINT"
+    fi
     run_record_start "$cmd" "$@"   # local/runs/ (lib/runs.sh)
     sudo_keepalive
     if [[ -n "$(stack_down_since)" ]] && scheduled_run; then

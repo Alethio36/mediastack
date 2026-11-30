@@ -125,6 +125,20 @@ ts_age_hours() { # ts_age_hours YYYYMMDD-HHMMSS[...] -> whole hours since then; 
 
 need_cmd() { command -v "$1" >/dev/null 2>&1 || die "'$1' is required but not installed. Run: ./mediastack.sh install"; }
 
+# jq 1.6's -e exits 0 on empty input (1.7 exits 4): every `… | jq -e` check of
+# an app that answered nothing would pass — LazyLibrarian down read as its new
+# key taken (found running CI on 1.6, 29 Nov 2026). Debian 13 and Ubuntu 24.04
+# ship 1.7.1; Debian 12 and Ubuntu 22.04 ship 1.6 and are not supported.
+JQ_MIN=1.7
+jq_unsupported() { # [VERSION] -> why this jq cannot run the stack; nothing when it can
+    local v=${1:-}
+    [[ -n "$v" ]] || v=$(jq --version 2>/dev/null) || { echo "jq is not installed"; return 0; }
+    v=${v#jq-}
+    [[ "$(printf '%s\n%s\n' "$v" "$JQ_MIN" | sort -V | sed -n 1p)" == "$JQ_MIN" ]] \
+        || echo "jq $v is older than $JQ_MIN: it reads an app's empty answer as success, so checks that must fail would pass"
+}
+JQ_FLOOR_HINT="mediastack runs on Debian 13+ or Ubuntu 24.04+ (their jq is 1.7.1)"
+
 SYSTEMD_DIR=/etc/systemd/system   # every mediastack unit is SYSTEMD_DIR/mediastack-* (lib/footprint.sh)
 
 # ------------------------------------------------------------- env layer --

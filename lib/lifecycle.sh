@@ -48,13 +48,15 @@ cmd_install() { # install [--answers FILE] [--domain D] [--services a,b] [--sign
     case "${ID:-}" in
         debian|ubuntu) ok "Detected ${PRETTY_NAME}" ;;
         *) die "This installer supports Debian/Ubuntu (apt). Detected: ${PRETTY_NAME:-unknown}.
-  Docker + compose v2.20+, jq, curl and git installed manually will also work." ;;
+  Docker + compose $COMPOSE_MIN+, jq $JQ_MIN+, curl and git installed manually will also work." ;;
     esac
     local base_pkgs="curl git jq ca-certificates argon2 rsync"   # rsync: cross-filesystem root moves (configure)
     info "Installing base packages (${base_pkgs// /, })..."
     sudo apt-get update -qq
     # shellcheck disable=SC2086  # one package per word
     sudo apt-get install -y -qq $base_pkgs >/dev/null
+    local jqwhy; jqwhy=$(jq_unsupported)
+    [[ -z "$jqwhy" ]] || die "$jqwhy. $JQ_FLOOR_HINT; this is ${PRETTY_NAME:-unknown}."
     leak_tools_install
     if ! command -v docker >/dev/null 2>&1; then
         info "Installing Docker from Docker's official repository..."

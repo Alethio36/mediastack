@@ -24,8 +24,7 @@ files=(mediastack.sh lib/*.sh services/*/*.sh services/*/providers/*/*.sh script
 shellcheck -S warning -x "${files[@]}"
 # a bare & in a ${var//pattern/replacement} replacement is the matched text
 # under bash 5.2 (patsub_replacement, on by default) and a literal & under 5.1:
-# the two supported floors (Debian 12, Ubuntu 22.04) read it differently. Quote
-# it. Found: Jellyfin's sign-in line turned "<" into "<lt;" (29 Nov 2026)
+# the code must not mean two things by bash version. Quote it. Found: Jellyfin's sign-in line turned "<" into "<lt;" (29 Nov 2026)
 bare=$(grep -nP '\$\{\w+/{1,2}+(?:[^}/\\]|\\.)*/(?:[^}"\x27\\]|\\.)*&' "${files[@]}" || true)
 [[ -z "$bare" ]] || { echo "lint: a bare & in a replacement (quote it: \"&...\"):" >&2; echo "$bare" >&2; exit 1; }
 echo "OK lint: shellcheck $have, as CI runs it"

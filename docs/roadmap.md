@@ -965,6 +965,15 @@ agreed first:
       leaving the tag whole. Quoted; env_set's `\\&` was right on both by
       luck, quoted too. `lint.sh` fails a bare `&` in a replacement;
       `test-brand`.
+      *jq 1.6 (gated):* the whole CI run on jq 1.6, 1.7 and 1.8.1: 1.7 and
+      1.8.1 pass, 1.6 fails two tests for one reason — its `-e` exits 0 on
+      empty input (1.7: 4), so every `… | jq -e` check of an app that
+      answered nothing passes (LazyLibrarian down read as its new key
+      taken; an arr's empty answer as its login already set). Debian 12 and
+      Ubuntu 22.04 ship 1.6: dropped (Debian 13+, Ubuntu 24.04+, both
+      1.7.1). Every verb but help and install refuses an older jq; install
+      checks the one apt gave it. `test-render-cache`, which also fails on a
+      jq that passes an empty answer.
     - **A failure summary names its role twice** (`wizarr: wizarr: …`,
       `authentik: authentik: …`): the summary adds the role, and the
       messages already start with it. *Done (P1, 25 Nov 2026):* a message
