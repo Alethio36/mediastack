@@ -995,6 +995,26 @@ agreed first:
       telemetry" rule): off once, remembered, as Bazarr's and Kavita's;
       its daily GitLab update check too (`versioncheck_interval = 0`, its
       "disabled" in startup.py).
+      *The reverse drill: the same seven, off again (30 Nov 2026).* `disable`
+      removed the container only: what other apps held for it stayed,
+      pointing at nothing — Seerr's 4K server (every 4K request failed),
+      Prowlarr's FlareSolverr proxy (every indexer tagged for it failed),
+      Prowlarr's apps, Cleanuparr's connections, Jellyfin's ErsatzTV tuner
+      and guide. Now (`lib/unwire.sh`) each such entry is saved whole
+      (local/state/unwired/<svc>/, mode 600) and taken out, then the rest
+      of the stack is wired without it; `enable` (its `wire`) puts each back
+      as it was — a 4K flag, a profile, Jellyfin's channel mappings — with
+      the address and key kept current as ever. One mechanism for every
+      consumer, not a switch-off per app: Prowlarr's apps cannot be turned
+      off, only deleted. The config folder stays and stays backed up, so a
+      service's own settings were never at risk. `disable <svc> --purge`
+      deletes instead, after the service's name is typed: those entries and
+      their saves, its download-client entries, its portal group, its config
+      folder and the copies restore set aside; media, its `.env` settings
+      and its restore points are kept. `doctor` names an app still holding
+      entries for a service that is off (one disabled before this, or by
+      hand); `disable` on a service already off takes them out.
+      `test-unwire`.
       *jq 1.6 (gated):* the whole CI run on jq 1.6, 1.7 and 1.8.1: 1.7 and
       1.8.1 pass, 1.6 fails two tests for one reason — its `-e` exits 0 on
       empty input (1.7: 4), so every `… | jq -e` check of an app that

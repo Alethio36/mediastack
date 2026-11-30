@@ -38,9 +38,10 @@ enable
 enable a
 enable a b c d
 
-# disable  (max=1)
+# disable  (max=3)
 disable
 disable a
+disable a --purge --yes
 disable a b c d
 
 # status  (max=1)

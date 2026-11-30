@@ -106,6 +106,7 @@ wire_prowlarr() {
     # prowlarr has no arrtype label so wire_arr's loop never sees it: its login
     # here — its own, or trusting the portal (gate_trusted), like the arrs
     arr_login prowlarr
+    unwire_restore prowlarr   # what disable took out, back as it was before anything is made new (lib/unwire.sh)
     local s key t impl cur aexists abody
     cur=$(api GET "$purl/api/v1/applications" "$pkey") \
         || { wfail "prowlarr: could not read its apps — nothing created [$(oneline "$cur")]"; return 0; }
@@ -261,3 +262,30 @@ prowlarr_indexers_retest() { # after a stack start: once FlareSolverr is up, Pro
 support_prowlarr() { support_arr prowlarr; }   # support: its own view, as the arrs give theirs (services/_arr/arr.sh)
 
 prowlarr_api_key() { arr_key prowlarr; }   # credentials' companion apps (lib/access.sh)
+
+# ---- what it holds for a service, taken out at disable (lib/unwire.sh) ----
+prowlarr_links() { # PROVIDER -> its app (an arr, LazyLibrarian) or its proxy (FlareSolverr), by the names mediastack gave them; a download client's entry at --purge
+    local p="$1" key base kind name out
+    case "$p" in
+        flaresolverr)  kind=indexerproxy; name="FlareSolverr (mediastack)" ;;
+        lazylibrarian) kind=applications; name="LazyLibrarian (mediastack)" ;;
+        *)  if [[ -n "$(svc_label "$p" mediastack.arrtype)" ]]; then kind=applications; name="$p (mediastack)"
+            elif [[ "${UNWIRE_MODE:-}" == purge && -f "services/$p/provides/download-client.prowlarr.json" ]]; then
+                kind=downloadclient; name=$(role_entry_name "$p" download-client prowlarr)
+            else return 0; fi ;;
+    esac
+    key=$(arr_key prowlarr); [[ -n "$key" ]] || { echo "no Prowlarr API key readable"; return 1; }
+    base="$(arr_url prowlarr)/api/v1"
+    out=$(api GET "$base/$kind" "$key") || { echo "$out"; return 1; }
+    jq -c --arg n "$name" --arg k "$kind" '.[]? | select(.name == $n) | {kind: $k, entry: .}' <<<"$out"
+}
+prowlarr_link_drop() { api DELETE "$(arr_url prowlarr)/api/v1/$1/$(jq -r '.id' <<<"$2")" "$(arr_key prowlarr)" >/dev/null; }   # KIND ENTRY
+prowlarr_link_restore() { # PROVIDER KIND ENTRY — as saved, with the provider's current key (Prowlarr shows it masked)
+    local p="$1" kind="$2" e="$3" k=""
+    if [[ "$kind" == applications ]]; then
+        if [[ "$p" == lazylibrarian ]]; then k=$(ll_key); else k=$(arr_key "$p"); fi
+        e=$(jq -c --arg k "$k" '(.fields[]? | select(.name == "apiKey") | .value) = $k' <<<"$e")
+    fi
+    # forceSave: its test reaches the provider, which may still be starting
+    api POST "$(arr_url prowlarr)/api/v1/$kind?forceSave=true" "$(arr_key prowlarr)" "$(jq -c 'del(.id)' <<<"$e")" >/dev/null
+}

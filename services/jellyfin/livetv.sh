@@ -90,3 +90,30 @@ jf_livetv_guide() { # TOKEN PROVIDER ENTRY CONFIG
         || { wfail "jellyfin: $p's guide did not hold at $path: $(oneline "$(jq -c '.ListingProviders' <<<"$out")")"; return 0; }
     ok "jellyfin: live TV guide from $p ($path) — Jellyfin refreshes its guide now"
 }
+
+# ---- what it holds for a live TV source, taken out at disable (lib/unwire.sh) ----
+jellyfin_links() { # PROVIDER -> its tuner and guide from that source, known by its port and path (as jf_livetv finds them)
+    local p="$1" f tok cfg ttail gtail
+    f="services/$p/provides/live-tv.jellyfin.json"; [[ -f "$f" ]] || return 0
+    tok=$(env_get JELLYFIN_API_KEY); [[ -n "$tok" ]] || { echo "no JELLYFIN_API_KEY in .env yet"; return 1; }
+    cfg=$(jf_api GET /System/Configuration/livetv "$tok") || { echo "its live TV settings: HTTP $(jf_code)"; return 1; }
+    ttail=":$(svc_cport "$p")$(jf_livetv_path "$(jq -r '.tuner.Url' "$f")")"
+    gtail=":$(svc_cport "$p")$(jf_livetv_path "$(jq -r '.guide.Path' "$f")")"
+    jq -c --arg t "$ttail" --arg g "$gtail" '
+        (.TunerHosts[]? | select((.Url // "") | endswith($t)) | {kind: "tuner", entry: .}),
+        (.ListingProviders[]? | select(.Type == "xmltv" and ((.Path // "") | endswith($g))) | {kind: "guide", entry: .})' <<<"$cfg"
+}
+jellyfin_link_drop() { # KIND ENTRY
+    local tok; tok=$(env_get JELLYFIN_API_KEY)
+    case "$1" in
+        tuner) jf_api DELETE "/LiveTv/TunerHosts?id=$(jq -r '.Id | @uri' <<<"$2")" "$tok" >/dev/null ;;
+        guide) jf_api DELETE "/LiveTv/ListingProviders?id=$(jq -r '.Id | @uri' <<<"$2")" "$tok" >/dev/null ;;
+    esac
+}
+jellyfin_link_restore() { # PROVIDER KIND ENTRY — as saved (its channel mappings with it)
+    local tok; tok=$(env_get JELLYFIN_API_KEY)
+    case "$2" in
+        tuner) jf_api POST /LiveTv/TunerHosts "$tok" "$(jq -c 'del(.Id)' <<<"$3")" >/dev/null ;;
+        guide) jf_api POST "/LiveTv/ListingProviders?validateListings=false&validateLogin=false" "$tok" "$(jq -c 'del(.Id)' <<<"$3")" >/dev/null ;;
+    esac
+}

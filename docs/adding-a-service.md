@@ -106,10 +106,9 @@ service's port counts against gluetun, which publishes it), naming both;
 ## Removing your service
 
 ```
-./mediastack.sh disable myapp          # stops and removes its container
+./mediastack.sh disable myapp --purge  # its container, what other apps hold for it, its config folder (asks first)
 rm custom/compose.d/myapp.yml          # its definition
 sed -i '/^MYAPP_/d' .env               # its UID/UPDATE/PORT/VPN/HOST variables
-sudo rm -rf config/myapp               # its settings, if you're sure
 ./mediastack.sh up                     # regenerates local/vpn-overlay.yml without it
 ```
 

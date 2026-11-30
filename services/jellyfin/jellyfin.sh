@@ -498,6 +498,7 @@ wire_jellyfin() {
     jf_plugins_wanted "$tok"
     jf_restart_pending "$tok" || true   # a failure is reported by it
     jf_ldap "$tok"
+    unwire_restore jellyfin   # a live TV source enabled again: its tuner and guide back as they were (lib/unwire.sh)
     jf_livetv "$tok"   # the live-tv role's provider as its tuner and guide (services/jellyfin/livetv.sh)
 
     # --- libraries: create-if-path-missing, derived from the arrs' own

@@ -54,8 +54,10 @@ rc=1
 CALL cmd_disable [0]
 ## disable a
 CALL cmd_disable [1] a
+## disable a --purge --yes
+CALL cmd_disable [3] a --purge --yes
 ## disable a b c d
-ERROR 'disable' takes at most 1 argument(s) (got: a b c d)
+ERROR 'disable' takes at most 3 argument(s) (got: a b c d)
 rc=1
 ## status
 CALL cmd_status [0]
