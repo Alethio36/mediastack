@@ -1505,8 +1505,10 @@ The plugin world is too varied and too opinionated to manage: no curated
 per-major manifests, a dependency chain, Seerr settings wire knows — and
 KefinTweaks, which would not: its documented setup loads unpinned code from
 a CDN in every viewer's browser). Mediastack installs and configures only
-the plugins it needs itself (LDAP, Webhook).
-- **Watch** *(before the migration)* — doctor reads every plugin's status:
+the plugins it needs itself (LDAP, Webhook). All three parts land before the
+migration (step 15), built in this order — each reuses the one before
+(combined 30 Nov 2026: nothing technical set the updates after the MVP).
+- **Watch** — doctor reads every plugin's status:
   one of mediastack's not loaded is a FAIL (today), anyone else's is a
   warning to ops naming it and its state (Malfunctioned, NotSupported — how
   Jellyfin 12 broke older plugins). Before a Jellyfin version update, each
@@ -1515,7 +1517,7 @@ the plugins it needs itself (LDAP, Webhook).
   plugin that will not load locks everyone out), anyone else's is told to
   ops and the update goes on; after the restart, every plugin is checked
   loaded.
-- **Guard** *(before the migration)* — mediastack's surfaces in Jellyfin are
+- **Guard** — mediastack's surfaces in Jellyfin are
   few, and a plugin can fight it only through them: portal users' sign-in
   (their auth provider is LDAP's), the access sync's user policies (admin,
   disabled), its block of the custom CSS, the sign-in line and splash, the
@@ -1525,7 +1527,7 @@ the plugins it needs itself (LDAP, Webhook).
   CSS block gone) — warned, never fought (the stance on deliberate changes,
   18 Nov 2026). The README lists the surfaces, so a plugin's chooser knows
   which kinds may collide.
-- **Updates** *(after the MVP)* — mediastack checks every plugin's updates
+- **Updates** — mediastack checks every plugin's updates
   (installed vs the catalog) in the update window and takes them with the
   image's, one restart, only when no one is watching or active (the
   existing idle wait and household notice); busy past the window, the next
