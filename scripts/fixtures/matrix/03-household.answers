@@ -1,0 +1,36 @@
+# matrix pass 03-household — Wizarr without an edge or a domain: requests, search, watch state, the hub with no URLs, the 4K and anime instances
+# (scripts/matrix.sh adds the VPN lines from your secrets file; every other answer takes its recommendation)
+# churn: radarr-4k jellysearch
+CONFIGURE_MODE=quick
+START=yes
+SIGNIN=wizarr
+DOWNLOAD_CLIENT=qbittorrent
+ENABLE_APPRISE=yes
+ENABLE_AUDIOBOOKSHELF=no
+ENABLE_BAZARR=no
+ENABLE_CLEANUPARR=no
+ENABLE_CLOUDFLARED=no
+ENABLE_DELUGE=no
+ENABLE_DISPATCHARR=no
+ENABLE_ERSATZTV=no
+ENABLE_FLARESOLVERR=no
+ENABLE_GLUETUN=yes
+ENABLE_JELLYFIN=yes
+ENABLE_JELLYSEARCH=yes
+ENABLE_KAVITA=no
+ENABLE_LAZYLIBRARIAN=no
+ENABLE_LIDARR=no
+ENABLE_MEILISEARCH=yes
+ENABLE_NAVIDROME=no
+ENABLE_NPM=no
+ENABLE_PIHOLE=no
+ENABLE_PROWLARR=yes
+ENABLE_QBITTORRENT=yes
+ENABLE_RADARR=yes
+ENABLE_RADARR_4K=yes
+ENABLE_SEERR=yes
+ENABLE_SONARR=yes
+ENABLE_SONARR_ANIME=yes
+ENABLE_TRAEFIK=no
+ENABLE_TRANSMISSION=no
+ENABLE_WATCHSTATE=yes

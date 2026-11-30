@@ -1,0 +1,36 @@
+# matrix pass 05-wide — everything but Traefik and Cloudflared, Wizarr, all three clients with Deluge chosen (not the first by priority)
+# (scripts/matrix.sh adds the VPN lines from your secrets file; every other answer takes its recommendation)
+# churn: deluge sonarr-anime cleanuparr
+CONFIGURE_MODE=quick
+START=yes
+SIGNIN=wizarr
+DOWNLOAD_CLIENT=deluge
+ENABLE_APPRISE=yes
+ENABLE_AUDIOBOOKSHELF=yes
+ENABLE_BAZARR=yes
+ENABLE_CLEANUPARR=yes
+ENABLE_CLOUDFLARED=no
+ENABLE_DELUGE=yes
+ENABLE_DISPATCHARR=yes
+ENABLE_ERSATZTV=yes
+ENABLE_FLARESOLVERR=yes
+ENABLE_GLUETUN=yes
+ENABLE_JELLYFIN=yes
+ENABLE_JELLYSEARCH=yes
+ENABLE_KAVITA=yes
+ENABLE_LAZYLIBRARIAN=yes
+ENABLE_LIDARR=yes
+ENABLE_MEILISEARCH=yes
+ENABLE_NAVIDROME=yes
+ENABLE_NPM=yes
+ENABLE_PIHOLE=yes
+ENABLE_PROWLARR=yes
+ENABLE_QBITTORRENT=yes
+ENABLE_RADARR=yes
+ENABLE_RADARR_4K=yes
+ENABLE_SEERR=yes
+ENABLE_SONARR=yes
+ENABLE_SONARR_ANIME=yes
+ENABLE_TRAEFIK=no
+ENABLE_TRANSMISSION=yes
+ENABLE_WATCHSTATE=yes

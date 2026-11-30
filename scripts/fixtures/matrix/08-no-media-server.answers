@@ -1,0 +1,36 @@
+# matrix pass 08-no-media-server — acquisition only, no Jellyfin: the arrs, Bazarr, Cleanuparr, FlareSolverr and qBittorrent with nothing to serve
+# (scripts/matrix.sh adds the VPN lines from your secrets file; every other answer takes its recommendation)
+# churn: cleanuparr
+CONFIGURE_MODE=quick
+START=yes
+SIGNIN=none
+DOWNLOAD_CLIENT=qbittorrent
+ENABLE_APPRISE=no
+ENABLE_AUDIOBOOKSHELF=no
+ENABLE_BAZARR=yes
+ENABLE_CLEANUPARR=yes
+ENABLE_CLOUDFLARED=no
+ENABLE_DELUGE=no
+ENABLE_DISPATCHARR=no
+ENABLE_ERSATZTV=no
+ENABLE_FLARESOLVERR=yes
+ENABLE_GLUETUN=yes
+ENABLE_JELLYFIN=no
+ENABLE_JELLYSEARCH=no
+ENABLE_KAVITA=no
+ENABLE_LAZYLIBRARIAN=no
+ENABLE_LIDARR=yes
+ENABLE_MEILISEARCH=no
+ENABLE_NAVIDROME=no
+ENABLE_NPM=no
+ENABLE_PIHOLE=no
+ENABLE_PROWLARR=yes
+ENABLE_QBITTORRENT=yes
+ENABLE_RADARR=yes
+ENABLE_RADARR_4K=no
+ENABLE_SEERR=no
+ENABLE_SONARR=yes
+ENABLE_SONARR_ANIME=no
+ENABLE_TRAEFIK=no
+ENABLE_TRANSMISSION=no
+ENABLE_WATCHSTATE=no

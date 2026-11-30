@@ -1,0 +1,36 @@
+# matrix pass 02-library — books, music and audiobooks: every arr but the extra instances, Transmission, the readers, Bazarr, FlareSolverr, Cleanuparr
+# (scripts/matrix.sh adds the VPN lines from your secrets file; every other answer takes its recommendation)
+# churn: flaresolverr lidarr
+CONFIGURE_MODE=quick
+START=yes
+SIGNIN=none
+DOWNLOAD_CLIENT=transmission
+ENABLE_APPRISE=no
+ENABLE_AUDIOBOOKSHELF=yes
+ENABLE_BAZARR=yes
+ENABLE_CLEANUPARR=yes
+ENABLE_CLOUDFLARED=no
+ENABLE_DELUGE=no
+ENABLE_DISPATCHARR=no
+ENABLE_ERSATZTV=no
+ENABLE_FLARESOLVERR=yes
+ENABLE_GLUETUN=yes
+ENABLE_JELLYFIN=yes
+ENABLE_JELLYSEARCH=no
+ENABLE_KAVITA=yes
+ENABLE_LAZYLIBRARIAN=yes
+ENABLE_LIDARR=yes
+ENABLE_MEILISEARCH=no
+ENABLE_NAVIDROME=yes
+ENABLE_NPM=no
+ENABLE_PIHOLE=no
+ENABLE_PROWLARR=yes
+ENABLE_QBITTORRENT=no
+ENABLE_RADARR=yes
+ENABLE_RADARR_4K=no
+ENABLE_SEERR=no
+ENABLE_SONARR=yes
+ENABLE_SONARR_ANIME=no
+ENABLE_TRAEFIK=no
+ENABLE_TRANSMISSION=yes
+ENABLE_WATCHSTATE=no
