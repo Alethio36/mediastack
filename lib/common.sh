@@ -79,7 +79,11 @@ sudo_keepalive_stop() { kill "$SUDO_KEEPALIVE_PID" 2>/dev/null || true; }
 
 # configure's check pass (lib/answers.sh) asks nothing: a question reached
 # there lacks its guard, and asking would hang an unattended run
-prompt_guard() { [[ "${ANSWERS_PASS:-}" != check ]] || die "configure's check reached the question '$1' — it has no answers-file guard (a bug)"; }
+prompt_guard() {
+    [[ "${ANSWERS_PASS:-}" != check ]] || die "configure's check reached the question '$1' — it has no answers-file guard (a bug)"
+    # enable without a terminal (questionnaire --for): this question needs an answer nobody can give
+    (( ! ${Q_NO_TERMINAL:-0} )) || { echo "${C_RED}ERROR${C_RST} '$1' needs an answer, and there is no terminal to ask on — run this in a terminal" >&2; exit 3; }
+}
 
 confirm_yes() { # confirm_yes "question" -> 0 yes (also Enter, or input that has ended) / 1 no
     prompt_guard "$1"

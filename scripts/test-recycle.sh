@@ -135,4 +135,12 @@ if grep -nE '(^|[^a-z_-])rm( |$)|find .*-delete|unlink ' lib/recycle.sh; then
     fail_ "lib/recycle.sh deletes something (above) — emptying the bin is the operator's call"
 fi; pass
 
+# no arr enabled: no recycle bin to have, and doctor does not ask for one
+# (the install matrix: Jellyfin alone failed doctor on its missing folder, 30 Nov 2026)
+out=$( ( arr_instances() { :; }; recycle_on() { true; }; hr() { :; }; D_FAILS=0
+         recycle_place_problem() { :; }; recycle_days() { echo 7; }; recycle_root() { echo /nonexistent/recycle; }
+         d_fail() { D_FAILS=$((D_FAILS + 1)); echo "DFAIL $1"; }
+         _doctor_recycle; echo "fails=$D_FAILS" ) 2>&1 )
+[[ "$out" == *"fails=0"* && "$out" != *DFAIL* ]] || fail_ "no arr: nothing to check: $out"; pass
+
 echo "OK recycle: $checks checks"

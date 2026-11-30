@@ -25,6 +25,8 @@ trap 'rm -rf "$lib" "$T"' EXIT
 sed '$d' mediastack.sh > "$lib"
 # shellcheck disable=SC1090
 source "$lib"
+# the units uninstall removes, read before any check stubs the providers
+UNITS_LISTED=$( { fp_timers; fp_panel; } | awk -F'\t' '$2 == "unit" { n = split($3, p, "/"); print p[n] }'; for u in "${AUDIT_FOOTPRINT[@]}"; do basename "$u"; done)
 
 checks=0
 pass()  { checks=$((checks+1)); }
@@ -146,5 +148,11 @@ mb=$(awk '/sudo rmdir "\$m"/,/^    fi$/' lib/footprint.sh)
 [[ "$mb" == *'if sudo rmdir "$m"'*"and folder"*else*"the folder is kept"* ]] || fail_ "the folder named removed only when rmdir took it: $mb"; pass
 # a unit that does not enable stops the run, never a silent || true
 ! grep -nE 'systemctl enable[^|]*\|\| true' lib/*.sh services/*/*.sh || fail_ "a unit's enable is checked"; pass
+
+# every systemd unit the code writes is one uninstall removes (the install
+# matrix found mediastack-failure@.service left by every nuke, 30 Nov 2026)
+for u in $(grep -rhoE 'mediastack-[a-z@-]+\.(service|timer)' lib services mediastack.sh | sort -u); do
+    grep -qxF "$u" <<<"$UNITS_LISTED" || fail_ "$u is written but uninstall never removes it (lib/footprint.sh)"; pass
+done
 
 echo "OK footprint: $checks checks"

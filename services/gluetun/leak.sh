@@ -96,7 +96,15 @@ RIPESTAT_BODY=""
 ripestat() { # ripestat PATH — asked from the host (IPv4): the JSON answer in RIPESTAT_BODY; non-zero with the evidence in RIPESTAT_ERR
     local out code   # (globals, not stdout: a $( ) subshell would lose the error)
     RIPESTAT_BODY=""
-    out=$(scurl -4 -sS -m 15 -w '\n%{http_code}' "$RIPESTAT/$1" 2>&1) || { RIPESTAT_ERR="RIPEstat ${1%%/*}: $(oneline "${out%$'\n'*}")"; return 1; }
+    # three tries: a single slow answer left an install without its record
+    # (a 15 s timeout, found by the install matrix, 30 Nov 2026)
+    local try
+    for try in 1 2 3; do
+        out=$(scurl -4 -sS -m 15 -w '\n%{http_code}' "$RIPESTAT/$1" 2>&1) && break
+        RIPESTAT_ERR="RIPEstat ${1%%/*}: $(oneline "${out%$'\n'*}")"
+        (( try < 3 )) || return 1
+        sleep "${RIPESTAT_PAUSE:-5}"
+    done
     code=${out##*$'\n'}; out=${out%$'\n'*}
     if [[ "$code" != 200 ]] || ! jq -e '.data' >/dev/null 2>&1 <<<"$out"; then
         RIPESTAT_ERR="RIPEstat ${1%%/*}: HTTP $code $(oneline "$out")"; return 1

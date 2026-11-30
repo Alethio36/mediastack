@@ -380,4 +380,14 @@ out=$( ( SCRIPT_DIR=$T/fk ENV_FILE=$T/w/.env; svc_enabled() { [[ "$1" == npm ]];
 ! grep -rn 'cloudflared_enable_check' mediastack.sh lib services >/dev/null || fail_ "enable's own tunnel question is back"; pass
 grep -q 'confirm_yes "Configure now?"' <<<"$(awk '/^cmd_install\(\)/,/^}/' lib/lifecycle.sh)" || fail_ "install offers to carry on into configure"; pass
 
+# enable without a terminal (a script, the panel): a re-enabled service that
+# asks nothing is enabled; one that needs an answer refuses, naming it; configure
+# itself still needs a terminal (the install matrix: every enable stopped, 30 Nov 2026)
+out=$( ( questionnaire_for() { :; }; cmd_questionnaire --for radarr ) </dev/null 2>&1 ); rc=$?
+(( rc == 0 )) || fail_ "enable without a terminal, nothing to ask: goes on (rc $rc): $out"; pass
+out=$( ( questionnaire_for() { ask X "Tunnel token" ""; }; cmd_questionnaire --for cloudflared ) </dev/null 2>&1 ); rc=$?
+(( rc == 3 )) && [[ "$out" == *"'Tunnel token' needs an answer, and there is no terminal"* ]] || fail_ "a question that needs an answer refuses, named (rc $rc): $out"; pass
+out=$( ( questionnaire_run() { echo RAN; }; cmd_questionnaire ) </dev/null 2>&1 ); rc=$?
+(( rc == 3 )) && [[ "$out" != *RAN* && "$out" == *"run it in a terminal"* ]] || fail_ "configure without a terminal or answers: refused before anything (rc $rc): $out"; pass
+
 echo "OK questions: $checks checks"

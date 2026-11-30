@@ -58,6 +58,10 @@ scurl() { # curl -4 -sS -m 15 -w ... URL: RIPEstat's three answers, then the HTT
     local url=${*: -1}
     echo "$url" >> "$T/curl"   # who was asked, and how often
     [[ -n "$RIPE_FAIL" ]] && { printf 'curl: (6) Could not resolve host: stat.ripe.net\n000'; return 6; }
+    # RIPE_SLOW=N: the first N asks time out, as one did on an install (30 Nov 2026)
+    # (counted in a file: each ask runs in a subshell)
+    local slow; slow=$(cat "$T/slow" 2>/dev/null || echo 0)
+    if (( slow > 0 )); then echo $((slow - 1)) > "$T/slow"; printf 'curl: (28) Operation timed out after 15000 milliseconds\n000'; return 28; fi
     case "$url" in
         */whats-my-ip/*)         printf '{"data":{"ip":"%s"}}\n200' "$RIPE_IP" ;;
         */network-info/*)        printf '{"data":{"asns":["%s"],"prefix":"198.51.100.0/24"}}\n200' "$RIPE_ASN" ;;
@@ -77,6 +81,11 @@ hostid_ensure && fail_ "no record: not usable"; pass
 scheduled_run() { return 1; }
 cmd_host_identity > "$T/out" 2>&1 || fail_ "host-identity: refreshed — $(cat "$T/out")"; pass
 [[ "$(hostid_get asn)" == 64500 ]] || fail_ "the network is recorded"; pass
+# one slow answer is asked again, not a missing record; three are an honest failure
+RIPESTAT_PAUSE=0
+echo 2 > "$T/slow"; hostid_refresh || fail_ "two timeouts, then an answer: the record is made ($RIPESTAT_ERR)"; pass
+echo 3 > "$T/slow"; ! hostid_refresh && [[ "$RIPESTAT_ERR" == *"timed out"* ]] || fail_ "three timeouts: no record, the evidence kept ($RIPESTAT_ERR)"; pass
+rm -f "$T/slow"
 [[ "$(hostid_get prefix | sort | paste -sd' ')" == "198.51.100.0/22 198.51.100.0/24" ]] || fail_ "IPv4 blocks only, the host's own included ($(hostid_get prefix | paste -sd' '))"; pass
 [[ "$(stat -c %a "$HOSTID_FILE")" == 600 ]] || fail_ "the record is private (600)"; pass
 [[ "$(hostid_holder)" == "EXAMPLE-AS Example Net" ]] || fail_ "the network's name is recorded, unprintables dropped ($(hostid_holder))"; pass

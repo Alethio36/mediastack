@@ -220,6 +220,9 @@ _doctor_recycle() {
         info "off (RECYCLE_ENABLED=false) — files an arr deletes are gone at once"
         return 0
     fi
+    # the arrs make it (wire arr): with none enabled there is none to have
+    # (found by the install matrix, 30 Nov 2026: Jellyfin alone failed doctor here)
+    [[ -n "$(arr_instances)" ]] || { info "no arr enabled — no recycle bin"; return 0; }
     local why days root u problems p
     why=$(recycle_place_problem)
     [[ -z "$why" ]] || { d_fail "the recycle bin cannot live where RECYCLE_ROOT says" "$why" "fix RECYCLE_ROOT in .env (empty = DATA_ROOT/recycle), then: ./mediastack.sh wire arr"; return 0; }

@@ -275,6 +275,9 @@ hub_() { ( arr_key() { echo k; }; arr_url() { echo http://h; }; arr_apiver() { e
 CUR="[$(cat "$T/put")]"; : > "$T/calls"; : > "$T/post"; WIRE_DRY=0
 hub_
 [[ "$(grep -c "^POST" "$T/calls")" == 2 ]] || fail_ "the two health entries are made: $(cat "$T/calls") $(cat "$T/o")"; pass
+# made as they are updated, without the app's test: a hub with no endpoint yet
+# answers it "There was no configuration found" (the install matrix, 30 Nov 2026)
+[[ "$(grep -c "^POST http://h/api/v3/notification?forceSave=true$" "$T/calls")" == 2 ]] || fail_ "made with forceSave: $(cat "$T/calls")"; pass
 [[ "$(jq -c 'select(.name=="mediastack-apprise-health") | [(.fields[]|select(.name=="notificationType").value), .onHealthIssue, .onHealthRestored, .onGrab, .includeHealthWarnings, (.fields[]|select(.name=="tags").value[0]), (.fields[]|select(.name=="serverUrl").value), (.fields[]|select(.name=="configurationKey").value)]' "$T/post")" \
     == '[3,true,false,false,false,"ops","http://apprise:8000","mediastack"]' ]] \
     || fail_ "a failing check: its own entry, type failure (red), errors only: $(cat "$T/post")"; pass
