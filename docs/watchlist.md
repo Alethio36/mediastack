@@ -448,6 +448,24 @@ stream paths), the header stripped on it (`mediastack-strip`'s rule), each
 player signing in with its own Dispatcharr account (its XC users), proven
 from a LAN address before it ships.
 
+### ErsatzTV's UI without the portal *(Nov 2026)*
+
+**Verdict:** accepted for now, watched. ErsatzTV has no login of its own: its
+management UI is open unless OIDC is set up (its docs: no auth by default;
+the UI authenticates through OIDC or a cookie, JWT is for its API and
+streams). With the portal, Traefik's gate covers it. Without the portal
+(Wizarr or no sign-in), its UI is open to anyone on the LAN — channels,
+schedules and the media library's titles — a small hole in the LAN's
+security, accepted (30 Nov 2026) over binding its port to the host alone
+(an SSH tunnel for every edit, the trade Apprise and NPM's admin make).
+Jellyfin reaches its tuner and guide over the stack's own network either
+way.
+
+**Revisit when:** ErsatzTV ships a local login (then it is wired like the
+other tools' logins), or a household runs it without the portal and asks
+for it closed — then `mediastack.auth.ownlogin: "false"` on it (served only
+through the portal; without one, its port binds 127.0.0.1, as Apprise's).
+
 ### Dispatcharr upstream gaps *(Nov 2026)*
 
 **Verdict:** parked (24 Nov 2026, v0.34.1, from source and the spike):

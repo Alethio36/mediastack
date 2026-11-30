@@ -2116,9 +2116,9 @@ all built; what each still leaves open is noted below.
   tool marked `mediastack.auth.ownlogin: "false"` is served only through the
   portal: without one, Traefik refuses its route (`mediastack-portal-only`)
   and its host port binds 127.0.0.1; `notify` covers what its UI did.
-  Open: ErsatzTV has no login either (only OIDC, if set up) and stays
-  LAN-open without the portal — the label would leave it no UI but an SSH
-  tunnel, so that is a separate call. WatchState's login is claimed by its
+  ErsatzTV has no login either (only OIDC, if set up) and stays LAN-open
+  without the portal — accepted and watched (30 Nov 2026;
+  [watchlist.md](watchlist.md#ersatztvs-ui-without-the-portal-nov-2026)). WatchState's login is claimed by its
   first visitor (as Navidrome's admin was).
 - **Access per tool** — *done (step 5, 18 Nov 2026)*: two tiers, `frontend`
   and `admin`, each service's default a label (`access tier`), grants per
