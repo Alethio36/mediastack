@@ -114,7 +114,11 @@ if [[ -z "${MATRIX_CHILD:-}" ]]; then
     # reverted to its snapshot it is not there yet (found on the first start,
     # 30 Nov 2026) — the passes' installs still bring Docker and the rest
     command -v jq >/dev/null || { echo "matrix: installing jq for the preflight"; sudo apt-get install -y -qq jq >/dev/null || die "could not install jq"; }
-    preflight
+    # and Docker's compose, which install brings too (found on the second
+    # start): without it the first pass's install checks the answers instead,
+    # and an answers file it refuses stops the whole run (below)
+    if docker compose version >/dev/null 2>&1; then preflight
+    else echo "matrix: no Docker yet — the preflight is the first install's: a refused answers file stops the run there"; fi
     # sudo without a password for this run only: a ticket is tied to this
     # terminal and would not reach the detached run, nor last the night
     trap 'sudo -n rm -f "$SUDOERS" "$SUDOERS.tmp" 2>/dev/null || true' EXIT
@@ -241,6 +245,8 @@ for p in "${PASSES[@]}"; do
     say "  install (unattended)"
     rc=0; ms "$LIMIT_INSTALL" "$ev/install.log" install --answers "$ANS" || rc=$?
     rm -f "$ANS"; ANS=""
+    # the answers refused (a wrong token, say): every pass would fail the same way
+    stop=0; grep -q 'FAIL the answers file' "$ev/install.log" && { problem "install: the answers file was refused — the run stops: $(grep -A3 'FAIL the answers file' "$ev/install.log" | grep -E '^\s+\*' | head -3 | tr '\n' '|')"; stop=1; }
     if timed_out "$rc"; then problem "install: out of time ($LIMIT_INSTALL min)"; elif (( rc )); then problem "install: exit $rc (install.log)"; fi
     grep -qE 'OK All [0-9]+ steps done' "$ev/install.log" || problem "install: its steps did not all finish (install.log)"
     f=$(unknown_fails "$ev/install.log"); [[ -z "$f" ]] || problem "install: $(wc -l <<<"$f") FAIL line(s): $(head -3 <<<"$f" | tr '\n' '|')"
@@ -269,6 +275,7 @@ for p in "${PASSES[@]}"; do
     printf '%s r%d %-28s %3d min\n' "$verdict" "$round" "$p" "$mins" >> "$SUMMARY"
     (( ${#PROBLEMS[@]} == 0 )) || printf '       %s\n' "${PROBLEMS[@]}" >> "$SUMMARY"
     say "── $p: $verdict (${#PROBLEMS[@]} problem(s), $mins min)"
+    (( ! stop )) || break 2
 done
 done
 
