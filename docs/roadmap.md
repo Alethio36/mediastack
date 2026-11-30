@@ -1490,12 +1490,53 @@ arrive on their own, as with watchtower, but validated first.
   install, never one read from the repo. Costs: key management, a rotation
   procedure.
 - **Jellyfin plugins the same way** *(third phase)* — a tracked lock (plugin,
-  version, checksum) bumped in the same commit as the server; `wire` installs
-  exactly those, doctor reports drift, plugins a user added stay theirs. A
-  third-party repo can prune a locked version: install fails loud.
+  version, checksum) bumped in the same commit as the server, for the plugins
+  mediastack itself installs only (LDAP, Webhook — see "Jellyfin plugins"
+  below: the rest are watched, never managed); `wire` installs exactly
+  those, doctor reports drift. A third-party repo can prune a locked
+  version: install fails loud.
 - **Costs** — the owner reviews majors and promotes; security fixes arrive at
   that cadence (state it in the README); if promotion stops, installs freeze.
   Estimated ~300 lines with tests for pins, Renovate, tags and the walk.
+
+### Jellyfin plugins — watch every one, guard what mediastack owns, manage none (agreed 30 Nov 2026)
+The plugin world is too varied and too opinionated to manage: no curated
+"top plugins" tier (weighed with Jellyfin Enhanced, which would qualify —
+per-major manifests, a dependency chain, Seerr settings wire knows — and
+KefinTweaks, which would not: its documented setup loads unpinned code from
+a CDN in every viewer's browser). Mediastack installs and configures only
+the plugins it needs itself (LDAP, Webhook).
+- **Watch** *(before the migration)* — doctor reads every plugin's status:
+  one of mediastack's not loaded is a FAIL (today), anyone else's is a
+  warning to ops naming it and its state (Malfunctioned, NotSupported — how
+  Jellyfin 12 broke older plugins). Before a Jellyfin version update, each
+  installed plugin's repository manifest is read for a version built for the
+  new server: one of mediastack's without one holds the update (an LDAP
+  plugin that will not load locks everyone out), anyone else's is told to
+  ops and the update goes on; after the restart, every plugin is checked
+  loaded.
+- **Guard** *(before the migration)* — mediastack's surfaces in Jellyfin are
+  few, and a plugin can fight it only through them: portal users' sign-in
+  (their auth provider is LDAP's), the access sync's user policies (admin,
+  disabled), its block of the custom CSS, the sign-in line and splash, the
+  read-only media mount, its Webhook destination. Doctor tells ops in plain
+  words when something else changed one (a portal user signing in through
+  another provider; a policy the sync set back several nights running; its
+  CSS block gone) — warned, never fought (the stance on deliberate changes,
+  18 Nov 2026). The README lists the surfaces, so a plugin's chooser knows
+  which kinds may collide.
+- **Updates** *(after the MVP)* — mediastack checks every plugin's updates
+  (installed vs the catalog) in the update window and takes them with the
+  image's, one restart, only when no one is watching or active (the
+  existing idle wait and household notice); busy past the window, the next
+  window — ops told why. Jellyfin's own "Update Plugins" task is turned off
+  so the two do not race (said in the README; `.env` turns it back on). A
+  throwaway container of the new image with a copy of the plugin folder
+  (no ports, a fresh config, about a minute) proves they load before the
+  real update; after it, one of mediastack's that fails is put back (the
+  catalog's previous version, else the restore point's plugin folder),
+  anyone else's is told to ops. A plugin that migrated its own data rolls
+  back only with Jellyfin's whole config (the restore point).
 
 ### The Docker engine in the update window — agreed (Nov 17 2026), after the MVP
 *Found live (17 Nov 2026, anzac4):* an `apt upgrade` run by hand just after a
