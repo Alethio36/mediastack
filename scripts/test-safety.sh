@@ -107,9 +107,19 @@ rule_ldap() {
     local f=$1/expected/traefik/dynamic/00-mediastack.yml subnet range
     [[ "$(jq -r '[.services[].labels // {} | to_entries[] | select(.key == "traefik.tcp.routers.authentik-ldap.middlewares") | .value][0] // ""' "$(cj "$1")")" \
         == mediastack-ldap-allow@file ]] || echo "authentik-ldap: the tcp router lacks mediastack-ldap-allow"
-    subnet=$(jq -r '.networks["mediastack-backend"].ipam.config[0].subnet' "$(cj "$1")")
+    # LDAP's client is Jellyfin: the range of every network it sits on must be
+    # allowed (the zones moved it to the frontend and its sign-ins were refused
+    # at the edge, 29 Nov 2026), and nothing beyond the frontend and the backend
+    local n need allowed
     range=$(awk '/mediastack-ldap-allow:/{m=1} m && /sourceRange:/{sub(/^ +/, ""); print; exit}' "$f")
-    [[ "$range" == *"[\"$subnet\"]"* ]] || echo "mediastack-ldap-allow: '$range' (want only the stack network $subnet)"
+    allowed=$(jq -r '.networks | to_entries[] | select(.key == "mediastack-frontend" or .key == "mediastack-backend") | .value.ipam.config[0].subnet' "$(cj "$1")")
+    for n in $(jq -r '.services.jellyfin.networks // {} | keys[]' "$(cj "$1")"); do
+        need=$(jq -r --arg n "$n" '.networks[$n].ipam.config[0].subnet // ""' "$(cj "$1")")
+        [[ -z "$need" || "$range" == *"\"$need\""* ]] || echo "mediastack-ldap-allow: '$range' lacks $need — Jellyfin sits on $n, its sign-ins would be refused"
+    done
+    for subnet in $(grep -oE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+' <<<"$range"); do
+        grep -qxF "$subnet" <<<"$allowed" || echo "mediastack-ldap-allow: '$range' admits $subnet — beyond the frontend and the backend"
+    done
 }
 rule_authorize() {
     portal_on "$1" || return 0
@@ -222,7 +232,7 @@ broken() { # broken RULE -> a portal copy (plus the host files) with exactly tha
         strip)     jq '(.services.navidrome.labels["traefik.http.routers.navidrome-api.middlewares"]) = "something-else@file"' "$c" ;;
         trust)     jq '.services.navidrome.environment.ND_EXTAUTH_TRUSTEDSOURCES = "0.0.0.0/0"' "$c" ;;
         dashboard) sed -i 's/middlewares: \[mediastack-gate\]/middlewares: []/' "$b/expected/traefik/dynamic/00-mediastack.yml"; cat "$c" ;;
-        ldap)      sed -i 's|sourceRange: \["172.31.250.0/24"\]|sourceRange: ["0.0.0.0/0"]|' "$b/expected/traefik/dynamic/00-mediastack.yml"; cat "$c" ;;
+        ldap)      sed -i 's|sourceRange: \["172.31.251.0/24", "172.31.250.0/24"\]|sourceRange: ["172.31.250.0/24", "0.0.0.0/0"]|' "$b/expected/traefik/dynamic/00-mediastack.yml"; cat "$c" ;;
         authorize) jq 'del(.services.authentik.labels["traefik.http.routers.authentik-authorize.middlewares"])' "$c" ;;
         socket)    jq '.services.jellyfin.volumes += [{"type":"bind","source":"/var/run/docker.sock","target":"/var/run/docker.sock"}]' "$c" ;;
         acme)      echo 'ACME_ENV=staging' >> "$b/env.set"; cat "$c" ;;
