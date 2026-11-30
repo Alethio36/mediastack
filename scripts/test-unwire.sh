@@ -66,6 +66,7 @@ drop save
 [[ "$(grep -c '^DROP' "$T/calls")" == 3 && "$UNWIRE_COUNT" == 3 && "$(saved)" == 3 ]] \
     || fail_ "save: three taken out, three saved — $(cat "$T/calls"; cat "$T/out")"; pass
 [[ "$(find "$STATE_DIR/unwired" -name '*.json' -perm 600 | wc -l)" == 3 ]] || fail_ "saved files are mode 600"; pass
+[[ "$(stat -c %a "$STATE_DIR/unwired" "$STATE_DIR/unwired/radarr" | paste -sd' ' -)" == "700 700" ]] || fail_ "their folders are 700"; pass
 grep -q "prowlarr: 'radarr-4k (mediastack)' taken out (saved — enable radarr puts it back" "$T/out" || fail_ "said, with how to get it back — $(cat "$T/out")"; pass
 [[ -f $(find "$STATE_DIR/unwired/radarr" -name 'seerr.radarr.*.json') ]] || fail_ "named <consumer>.<kind>.*.json under the provider"; pass
 jq -e '.entry.is4k == false and .kind == "radarr"' "$(find "$STATE_DIR/unwired/radarr" -name 'seerr.*')" >/dev/null || fail_ "saved whole"; pass
