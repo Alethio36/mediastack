@@ -1253,6 +1253,27 @@ agreed first:
     from an answers file; and soak stage 5 (from step 3, added 24 Nov 2026):
     each preset live from a fresh install — standard, Deluge-only,
     Jellyfin-only, Wizarr, no Traefik.
+    *The matrix drives it (agreed 30 Nov 2026):* the soak finds what time does
+    to one configuration, the matrix what a configuration does on install —
+    every finding of its first night was in a configuration the canary never
+    ran. Built in this order, each worth having alone: (1) one judge library
+    for both (doctor beyond the known, containers, drift, restore points,
+    notification streams) so their checks cannot drift apart; (2) a short
+    soak inside each pass (`# soak: 2` — an update night and a backup
+    night), the long soak (14+ days) kept to one configuration; the pass's
+    nuke and reset replace the soak's snapshot revert (to confirm: nothing
+    future-dated left outside the repo); (3) stage 3's mishaps as per-pass
+    lines like the churn — gluetun killed, drift by hand, a near-full disk;
+    a reboot stays on the canary (a pass dies with the box; resuming needs
+    a boot unit); (4) stage 2's synthetic media in the passes with arrs;
+    (5) generated passes covering every pair of choices (sign-in, edge,
+    client, arr set) once the hand-picked eleven run green. Stage 5 is the
+    matrix: its presets are passes. One round a night (~6 h with the soak);
+    each night's `summary.txt` kept beside the last, so a pass that turns
+    red is a regression with a date.
+    *The gate before a household's migration (step 15):* that household's
+    own answers file as a matrix pass with the long soak, green — the same
+    configuration the move lands on, proven on the test box first.
 14. **Versions from the repo** — the final step, locking in a working
     configuration, with Renovate's report-only trial; see its section. With
     it `SCRIPT_UPDATES=auto` (moved from step 7, 19 Nov 2026): the switch on
