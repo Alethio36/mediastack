@@ -10,7 +10,12 @@
 # ssh -L 81:127.0.0.1:81 <host>, then http://localhost:81 — or set
 # NPM_ADMIN_ADDRESS=0.0.0.0 in .env (and up) once its login is yours.
 # It publishes 80/443 like Traefik does, so enabling both is refused by the
-# host-port collision gate — pick one edge.
+# host-port collision gate — pick one edge. Being the edge, it takes the
+# edge's fixed frontend address (TRAEFIK_FRONTEND_ADDRESS — Traefik's when
+# Traefik is the edge; they never run together): the one Jellyfin trusts to
+# name each client's own address. Nothing else trusts it while NPM is the
+# edge (the header-trusting apps trust it only while authentik runs, and
+# authentik needs Traefik).
 # Runs as root by image design (no PUID/PGID): doctor expects that.
 
 x-logging: &logging
@@ -38,15 +43,22 @@ services:
       - ${CONFIG_ROOT}/npm/letsencrypt:/etc/letsencrypt
     labels:
       <<: *no-foreign-watchtower
-      mediastack.zone: "edge"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
-      mediastack.bridges: "frontend backend"   # the alternative edge: it reaches every app, as Traefik does
-      mediastack.links: "panel"
+      mediastack.zone: "edge"   # its side of the stack (lib/networks.tsv)
+      mediastack.networks.fixed: "true"   # its networks are in this fragment: the edge's fixed frontend address
       mediastack.managed: "true"
       mediastack.port: "81"
       mediastack.desc: "GUI reverse proxy + certificates (alternative to traefik)"
       mediastack.conflicts: "traefik"   # two front doors on 80/443: one of them, never both
       mediastack.vpn: "false"
       mediastack.config: "true"
+    # its networks are its own (mediastack.networks.fixed): every app is
+    # reached as Traefik reaches them, from a fixed address on the frontend
+    networks:
+      mediastack-edge: {}   # the DMZ: what faces the internet
+      mediastack-frontend:
+        ipv4_address: ${TRAEFIK_FRONTEND_ADDRESS:-172.31.251.2}   # Jellyfin's known proxies (the edge's address: never beside Traefik)
+      mediastack-backend: {}   # the tools: proxy hosts for them are the owner's to add
+      mediastack-panel: {}   # the edge reaches the panel; nothing else does
     healthcheck:
       test: ["CMD", "curl", "-fsS", "--max-time", "5", "http://127.0.0.1:81/api"]
       interval: 30s

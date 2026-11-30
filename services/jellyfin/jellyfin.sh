@@ -348,19 +348,25 @@ jf_transcode_path() { # transcodes belong on the cache volume, not in /config
 jf_proxy_trusted() { # jf_proxy_trusted NETWORK-JSON ADDRESS -> "true" | "false" | "" (no KnownProxies: the setting moved)
     jq -r --arg a "$2" 'if has("KnownProxies") then ((.KnownProxies // []) | index($a) != null) else "" end' <<<"$1" 2>/dev/null
 }
+jf_edge() { # the edge in front of Jellyfin, by name: Traefik or NPM (never both: they conflict), none: ""
+    if svc_enabled traefik; then echo Traefik; elif svc_enabled npm; then echo NPM; fi
+    return 0
+}
+
 jf_known_proxies() {
-    local tok="$1" cfg addr have want new
-    addr=$(env_get TRAEFIK_FRONTEND_ADDRESS)   # Traefik reaches it from the frontend (lib/networks.tsv)
-    if svc_enabled traefik; then want=true; else want=false; fi
+    local tok="$1" cfg addr have want new edge
+    addr=$(env_get TRAEFIK_FRONTEND_ADDRESS)   # the edge reaches it from the frontend at this address, Traefik or NPM (lib/networks.tsv)
+    edge=$(jf_edge)
+    if [[ -n "$edge" ]]; then want=true; else want=false; fi
     cfg=$(jf_api GET /System/Configuration/network "$tok") \
         || { wfail "could not read jellyfin's network settings [HTTP $(jf_code)]: $(head -c200 <<<"$cfg")"; return 0; }
     have=$(jf_proxy_trusted "$cfg" "$addr")
-    [[ -n "$have" ]] || { wfail "jellyfin's network settings have no KnownProxies — the setting moved in this version; set Dashboard -> Networking -> Known proxies by hand (Traefik: $addr)"; return 0; }
+    [[ -n "$have" ]] || { wfail "jellyfin's network settings have no KnownProxies — the setting moved in this version; set Dashboard -> Networking -> Known proxies by hand (${edge:-the edge}: $addr)"; return 0; }
     if [[ "$have" == "$want" ]]; then
-        if (( ${JF_AFTER_RESTART:-0} )) && [[ "$want" == true ]]; then ok "jellyfin now trusts Traefik ($addr) — sessions show each client's own address"
+        if (( ${JF_AFTER_RESTART:-0} )) && [[ "$want" == true ]]; then ok "jellyfin now trusts $edge ($addr) — sessions show each client's own address"
         elif (( ${JF_AFTER_RESTART:-0} )); then ok "jellyfin no longer trusts $addr"
-        elif [[ "$want" == true ]]; then ok "jellyfin trusts Traefik ($addr) to name each client's own address"
-        else ok "jellyfin trusts no proxy of the stack's (Traefik is off)"; fi
+        elif [[ "$want" == true ]]; then ok "jellyfin trusts $edge ($addr) to name each client's own address"
+        else ok "jellyfin trusts no proxy of the stack's (neither Traefik nor NPM runs)"; fi
         return 0
     fi
     if (( ${JF_AFTER_RESTART:-0} )); then
@@ -368,10 +374,10 @@ jf_known_proxies() {
         return 0
     fi
     if [[ "$want" == true ]]; then
-        w_would "jellyfin: trust Traefik ($addr) to name each client's own address (one jellyfin restart)" || return 0
+        w_would "jellyfin: trust $edge ($addr) to name each client's own address (one jellyfin restart)" || return 0
         new=$(jq -c --arg a "$addr" '.KnownProxies = ((.KnownProxies // []) + [$a])' <<<"$cfg")
     else
-        w_would "jellyfin: stop trusting $addr — Traefik is off, so that address could be anyone's (one jellyfin restart)" || return 0
+        w_would "jellyfin: stop trusting $addr — neither Traefik nor NPM runs, so that address could be anyone's (one jellyfin restart)" || return 0
         new=$(jq -c --arg a "$addr" '.KnownProxies = ((.KnownProxies // []) - [$a])' <<<"$cfg")
     fi
     jf_api POST /System/Configuration/network "$tok" "$new" >/dev/null \
@@ -649,15 +655,16 @@ jellyfin_doctor_plugins() { # jellyfin_doctor_plugins KEY — the plugins the st
     done < <(jq -r '.[] | select(.Enabled) | .Url' <<<"$repos" 2>/dev/null)
 }
 
-jellyfin_doctor_proxies() { # jellyfin_doctor_proxies KEY — behind Traefik, Jellyfin trusts it (else every client looks like Traefik)
-    svc_enabled traefik || return 0
-    local cfg addr; addr=$(env_get TRAEFIK_FRONTEND_ADDRESS)   # Traefik reaches it from the frontend (lib/networks.tsv)
+jellyfin_doctor_proxies() { # jellyfin_doctor_proxies KEY — behind the edge (Traefik or NPM), Jellyfin trusts it (else every client looks like the edge)
+    local cfg addr edge; edge=$(jf_edge)
+    [[ -n "$edge" ]] || return 0
+    addr=$(env_get TRAEFIK_FRONTEND_ADDRESS)   # the edge reaches it from the frontend at this address (lib/networks.tsv)
     cfg=$(jf_api GET /System/Configuration/network "$1" 2>/dev/null) \
         || { warn "jellyfin's network settings unreadable [HTTP $(jf_code)] — Known proxies not checked"; return 0; }
     case "$(jf_proxy_trusted "$cfg" "$addr")" in
-        true)  ok "jellyfin trusts Traefik ($addr) — sessions show each client's own address" ;;
-        false) d_fail "jellyfin does not trust Traefik ($addr) as its proxy" \
-                   "every client looks like Traefik: one address in sessions and logs, everyone counted as local" \
+        true)  ok "jellyfin trusts $edge ($addr) — sessions show each client's own address" ;;
+        false) d_fail "jellyfin does not trust $edge ($addr) as its proxy" \
+                   "every client looks like $edge: one address in sessions and logs, everyone counted as local" \
                    "./mediastack.sh wire jellyfin  # adds it to Known proxies (one jellyfin restart)" ;;
         *)     warn "jellyfin's network settings have no KnownProxies — check Dashboard -> Networking -> Known proxies holds $addr" ;;
     esac

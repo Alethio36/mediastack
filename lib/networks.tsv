@@ -22,7 +22,7 @@
 #
 # name	kind	internal	addresses	purpose
 edge	zone	no	auto	the DMZ, what faces the internet: Traefik, NPM and Cloudflared (a hijacked tunnel reaches the edge alone)
-frontend	zone	no	TRAEFIK_FRONTEND_ADDRESS	what the household opens: Jellyfin, Seerr, Wizarr, Audiobookshelf, Kavita, Navidrome, JellySearch
+frontend	zone	no	TRAEFIK_FRONTEND_ADDRESS	what the household opens (TRAEFIK_FRONTEND_ADDRESS: the edge's, Traefik's or NPM's): Jellyfin, Seerr, Wizarr, Audiobookshelf, Kavita, Navidrome, JellySearch
 backend	zone	no	TRAEFIK_BACKEND_ADDRESS GLUETUN_ADDRESS	the tools behind the portal, gluetun and its namespace, the portal itself
 livetv	link	yes	auto	Jellyfin and its tuners (Dispatcharr, ErsatzTV)
 search	link	yes	auto	meilisearch, and JellySearch its one consumer

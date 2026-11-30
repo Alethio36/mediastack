@@ -8,6 +8,9 @@
 #   * already right: nothing written, no restart; a dry run writes nothing
 #   * the setting missing (moved in a new Jellyfin), a rejected write, or a
 #     change lost over the restart: a failure, and no restart before the write
+#   * NPM as the edge: the same address trusted (it takes the edge's address),
+#     named NPM (found on a fresh NPM install, 30 Nov 2026: every client
+#     looked like NPM)
 #   * doctor: a problem when Traefik is on and not trusted; silent with Traefik off
 # Sources the real entrypoint (minus its last line, main "$@"); Jellyfin's API,
 # compose and the service lookups are stubs.
@@ -29,7 +32,8 @@ fail_() { echo "FAIL: $*" >&2; exit 1; }
 
 TRAEFIK=on POST_OK=1 LOSE=0
 env_get()      { [[ $1 == TRAEFIK_FRONTEND_ADDRESS ]] && echo 172.31.251.2; }   # Traefik reaches it from the frontend (lib/networks.tsv)
-svc_enabled()  { [[ $1 == traefik && $TRAEFIK == on ]]; }
+NPM=off
+svc_enabled()  { [[ ( $1 == traefik && $TRAEFIK == on ) || ( $1 == npm && $NPM == on ) ]]; }
 is_user_facing() { return 1; }
 jf_ready()     { :; }
 DC()           { echo "DC $*" >> "$T/dc"; (( LOSE )) && echo '{"KnownProxies":[]}' > "$T/net.json"; return 0; }
@@ -41,7 +45,7 @@ jf_api() { # GET answers $T/net.json; POST stores the body (or is rejected)
               printf '%s' "$4" > "$T/net.json"; echo "POST" >> "$T/posts" ;;
     esac
 }
-fresh() { rm -f "$T/dc" "$T/posts" "$T/code"; printf '%s' "$1" > "$T/net.json"; WIRE_FAILS=0; WIRE_DRY=0; D_FAILS=0; TRAEFIK=on POST_OK=1 LOSE=0; JF_RESTART_FOR=(); JF_PROXIES_CHANGED=""; }
+fresh() { rm -f "$T/dc" "$T/posts" "$T/code"; printf '%s' "$1" > "$T/net.json"; WIRE_FAILS=0; WIRE_DRY=0; D_FAILS=0; TRAEFIK=on NPM=off POST_OK=1 LOSE=0; JF_RESTART_FOR=(); JF_PROXIES_CHANGED=""; }
 proxies() { jq -c '.KnownProxies' "$T/net.json"; }
 run() { { jf_known_proxies tok; jf_restart_pending tok; } > "$T/out" 2>&1 || true; }   # as wire runs them: the restart queued, done once
 
@@ -84,5 +88,12 @@ fresh '{"KnownProxies":["172.31.251.2"]}'; jellyfin_doctor_proxies key > "$T/out
 (( D_FAILS == 0 )) && grep -q '^OK.*trusts Traefik' "$T/out" || fail_ "doctor: trusted is OK"; pass
 fresh '{"KnownProxies":[]}'; TRAEFIK=off; jellyfin_doctor_proxies key > "$T/out" 2>&1
 (( D_FAILS == 0 )) && [[ ! -s "$T/out" ]] || fail_ "doctor: Traefik off — nothing to check"; pass
+
+# ---- NPM as the edge ----
+fresh '{"KnownProxies":[]}'; TRAEFIK=off; NPM=on; run
+[[ $(proxies) == '["172.31.251.2"]' ]] && grep -q 'OK.*now trusts NPM (172.31.251.2)' "$T/out" || fail_ "NPM the edge: its address trusted, named — $(cat "$T/out")"; pass
+fresh '{"KnownProxies":[]}'; TRAEFIK=off; NPM=on; jellyfin_doctor_proxies key > "$T/out" 2>&1
+(( D_FAILS == 1 )) && grep -q 'does not trust NPM' "$T/out" && grep -q 'every client looks like NPM' "$T/out" || fail_ "doctor: untrusted NPM is a problem — $(cat "$T/out")"; pass
+grep -q 'ipv4_address: ${TRAEFIK_FRONTEND_ADDRESS:-172.31.251.2}' services/npm/compose.yml || fail_ "NPM takes the edge's fixed frontend address"; pass
 
 echo "test-jf-proxies: $checks checks passed"

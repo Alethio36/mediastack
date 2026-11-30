@@ -247,10 +247,6 @@ services:
     networks: [mediastack-frontend]
     labels:
       traefik.docker.network: "mediastack-frontend"
-  npm:
-    networks: [mediastack-edge, mediastack-frontend, mediastack-backend, mediastack-panel]
-    labels:
-      traefik.docker.network: "mediastack-edge"
   olivetin:
     networks: [mediastack-panel]
   pihole:

@@ -318,21 +318,21 @@
       "image": "jc21/nginx-proxy-manager:latest",
       "labels": {
         "com.centurylinklabs.watchtower.enable": "false",
-        "mediastack.bridges": "frontend backend",
         "mediastack.config": "true",
         "mediastack.conflicts": "traefik",
         "mediastack.desc": "GUI reverse proxy + certificates (alternative to traefik)",
-        "mediastack.links": "panel",
         "mediastack.managed": "true",
+        "mediastack.networks.fixed": "true",
         "mediastack.port": "81",
         "mediastack.vpn": "false",
-        "mediastack.zone": "edge",
-        "traefik.docker.network": "mediastack-edge"
+        "mediastack.zone": "edge"
       },
       "networks": {
         "mediastack-backend": {},
         "mediastack-edge": {},
-        "mediastack-frontend": {},
+        "mediastack-frontend": {
+          "ipv4_address": "172.31.251.2"
+        },
         "mediastack-panel": {}
       },
       "ports": [
