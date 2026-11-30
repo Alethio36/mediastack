@@ -46,4 +46,8 @@ tcp:
     # the LDAP route answers the stack network only — never the LAN
     mediastack-ldap-allow:
       ipAllowList:
-        sourceRange: ["172.31.250.0/24"]
+        # LDAP's one client is Jellyfin: on the frontend, and on the backend
+        # too while Dispatcharr is behind the VPN (lib/networks.tsv). The
+        # frontend alone was missing after the zones: Jellyfin's sign-ins were
+        # refused at the edge as a wrong password (found live 29 Nov 2026)
+        sourceRange: ["172.31.251.0/24", "172.31.250.0/24"]

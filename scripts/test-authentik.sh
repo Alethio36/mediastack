@@ -946,8 +946,8 @@ wire_authentik_ldap_token >/dev/null
 rm -f "$T/calls"; wire_authentik_ldap_token >/dev/null
 ! grep -q '^DC ' "$T/calls" || fail_ "the same token: nothing restarts"; pass
 AK_ON=1; svc_enabled() { [[ "$1" == authentik && -n "${AK_ON:-}" ]]; }
-grep -q 'mediastack-ldap-allow:' services/traefik/edge.sh && grep -q 'sourceRange: \["$(env_get MEDIASTACK_BACKEND_SUBNET)"\]' services/traefik/edge.sh \
-    || fail_ "the LDAP route answers the stack network only"; pass
+grep -q 'mediastack-ldap-allow:' services/traefik/edge.sh && grep -q 'sourceRange: \["$(env_get MEDIASTACK_FRONTEND_SUBNET)", "$(env_get MEDIASTACK_BACKEND_SUBNET)"\]' services/traefik/edge.sh \
+    || fail_ "the LDAP route answers Jellyfin's zones only: the frontend, and the backend it bridges to"; pass
 grep -q 'traefik.tcp.routers.authentik-ldap.middlewares: "mediastack-ldap-allow@file"' services/authentik/compose.yml || fail_ "the LDAP route carries the allow-list"; pass
 bp=services/authentik/blueprints/mediastack-portal.yaml
 grep -q 'mfa_support: false' <<<"$(sed -n '/name: mediastack-ldap$/,/^  - /p' "$bp")" || fail_ "LDAP binds: no MFA prompt (TV apps cannot answer one)"; pass

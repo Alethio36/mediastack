@@ -164,7 +164,11 @@ tcp:
     # the LDAP route answers the stack network only — never the LAN
     mediastack-ldap-allow:
       ipAllowList:
-        sourceRange: ["$(env_get MEDIASTACK_BACKEND_SUBNET)"]
+        # LDAP's one client is Jellyfin: on the frontend, and on the backend
+        # too while Dispatcharr is behind the VPN (lib/networks.tsv). The
+        # frontend alone was missing after the zones: Jellyfin's sign-ins were
+        # refused at the edge as a wrong password (found live 29 Nov 2026)
+        sourceRange: ["$(env_get MEDIASTACK_FRONTEND_SUBNET)", "$(env_get MEDIASTACK_BACKEND_SUBNET)"]
 DYNAMIC
     [[ -z "$ownstore" ]] || printf '%s\n' "$ownstore" >> "$tmp"
     sudo install -d -m 700 "$croot/traefik/dynamic"

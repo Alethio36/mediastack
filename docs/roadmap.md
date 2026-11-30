@@ -921,7 +921,12 @@ agreed first:
       compose's words and the fix. Found validating it: the generated
       overlay from before named the old network, so every command between
       the pull and the next up failed to render (`status`, on anzac4) —
-      schema 57 removes it; up writes it again. `check-registries` holds the registry,
+      schema 57 removes it; up writes it again. And the LDAP route's
+      allow-list still admitted the backend's range alone: Jellyfin, now on
+      the frontend, had every portal sign-in refused at the edge as a wrong
+      password, and Seerr's with it (they sign in through Jellyfin). It
+      admits the frontend and the backend; `test-safety` derives the need
+      from where Jellyfin sits, so a move cannot strand it again. `check-registries` holds the registry,
       `docker-compose.yml` and every fragment's labels together;
       `test-render` that every container sits where its labels say.
       `test-registries`, `test-render`, `test-authentik`, `test-jf-proxies`,
