@@ -999,9 +999,11 @@ agreed first:
       removed the container only: what other apps held for it stayed,
       pointing at nothing — Seerr's 4K server (every 4K request failed),
       Prowlarr's FlareSolverr proxy (every indexer tagged for it failed),
-      Prowlarr's apps, Cleanuparr's connections, Jellyfin's ErsatzTV tuner
-      and guide. Now (`lib/unwire.sh`) each such entry is saved whole
-      (local/state/unwired/<svc>/, mode 600) and taken out, then the rest
+      Prowlarr's apps, Cleanuparr's connections (ErsatzTV had none in
+      Jellyfin: Dispatcharr is its live TV source). Now (`lib/unwire.sh`)
+      each such entry — a live TV source's tuner and guide too — is saved
+      whole (local/state/unwired/<svc>/, folders 700, files 600) and taken
+      out, then the rest
       of the stack is wired without it; `enable` (its `wire`) puts each back
       as it was — a 4K flag, a profile, Jellyfin's channel mappings — with
       the address and key kept current as ever. One mechanism for every
@@ -1014,7 +1016,9 @@ agreed first:
       and its restore points are kept. `doctor` names an app still holding
       entries for a service that is off (one disabled before this, or by
       hand); `disable` on a service already off takes them out.
-      `test-unwire`.
+      `test-unwire`. Live on anzac4: the nine leftovers named by doctor,
+      taken out and saved, doctor clean; Radarr-4K and FlareSolverr enabled
+      again and put back in Prowlarr, Cleanuparr and Seerr.
       *jq 1.6 (gated):* the whole CI run on jq 1.6, 1.7 and 1.8.1: 1.7 and
       1.8.1 pass, 1.6 fails two tests for one reason — its `-e` exits 0 on
       empty input (1.7: 4), so every `… | jq -e` check of an app that

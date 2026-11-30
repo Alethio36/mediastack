@@ -10,7 +10,7 @@
 # behind it (the reverse drill, 29 Nov 2026).
 #
 # Nothing a user changed is lost: each entry is saved whole before it is taken
-# out (local/state/unwired/<service>/, mode 600), and `wire` — run by `enable`
+# out (local/state/unwired/<service>/, folders 700, files 600), and `wire` — run by `enable`
 # — puts it back as it was, its address and key then kept current as ever.
 # `disable <svc> --purge` deletes instead, saves nothing, and deletes the
 # service's config folder too.
@@ -58,7 +58,7 @@ unwire_service() { # unwire_service PROVIDER save|purge — each running consume
             [[ -n "$line" ]] || continue
             kind=$(jq -r '.kind' <<<"$line"); entry=$(jq -c '.entry' <<<"$line"); name=$(unwire_name "$entry")
             if [[ "$mode" == save ]]; then
-                mkdir -p "$dir"; repo_owned "$STATE_DIR" "$(unwire_dir)" "$dir"
+                mkdir -p "$dir"; chmod 700 "$(unwire_dir)" "$dir"; repo_owned "$STATE_DIR" "$(unwire_dir)" "$dir"
                 f="$dir/$c.$kind.$(date +%s%N).json"
                 ( umask 077; printf '%s\n' "$line" > "$f" ); repo_owned "$f"
             fi
