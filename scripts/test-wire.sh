@@ -176,7 +176,8 @@ sect() { sed -n "/^\[$1\]$/,/^\[/p" "$ini" | grep -v '^\[' | grep -v '^$'; }
     || fail_ "the per-book folder pattern an earlier wire set to the library: its default again: $(sect POSTPROCESS)"; pass
 [[ "$(sect TELEMETRY | tr '\n' '|')" == "telemetry_enable = 0|telemetry_notice_ack = 1|" ]] \
     || fail_ "its telemetry off (on by default, seen live), its notice acknowledged: $(sect TELEMETRY)"; pass
-[[ "$(sect GEN_0)" == "host = https://libgen.li" && "$(grep -c '^\[' "$ini")" == 8 ]] || fail_ "another section's 'host' untouched, each section once: $(cat "$ini")"; pass
+[[ "$(sect SEARCHSCAN)" == "versioncheck_interval = 0" ]] || fail_ "its update check off (0: its 'disabled'), read back as the number it is: $(sect SEARCHSCAN)"; pass
+[[ "$(sect GEN_0)" == "host = https://libgen.li" && "$(grep -c '^\[' "$ini")" == 9 ]] || fail_ "another section's 'host' untouched, each section once: $(cat "$ini")"; pass
 ! grep -qF "$LLPW" "$T/sudo-argv" || fail_ "the password reached a command line (sudo logs it)"; pass
 [[ "$(lla qbittorrent)" == "rc=0 dc=0 fails=0" ]] || fail_ "nothing changed: not stopped again: $(lla qbittorrent)"; pass
 sed -i 's/^tor_downloader_qbittorrent = 1/tor_downloader_qbittorrent = True/' "$ini"
@@ -190,10 +191,11 @@ sed -i 's/^tor_downloader_qbittorrent = 1/tor_downloader_qbittorrent = True/' "$
 WIRE_DRY=0
 # telemetry: off once, remembered; on again in its UI, left on and said
 ( ok() { echo "OK $*"; }; wfail() { echo "WFAIL $*"; }
-  [[ "$(ll_telemetry_said)" == "OK lazylibrarian: no telemetry sent" && -n "$(state_get LL_TELEMETRY_OFF)" ]] || fail_ "off read back: remembered"
-  [[ "$(ll_settings qbittorrent | grep -c telemetry)" == 0 ]] || fail_ "remembered: wire no longer writes it"
-  sed -i 's/^telemetry_enable = 0/telemetry_enable = True/' "$ini"
-  [[ "$(ll_telemetry_said)" == "OK lazylibrarian: telemetry was turned on in its UI — untouched" ]] || fail_ "turned back on: said, left: $(ll_telemetry_said)"
+  [[ "$(ll_telemetry_said)" == $'OK lazylibrarian: no telemetry\nOK lazylibrarian: no update checks (the stack owns updates)' && -n "$(state_get LL_TELEMETRY_OFF)" && -n "$(state_get LL_VERSIONCHECK_OFF)" ]] \
+      || fail_ "off read back: remembered: $(ll_telemetry_said)"
+  [[ "$(ll_settings qbittorrent | grep -cE 'telemetry|versioncheck')" == 0 ]] || fail_ "remembered: wire no longer writes them"
+  sed -i 's/^telemetry_enable = 0/telemetry_enable = True/; s/^versioncheck_interval = 0/versioncheck_interval = 24/' "$ini"
+  [[ "$(ll_telemetry_said)" == $'OK lazylibrarian: telemetry turned back on in its UI — untouched\nOK lazylibrarian: update checks (the stack owns updates) turned back on in its UI — untouched' ]] || fail_ "turned back on: said, left: $(ll_telemetry_said)"
   [[ -z "$(ll_settings qbittorrent | ll_settings_stale | grep telemetry)" ]] || fail_ "and not stale" ) || exit 1; pass
 [[ "$(printf 'TELEMETRY\ttelemetry_enable\t0\n' | ( ll_ini_get() { :; }; ll_settings_stale ))" == $'TELEMETRY\ttelemetry_enable\t0' ]] \
     || fail_ "left out of config.ini, its telemetry is on (its default): stale"; pass

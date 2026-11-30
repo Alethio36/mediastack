@@ -89,7 +89,8 @@ app's source, Nov 2026):
 Version checks — asking the maker's server whether a newer version exists,
 which tells it a copy runs and from where — are off where the app has a
 switch, because the stack owns updates: authentik (`AUTHENTIK_DISABLE_UPDATE_CHECK`),
-Traefik (`checkNewVersion: false`), gluetun (`VERSION_INFORMATION=off`).
+Traefik (`checkNewVersion: false`), gluetun (`VERSION_INFORMATION=off`),
+LazyLibrarian (its daily GitLab check: `wire lazylibrarian`, once).
 gluetun's other two lookups are off too, pinned whatever its own default
 becomes: its check of which resolvers answer, through ipleak.net
 (`DNS_RESOLVERS_CHECK=off`), and its lookup of the tunnel's exit address,
@@ -99,8 +100,7 @@ OliveTin's is off by its own default. **These have no switch, and still ask**,
 from whichever address the app uses (an app inside the VPN asks through it):
 the arrs and Prowlarr (their update server; without analytics it learns only
 the version and platform), Seerr (GitHub), Wizarr (update.wizarr.dev, its
-version in the request), Kavita (GitHub), Pi-hole (GitHub, daily),
-LazyLibrarian (GitLab, daily) — and
+version in the request), Kavita (GitHub), Pi-hole (GitHub, daily) — and
 Audiobookshelf's web page, which asks GitHub from each visitor's own browser.
 
 Bazarr's, Kavita's and LazyLibrarian's switches live in their own settings, not in a file the

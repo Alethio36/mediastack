@@ -64,6 +64,10 @@ ll_settings() { # ll_settings CLIENT -> every setting wire owns in it, as ll_dl_
     # live 29 Nov 2026) off once, as Bazarr's analytics and Kavita's stats;
     # its notice acknowledged so it does not ask. Turned back on in its UI: on
     [[ -n "$(state_get LL_TELEMETRY_OFF)" ]] || printf 'TELEMETRY\ttelemetry_enable\t0\nTELEMETRY\ttelemetry_notice_ack\t1\n'
+    # its daily update check against GitLab off too, as authentik's, Traefik's
+    # and gluetun's (the stack owns updates): 0 is its "disabled" (startup.py,
+    # read live 29 Nov 2026), once, the same way
+    [[ -n "$(state_get LL_VERSIONCHECK_OFF)" ]] || printf 'SEARCHSCAN\tversioncheck_interval\t0\n'
     return 0
 }
 ll_bool_default() { # ll_bool_default KEY -> a switch's default (what it is while config.ini leaves it out); nothing for a value
@@ -109,7 +113,9 @@ ll_settings_write() { # ll_settings_write FILE — FILE's settings into config.i
     # one read as a refusal broke every change of client, found live 29 Nov 2026)
     while IFS=$'\t' read -r sec key val; do
         got=$(ll_api readCFG "name=${key^^}" "group=$sec")
-        case "$val" in 1) [[ "$got" == "[1]" ]] ;; 0) [[ "$got" == "[]" ]] ;; *) [[ "$got" == "[$val]" ]] ;; esac \
+        if [[ -n "$(ll_bool_default "$key")" ]]; then
+            if [[ "$val" == 1 ]]; then [[ "$got" == "[1]" ]]; else [[ "$got" == "[]" ]]; fi
+        else [[ "$got" == "[$val]" ]]; fi \
             || bad+="${key^^} "
     done < "$spec"
     [[ -z "$bad" ]] || { wfail "lazylibrarian did not take ${bad% } from its config.ini — inspect: ./mediastack.sh logs lazylibrarian"; return 1; }
@@ -128,16 +134,20 @@ ll_settings_apply() { # ll_settings_apply CLIENT — wire's settings, written wh
     rm -f "$spec"; return $rc
 }
 
-ll_telemetry_said() { # after ll_settings_apply: its telemetry off is remembered once it reads off; on again (its UI), said and left
-    local on; on=$(ll_api readCFG name=TELEMETRY_ENABLE group=Telemetry)
-    if [[ "$on" == "[]" ]]; then
-        [[ -n "$(state_get LL_TELEMETRY_OFF)" ]] || (( WIRE_DRY )) || state_set LL_TELEMETRY_OFF 1
-        ok "lazylibrarian: no telemetry sent"
-    elif [[ -n "$(state_get LL_TELEMETRY_OFF)" ]]; then
-        ok "lazylibrarian: telemetry was turned on in its UI — untouched"
+ll_off_said() { # ll_off_said STATE SETTING GROUP OFF-READ WHAT — after ll_settings_apply: SETTING read as OFF-READ is remembered (STATE); on again (its UI), said and left
+    local got; got=$(ll_api readCFG "name=$2" "group=$3")
+    if [[ "$got" == "$4" ]]; then
+        [[ -n "$(state_get "$1")" ]] || (( WIRE_DRY )) || state_set "$1" 1
+        ok "lazylibrarian: no $5"
+    elif [[ -n "$(state_get "$1")" ]]; then
+        ok "lazylibrarian: $5 turned back on in its UI — untouched"
     else
-        wfail "lazylibrarian: its telemetry reads ${on:-nothing}, not off — inspect: ./mediastack.sh logs lazylibrarian"
+        wfail "lazylibrarian: $2 reads ${got:-nothing}, not off — inspect: ./mediastack.sh logs lazylibrarian"
     fi
+}
+ll_telemetry_said() {   # its telemetry and its update check: off, remembered
+    ll_off_said LL_TELEMETRY_OFF TELEMETRY_ENABLE TELEMETRY "[]" "telemetry"
+    ll_off_said LL_VERSIONCHECK_OFF VERSIONCHECK_INTERVAL SEARCHSCAN "[0]" "update checks (the stack owns updates)"
 }
 
 lazylibrarian_arr_login_follow() { ll_login || true; }   # set-credentials arr: its page takes the same login (none behind the portal); ll_login reports a failure
