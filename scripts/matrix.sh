@@ -122,10 +122,17 @@ if [[ -z "${MATRIX_CHILD:-}" ]]; then
     # sudo without a password for this run only: a ticket is tied to this
     # terminal and would not reach the detached run, nor last the night
     trap 'sudo -n rm -f "$SUDOERS" "$SUDOERS.tmp" 2>/dev/null || true' EXIT
-    printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$(id -un)" | sudo -n tee "$SUDOERS.tmp" >/dev/null
+    # the Defaults line too: sudo takes the LAST rule that matches, and a
+    # directory's rules (FreeIPA, through sssd) come after every file's — on
+    # the test box an "(root) ALL" from it outranked the NOPASSWD line (found
+    # on the first start, 30 Nov 2026); a Defaults applies whichever rule wins
+    printf '%s ALL=(ALL) NOPASSWD: ALL\nDefaults:%s !authenticate\n' "$(id -un)" "$(id -un)" | sudo -n tee "$SUDOERS.tmp" >/dev/null
     sudo -n chmod 440 "$SUDOERS.tmp"
     sudo -n visudo -cf "$SUDOERS.tmp" >/dev/null || die "the sudoers drop-in did not validate"
     sudo -n mv "$SUDOERS.tmp" "$SUDOERS"
+    # proven, not assumed: without this terminal's ticket, sudo must not ask
+    sudo -k
+    sudo -n true 2>/dev/null || { sudo -v && sudo -n rm -f "$SUDOERS"; die "sudo still asks with the drop-in in place — another rule outranks it (sudo -l lists them)"; }
     OUT=$HOME/matrix-$(date +%Y%m%d-%H%M%S)
     ( umask 077; mkdir -p "$OUT" )
     MATRIX_CHILD=1 MATRIX_OUT=$OUT setsid nohup bash "$REPO/scripts/matrix.sh" "${ARGS[@]}" > "$OUT/run.log" 2>&1 < /dev/null &
