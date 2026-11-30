@@ -1316,6 +1316,14 @@ authentik_app_provider() { # authentik_app_provider SVC -> APP_PK: the app's own
     APP_PK=$pk
 }
 
+ak_app_group_delete() { # ak_app_group_delete SVC — app-<svc>, the people given that one app, gone (disable --purge); none is said
+    local n="app-$1" pk
+    pk=$(ak_group_pk "$n") || { wfail "authentik: its groups are unreadable — $n not deleted"; return 0; }
+    [[ -n "$pk" ]] || { info "authentik: no group $n"; return 0; }
+    if ak_api DELETE "/core/groups/$pk/" >/dev/null; then ok "authentik: group $n deleted"
+    else wfail "authentik: group $n could not be deleted"; fi
+}
+
 ak_app_group() { # ak_app_group SVC -> APP_GROUP: the pk of app-<svc>, made when missing — the people given that one app
     APP_GROUP=""
     local n="app-$1" pk out

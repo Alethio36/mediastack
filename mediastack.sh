@@ -60,6 +60,8 @@ source "$SCRIPT_DIR/lib/addr.sh"
 source "$SCRIPT_DIR/lib/networks.sh"
 # shellcheck source=lib/roles.sh
 source "$SCRIPT_DIR/lib/roles.sh"
+# shellcheck source=lib/unwire.sh
+source "$SCRIPT_DIR/lib/unwire.sh"
 for _svc_lib in "$SCRIPT_DIR"/services/*/*.sh; do
     # shellcheck source=/dev/null
     source "$_svc_lib"
@@ -854,8 +856,30 @@ cmd_enable() {
     chain_run "${steps[@]}"
 }
 cmd_disable() {
-    local svc="${1:?usage: disable <service>}"; load_env
-    svc_enabled "$svc" || { ok "'$svc' is not enabled."; return; }
+    local svc="" purge=0 yes=0 a mode=save
+    for a in "$@"; do
+        case "$a" in
+            --purge) purge=1; mode=purge ;;
+            --yes)   yes=1 ;;
+            -*)      die "unknown option '$a' (usage: disable <svc> [--purge [--yes]])" ;;
+            *)       [[ -z "$svc" ]] || die "disable takes one service (got '$svc' and '$a')"; svc=$a ;;
+        esac
+    done
+    [[ -n "$svc" ]] || die "usage: disable <svc> [--purge [--yes]]"
+    (( purge || ! yes )) || die "--yes answers --purge's question only (usage: disable <svc> [--purge [--yes]])"
+    load_env
+    svc_exists "$svc" || die "No service '$svc'."
+    WIRE_FAILS=0; WIRE_DRY=0
+    if ! svc_enabled "$svc"; then
+        # already off: what other apps still hold for it is taken out now
+        # (a service disabled before disable did this, or the doctor check's fix)
+        (( ! purge )) || disable_purge_confirm "$svc" "$yes"
+        info "'$svc' is not enabled — taking out what other apps still hold for it"
+        unwire_service "$svc" "$mode"
+        (( ! purge )) || disable_purge_rest "$svc"
+        if (( UNWIRE_COUNT || purge )); then disable_rewire; else ok "no app holds anything for $svc"; fi
+        disable_end "$svc"; return
+    fi
     local e deps blockers=""
     for e in $(env_get COMPOSE_PROFILES | tr ',' ' '); do
         [[ "$e" == "$svc" ]] && continue
@@ -864,6 +888,7 @@ cmd_disable() {
     done
     [[ -n "$blockers" ]] && die "'$svc' is required by enabled service(s): $blockers
   Disable those first, or leave '$svc' running."
+    (( ! purge )) || disable_purge_confirm "$svc" "$yes"
     if [[ "$svc" == authentik ]]; then
         # the tools that trusted the gate get their own login back FIRST — only
         # then may their ports reopen to the LAN (never open without a login)
@@ -898,7 +923,65 @@ cmd_disable() {
         traefik_ensure
         DC up -d --remove-orphans >/dev/null && ok "gated tools recreated with their LAN ports and their own logins"
     fi
-    ok "'$svc' disabled; its container was removed (config kept, still backed up)."
+    if (( purge )); then ok "'$svc' disabled; its container was removed."
+    else ok "'$svc' disabled; its container was removed (config kept, still backed up)."; fi
+    # what other apps hold for it: taken out (saved for enable), then the rest
+    # of the stack wired without it (lib/unwire.sh)
+    unwire_service "$svc" "$mode"
+    (( ! purge )) || disable_purge_rest "$svc"
+    disable_rewire
+    disable_end "$svc"
+}
+
+disable_rewire() { # the rest of the stack wired without the service (authentik's card leaves here; a provider picked anew)
+    hr "rewire: the rest of the stack without it"
+    bash "$SCRIPT_DIR/mediastack.sh" wire || WIRE_FAILS=$((WIRE_FAILS + 1))
+}
+
+disable_end() { # SVC — one line for what failed; nothing failed is nothing said
+    (( WIRE_FAILS )) || return 0
+    die "disable $1: $WIRE_FAILS step(s) failed (above) — what could not be taken out still points at $1 (doctor names it). Re-run: ./mediastack.sh disable $1"
+}
+
+disable_purge_confirm() { # SVC YES — what --purge deletes, said; the service's name typed (or --yes)
+    local s="$1" m d dirs=""
+    d=$(env_get CONFIG_ROOT)
+    for m in $(svc_shard "$s"); do sudo test -d "$d/$m" && dirs+="$d/$m "; done
+    warn "--purge deletes, for good: $s's config (${dirs:-no folder}, and any copies restore set aside), every entry other apps hold for it and what was saved of them, its download-client entries, and the portal group of the people given it on its own."
+    info "Kept: your media and downloads, $s's settings in .env, and its copies in the restore points (backup list $s — restore --service $s brings it back)."
+    (( $2 )) && return 0
+    [[ -t 0 ]] || die "--purge asks first: type the service's name. Without a terminal: --purge --yes"
+    local ans; read -r -p "Type '$s' to delete it all: " ans
+    [[ "$ans" == "$s" ]] || die "nothing deleted ('$ans' is not '$s')"
+}
+
+disable_purge_rest() { # SVC — the rest --purge deletes: its download-client entries in the arrs, its portal group, its config folder(s)
+    local s="$1" a name base key list id m d
+    if [[ -f "services/$s/provides/download-client.arr.json" ]]; then
+        name=$(role_entry_name "$s" download-client arr)
+        for a in $(arr_instances); do
+            [[ "$(c_state "$(svc_cname "$a")")" == running ]] || { warn "$a is not running: its '$name' entry stays"; continue; }
+            base="$(arr_url "$a")/api/$(arr_apiver "$a")"; key=$(arr_key "$a")
+            list=$(api GET "$base/downloadclient" "$key") || { wfail "$a: its download clients are unreadable — '$name' not deleted"; continue; }
+            for id in $(jq -r --arg n "$name" '.[]? | select(.name == $n) | .id' <<<"$list"); do
+                if api DELETE "$base/downloadclient/$id" "$key" >/dev/null; then ok "$a: '$name' deleted"
+                else wfail "$a: '$name' could not be deleted"; fi
+            done
+        done
+    fi
+    if signin_is authentik && [[ "$(c_state "$(svc_cname authentik)")" == running ]]; then
+        ak_app_group_delete "$s"
+    fi
+    d=$(env_get CONFIG_ROOT)
+    for m in $(svc_shard "$s"); do
+        [[ -n "$m" && -n "$d" ]] || continue
+        if sudo test -d "$d/$m"; then
+            if sudo rm -rf -- "${d:?}/${m:?}"; then ok "$m: its config folder deleted"; else wfail "$m: its config folder could not be deleted"; fi
+        fi
+        # what restore set aside of it (<svc>.pre-restore.<time>)
+        sudo find "$d" -mindepth 1 -maxdepth 1 -name "$m.pre-restore.*" -exec rm -rf -- {} + \
+            || wfail "$m: its set-aside configs ($m.pre-restore.*) could not be deleted"
+    done
 }
 
 cmd_logs() {
@@ -1281,7 +1364,7 @@ VERBS=(
     "up~up~none~Run~Start the stack (everything enabled in COMPOSE_PROFILES).~lock"
     "down~down~none~Run~Stop the stack and pause its scheduled jobs until up. Configs and data are untouched.~lock"
     "enable~enable <svc>~max=1~Run~Turn one service on (dependencies come along) and start it as up does (the leak gate first).~lock"
-    "disable~disable <svc>~max=1~Run~Turn one service off (refused while others depend on it).~lock"
+    "disable~disable <svc> [--purge [--yes]]~max=3~Run~Turn one service off (refused while others depend on it); what other apps hold for it is taken out, saved for enable. --purge deletes it all, its config too.~lock"
     "status~status [svc]~max=1~Run~Overview table of every service, or a deep view of one.~read"
     "logs~logs <svc> [--no-follow]~free~Run~Follow one service's logs (--no-follow: bounded snapshot).~read"
     "update~update [svc] [--to TAG] [--dry-run|--now]~free~Maintain~Container images: backup, pull, apply (toggles + pins respected).~own"

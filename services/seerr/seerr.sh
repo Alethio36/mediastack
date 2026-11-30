@@ -268,6 +268,7 @@ seerr_wire_steps() { # seerr_wire_steps JAR — sign in, the libraries (first bo
         w_would "bootstrap seerr: jellyfin sign-in ('$(env_get JELLYFIN_ADMIN_USER)'), libraries, arr servers, initialise" || return 0
     fi
     seerr_sign_in "$jar" "$init" || return 0
+    [[ "$init" != true ]] || unwire_restore seerr   # an arr enabled again: its server back as it was (lib/unwire.sh)
     if [[ "$init" != true ]]; then seerr_libraries_enable "$jar" || return 0; fi
     seerr_arrs "$jar" || return 0
     seerr_hub_agent "$jar"
@@ -366,4 +367,18 @@ seerr_notify_test() { # `notify test`: Seerr sends its own test through its hub 
     code=${out##*$'\n'}
     if [[ "$code" =~ ^2 ]]; then ok "seerr: sent its own test through the hub — it should arrive on ops (the route Seerr's events take)"
     else fail "seerr: its test failed [HTTP $code]: $(oneline "${out%$'\n'*}")"; return 1; fi
+}
+
+# ---- what it holds for a service, taken out at disable (lib/unwire.sh) ----
+seerr_links() { # PROVIDER -> its server entry for that Radarr or Sonarr instance, by name
+    local p="$1" ty key out
+    ty=$(svc_label "$p" mediastack.arrtype)
+    [[ "$ty" == radarr || "$ty" == sonarr ]] || return 0
+    key=$(env_get SEERR_API_KEY); [[ -n "$key" ]] || { echo "no SEERR_API_KEY in .env yet"; return 1; }
+    out=$(api GET "$(seerr_url)/api/v1/settings/$ty" "$key") || { echo "$out"; return 1; }
+    jq -c --arg n "$p" --arg k "$ty" '.[]? | select(.name == $n) | {kind: $k, entry: .}' <<<"$out"
+}
+seerr_link_drop() { api DELETE "$(seerr_url)/api/v1/settings/$1/$(jq -r '.id' <<<"$2")" "$(env_get SEERR_API_KEY)" >/dev/null; }   # KIND ENTRY
+seerr_link_restore() { # PROVIDER KIND ENTRY — as saved (its profile, tags, folder, 4K and default flags), with the arr's current key
+    api POST "$(seerr_url)/api/v1/settings/$2" "$(env_get SEERR_API_KEY)" "$(jq -c --arg k "$(arr_key "$1")" 'del(.id) | .apiKey = $k' <<<"$3")" >/dev/null
 }

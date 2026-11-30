@@ -233,6 +233,7 @@ wire_cleanuparr() {
     [[ -n "$user" && -n "$pass" ]] || { wfail "cleanuparr bootstrap reuses the arr login — run 'wire arr' first (a full 'wire' does both in order)"; return 0; }
     cup_account_setup "$user" "$pass" || return 0
     cup_wire_key "$user" "$pass" || return 0
+    unwire_restore cleanuparr   # an arr enabled again: its connection back as it was (lib/unwire.sh)
     local KH="X-Api-Key: $CUP_KEY"
     cup_oidc "$KH"
     cup_download_client "$KH" || return 0
@@ -351,4 +352,28 @@ cleanuparr_secret_rotate() { # Cleanuparr makes its own (regenerate); .env takes
     env_set CLEANUPARR_API_KEY "$new"
     rotate_proven cleanuparr "$(cup_url)/api/account/api-key" "X-Api-Key: $new" "X-Api-Key: $old" || return 2
     rotate_journal_release
+}
+
+# ---- what it holds for a service, taken out at disable (lib/unwire.sh) ----
+cup_khdr() { echo "X-Api-Key: $(env_get CLEANUPARR_API_KEY)"; }
+cleanuparr_links() { # PROVIDER -> its connection to that arr, by name; a download client's entry at --purge
+    local p="$1" ty out name
+    [[ -n "$(env_get CLEANUPARR_API_KEY)" ]] || { echo "no CLEANUPARR_API_KEY in .env yet"; return 1; }
+    ty=$(svc_label "$p" mediastack.arrtype)
+    if [[ -n "$ty" ]] && arr_known "$ty"; then
+        out=$(cup_api GET "/configuration/$ty" "$(cup_khdr)") || { echo "its $ty connections: HTTP $(cup_code)"; return 1; }
+        jq -c --arg n "$p" --arg t "$ty" '.instances[]? | select(.name == $n) | {kind: $t, entry: .}' <<<"$out"
+    elif [[ "${UNWIRE_MODE:-}" == purge && -f "services/$p/provides/download-client.cleanuparr.json" ]]; then
+        name=$(role_entry_name "$p" download-client cleanuparr)
+        out=$(cup_api GET /configuration/download_client "$(cup_khdr)") || { echo "its download clients: HTTP $(cup_code)"; return 1; }
+        jq -c --arg n "$name" '.clients[]? | select(.name == $n) | {kind: "download_client", entry: .}' <<<"$out"
+    fi
+    return 0
+}
+cleanuparr_link_drop() { # KIND ENTRY
+    if [[ "$1" == download_client ]]; then cup_api DELETE "/configuration/download_client/$(jq -r '.id' <<<"$2")" "$(cup_khdr)" >/dev/null
+    else cup_api DELETE "/configuration/$1/instances/$(jq -r '.id' <<<"$2")" "$(cup_khdr)" >/dev/null; fi
+}
+cleanuparr_link_restore() { # PROVIDER KIND ENTRY — as saved, with the arr's current key (Cleanuparr shows it masked)
+    cup_api POST "/configuration/$2/instances" "$(cup_khdr)" "$(jq -c --arg k "$(arr_key "$1")" 'del(.id) | .apiKey = $k' <<<"$3")" >/dev/null
 }

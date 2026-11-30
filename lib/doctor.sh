@@ -391,6 +391,7 @@ _doctor_apps() {
         "${s}_doctor"
     done
     arr_doctor
+    unwire_doctor   # nothing left pointing at a service that is off (lib/unwire.sh)
 }
 
 # an app that declares nothing: any line naming an error. One whose logs carry

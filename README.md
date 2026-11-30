@@ -237,6 +237,17 @@ are automatic (qBittorrent brings the VPN; JellySearch brings its search
 engine; Seerr and Wizarr bring Jellyfin), and disabling something another
 service needs is refused with an explanation.
 
+Disabling loses nothing. The service's config folder stays (and stays in the
+backups), and what other apps hold for it — Prowlarr's app for an arr, Seerr's
+server for a Radarr, Cleanuparr's connection, Jellyfin's tuner for a live TV
+source, Prowlarr's FlareSolverr proxy — is saved whole, then taken out so
+nothing points at a service that is gone. Enabling it again puts each back as
+it was, your changes to it included. To remove a service for good, `disable
+<svc> --purge` deletes all of that instead, its config folder too, after you
+type its name (`--yes` for scripts). It keeps your media and downloads, its
+settings in `.env` and its copies in the restore points (`restore --service
+<svc>` brings it back from one).
+
 | service | what it is |
 |---|---|
 | gluetun | VPN gateway — all download traffic exits through this tunnel |
@@ -296,7 +307,7 @@ Run
 | command | what it does |
 |---|---|
 | `up` / `down` | start / stop the stack. A stack stopped with `down` stays down: its scheduled jobs (updates, backups, the media manifest, the panel's refresh, the boot guard) skip until `up`, and doctor says so. `up` starts the VPN'd services last: everything else (gluetun with it) first, then a full `leak-test`, and only on a pass (or nothing failed but something UNPROVEN, with a warning) the VPN'd services — a FAIL leaves them stopped. `up` also finishes any pending one-time step — re-pointing the apps that call a service you moved in or out of the VPN, or a service's file-ownership handover — and retries it until it succeeds |
-| `enable <svc>` / `disable <svc>` | turn one service on/off (dependencies handled). `enable` asks what the services it brings need, the way configure does (quick: a token, a domain, a login under the stack's mode — a unified password one of them refuses is stopped, named, with `set-credentials all` as the fix), then runs `up` (a VPN'd service starts through the leak gate), `wire`, and `trash-sync` for an arr; cancelled, nothing changes |
+| `enable <svc>` / `disable <svc> [--purge [--yes]]` | turn one service on/off (dependencies handled). `disable` keeps its config and saves, then takes out, what other apps hold for it (enable puts it back), and wires the rest of the stack without it; `--purge` deletes it all instead, its config too, once you type its name (see "What runs"). `enable` asks what the services it brings need, the way configure does (quick: a token, a domain, a login under the stack's mode — a unified password one of them refuses is stopped, named, with `set-credentials all` as the fix), then runs `up` (a VPN'd service starts through the leak gate), `wire`, and `trash-sync` for an arr; cancelled, nothing changes |
 | `status [svc]` | overview table (ports, VPN, health, versions, URLs) or one-service deep view |
 | `logs <svc> [--no-follow]` | follow one service's logs; `--no-follow` prints a bounded snapshot and returns (used by the web panel) |
 
