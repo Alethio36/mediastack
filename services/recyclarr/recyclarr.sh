@@ -17,6 +17,26 @@ trash_instances() { # enabled arrs recyclarr can manage (types sonarr, radarr), 
 
 trash_envkey() { echo "TRASH_PROFILE_$(tr 'a-z-' 'A-Z_' <<<"$1")"; }
 
+# The profile trash-sync makes in an arr, by its name in the arr: what the
+# generated config names and what Seerr's entry asks for. Seerr matched the
+# choice itself ("1080p") to no profile and took the arr's first, "Any", for
+# every request (found live, 29 Nov 2026).
+trash_profile_name() { # trash_profile_name APP CHOICE -> the profile's name; nothing for skip or no choice
+    case "$1/$2" in
+        sonarr/1080p) echo "[synced] WEB-1080p" ;;
+        sonarr/4k)    echo "[synced] WEB-2160p" ;;
+        sonarr/anime) echo "[synced] Anime Remux-1080p" ;;
+        radarr/1080p) echo "[synced] HD Bluray + WEB" ;;
+        radarr/uhd|radarr/4k) echo "[synced] UHD Bluray + WEB" ;;
+        */720p)       echo "[synced] 720p Space Saver" ;;
+        */skip|*/)    ;;
+        *) die "unmapped profile choice '$2' for a $1 (TRASH_PROFILE_*)" ;;
+    esac
+}
+trash_profile_of() { # trash_profile_of ARR -> the profile trash-sync makes in that instance; nothing when it makes none
+    trash_profile_name "$(svc_label "$1" mediastack.arrtype)" "$(env_get "$(trash_envkey "$1")")"
+}
+
 trash_preset_words() { # trash_preset_words PROFILE -> what an instance's preset profile is, for the menu
     case "$1" in
         anime) echo "TRaSH's anime profile ([Anime] Remux-1080p) — anime releases are scored by their own rules (release groups, dual audio), so the 1080p/720p/4k choice does not apply" ;;
@@ -80,8 +100,8 @@ trash_profiles_ready() { # every managed instance has its profile: a preset from
 # our 720p space-saver profile (full custom profile; recyclarr replaces
 # qualities wholesale, so the list must be complete)
 trash_720p_profile() { # $1 = sonarr|radarr
+    printf '      - name: "%s"\n' "$(trash_profile_name "$1" 720p)"
     cat <<'Y720'
-      - name: "[synced] 720p Space Saver"
         reset_unmatched_scores:
           enabled: true
         upgrade:
@@ -172,20 +192,17 @@ trash_gen_config() { # trash_gen_config [out-path] — default: the live recycla
             esac
             echo "    quality_profiles:"
             case "$app/$choice" in
-                sonarr/1080p) echo '      - trash_id: 72dae194fc92bf828f32cde7744e51a1  # WEB-1080p'
-                              printf '%s\n' '        name: "[synced] WEB-1080p"' '        reset_unmatched_scores:' '          enabled: true' ;;
-                sonarr/4k)    echo '      - trash_id: d1498e7d189fbe6c7110ceaabb7473e6  # WEB-2160p'
-                              printf '%s\n' '        name: "[synced] WEB-2160p"' '        reset_unmatched_scores:' '          enabled: true' ;;
-                sonarr/anime) echo '      - trash_id: 20e0fc959f1f1704bed501f23bdae76f  # [Anime] Remux-1080p'
-                              printf '%s\n' '        name: "[synced] Anime Remux-1080p"' '        reset_unmatched_scores:' '          enabled: true' ;;
-                radarr/1080p) echo '      - trash_id: d1d67249d3890e49bc12e275d989a7e9  # HD Bluray + WEB'
-                              printf '%s\n' '        name: "[synced] HD Bluray + WEB"' '        reset_unmatched_scores:' '          enabled: true' ;;
+                sonarr/1080p) echo '      - trash_id: 72dae194fc92bf828f32cde7744e51a1  # WEB-1080p' ;;
+                sonarr/4k)    echo '      - trash_id: d1498e7d189fbe6c7110ceaabb7473e6  # WEB-2160p' ;;
+                sonarr/anime) echo '      - trash_id: 20e0fc959f1f1704bed501f23bdae76f  # [Anime] Remux-1080p' ;;
+                radarr/1080p) echo '      - trash_id: d1d67249d3890e49bc12e275d989a7e9  # HD Bluray + WEB' ;;
                 radarr/uhd|radarr/4k)
-                              echo '      - trash_id: 64fb5f9858489bdac2af690e27c8f42f  # UHD Bluray + WEB'
-                              printf '%s\n' '        name: "[synced] UHD Bluray + WEB"' '        reset_unmatched_scores:' '          enabled: true' ;;
+                              echo '      - trash_id: 64fb5f9858489bdac2af690e27c8f42f  # UHD Bluray + WEB' ;;
                 */720p)       trash_720p_profile "$app" ;;
                 *) die "unmapped profile choice '$choice' for $s (env $key)" ;;
             esac
+            # the name: the one Seerr asks the arr for (trash_profile_name)
+            [[ "$choice" == 720p ]] || printf '        name: "%s"\n        reset_unmatched_scores:\n          enabled: true\n' "$(trash_profile_name "$app" "$choice")"
         } >> "$tmp"
         ov=$(trash_overrides_for "$s")
         if [[ -n "$ov" ]]; then
@@ -428,6 +445,8 @@ cmd_trash_sync() { # trash-sync [--dry-run]
     local f owned=("$LOCAL_DIR")   # a root run (the update timer) hands what it wrote to the repo's owner
     for f in "$TRASH_LOG" "$TRASH_STAMP" "$TRASH_SUMMARY"; do [[ -e "$f" ]] && owned+=("$f"); done
     repo_owned "${owned[@]}"
+    # Seerr's entries that waited for these profiles (seerr_arrs): added now
+    if (( rc == 0 )) && [[ -n "$(state_get "$SEERR_WAITS_STATE")" ]] && svc_enabled seerr; then wire_seerr; fi
     if (( WIRE_FAILS )); then
         fail "trash-sync finished with $WIRE_FAILS failure(s)."; trash_stop; return 1
     fi

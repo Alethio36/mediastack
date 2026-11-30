@@ -200,10 +200,11 @@ unreliable again as it did in 5.2.
 
 ### Write-only wire recipes
 
-`bazarr`, `lazylibrarian` and `seerr` write without observing (one settings
-blob / blind `writeCFG`), so they carry no drift signal and are listed in
-`WIRE_BLIND` (`wire --verify` skips them). Making them observe is per-recipe
-API work.
+`bazarr` and `seerr` write without observing (one settings blob), so they
+carry no drift signal and are listed in `WIRE_BLIND` (`wire --verify` skips
+them). Making them observe is per-recipe API work. LazyLibrarian left the
+list on 29 Nov 2026: its blind writes had all been refused for months
+unnoticed, the case this entry warned of.
 
 **Revisit when:** beta shows blind-write drift happening in practice.
 

@@ -88,11 +88,62 @@ seerr_libraries_enable() { # seerr_libraries_enable JAR — a first bootstrap: j
     ok "libraries synced — $n enabled"
 }
 
+# The quality profile Seerr's entry for an arr asks for: the one trash-sync
+# makes in it (by name: trash_profile_of), else — no TRaSH profile chosen —
+# the arr's first. Seerr's entries asked for the arr's first, "Any", even with
+# a TRaSH profile there (found live, 29 Nov 2026): every request downloaded
+# any quality. An entry made before its profile exists waits for trash-sync
+# (local/state/seerr-waits), which adds it when it has made the profile.
+SEERR_PROFILES_STATE=seerr-profiles   # the entries whose profile mediastack has set: from then on, theirs to change
+SEERR_WAITS_STATE=seerr-waits         # the arrs whose entry waits for trash-sync's profile
+SEERR_WAITS=""
+seerr_arr_profiles() { api GET "$(arr_url "$1")/api/$(arr_apiver "$1")/qualityprofile" "$2"; }   # seerr_arr_profiles ARR KEY -> its quality profiles (JSON)
+seerr_arr_profile() { # seerr_arr_profile ARR PROFILES-JSON -> "ID<TAB>NAME"; rc 2: its TRaSH profile is not made yet, rc 1: unreadable
+    local want line
+    want=$(trash_profile_of "$1")
+    if [[ -n "$want" ]]; then
+        line=$(jq -r --arg n "$want" '[.[]? | select(.name == $n)][0] // empty | "\(.id)\t\(.name)"' <<<"$2" 2>/dev/null) || return 1
+        [[ -n "$line" ]] || { jq -e 'type == "array"' <<<"$2" >/dev/null 2>&1 && return 2; return 1; }
+    else
+        line=$(jq -r '.[0]? // empty | "\(.id)\t\(.name)"' <<<"$2" 2>/dev/null) || return 1
+        [[ -n "$line" ]] || return 1
+    fi
+    echo "$line"
+}
+seerr_profile_mark() { # seerr_profile_mark ARR — its entry's profile has been set by mediastack: not touched again
+    local have; have=" $(state_get "$SEERR_PROFILES_STATE") "
+    [[ "$have" == *" $1 "* ]] || state_set "$SEERR_PROFILES_STATE" "$(xargs <<<"$have $1")"
+}
+seerr_entry_profile() { # seerr_entry_profile ARR TYPE JAR — SEERR_ENTRY, made before this was fixed, asks for the TRaSH profile: once, then the entry's profile is yours
+    local s="$1" ty="$2" jar="$3" key profs prof rc=0 first cur new out
+    [[ " $(state_get "$SEERR_PROFILES_STATE") " == *" $s "* ]] && return 0
+    [[ -n "$(trash_profile_of "$s")" ]] || { seerr_profile_mark "$s"; return 0; }   # no TRaSH profile: the one it has stays
+    key=$(arr_key "$s"); [[ -n "$key" ]] || return 0   # seerr_entry_key already said so
+    profs=$(seerr_arr_profiles "$s" "$key") || { wfail "$s: its quality profiles unreadable — Seerr's profile for it not checked"; return 0; }
+    prof=$(seerr_arr_profile "$s" "$profs") || rc=$?
+    if (( rc == 2 )); then
+        info "$s: trash-sync has not made '$(trash_profile_of "$s")' yet — Seerr's entry moves to it after the next trash-sync"
+        SEERR_WAITS+="$s "; return 0
+    fi
+    (( rc == 0 )) || { wfail "$s: its quality profiles unreadable — Seerr's profile for it not checked"; return 0; }
+    first=$(jq -r '.[0].id' <<<"$profs"); cur=$(jq -r '.activeProfileId' <<<"$SEERR_ENTRY")
+    # only the fallback an earlier mediastack set is moved; any other is a choice made in Seerr
+    if [[ "$cur" == "$first" && "$cur" != "${prof%%$'\t'*}" ]]; then
+        w_would "seerr -> $s: requests use '${prof#*$'\t'}', not '$(jq -r '.activeProfileName // .activeProfileId' <<<"$SEERR_ENTRY")' (the arr's first, which an earlier mediastack set)" || return 0
+        new=$(jq -c --argjson id "${prof%%$'\t'*}" --arg n "${prof#*$'\t'}" '.activeProfileId = $id | .activeProfileName = $n' <<<"$SEERR_ENTRY")
+        out=$(seerr_api PUT "/settings/$ty/$(jq -r '.id' <<<"$new")" "$jar" "$(jq -c 'del(.id)' <<<"$new")") \
+            || { wfail "seerr -> $s: its profile was not changed [HTTP $(seerr_code)]: $(head -c200 <<<"$out")"; return 0; }
+        SEERR_ENTRY=$new; ok "seerr -> $s: requests use '${prof#*$'\t'}'"
+    fi
+    seerr_profile_mark "$s"
+}
+
 seerr_arr_current() { # seerr_arr_current JAR ARR TYPE SERVERS-JSON — an entry already there is yours: its address and the arr's key kept current
     local jar="$1" s="$2" ty="$3" sentry sst
     ok "$s already in seerr — yours to manage in the GUI (its address and API key kept current)"
     sentry=$(jq -c --arg n "$s" '[.[]? | select(.name == $n)][0] // empty' <<<"$4")
-    SEERR_ENTRY=$sentry; seerr_entry_key "$s" "$ty" "$jar"; sentry=$SEERR_ENTRY   # the key first: the address PUT below carries it
+    SEERR_ENTRY=$sentry; seerr_entry_key "$s" "$ty" "$jar"   # the key first: the PUTs below carry it
+    seerr_entry_profile "$s" "$ty" "$jar"; sentry=$SEERR_ENTRY
     sst="$(jq -r '.hostname // ""' <<<"$sentry"):$(jq -r '.port // ""' <<<"$sentry")"
     if addr_stale "seerr -> $s" "$s" "$sst"; then
         addr_repoint "seerr -> $s" "$sst" "$(svc_addr "$s")" -- \
@@ -102,15 +153,19 @@ seerr_arr_current() { # seerr_arr_current JAR ARR TYPE SERVERS-JSON — an entry
 }
 
 seerr_arr_add() { # seerr_arr_add JAR ARR TYPE — a new server entry, connection straight from the stack's labels and keys, tested first
-    local jar="$1" s="$2" ty="$3" key port root profs pid pname is4k body ep out
+    local jar="$1" s="$2" ty="$3" key port root profs prof rc=0 pid pname is4k body ep out
     key=$(arr_key "$s"); port=$(svc_label "$s" mediastack.port); root=$(svc_label "$s" mediastack.rootfolder)
     [[ -n "$key" ]] || { wfail "$s: no ApiKey readable — is it initialised? re-run wire in a minute"; return 0; }
-    profs=$(api GET "$(arr_url "$s")/api/$(arr_apiver "$s")/qualityprofile" "$key" || true)   # soft read: empty FAILs below: that seerr entry is skipped
-    pid=$(jq -r --arg n "$(env_get "TRASH_PROFILE_$(uvar "$s")")" \
-          '(map(select(.name==$n)) + .)[0].id // empty' <<<"$profs" 2>/dev/null)
-    pname=$(jq -r --arg n "$(env_get "TRASH_PROFILE_$(uvar "$s")")" \
-          '(map(select(.name==$n)) + .)[0].name // empty' <<<"$profs" 2>/dev/null)
-    [[ -n "$pid" ]] || { wfail "$s: could not read a quality profile from its API — seerr entry skipped"; return 0; }
+    profs=$(seerr_arr_profiles "$s" "$key") || profs=""
+    prof=$(seerr_arr_profile "$s" "$profs") || rc=$?
+    case $rc in
+        0) ;;
+        2) info "$s: Seerr's entry waits for trash-sync to make '$(trash_profile_of "$s")' — trash-sync adds it, asking for that profile"
+           SEERR_WAITS+="$s "; return 0 ;;
+        *) wfail "$s: could not read its quality profiles from its API — seerr entry skipped"; return 0 ;;
+    esac
+    pid=${prof%%$'\t'*}; pname=${prof#*$'\t'}
+    [[ -n "$(trash_profile_of "$s")" ]] || info "$s: no TRaSH profile chosen — Seerr asks for its first, '$pname'"
     is4k=false; [[ "$s" == *-4k ]] && is4k=true
     body=$(jq -cn --arg name "$s" --argjson port "$port" --arg key "$key" \
                  --argjson pid "$pid" --arg pname "$pname" --arg root "$root" --argjson is4k "$is4k" \
@@ -127,15 +182,18 @@ seerr_arr_add() { # seerr_arr_add JAR ARR TYPE — a new server entry, connectio
     [[ "$s" == "$ty" || "$is4k" == true ]] || body=$(jq -c '. + {isDefault:false}' <<<"$body")
     out=$(seerr_api POST "$ep/test" "$jar" "$body") \
         || { wfail "$s: seerr could not reach it [HTTP $(seerr_code)]: $(head -c200 <<<"$out")"; return 0; }
-    out=$(seerr_api POST "$ep" "$jar" "$body") \
-        && ok "$s added to seerr (profile '$pname'${is4k:+, 4k=$is4k})" \
-        || wfail "$s: seerr rejected the server entry [HTTP $(seerr_code)]: $(head -c200 <<<"$out")"
+    if out=$(seerr_api POST "$ep" "$jar" "$body"); then
+        ok "$s added to seerr (profile '$pname'${is4k:+, 4k=$is4k})"; seerr_profile_mark "$s"
+    else
+        wfail "$s: seerr rejected the server entry [HTTP $(seerr_code)]: $(head -c200 <<<"$out")"
+    fi
     return 0
 }
 
 seerr_arrs() { # seerr_arrs JAR — one server entry per radarr/sonarr instance; existing ones (by name) yours, their address and key kept current
     # The arrs live in gluetun's network namespace, so 'gluetun' is their in-network hostname.
     local jar="$1" set_radarr set_sonarr have s ty
+    SEERR_WAITS=""
     wire_arrs_ready || true
     set_radarr=$(seerr_api GET /settings/radarr "$jar") \
         || { wfail "seerr: could not read its radarr servers — nothing created [HTTP $(seerr_code)]"; return 1; }
@@ -151,6 +209,7 @@ seerr_arrs() { # seerr_arrs JAR — one server entry per radarr/sonarr instance;
             seerr_arr_add "$jar" "$s" "$ty"
         fi
     done
+    if [[ -n "$SEERR_WAITS" ]]; then state_set "$SEERR_WAITS_STATE" "${SEERR_WAITS% }"; else state_del "$SEERR_WAITS_STATE"; fi
 }
 
 seerr_hub_agent() { # seerr_hub_agent JAR — request/media/issue events -> the hub, each tagged with its event name (routed per stream)

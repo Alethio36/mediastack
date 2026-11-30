@@ -216,12 +216,14 @@ wire_qbit() {
     # even a firewall wipe inside gluetun cannot make qbit talk past tun0
     qb_bind_tun0
     qb_gate_trust
-    # categories: one per arr instance, distinct save paths = hardlink discipline
+    # categories: one per service that sends it downloads (mediastack.category:
+    # each arr instance, LazyLibrarian's books), distinct save paths = hardlink discipline
     [[ -n "$QB_COOKIE" ]] || { info "no qBittorrent session — categories skipped"; return 0; }
     local existing s cat cexists
     existing=$(qb_api /torrents/categories || true)
-    for s in $(arr_instances); do
-        cat=$(svc_label "$s" mediastack.category)
+    render   # in this scope: each $(svc_label) below reuses it (render's CACHING SEMANTICS)
+    for s in $(svc_enabled_managed); do
+        cat=$(svc_label "$s" mediastack.category); [[ -n "$cat" ]] || continue
         cexists=no; grep -q "\"$cat\"" <<<"$existing" && cexists=yes
         ensure_resource "$cexists" "create category '$cat' -> /data/torrent/$cat" \
             "category '$cat' exists" "category '$cat' creation failed" \

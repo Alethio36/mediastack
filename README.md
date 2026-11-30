@@ -315,7 +315,7 @@ Maintain
 Connect
 | command | what it does |
 |---|---|
-| `wire [qbit\|deluge\|transmission\|arr\|lazylibrarian\|prowlarr\|bazarr\|apprise\|authentik\|cleanuparr\|jellyfin\|seerr\|wizarr\|audiobookshelf\|kavita\|navidrome] [--dry-run\|--verify]` | connect the apps to each other (the arrs also get their recycle bin — see below); idempotent — GUI-configured apps are never overwritten, with one exception: an address mediastack itself wrote (how one app reaches another) is re-pointed when a VPN toggle moves its target — an address you set by hand is left alone. `--dry-run` previews; `--verify` previews and exits 1 on drift (for scripts and cron; bazarr/lazylibrarian/seerr write blind and are skipped as not verifiable). An app that does not answer in time may still make the change: at the end, `wire` waits 20s and reads that app's settings back (its own `--verify`) — everything in place, and those failures are taken back; anything missing, and they stand, with what is missing shown |
+| `wire [qbit\|deluge\|transmission\|arr\|lazylibrarian\|prowlarr\|bazarr\|apprise\|authentik\|cleanuparr\|jellyfin\|seerr\|wizarr\|audiobookshelf\|kavita\|navidrome] [--dry-run\|--verify]` | connect the apps to each other (the arrs also get their recycle bin — see below); idempotent — GUI-configured apps are never overwritten, with one exception: an address mediastack itself wrote (how one app reaches another) is re-pointed when a VPN toggle moves its target — an address you set by hand is left alone. `--dry-run` previews; `--verify` previews and exits 1 on drift (for scripts and cron; bazarr/seerr write blind and are skipped as not verifiable). An app that does not answer in time may still make the change: at the end, `wire` waits 20s and reads that app's settings back (its own `--verify`) — everything in place, and those failures are taken back; anything missing, and they stand, with what is missing shown |
 | `invite [--expires 1\|7\|30] [--email ADDRESS]` | mint an invitation and print the ready-to-share URL — with authentik: a single-use sign-up link to the portal (default: 7 days), and with `--email` the portal emails it too (needs email that passed `email test`); with Wizarr: a Wizarr invitation (default: never expires) |
 | `set-credentials <target\|all>` | rotate a stored login everywhere it lives — apps, dependents, and `.env` — atomically. One target per login the stack keeps for its services (run it bare for the list: the arrs' shared login, qBittorrent's `qbit`, the admins of Jellyfin, Kavita, Navidrome, Dispatcharr, Audiobookshelf's root, the web `panel`, …); each says what it moves before it asks. `portal` sets akadmin's password through authentik's API; `all` sets one password on every login that is set up, except `portal`, which guards the rest (Wizarr's admin is its own account — rotate it in Wizarr's UI) |
 | `rotate-secrets` | give every secret the stack made for itself a new value — its API keys, the portal's tokens, signing key, database and client secrets, Meilisearch's and gluetun's keys — each proven (the new one taken, the old refused) or put back, after a restore point; whatever holds a copy is rewired and the run ends with `wire --verify`. With the portal it ends by signing everyone out of it and the tools behind it (apps with their own sign-in — Jellyfin, Navidrome — keep theirs). Interactive: it says first what it costs, and ends with a framed warning naming what outside the stack now holds a stale value and what it does not rotate — secrets from outside (VPN, Cloudflare, mail), Wizarr's API key (made in its UI), and the stack's own logins (`set-credentials`). [design](docs/design-rotate.md) |
@@ -782,10 +782,12 @@ app's UI.
 
 The `lazylibrarian` profile automates book acquisition — the Readarr
 replacement. It monitors authors, grabs ebooks/audiobooks, and hands them
-to the download client. `wire lazylibrarian` sets qBittorrent as that client
-when it is the stack's choice (`DOWNLOAD_CLIENT`) — with Deluge or
-Transmission, wire says so and you add it in LazyLibrarian's UI (Config ->
-Downloaders) — and its book folders (`/data/media/books`, `/data/media/audiobooks`) and registers it
+to the download client. `wire lazylibrarian` sets the stack's download
+client (`DOWNLOAD_CLIENT`: qBittorrent, Deluge or Transmission) in it, its
+downloads under the label `books` in `/data/torrent/books`, picked up there and
+filed into `/data/media/books` and `/data/media/audiobooks`; these are
+written to its `config.ini` while it is stopped and read back after its
+start (`wire --verify` checks them). It also registers it
 in Prowlarr as a first-class app, so indexers sync automatically like the
 arrs. A fresh LazyLibrarian has its API off: `wire` switches it on with a
 key of its own (written to its `config.ini` while it is stopped), before
