@@ -1079,6 +1079,7 @@
       "labels": {
         "com.centurylinklabs.watchtower.enable": "false",
         "mediastack.auth": "gate",
+        "mediastack.category": "books",
         "mediastack.config": "true",
         "mediastack.desc": "book acquisition (Readarr replacement)",
         "mediastack.logins": "arr",

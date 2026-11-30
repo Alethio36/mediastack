@@ -378,6 +378,12 @@ grep -q '^    prowlarr_indexers_retest' <(awk '/^cmd_up\(\)/,/^}/' mediastack.sh
   out=$(prowlarr_indexers_retest 2>&1)
   grep -q 'radarr/api/v3/indexer/testall timeout=300' "$T/rt.calls" && grep -q 'sonarr/api/v3/indexer/testall' "$T/rt.calls" || fail_ "every arr re-tests once Prowlarr passes: $(cat "$T/rt.calls")"
   [[ "$out" == *"OK prowlarr: every indexer answers"* && "$out" == *"OK radarr: every indexer answers"* && "$out" == *"WARN sonarr: indexers still failing after the start: 1337x (failed)"* ]] || fail_ "each says its own result: $out"
+  # a new arr writes its key before it answers: read once it answers (radarr-4k's
+  # key was not there yet straight after up started it, found live 29 Nov 2026)
+  : > "$T/rt.order"; http_ready() { echo "ready $2" >> "$T/rt.order"; }; arr_key() { echo "key $1" >> "$T/rt.order"; echo k; }
+  RT_OUT=([http://prowlarr]='[{"id":2,"isValid":true}]' [http://radarr]='[]' [http://sonarr]='[]'); prowlarr_indexers_retest >/dev/null 2>&1
+  [[ "$(grep -m2 radarr "$T/rt.order" | tr '\n' '|')" == "ready http://radarr/ping|key radarr|" ]] || fail_ "an arr's key is read once it answers: $(tr '\n' '|' < "$T/rt.order")"
+  http_ready() { return 0; }; arr_key() { echo k; }
   RT_OUT=([http://prowlarr]='[]'); [[ "$(prowlarr_indexers_retest 2>&1)" == *"prowlarr: no indexers yet"* ]] || fail_ "none is not 'all good'"
   wait_verdict() { declare -gA VERDICT_WHY=([flaresolverr]="is unhealthy"); return 1; }; : > "$T/rt.calls"
   [[ "$(prowlarr_indexers_retest 2>&1)" == *"not re-tested — flaresolverr is unhealthy"* && ! -s "$T/rt.calls" ]] || fail_ "an unhealthy flaresolverr: no test, and said why"

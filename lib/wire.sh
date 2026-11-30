@@ -23,9 +23,10 @@ WIRE_FAILS=0
 # lazylibrarian before prowlarr: prowlarr registers it with the key wire switches on
 # authentik before cleanuparr: its sign-in through the portal is proven against the portal's applied setup
 WIRE_ROLES=(qbit deluge transmission arr lazylibrarian prowlarr bazarr apprise authentik cleanuparr dispatcharr jellyfin seerr wizarr audiobookshelf kavita navidrome)
-# roles that write without observing (one big settings blob / blind writeCFG):
-# their dry-run always says "would", so --verify cannot read drift from them
-WIRE_BLIND=(bazarr lazylibrarian seerr)
+# roles that write without observing (one big settings blob): their dry-run
+# always says "would", so --verify cannot read drift from them. LazyLibrarian
+# left the list (29 Nov 2026): its settings are read from config.ini, compared
+WIRE_BLIND=(bazarr seerr)
 WIRE_VERIFY=0
 # shellcheck disable=SC2034  # read by wire_arrs_ready (services/_arr/arr.sh)
 WIRE_ARRS_OK=0   # wire_arrs_ready passed this run

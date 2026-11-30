@@ -398,6 +398,10 @@ arr_indexers_retest() { # after Prowlarr's indexers pass: each arr re-tests its 
     local s key base out
     for s in $(arr_instances); do
         [[ "$(c_state "$(svc_cname "$s")")" == running ]] || continue
+        # a new arr writes its key on its first start, before it answers: the
+        # key read straight after `up` started it was not there yet (radarr-4k,
+        # sonarr-anime, found live 29 Nov 2026)
+        http_ready "$s" "$(arr_url "$s")/ping" '^200$' || continue
         key=$(arr_key "$s"); [[ -n "$key" ]] || { warn "$s: no API key readable — indexers not re-tested"; continue; }
         base="$(arr_url "$s")/api/$(arr_apiver "$s")"
         http_ready "$s" "$base/system/status" '^200$' -H "X-Api-Key: $key" || continue

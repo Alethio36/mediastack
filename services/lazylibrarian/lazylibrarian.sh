@@ -20,19 +20,110 @@ ll_api() { # ll_api cmd [k=v ...] -> body; the &cmd= API, apikey-authenticated �
     scurl -sS -m 15 "$(ll_url)/api?$q" 2>/dev/null
 }
 
-ll_qbit_login_set() { # ll_qbit_login_set USER PASS — LazyLibrarian's qBittorrent login, then its config reloaded (as wire does)
-    ll_api writeCFG name=USER group=QBITTORRENT "value=$1" >/dev/null \
-        && ll_api writeCFG name=PASS group=QBITTORRENT "value=$2" >/dev/null \
-        && ll_api loadCFG >/dev/null
+# ---- its settings: config.ini, written while it is stopped, read back ----
+# Wire wrote its download client and folders through the API's writeCFG
+# under names it does not have (HOST, TOR_DOWNLOADER, …): each was refused,
+# the reply thrown away, "OK" said — LazyLibrarian never had a download client
+# (found live, 29 Nov 2026). The API is no way to write them either: writeCFG
+# looks the VALUE up as a setting name too and logs it when none matches
+# (a password would land in its log), and loadCFG no longer reloads anything.
+# So config.ini, as its API key and login are: only on a change, stopped,
+# then each setting read back through readCFG (it logs no value).
+LL_SAVE=/data/torrent/books   # its downloads: the client saves there under the label 'books', LazyLibrarian picks them up there
+LL_LABEL=books
+ll_ini() { echo "$(env_get CONFIG_ROOT)/lazylibrarian/config.ini"; }
+ll_ini_get() { # ll_ini_get SECTION KEY -> its value in config.ini ("" when unset); key and section as LazyLibrarian writes them (case aside)
+    sudo cat "$(ll_ini)" 2>/dev/null | S="$1" K="$2" awk '
+        /^\[.*\]$/ { sec = toupper(substr($0, 2, length($0) - 2)); next }
+        sec == toupper(ENVIRON["S"]) && index($0, "=") {
+            k = substr($0, 1, index($0, "=") - 1); gsub(/ /, "", k)
+            if (tolower(k) == tolower(ENVIRON["K"])) { v = substr($0, index($0, "=") + 1); sub(/^ /, "", v); print v; exit }
+        }'
+}
+ll_dl_settings() { # ll_dl_settings CLIENT -> "SECTION<TAB>key<TAB>value" lines: CLIENT as its torrent client, books under one label
+    local c="$1" o u p s
+    for o in qbittorrent deluge transmission; do
+        printf 'TORRENT\ttor_downloader_%s\t%s\n' "$o" "$([[ "$o" == "$c" ]] && echo 1 || echo 0)"
+    done
+    case "$c" in
+        qbittorrent)  u=$(env_get QBITTORRENT_USER); p=$(env_get QBITTORRENT_PASSWORD) ;;
+        deluge)       u=""; p=$(env_get DELUGE_PASSWORD) ;;   # no user: its web UI, as the arrs (a user means its daemon)
+        transmission) u=$(env_get TRANSMISSION_USER); p=$(env_get TRANSMISSION_PASSWORD) ;;
+        *) return 0 ;;
+    esac
+    s=${c^^}   # printf, a builtin: the password reaches no command line
+    printf '%s\t%s_host\t%s\n%s\t%s_port\t%s\n%s\t%s_user\t%s\n%s\t%s_pass\t%s\n%s\t%s_label\t%s\n%s\t%s_dir\t%s\n' \
+        "$s" "$c" "$(svc_host "$c")" "$s" "$c" "$(svc_cport "$c")" "$s" "$c" "$u" "$s" "$c" "$p" "$s" "$c" "$LL_LABEL" "$s" "$c" "$LL_SAVE"
+}
+ll_settings() { # ll_settings CLIENT -> every setting wire owns in it, as ll_dl_settings
+    ll_dl_settings "$1"
+    printf 'GENERAL\tdownload_dir\t%s\nGENERAL\tebook_dir\t/data/media/books\nGENERAL\taudio_dir\t/data/media/audiobooks\n' "$LL_SAVE"
+    # an earlier wire set the per-book folder PATTERN to the library itself: its default again
+    [[ "$(ll_ini_get POSTPROCESS ebook_dest_folder)" == /data/media/books ]] && printf 'POSTPROCESS\tebook_dest_folder\t$Author/$Title\n'
+    return 0
+}
+ll_settings_stale() { # stdin: settings -> the ones config.ini does not hold yet (same form)
+    local sec key val cur
+    while IFS=$'\t' read -r sec key val; do
+        cur=$(ll_ini_get "$sec" "$key")
+        # a switch it saves as True/False, and leaves out while it is off (its default)
+        [[ "$key" == tor_downloader_* ]] && case "$cur" in 1|True|true) cur=1 ;; ""|0|False|false) cur=0 ;; esac
+        [[ "$cur" == "$val" ]] || printf '%s\t%s\t%s\n' "$sec" "$key" "$val"
+    done
+}
+ll_settings_write() { # ll_settings_write FILE — FILE's settings into config.ini, LazyLibrarian stopped; each read back after its start
+    local spec="$1" f own mode tmp sec key val got bad=""
+    f=$(ll_ini)
+    sudo test -f "$f" || { wfail "lazylibrarian: no $f yet — it writes one at its first start; re-run: ./mediastack.sh wire lazylibrarian"; return 1; }
+    DC stop lazylibrarian >/dev/null 2>&1 || { wfail "lazylibrarian: could not stop it to write its settings"; return 1; }
+    own=$(sudo stat -c %u:%g "$f"); mode=$(sudo stat -c %a "$f"); tmp=$(mktemp)
+    # each setting replaced where it is, else added at the end of its section
+    # (the section made when missing); values from the spec file, not argv
+    sudo cat "$f" | SPEC="$spec" awk '
+        BEGIN { FS = "\t"; while ((getline l < ENVIRON["SPEC"]) > 0) { split(l, a, "\t"); s = toupper(a[1]); k = tolower(a[2])
+                    v = substr(l, length(a[1]) + length(a[2]) + 3); want[s, k] = v; keys[s] = keys[s] " " k
+                    if (!(s in seen)) { seen[s] = 1; order[++n] = s } } FS = " " }
+        function flush(   i, m, ks) { if (sec == "" || !(sec in keys)) return
+            m = split(keys[sec], ks, " "); for (i = 1; i <= m; i++) if (!((sec, ks[i]) in done)) { print ks[i] " = " want[sec, ks[i]]; done[sec, ks[i]] = 1 }
+            wrote[sec] = 1 }
+        /^\[.*\]$/ { flush(); while (blank-- > 0) print ""; blank = 0; sec = toupper(substr($0, 2, length($0) - 2)); print; next }
+        /^[ \t]*$/ { blank++; next }
+        { while (blank-- > 0) print ""; blank = 0 }
+        sec != "" && index($0, "=") { k = substr($0, 1, index($0, "=") - 1); gsub(/ /, "", k); k = tolower(k)
+            if ((sec, k) in want) { if (!((sec, k) in done)) print k " = " want[sec, k]; done[sec, k] = 1; next } }
+        { print }
+        END { flush(); for (i = 1; i <= n; i++) if (!(order[i] in wrote)) { print ""; print "[" order[i] "]"; sec = order[i]; flush() } }' > "$tmp"
+    sudo install -o "${own%:*}" -g "${own#*:}" -m "$mode" "$tmp" "$f"; rm -f "$tmp"
+    DC start lazylibrarian >/dev/null 2>&1 || { wfail "lazylibrarian did not start again — inspect: ./mediastack.sh logs lazylibrarian"; return 1; }
+    http_ready lazylibrarian "$(ll_url)/" '^([23][0-9][0-9]|401|403)$' || return 1
+    # read back through LazyLibrarian itself: what it took, not what the file says
+    while IFS=$'\t' read -r sec key val; do
+        got=$(ll_api readCFG "name=${key^^}" "group=$sec")
+        case "$val" in 1) [[ "$got" =~ ^\[(1|True|true)\]$ ]] ;; 0) [[ "$got" =~ ^\[(0|False|false)\]$ ]] ;; *) [[ "$got" == "[$val]" ]] ;; esac \
+            || bad+="${key^^} "
+    done < "$spec"
+    [[ -z "$bad" ]] || { wfail "lazylibrarian did not take ${bad% } from its config.ini — inspect: ./mediastack.sh logs lazylibrarian"; return 1; }
+    return 0
+}
+ll_settings_apply() { # ll_settings_apply CLIENT — wire's settings, written when any differs; rc 1 when they could not be
+    local spec stale n
+    spec=$(mktemp); chmod 600 "$spec"
+    ll_settings "$1" > "$spec"
+    stale=$(ll_settings_stale < "$spec")
+    if [[ -z "$stale" ]]; then rm -f "$spec"; return 0; fi
+    n=$(wc -l <<<"$stale")
+    w_would "lazylibrarian: $n setting(s) to write: $(cut -f2 <<<"$stale" | tr '\n' ' ')" || { rm -f "$spec"; return 1; }   # dry: the drift said, nothing written
+    printf '%s\n' "$stale" > "$spec"
+    ll_settings_write "$spec"; local rc=$?
+    rm -f "$spec"; return $rc
 }
 
 lazylibrarian_arr_login_follow() { ll_login || true; }   # set-credentials arr: its page takes the same login (none behind the portal); ll_login reports a failure
-lazylibrarian_dl_login_resync() { # lazylibrarian_dl_login_resync PROVIDER — after its login changed (set-credentials): LazyLibrarian's copy follows
-    [[ "$1" == qbittorrent ]] || return 0   # wire sets up only qBittorrent in it
+lazylibrarian_dl_login_resync() { # lazylibrarian_dl_login_resync PROVIDER — after its login changed (set-credentials): LazyLibrarian's copy follows, when it is its client
     svc_enabled lazylibrarian && [[ -n "$(ll_key)" ]] || return 0
-    ll_qbit_login_set "$(env_get QBITTORRENT_USER)" "$(env_get QBITTORRENT_PASSWORD)" \
-        && ok "lazylibrarian: its qBittorrent login updated" \
-        || wfail "lazylibrarian: its qBittorrent login was NOT updated — fix in its UI (Config -> Downloaders)"
+    [[ "$1" == "$(role_pick download-client)" ]] || return 0
+    ll_settings_apply "$1" && ok "lazylibrarian: its $1 login follows" \
+        || wfail "lazylibrarian: its $1 login was NOT updated — ./mediastack.sh wire lazylibrarian"
 }
 
 ll_api_enable() { # ll_api_enable [KEY] — api_enabled + KEY (a new one when none is given) into config.ini's [GENERAL], written while it is stopped
@@ -118,40 +209,14 @@ wire_lazylibrarian() {
     ok "API key found"
     ll_login || return 0
 
-    # download client: the one the stack uses (DOWNLOAD_CLIENT, as the arrs);
-    # wire knows LazyLibrarian's qBittorrent settings only
+    # download client: the one the stack uses (DOWNLOAD_CLIENT, as the arrs),
+    # books under the label 'books' in /data/torrent/books, picked up there and
+    # filed into the media tree's books and audiobooks
     local dl; dl=$(role_pick download-client)
-    if [[ "$dl" != qbittorrent ]]; then
-        warn "lazylibrarian: the stack's download client is ${dl:-none}; wire sets up only qBittorrent in LazyLibrarian — add ${dl:-yours} in its UI (Config -> Downloaders)"
-    elif (( WIRE_DRY )); then
-        w_would "point lazylibrarian at qBittorrent" || true
-    else
-        local qu qp
-        qu=$(env_get QBITTORRENT_USER); qp=$(env_get QBITTORRENT_PASSWORD)
-        if [[ -z "$qu" || -z "$qp" ]]; then
-            wfail "no qBittorrent credentials in .env — run 'wire qbit' first"
-        else
-            # LazyLibrarian's qBittorrent settings live in [QBITTORRENT]
-            ll_api writeCFG name=HOST group=QBITTORRENT "value=http://$(svc_host qbittorrent)" >/dev/null
-            ll_api writeCFG name=PORT group=QBITTORRENT "value=$(svc_cport qbittorrent)" >/dev/null
-            ll_api writeCFG name=USER group=QBITTORRENT "value=$qu" >/dev/null
-            ll_api writeCFG name=PASS group=QBITTORRENT "value=$qp" >/dev/null
-            ll_api writeCFG name=LABEL group=QBITTORRENT value=prowlarr >/dev/null
-            ll_api writeCFG name=TOR_DOWNLOADER group=General value=qbittorrent >/dev/null
-            ok "qBittorrent set as download client"
-        fi
-    fi
-    # book destination on the shared media tree, whichever client downloads
-    if (( WIRE_DRY )); then
-        w_would "set lazylibrarian's book folders" || true
-    else
-        ll_api writeCFG name=EBOOK_DEST_FOLDER group=General value=/data/media/books >/dev/null
-        ll_api writeCFG name=AUDIO_DEST_FOLDER group=General value=/data/media/audiobooks >/dev/null
-        ll_api writeCFG name=DESTINATION_DIR group=General value=/data/media/books >/dev/null
-        ok "book folders set (/data/media/books, /data/media/audiobooks)"
-        ll_api loadCFG >/dev/null
-        ok "config reloaded"
-    fi
+    [[ -n "$dl" ]] || info "lazylibrarian: no download client runs — its folders set, it sends nothing"
+    ll_settings_apply "$dl" || return 0
+    if [[ -n "$dl" ]]; then ok "lazylibrarian: sends to $dl (label '$LL_LABEL', $LL_SAVE), files into /data/media/books and /data/media/audiobooks"
+    else ok "lazylibrarian: files into /data/media/books and /data/media/audiobooks"; fi
     info "indexers arrive automatically from Prowlarr (registered in the prowlarr pass)"
 }
 

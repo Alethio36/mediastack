@@ -129,6 +129,67 @@ scurl() { echo '{"Success": false, "Data": "", "Error": {"Code": 401, "Message":
 ll_api_enable >/dev/null 2>&1 && fail_ "LazyLibrarian refusing the written key (JSON, Success false) is a failure"; pass
 unset -f scurl
 
+# ---- LazyLibrarian's download client and folders: its own setting names,
+#      written to config.ini while it is stopped, read back through its API.
+#      wire wrote them with writeCFG under names it has not (HOST, USER,
+#      TOR_DOWNLOADER…), threw the refusals away and said OK: it never had a
+#      download client (found live, 29 Nov 2026) ----
+cat > "$ini" <<'INI'
+[API]
+api_enabled = 1
+
+[GENERAL]
+imp_preflang = English
+ebook_dir = /books
+download_dir = /downloads
+
+[LOGGING]
+[POSTPROCESS]
+ebook_dest_folder = /data/media/books
+audiobook_dest_folder = $Author/$Title
+
+[GEN_0]
+host = https://libgen.li
+INI
+LLPW='p&w d#1=x'
+printf 'CONFIG_ROOT=%s\nQBITTORRENT_USER=qu\nQBITTORRENT_PASSWORD="%s"\nDELUGE_PASSWORD=dpw\nTRANSMISSION_USER=tu\nTRANSMISSION_PASSWORD=tpw\n' "$T/cfg" "$LLPW" > "$ENV_FILE"
+sudo() { printf '%s\n' "$*" >> "$T/sudo-argv"; "$@"; }
+svc_host() { echo gluetun; }; svc_cport() { case "$1" in qbittorrent) echo 8085 ;; deluge) echo 8112 ;; transmission) echo 9091 ;; esac; }
+ll_api() { # LazyLibrarian's readCFG: what it took is what its file says (booleans as it saves them)
+    [[ "$1" == readCFG ]] || return 0
+    local v; v=$(ll_ini_get "${3#group=}" "${2#name=}")
+    case "$v" in 1) v=True ;; 0) v=False ;; esac; [[ -n "${LL_REFUSE:-}" && "${2#name=}" == "$LL_REFUSE" ]] && v=""
+    echo "[$v]"
+}
+lla() { : > "$T/dc"; : > "$T/sudo-argv"; WIRE_FAILS=0; WIRE_CHANGES=0; ll_settings_apply "$1" >/dev/null 2>&1; echo "rc=$? dc=$(grep -cE '^DC (stop|start) lazylibrarian$' "$T/dc") fails=$WIRE_FAILS"; }
+sect() { sed -n "/^\[$1\]$/,/^\[/p" "$ini" | grep -v '^\[' | grep -v '^$'; }
+[[ "$(lla qbittorrent)" == "rc=0 dc=2 fails=0" ]] || fail_ "qBittorrent written, stopped and started once: $(lla qbittorrent)"; pass
+[[ "$(sect TORRENT | tr '\n' '|')" == "tor_downloader_qbittorrent = 1|" ]] || fail_ "the client switched on by its own name (the others off: its default, left out): $(sect TORRENT)"; pass
+[[ "$(sect QBITTORRENT | tr '\n' '|')" == "qbittorrent_host = gluetun|qbittorrent_port = 8085|qbittorrent_user = qu|qbittorrent_pass = $LLPW|qbittorrent_label = books|qbittorrent_dir = /data/torrent/books|" ]] \
+    || fail_ "qBittorrent's settings, its password as it is: $(sect QBITTORRENT)"; pass
+[[ "$(sect GENERAL | tr '\n' '|')" == "imp_preflang = English|ebook_dir = /data/media/books|download_dir = /data/torrent/books|audio_dir = /data/media/audiobooks|" ]] \
+    || fail_ "the library and download folders, set where they are or added to their section: $(sect GENERAL)"; pass
+[[ "$(sect POSTPROCESS | tr '\n' '|')" == 'ebook_dest_folder = $Author/$Title|audiobook_dest_folder = $Author/$Title|' ]] \
+    || fail_ "the per-book folder pattern an earlier wire set to the library: its default again: $(sect POSTPROCESS)"; pass
+[[ "$(sect GEN_0)" == "host = https://libgen.li" && "$(grep -c '^\[' "$ini")" == 7 ]] || fail_ "another section's 'host' untouched, each section once: $(cat "$ini")"; pass
+! grep -qF "$LLPW" "$T/sudo-argv" || fail_ "the password reached a command line (sudo logs it)"; pass
+[[ "$(lla qbittorrent)" == "rc=0 dc=0 fails=0" ]] || fail_ "nothing changed: not stopped again: $(lla qbittorrent)"; pass
+sed -i 's/^tor_downloader_qbittorrent = 1/tor_downloader_qbittorrent = True/' "$ini"
+[[ "$(lla qbittorrent)" == "rc=0 dc=0 fails=0" ]] || fail_ "a switch it saved as True, or left out while off, is no change: $(lla qbittorrent)"; pass
+[[ "$(lla deluge)" == "rc=0 dc=2 fails=0" ]] || fail_ "Deluge as the client: $(lla deluge)"; pass
+[[ "$(sect TORRENT | tr '\n' '|')" == "tor_downloader_qbittorrent = 0|tor_downloader_deluge = 1|" && "$(sect DELUGE | grep -c '^deluge_user = .')" == 0 && "$(sect DELUGE | grep -c '^deluge_pass = dpw$')" == 1 ]] \
+    || fail_ "Deluge on, the others off, no user (its web UI, as the arrs): $(sect TORRENT; sect DELUGE)"; pass
+[[ "$(lla transmission)" == "rc=0 dc=2 fails=0" && "$(sect TRANSMISSION | sed -n 2p)" == "transmission_port = 9091" ]] || fail_ "Transmission as the client: $(sect TRANSMISSION)"; pass
+[[ "$(LL_REFUSE=TOR_DOWNLOADER_DELUGE lla deluge)" == "rc=1 dc=2 fails=1" ]] || fail_ "a setting it did not take, read back, is a failure"; pass
+[[ "$(WIRE_DRY=1 lla qbittorrent)" == "rc=1 dc=0 fails=0" ]] || fail_ "--verify: the drift said, nothing written, no stop"; pass
+WIRE_DRY=0
+! grep -q 'll_api writeCFG' services/lazylibrarian/lazylibrarian.sh || fail_ "no writeCFG: it logs the value it is given (a password would land in its log)"; pass
+! wire_is_blind lazylibrarian || fail_ "LazyLibrarian is read back: --verify checks it"; pass
+( role_pick() { echo deluge; }; svc_enabled() { return 0; }; ll_key() { echo k; }; ll_settings_apply() { echo "APPLY $1"; }; ok() { :; }
+  [[ "$(lazylibrarian_dl_login_resync qbittorrent)" == "" && "$(lazylibrarian_dl_login_resync deluge)" == "APPLY deluge" ]] ) \
+    || fail_ "a changed login follows into LazyLibrarian for the client it uses only"; pass
+unset -f ll_api svc_host svc_cport
+
 # ---- the summary names every failure by its step, once ----
 # a message that already starts with its step is not named again (seen live:
 # "jellyfin: jellyfin: …", "wizarr: wizarr: …")
@@ -540,5 +601,47 @@ qb_login_orig=$(declare -f qb_login)
 [[ "$(qn 0)" == "rc=1 tries=3 slept=7" ]] || fail_ "never taken: three tries (qBittorrent bans at 5), its refusal kept: $(qn 0)"; pass
 eval "$qb_login_orig"
 ! grep -nE '^\s*sleep [0-9]+\s*(#.*)?$' services/qbittorrent/qbittorrent.sh || fail_ "no bare sleep left in qBittorrent's wiring"; pass
+
+# ---- Seerr asks the arr for the profile trash-sync makes, by its name in the
+#      arr — not the choice ("1080p"), which matched nothing and left every
+#      entry on the arr's first, "Any" (found live, 29 Nov 2026) ----
+[[ "$(trash_profile_name radarr 1080p)|$(trash_profile_name radarr uhd)|$(trash_profile_name sonarr anime)|$(trash_profile_name sonarr 720p)|$(trash_profile_name radarr skip)" \
+   == "[synced] HD Bluray + WEB|[synced] UHD Bluray + WEB|[synced] Anime Remux-1080p|[synced] 720p Space Saver|" ]] \
+    || fail_ "the TRaSH profiles' names"; pass
+[[ -z "$(awk '/^trash_profile_name\(\)/,/^}/ { next } /\[synced\]/' services/recyclarr/recyclarr.sh)" ]] \
+    || fail_ "the generated config names its profiles through trash_profile_name only (one source, Seerr reads the same)"; pass
+PR='[{"id":1,"name":"Any"},{"id":7,"name":"[synced] HD Bluray + WEB"}]'
+spf() { ( trash_profile_of() { echo "$W"; }; out=$(seerr_arr_profile radarr "$1"); echo "rc=$? $out" ) | tr '\t' '/'; }   # spf PROFILES -> "rc=N ID/NAME"
+[[ "$(W='[synced] HD Bluray + WEB' spf "$PR")" == "rc=0 7/[synced] HD Bluray + WEB" ]] || fail_ "the TRaSH profile, by name: $(W='[synced] HD Bluray + WEB' spf "$PR")"; pass
+[[ "$(W='[synced] HD Bluray + WEB' spf '[{"id":1,"name":"Any"}]')" == "rc=2 " ]] || fail_ "not made yet: it waits (rc 2), never 'Any'"; pass
+[[ "$(W='' spf "$PR")" == "rc=0 1/Any" ]] || fail_ "no TRaSH profile chosen: the arr's first"; pass
+[[ "$(W='[synced] HD Bluray + WEB' spf '<html>')" == "rc=1 " ]] || fail_ "unreadable is not 'not made yet'"; pass
+sa() { # sa PROFILES -> POST bodies' profile, then waits and marks
+    ( STATE_DIR=$T/st; rm -rf "$STATE_DIR"; mkdir -p "$STATE_DIR"; rm -f "$T/posts"
+      repo_owned() { :; }; ok() { :; }; info() { :; }; wfail() { echo "WFAIL $*"; }
+      arr_key() { echo K; }; svc_label() { case "$2" in mediastack.port) echo 7878 ;; mediastack.rootfolder) echo /data/media/movies ;; esac; }
+      svc_host() { echo gluetun; }; trash_profile_of() { echo '[synced] HD Bluray + WEB'; }
+      seerr_arr_profiles() { echo "$P"; }; seerr_code() { echo 200; }
+      seerr_api() { [[ "$2" == */test ]] || echo "$1 $2 $(jq -c '{activeProfileId,activeProfileName}' <<<"$4")" >> "$T/posts"; echo '{}'; }
+      SEERR_WAITS=""; seerr_arr_add jar radarr radarr
+      cat "$T/posts" 2>/dev/null; echo "waits=[$SEERR_WAITS] marked=[$(state_get seerr-profiles)]" )
+}
+[[ "$(P=$PR sa)" == 'POST /settings/radarr {"activeProfileId":7,"activeProfileName":"[synced] HD Bluray + WEB"}'$'\n''waits=[] marked=[radarr]' ]] \
+    || fail_ "a new entry asks for the TRaSH profile and is marked as set: $(P=$PR sa)"; pass
+[[ "$(P='[{"id":1,"name":"Any"}]' sa)" == 'waits=[radarr ] marked=[]' ]] || fail_ "before trash-sync made it: no entry, it waits: $(P='[{"id":1,"name":"Any"}]' sa)"; pass
+se() { # se ENTRY-PROFILE-ID MARKED -> the PUTs, then the marks
+    ( STATE_DIR=$T/st; rm -rf "$STATE_DIR"; mkdir -p "$STATE_DIR"; rm -f "$T/puts"; [[ -n "$2" ]] && echo "$2" > "$STATE_DIR/seerr-profiles"
+      repo_owned() { :; }; ok() { :; }; info() { :; }; wfail() { echo "WFAIL $*"; }; w_would() { return 0; }; WIRE_DRY=0
+      arr_key() { echo K; }; trash_profile_of() { echo '[synced] HD Bluray + WEB'; }; seerr_arr_profiles() { echo "$PR"; }; seerr_code() { echo 200; }
+      seerr_api() { echo "$1 $2 $(jq -c '{activeProfileId,activeProfileName,hostname}' <<<"$4")" >> "$T/puts"; echo '{}'; }
+      SEERR_ENTRY=$(jq -cn --argjson p "$1" '{id:3,name:"radarr",hostname:"gluetun",activeProfileId:$p,activeProfileName:"x"}')
+      seerr_entry_profile radarr radarr jar; cat "$T/puts" 2>/dev/null; echo "marked=[$(state_get seerr-profiles)]" )
+}
+[[ "$(se 1 '')" == 'PUT /settings/radarr/3 {"activeProfileId":7,"activeProfileName":"[synced] HD Bluray + WEB","hostname":"gluetun"}'$'\n''marked=[radarr]' ]] \
+    || fail_ "an entry an earlier mediastack left on the arr's first moves to the TRaSH profile, once: $(se 1 '')"; pass
+[[ "$(se 5 '')" == 'marked=[radarr]' ]] || fail_ "a profile chosen in Seerr stays: $(se 5 '')"; pass
+[[ "$(se 1 'radarr')" == 'marked=[radarr]' ]] || fail_ "after the once, even the arr's first is a choice: $(se 1 radarr)"; pass
+declare -f cmd_trash_sync | grep -q 'SEERR_WAITS_STATE' && declare -f seerr_arrs | grep -q 'SEERR_WAITS_STATE' \
+    || fail_ "seerr_arrs records the entries that wait; trash-sync adds them when it made the profiles"; pass
 
 echo "OK wire: $checks checks"

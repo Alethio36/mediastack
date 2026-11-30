@@ -37,6 +37,7 @@ services:
       mediastack.vpntoggle: "true"
       mediastack.config: "true"
       mediastack.subdomain: "books-dl"
+      mediastack.category: "books"   # its downloads' label in the download client, saved under /data/torrent/books (LL_SAVE, lazylibrarian.sh)
       mediastack.auth: "gate"   # an admin tool: behind the portal (mediastack-gate)
     healthcheck:
       # LazyLibrarian redirects / -> /home (303); -f would fail on that, so

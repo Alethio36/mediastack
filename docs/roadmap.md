@@ -965,6 +965,29 @@ agreed first:
       leaving the tag whole. Quoted; env_set's `\\&` was right on both by
       luck, quoted too. `lint.sh` fails a bare `&` in a replacement;
       `test-brand`.
+      *The drill: every service anzac4 did not run, on (29 Nov 2026).*
+      Lidarr, LazyLibrarian, Radarr-4K, Sonarr-Anime, FlareSolverr,
+      ErsatzTV and Deluge enabled one by one, wired, verified; Deluge and
+      Transmission made the download client and back. Found: (1) Seerr asked
+      every arr for its first profile, "Any": it looked the TRaSH choice
+      ("1080p") up as a profile name, and wire runs before trash-sync made
+      the profile anyway — every request downloaded any quality, 4K ones
+      included. One source for the names (`trash_profile_name`); an entry
+      whose profile is not made yet waits and trash-sync adds it; entries an
+      earlier mediastack left on the fallback move once (`seerr-profiles`
+      in local state), then a profile chosen in Seerr stays. (2)
+      LazyLibrarian never had a download client: wire's writeCFG used names
+      it has not (HOST, USER, TOR_DOWNLOADER…), the refusals were thrown
+      away and "OK" said — its 65 error lines a day; the book folders went
+      to the per-book folder pattern; its download folder was never set.
+      And writeCFG looks the value up as a setting name, logging it: a
+      password would have reached its log. Its settings now go to
+      config.ini while it is stopped, under its real names, and are read
+      back through readCFG; all three clients, label `books` in
+      /data/torrent/books (a qBittorrent category for it); `--verify`
+      checks it (off WIRE_BLIND). (3) A new arr's key read straight after
+      `up` started it, before it wrote it: a false "no API key readable" —
+      now read once it answers /ping. `test-wire`, `test-restore-point`.
       *jq 1.6 (gated):* the whole CI run on jq 1.6, 1.7 and 1.8.1: 1.7 and
       1.8.1 pass, 1.6 fails two tests for one reason — its `-e` exits 0 on
       empty input (1.7: 4), so every `… | jq -e` check of an app that
