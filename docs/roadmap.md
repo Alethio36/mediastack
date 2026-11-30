@@ -1564,23 +1564,13 @@ Docker's restart the stack — so only Docker's join its update.
   repo like the images (a Docker major can break the stack).
 
 ### Decisions pending
-- **Updating mediastack itself** *(raised Nov 2026, to figure out later)*.
-  Today the script only moves when someone runs `upgrade`; the timers pull
-  images (`update --auto`), never the script. So an install that never
-  upgrades runs new app versions with old wiring — Jellyfin 12 dropping
-  legacy auth broke `wire` exactly that way — and nothing tells it an
-  upgrade exists (no code fetches from the remote). Options on the table:
-  a "N commits behind your branch — run upgrade" note in doctor and the
-  update run's ops notification (`git fetch` only, never a pull), now; or
-  wait for versions from the repo (above), where images move only with the
-  script and the nightly walk is opted out of with `UPDATE_CHANNEL=manual`.
-  *Decided (Nov 9 2026):* built in and optional — `SCRIPT_UPDATES=notify|auto`
-  (default notify), guarded by a restore point first, a health check after
-  with rollback, a minimum version per release, fast-forward only. The full
-  answer is versions from the repo (the plan's final step).
-  *Split (19 Nov 2026):* `notify` is MVP step 7; `auto` ships with step 14 as
-  the switch on its release walk — built once, with the pins, rather than
-  twice (a script-only auto-update the walk would replace).
+- **Updating mediastack itself** — *`notify` done (step 7, 19 Nov 2026);
+  `auto` is step 14*. Doctor and the update run's ops message say "N commits
+  behind your branch — run upgrade" (`git fetch` only, never a pull;
+  `SCRIPT_UPDATES=notify`, the default). `auto` ships with versions from the
+  repo (above) as the switch on its release walk: a restore point first, a
+  health check with rollback, a minimum version per release, fast-forward
+  only.
 - **Ship Pinchflat?** YouTube archiving, rated ship-worthy; brings two
   house-rule exceptions (no VPN; a self-updating yt-dlp).
   Evaluation: [watchlist.md](watchlist.md#pinchflat--pick).
@@ -1758,22 +1748,12 @@ Docker's restart the stack — so only Docker's join its update.
   *Nov 9 2026:* stays after the MVP — for a household with media on several folders or drives.
 
 ### End-user experience
-- **VPN depth** *(raised Nov 2026, to scope)*. configure asks a provider,
-  a WireGuard key and countries; gluetun can do much more, and the
-  questions should offer it per provider rather than leave it to `.env`:
-  the server's city, region or hostname (`VPN_SERVER_CITIES` and
-  `VPN_SERVER_HOSTNAMES` exist but are never asked); the provider's server
-  types (NordVPN's P2P, Double VPN or obfuscated servers; Proton's Secure
-  Core; Mullvad's owned servers); OpenVPN where WireGuard is not offered;
-  and port forwarding where the provider supports it (Proton, PIA and
-  others) — it decides whether a torrent client is reachable for seeding.
-  Provider by provider (NordVPN, ProtonVPN, Mullvad, Surfshark, PIA, …):
-  what gluetun supports for each is checked against its wiki first, each
-  provider's choices become questions with checks (and answers-file keys),
-  and the leak gate and doctor learn whatever a choice changes (a
-  forwarded port, a second hop). Related: an install without a VPN
-  provider (after MVP, above).
-  *Nov 9 2026: into the MVP* (plan step 8).
+- **VPN depth** — *done (step 8, 23 Nov 2026)*: a folder per provider,
+  WireGuard and OpenVPN, server categories, regions, cities and hostnames
+  asked per provider, port forwarding where the provider has it
+  ([design-vpn.md](design-vpn.md)). Open: every provider but NordVPN is
+  untested (best effort, on users' reports); an install without a VPN
+  provider is after the MVP (above).
 - **Password reset by email** — *shipped (Oct 2026)*. The
   `mediastack-recovery` flow (blueprint): identify by username or email (an
   unknown one gets the same answer), a 30-minute single-use link in
@@ -1796,40 +1776,12 @@ Docker's restart the stack — so only Docker's join its update.
   template; the request names the portal so the link is the portal's, not the
   script's 127.0.0.1). Its subject is authentik's own. Possible later: pre-fill
   the address on the sign-up page (the invitation's fixed data).
-- **Personalization: the household's own look, everywhere** *(direction, Oct
-  2026)*. Today one setting reaches people: `PORTAL_TITLE` (the portal's
-  name, its sign-up page, the app cards). The direction is one branding kit
-  the household fills once, which `wire` carries into every app that can
-  take it and `doctor` checks:
-  * **The kit:** the name (`PORTAL_TITLE`), a logo, a small icon (favicon),
-    a background picture, an accent colour, and a welcome line — files in a
-    `custom/branding/` folder (the household's own, never overwritten), with
-    the shipped defaults when a file is absent.
-  * **The portal (authentik):** its brand takes the name, logo, icon and the
-    sign-in background (its pages show authentik's own logo today); its emails (password reset, invitations) use a
-    mediastack template carrying the name and a logo the portal itself
-    serves — a linked image, not an inline attachment (see above).
-  * **Each app, as far as it allows:** to survey per app before building —
-    what Jellyfin's branding settings take (login message, custom styling,
-    its splash screen), Seerr's title and logo, Kavita's, Audiobookshelf's,
-    Navidrome's, the web panel's (OliveTin) — and what only a custom
-    stylesheet can reach. An app that takes none is listed, not forced.
-  * **Media of the household's own:** pictures for the sign-in page, the
-    built-in quick-start page (Next, step 6) in the same look, and a
-    welcome note for new people.
-  * **Layout (Oct 2026):** the files in `custom/branding/` (logo, icon,
-    background, media), the words in `.env` beside `PORTAL_TITLE` (one
-    settings file, schema-checked, read by doctor); each service's folder
-    declares how it takes the kit, and `wire` pushes it; a `brand` helper
-    asks for the name, colour and files, checks them and applies.
-  Constraints: images are checked (type, size) before any app gets them;
-  every value `wire` set is re-applied only while it is still the one
-  mediastack wrote (a change made in an app's own settings is left alone,
-  as the base URL is today); nothing is required — an empty kit is today's
-  look.
-  *Nov 9 2026: merged with the richer notification layout below — "the
-  household's look" — into the MVP* (plan step 9): the notification layout
-  first, then the shared branding files, then app by app where each allows it.
+- **The household's own look** — *done (step 9, 24 Nov 2026)*: the branding
+  kit (files in `custom/branding/`, the words in `.env`, the `brand` verb)
+  reaches the portal and its emails, the notification cards and each app as
+  far as it allows; a value changed in an app's own settings is left alone.
+  What the kit could not reach is listed in step 9; the built-in how-to page
+  in the same look is step 12.
 - Web panel polishing.
 - Script polishing for the end user (clearer prompts, output, ergonomics).
   - *`up`/`down` output is truncated on short terminals.*
@@ -1842,12 +1794,9 @@ Docker's restart the stack — so only Docker's join its update.
 - Extend `--dry-run` / what-if to `enable`/`disable`/`vpn-apply`. (`update`,
   `wire` and `trash-sync` have it; `wire --verify` adds a non-zero exit on
   drift for scripts and cron.)
-- **Richer notification layout** *(explore)*. Apprise can colour a message by
-  its type, turn markdown headings into embed fields and attach an image, so
-  Seerr's events could look closer to Seerr's own Discord embeds (poster,
-  fields, colour per event) while still routing through the hub — check
-  Apprise's Discord options against its docs first.
-  *Nov 9 2026:* merged into "the household's look" (above), in the MVP.
+- **Richer notification layout** — *done (step 9, 24 Nov 2026)*: every
+  message a card in its type's colour, Seerr's events with the title's
+  poster — the household's look, above.
 - **A self-hosted endpoint for the `ops` stream** *(tabled, Oct 2026 —
   kept here so it isn't lost)*. Likely not mediastack's to host: it may
   belong to a separate communications stack (Nextcloud, Matrix, Element),
@@ -2065,11 +2014,11 @@ all built; what each still leaves open is noted below.
   gluetun for the VPN group); test-render enforces it. The cost, accepted: a
   short LAN name typed into an app (an SMTP relay, a NAS) must be written in
   full or as an address.
-- **Protect the unauthenticated UIs — before migrate, without SSO.** Apprise's
-  UI and API have no login by design and hold the notification tokens; the panel
-  runs stack commands. Until the gate exists (and for installs that choose
-  Wizarr, which has none): Apprise not published over HTTPS and its port on
-  127.0.0.1 only; the panel behind OliveTin's local-user login.
+- **Protect the unauthenticated UIs** — *done (Nov 2026)*: a tool with no
+  login of its own (`mediastack.auth.ownlogin: "false"`, Apprise) is served
+  only through the portal — without one its route is refused and its port
+  binds 127.0.0.1; the panel has its own login. See "Wizarr mode" below for
+  what stays open (ErsatzTV without the portal).
 - **SSO: authentik** *(decided Sept 2026; built and proven live Sept 2026)* — reasoning and
   per-app evidence in [watchlist.md](watchlist.md#identity--sso). Build order:
   1. *Done:* shard support in the tooling (members, whole-shard verbs, CI rules).
@@ -2157,14 +2106,9 @@ all built; what each still leaves open is noted below.
      other unlinked account could be claimed. Navidrome (links by username at
      the household gate) needs only a rename — later.
   First milestone: the gate in front of the panel and Apprise.
-- **One login for the remaining tools** *(later)*: qBittorrent, Pi-hole, Deluge,
-  Transmission, LazyLibrarian, Cleanuparr, WatchState and Bazarr are gated and
-  closed to the LAN, but still ask for their own login too. Each can drop it
-  only where its API stays protected (Bazarr: auth None + its API key;
-  Pi-hole: an empty password is safe now its port is local, but its phone apps
-  would lose the API) — checked tool by tool.
-  *Nov 9 2026: into the MVP* (plan step 6), after per-app access — a tool drops its own login only behind its own gate.
-  *Nov 18 2026:* designed — [design-logins.md](design-logins.md).
+- **One login for the remaining tools** — *done (step 6, 19 Nov 2026)*:
+  each gated tool dropped its own login where its API stays protected
+  ([design-logins.md](design-logins.md); Deluge a documented gap).
 - **Wizarr mode: Apprise and the panel** — *reviewed and closed (Nov 2026)*.
   The panel has its own login (`frontdoor-install` sets it without the portal):
   LAN-reachable behind it, like the arrs. Apprise has none — anyone on the LAN
@@ -2176,21 +2120,10 @@ all built; what each still leaves open is noted below.
   LAN-open without the portal — the label would leave it no UI but an SSH
   tunnel, so that is a separate call. WatchState's login is claimed by its
   first visitor (as Navidrome's admin was).
-- **Access per tool** *(look into later)*: today there are two levels — `admins`
-  (every admin tool) and the household front end (`media-users`). Finer rules
-  (one person gets Sonarr but not qBittorrent) would be one application and
-  binding per tool instead of the one domain-wide rule.
-  *Designed (Nov 9 2026), in the MVP* (plan step 5): two tiers, **`frontend`**
-  and **`admin`** — the groups (renamed from `media-users`/`admins` by an
-  `upgrade` migration) and each service's default (a label in its folder, moved
-  with `access tier <svc> frontend|admin`); grants per person outside their tier
-  (`access grant|revoke <user> <svc>`, groups `app-<svc>`; `access list`). An
-  app admits its tier's group or its own. That needs an authentik application
-  and provider per gated app (database objects, served by the same outpost —
-  no new containers) in place of the one domain-wide provider, which decides
-  once at sign-in and so cannot tell apps apart. Moving a download or settings
-  tool to `frontend` warns. Every gated route changes: proven on a keeper
-  install's `upgrade`, not only a clean install.
+- **Access per tool** — *done (step 5, 18 Nov 2026)*: two tiers, `frontend`
+  and `admin`, each service's default a label (`access tier`), grants per
+  person outside their tier (`access grant|revoke`, groups `app-<svc>`), an
+  authentik application per gated app ([design-access.md](design-access.md)).
 - **LDAP app passwords** *(option, later)*: authentik lets a user bind with a
   per-device app password (a TV gets its own, revocable without changing the
   main password). Breaks "one password for everything", so an option, not a
@@ -2345,12 +2278,9 @@ all built; what each still leaves open is noted below.
   doc — the who-talks-to-whom map from the roles — comes first.
 
 ### Project health
-- **Optimization & project-health pass.** The build phase prioritized capability
-  over refinement. A deliberate sweep: audit `mediastack.sh` for dead code,
-  redundant logic, and oversized functions; confirm every verb still earns its
-  place; tighten style and error-handling consistency; find lean-ness wins
-  (fewer moving parts, faster common paths); verify docs match behavior; re-check
-  the whole against the goals above. A lean-and-correct sweep, not a rewrite.
+- **Optimization & project-health pass** — *under way as step 11* (the audit
+  of mediastack itself: the H series, the assumptions drill, the install
+  matrix). What step 11 leaves is filed there.
 - **Doctor sees what the apps send the hub, not only the script's sends** —
   *done (Nov 2026)*. Three weeks of arr events answered 424 (a retired tag)
   had shown only as log noise. `doctor` reads the hub's own log for the past
