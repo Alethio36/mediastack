@@ -96,10 +96,12 @@ ll_settings_write() { # ll_settings_write FILE — FILE's settings into config.i
     sudo install -o "${own%:*}" -g "${own#*:}" -m "$mode" "$tmp" "$f"; rm -f "$tmp"
     DC start lazylibrarian >/dev/null 2>&1 || { wfail "lazylibrarian did not start again — inspect: ./mediastack.sh logs lazylibrarian"; return 1; }
     http_ready lazylibrarian "$(ll_url)/" '^([23][0-9][0-9]|401|403)$' || return 1
-    # read back through LazyLibrarian itself: what it took, not what the file says
+    # read back through LazyLibrarian itself: what it took, not what the file
+    # says. A switch reads '1' on and '' off (its ConfigBool.get_str; an off
+    # one read as a refusal broke every change of client, found live 29 Nov 2026)
     while IFS=$'\t' read -r sec key val; do
         got=$(ll_api readCFG "name=${key^^}" "group=$sec")
-        case "$val" in 1) [[ "$got" =~ ^\[(1|True|true)\]$ ]] ;; 0) [[ "$got" =~ ^\[(0|False|false)\]$ ]] ;; *) [[ "$got" == "[$val]" ]] ;; esac \
+        case "$val" in 1) [[ "$got" == "[1]" ]] ;; 0) [[ "$got" == "[]" ]] ;; *) [[ "$got" == "[$val]" ]] ;; esac \
             || bad+="${key^^} "
     done < "$spec"
     [[ -z "$bad" ]] || { wfail "lazylibrarian did not take ${bad% } from its config.ini — inspect: ./mediastack.sh logs lazylibrarian"; return 1; }

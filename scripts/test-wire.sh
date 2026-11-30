@@ -155,10 +155,11 @@ LLPW='p&w d#1=x'
 printf 'CONFIG_ROOT=%s\nQBITTORRENT_USER=qu\nQBITTORRENT_PASSWORD="%s"\nDELUGE_PASSWORD=dpw\nTRANSMISSION_USER=tu\nTRANSMISSION_PASSWORD=tpw\n' "$T/cfg" "$LLPW" > "$ENV_FILE"
 sudo() { printf '%s\n' "$*" >> "$T/sudo-argv"; "$@"; }
 svc_host() { echo gluetun; }; svc_cport() { case "$1" in qbittorrent) echo 8085 ;; deluge) echo 8112 ;; transmission) echo 9091 ;; esac; }
-ll_api() { # LazyLibrarian's readCFG: what it took is what its file says (booleans as it saves them)
+ll_api() { # LazyLibrarian's readCFG: what it took is what its file says; a switch reads '1' on, '' off (its ConfigBool.get_str, read live)
     [[ "$1" == readCFG ]] || return 0
     local v; v=$(ll_ini_get "${3#group=}" "${2#name=}")
-    case "$v" in 1) v=True ;; 0) v=False ;; esac; [[ -n "${LL_REFUSE:-}" && "${2#name=}" == "$LL_REFUSE" ]] && v=""
+    [[ "${2#name=}" == TOR_DOWNLOADER_* ]] && case "$v" in 1|True) v=1 ;; *) v="" ;; esac
+    [[ -n "${LL_REFUSE:-}" && "${2#name=}" == "$LL_REFUSE" ]] && v="refused"
     echo "[$v]"
 }
 lla() { : > "$T/dc"; : > "$T/sudo-argv"; WIRE_FAILS=0; WIRE_CHANGES=0; ll_settings_apply "$1" >/dev/null 2>&1; echo "rc=$? dc=$(grep -cE '^DC (stop|start) lazylibrarian$' "$T/dc") fails=$WIRE_FAILS"; }
