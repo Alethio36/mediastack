@@ -1018,7 +1018,21 @@ agreed first:
       hand); `disable` on a service already off takes them out.
       `test-unwire`. Live on anzac4: the nine leftovers named by doctor,
       taken out and saved, doctor clean; Radarr-4K and FlareSolverr enabled
-      again and put back in Prowlarr, Cleanuparr and Seerr.
+      again and put back in Prowlarr, Cleanuparr and Seerr; Dispatcharr off
+      and on: Jellyfin's tuner and guide taken out and put back, one of
+      each, the guide still filled.
+      *The Wizarr + NPM install (30 Nov 2026), from the base-cert snapshot,
+      by an answers file.* Found: (1) with NPM as the edge Jellyfin trusted
+      no proxy — every client looked like NPM, one address, everyone counted
+      local. NPM now takes the edge's fixed frontend address (Traefik's;
+      they never run together), which Jellyfin trusts; nothing else trusts
+      it without authentik, which needs Traefik. (2) Wizarr's External URL
+      was the host's name (dead on a LAN whose DNS does not know it), its
+      own link the host's address: one helper, the address. (3) The closing
+      summary showed a first install's missing indexers as three failures,
+      above the to-do that says to add them. (4) NPM had no to-do line: its
+      login is whoever opens it first. (5) "Start: yes" said twice.
+      `test-jf-proxies`, `test-questions`, `test-answers`.
       *jq 1.6 (gated):* the whole CI run on jq 1.6, 1.7 and 1.8.1: 1.7 and
       1.8.1 pass, 1.6 fails two tests for one reason — its `-e` exits 0 on
       empty input (1.7: 4), so every `… | jq -e` check of an app that

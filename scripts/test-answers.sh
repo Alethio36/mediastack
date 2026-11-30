@@ -307,7 +307,7 @@ out=$( (answers_opts --signin) 2>&1 ) && fail_ "an option needs its value"
 # ---- START: configure's closing question, answered ahead ----
 fresh; answers 'ENABLE_SONARR=y\nSIGNIN=none\nNORDVPN_TOKEN=TOKEN\nSTART=no\n'; filed "$T/a.env" '' --fresh; (( RC == 0 )) || fail_ "START=no: $(cat "$T/out")"
 ( ENV_FILE=$T/w/.env STATE_DIR=$T/w/local/state WIRED_FILE=$T/none; out=$(chain_wanted </dev/null 2>&1); rc=$?
-  (( rc == 1 )) && [[ "$out" == *"Start: no (from the answers)"* && -z "$(state_get "$START_STATE")" ]] ) || fail_ "START=no: nothing started, nothing asked, the answer used once"; pass
+  (( rc == 1 )) && [[ -z "$out" && -z "$(state_get "$START_STATE")" ]] ) || fail_ "START=no: nothing started, nothing asked or said again (the answers' summary said it), the answer used once: $out"; pass
 answers 'START=yes\n'; filed "$T/a.env" ''; (( RC == 0 )) || fail_ "START=yes on a re-run"
 ( ENV_FILE=$T/w/.env STATE_DIR=$T/w/local/state WIRED_FILE=$T/w/.env; chain_wanted </dev/null >/dev/null 2>&1 ) || fail_ "START=yes: applied without asking, even on a live stack"; pass
 answers 'TZ=Europe/Berlin\n'; filed "$T/a.env" ''; (( RC == 0 )) || fail_ "blank START"

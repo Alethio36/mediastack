@@ -356,6 +356,10 @@ svc_subdomain() { # svc_subdomain SVC -> its HTTPS name's first label: <SVC>_HOS
     local h; h=$(env_get "$(uvar "$1")_HOST"); [[ -n "$h" ]] || h=$(svc_label "$1" mediastack.subdomain)
     echo "$h"
 }
+host_lan_addr() { # this host's first address — what a browser on the LAN reaches it by without a domain (a host name needs LAN DNS that knows it)
+    local a; a=$(hostname -I 2>/dev/null | awk '{ print $1 }')
+    echo "${a:-$(hostname)}"
+}
 svc_url() { # where a browser reaches the service, best effort
     local s="$1" sub port domain
     [[ "$s" == traefik ]] && { echo "-"; return; }   # it IS the https edge
@@ -369,7 +373,7 @@ svc_url() { # where a browser reaches the service, best effort
     [[ -z "$port" ]] && { echo "-"; return; }
     [[ "$(svc_label "$s" mediastack.internal)" == "true" ]] \
         && echo "internal :${port}" \
-        || echo "http://$(hostname):${port}"
+        || echo "http://$(host_lan_addr):${port}"
 }
 svc_card_url() { # svc_card_url SVC -> where its portal card opens: its address, then its mediastack.card.path — for an app whose own page starts its sign-in only after a detour
     echo "$(svc_url "$1")$(svc_label "$1" mediastack.card.path)"

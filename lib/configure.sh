@@ -153,8 +153,8 @@ cmd_configure() { # configure [--answers FILE] [--domain D] [--services a,b] [--
 chain_wanted() { # a first run (never wired) starts everything on Enter; a live stack serves people and applying restarts things: No unless asked
     local start; start=$(state_get "$START_STATE"); state_del "$START_STATE"
     case "$start" in
-        yes) info "Start: yes (from the answers)"; return 0 ;;
-        no)  info "Start: no (from the answers)"; return 1 ;;
+        yes) return 0 ;;   # said with the answers (questionnaire)
+        no)  return 1 ;;
     esac
     if [[ ! -f "$WIRED_FILE" ]]; then confirm_yes "Start everything now?"; else confirm "Apply the changes now?"; fi
 }
@@ -205,12 +205,18 @@ chain_run() { # chain_run STEP... — each in turn, stopping at the first that f
 }
 
 closing_todo() { # what is proven, what is still yours to do, where things are
-    local out d=0 l
+    local out d=0 l fails skip=""
     hr "Verified"
     out=$(bash "$SCRIPT_DIR/mediastack.sh" doctor 2>&1) || d=1
+    # what the to-do list below already says is not a failure here: a first
+    # install has no indexers (doctor itself keeps reporting it)
+    svc_enabled prowlarr && skip='No indexers (available|enabled)'
     if (( d )); then
         # doctor's FAIL lines, each with its why/fix lines
-        sed 's/\x1b\[[0-9;]*m//g' <<<"$out" | awk '/^FAIL doctor:/ { next } /^FAIL / { p = 1; print; next } p && /^     (why|fix) :/ { print; next } { p = 0 }'
+        fails=$(sed 's/\x1b\[[0-9;]*m//g' <<<"$out" | awk -v skip="$skip" '/^FAIL doctor:/ { next }
+            /^FAIL / { p = !(skip != "" && $0 ~ skip); if (p) print; next }
+            p && /^     (why|fix) :/ { print; next } { p = 0 }')
+        if [[ -n "$fails" ]]; then printf '%s\n' "$fails"; else ok "doctor: nothing beyond what is still yours to do (below)"; fi
     else
         ok "doctor: no problems"
     fi
@@ -223,6 +229,13 @@ closing_todo() { # what is proven, what is still yours to do, where things are
     if signin_is wizarr && [[ -z "$(env_get WIZARR_API_KEY)" ]]; then echo "  * Wizarr's API key: ./mediastack.sh wire wizarr (its UI must exist first)"; fi
     if signin_is authentik && [[ -n "$(env_get SMTP_HOST)" ]]; then echo "  * prove the portal's email: ./mediastack.sh email test <your address>"; fi
     if svc_enabled traefik; then echo "  * the LAN DNS record *.$(env_get STACK_DOMAIN) -> this host — to reach the services by name"; fi
+    if svc_enabled npm; then
+        # its UI listens on this host alone until its login is yours (services/npm/compose.yml)
+        local p a; p=$(env_get NPM_ADMIN_PORT); p=${p:-81}; a=$(env_get NPM_ADMIN_ADDRESS)
+        if [[ "$a" == 0.0.0.0 ]]; then l="http://$(host_lan_addr):$p"
+        else l="from your computer: ssh -L $p:127.0.0.1:$p $USER@$(host_lan_addr), then http://localhost:$p"; fi
+        echo "  * NPM: open it first and set its login (whoever opens it first does), then add your proxy hosts — $l"
+    fi
     hr "Where things are"
     echo "  * logins and passwords: ./mediastack.sh credentials"
     echo "  * what runs, and where: ./mediastack.sh status"

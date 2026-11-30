@@ -358,11 +358,22 @@ cw() { ( WIRED_FILE=$1; printf '%b' "$2" | chain_wanted ) >/dev/null 2>&1; }
 cw "$T/never-wired" '\n' || fail_ "a first run: Enter starts everything"; pass
 touch "$T/wired"; cw "$T/wired" '\n' && fail_ "a live stack: Enter applies nothing"; pass
 cw "$T/wired" 'y\n' || fail_ "a live stack: y applies"; pass
-# the closing to-do: doctor's FAIL lines with their fixes, leak-test's verdict, nothing else of theirs
-printf '#!/usr/bin/env bash\ncase "$1" in\n doctor) printf "OK fine\\nFAIL prowlarr: no indexers\\n     why : its health check\\n     fix : add some\\nWARN noise\\nFAIL doctor: 1 problem(s)\\n"; exit 1 ;;\n leak-test) printf "OK a\\nOK leak-test passed: every check proven.\\n" ;;\nesac\n' > "$T/fk/mediastack.sh"
+# the closing to-do: doctor's FAIL lines with their fixes, leak-test's verdict, nothing else of theirs;
+# no indexers (a first install's state) is the to-do list's, not a failure (found on a fresh install, 30 Nov 2026)
+printf '#!/usr/bin/env bash\ncase "$1" in\n doctor) printf "OK fine\\nFAIL radarr: No indexers available with RSS sync enabled, Radarr will not grab\\n     why : radarr says\\n     fix : wiki\\nFAIL sonarr: disk full\\n     why : its health check\\n     fix : free some\\nWARN noise\\nFAIL prowlarr: No indexers enabled, Prowlarr will not return search results\\n     why : prowlarr says\\nFAIL doctor: 3 problem(s)\\n"; exit 1 ;;\n leak-test) printf "OK a\\nOK leak-test passed: every check proven.\\n" ;;\nesac\n' > "$T/fk/mediastack.sh"
 out=$( ( SCRIPT_DIR=$T/fk ENV_FILE=$T/w/.env; svc_enabled() { [[ "$1" == prowlarr ]]; }; signin_is() { false; }; closing_todo ) 2>&1 )
-[[ "$out" == *"FAIL prowlarr: no indexers"*"why : its health check"*"fix : add some"*"OK leak-test passed"*"add your indexers in Prowlarr"*"credentials"* ]] \
-    && [[ "$out" != *"OK fine"* && "$out" != *"WARN noise"* && "$out" != *"FAIL doctor:"* ]] || fail_ "the closing to-do: $out"; pass
+[[ "$out" == *"FAIL sonarr: disk full"*"why : its health check"*"fix : free some"*"OK leak-test passed"*"add your indexers in Prowlarr"*"credentials"* ]] \
+    && [[ "$out" != *"OK fine"* && "$out" != *"WARN noise"* && "$out" != *"FAIL doctor:"* && "$out" != *"No indexers"* && "$out" != *"radarr says"* ]] || fail_ "the closing to-do: $out"; pass
+printf '#!/usr/bin/env bash\ncase "$1" in\n doctor) printf "FAIL radarr: No indexers available with RSS sync enabled\\n     why : radarr says\\nFAIL doctor: 1 problem(s)\\n"; exit 1 ;;\nesac\n' > "$T/fk/mediastack.sh"
+out=$( ( SCRIPT_DIR=$T/fk ENV_FILE=$T/w/.env; svc_enabled() { [[ "$1" == prowlarr ]]; }; signin_is() { false; }; closing_todo ) 2>&1 )
+[[ "$out" == *"doctor: nothing beyond what is still yours to do"* && "$out" != *"FAIL"* ]] || fail_ "only no indexers: nothing failed, the to-do says it: $out"; pass
+out=$( ( SCRIPT_DIR=$T/fk ENV_FILE=$T/w/.env; svc_enabled() { false; }; signin_is() { false; }; closing_todo ) 2>&1 )
+[[ "$out" == *"FAIL radarr: No indexers"* ]] || fail_ "without Prowlarr no to-do says it: the failure shows: $out"; pass
+printf '#!/usr/bin/env bash\nexit 0\n' > "$T/fk/mediastack.sh"
+out=$( ( SCRIPT_DIR=$T/fk ENV_FILE=$T/w/.env; svc_enabled() { [[ "$1" == npm ]]; }; signin_is() { false; }; env_get() { case "$1" in NPM_ADMIN_PORT) echo 81 ;; esac; }; host_lan_addr() { echo 10.0.0.5; }; USER=u closing_todo ) 2>&1 )
+[[ "$out" == *"NPM: open it first and set its login"*"ssh -L 81:127.0.0.1:81 u@10.0.0.5, then http://localhost:81"* ]] || fail_ "NPM: its login and proxy hosts are the owner's, reached through a tunnel: $out"; pass
+out=$( ( SCRIPT_DIR=$T/fk ENV_FILE=$T/w/.env; svc_enabled() { [[ "$1" == npm ]]; }; signin_is() { false; }; env_get() { case "$1" in NPM_ADMIN_ADDRESS) echo 0.0.0.0 ;; esac; }; host_lan_addr() { echo 10.0.0.5; }; closing_todo ) 2>&1 )
+[[ "$out" == *"NPM: open it first"*"http://10.0.0.5:81"* && "$out" != *"ssh -L"* ]] || fail_ "NPM opened to the LAN: its address: $out"; pass
 
 # ---- up asks nothing any more; install carries on into configure ----
 ! grep -q 'traefik_questions' <<<"$(awk '/^traefik_ensure\(\)/,/^}/' services/traefik/edge.sh | sed -n '/^    else/,$p')" || fail_ "up asks Traefik's questions"; pass

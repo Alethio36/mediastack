@@ -14,7 +14,7 @@ wizarr_url() { svc_local_url wizarr; }
 wizarr_public_base() { # where people open Wizarr's links: its subdomain, or this host's LAN address without a domain
     local domain; domain=$(env_get STACK_DOMAIN)
     if [[ -n "$domain" ]]; then echo "https://$(svc_subdomain wizarr).$domain"
-    else echo "http://$(hostname -I 2>/dev/null | awk '{print $1}'):$(svc_hostport wizarr)"; fi
+    else echo "http://$(host_lan_addr):$(svc_hostport wizarr)"; fi
 }
 
 WIZARR_KEY_WHERE="Settings → General, at the bottom of the page"   # where its UI makes API keys
