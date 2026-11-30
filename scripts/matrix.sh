@@ -109,8 +109,12 @@ preflight() { # the first pass's answers, with your secrets, through the real qu
 if [[ -z "${MATRIX_CHILD:-}" ]]; then
     # in your terminal: check the answers, ask sudo once, then the run goes on
     # on its own — detached, so a closed session or a sleeping laptop is no matter
-    preflight
     sudo -v || die "sudo is needed"
+    # the questionnaire needs jq, which install itself brings: on a box just
+    # reverted to its snapshot it is not there yet (found on the first start,
+    # 30 Nov 2026) — the passes' installs still bring Docker and the rest
+    command -v jq >/dev/null || { echo "matrix: installing jq for the preflight"; sudo apt-get install -y -qq jq >/dev/null || die "could not install jq"; }
+    preflight
     # sudo without a password for this run only: a ticket is tied to this
     # terminal and would not reach the detached run, nor last the night
     trap 'sudo -n rm -f "$SUDOERS" "$SUDOERS.tmp" 2>/dev/null || true' EXIT
