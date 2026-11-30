@@ -35,7 +35,16 @@ q_took() { info "$1: $2 (recommended)"; }   # q_took TITLE ANSWER — quick took
 cmd_questionnaire() { # questionnaire [--fresh] [--answers FILE] [--domain D] [--services a,b] [--signin X] | --for SVC... — configure's questions, or (--for) those of services enable brings
     answers_opts "$@"
     if (( ${#ANSWERS_OPTS[@]} )); then questionnaire_answers_run "${ANSWERS_OPTS[@]}" -- "${ANSWERS_REST[@]}" || exit $?; return 0; fi
-    [[ -t 0 ]] || { echo "${C_RED}ERROR${C_RST} configure asks questions — run it in a terminal, or give it an answers file: configure --answers FILE" >&2; exit 3; }
+    if [[ ! -t 0 && "${ANSWERS_REST[0]:-}" == --for ]]; then
+        # enable from a script or the panel: quick asks a re-enabled service
+        # little or nothing — only a question that needs an answer refuses,
+        # and names itself (found by the install matrix, 30 Nov 2026: every
+        # enable without a terminal stopped here, even radarr's, which asks nothing)
+        # shellcheck disable=SC2034  # read by prompt_guard (lib/common.sh)
+        Q_NO_TERMINAL=1
+    else
+        [[ -t 0 ]] || { echo "${C_RED}ERROR${C_RST} configure asks questions — run it in a terminal, or give it an answers file: configure --answers FILE" >&2; exit 3; }
+    fi
     questionnaire_run "${ANSWERS_REST[@]}"
 }
 

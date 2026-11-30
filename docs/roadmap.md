@@ -1288,7 +1288,18 @@ a time limit on every step); eleven hand-chosen passes cover what the
 canary never ran (no sign-in, no edge, each download client chosen, Wizarr
 without a domain, NPM, live TV, Pi-hole, the extra instances without their
 base, no media server, readers only), each churning a service or two
-(disabled and enabled again: what disable takes out comes back, no drift). Traefik and authentik passes wait for the
+(disabled and enabled again: what disable takes out comes back, no drift).
+*Its first night (30 Nov 2026, 22 passes, every one red, all but one
+reproduced in both rounds):* `enable` without a terminal stopped at its
+questions even when there were none to ask (every churn; the panel's enable
+too) — now only a question that needs an answer refuses, by name; the arrs'
+hub entries were created with the app's test, which a hub with no endpoint
+yet fails ("There was no configuration found") — created with forceSave,
+as they were already updated; nuke left `mediastack-failure@.service`
+(added after the teardown list; a check now holds every unit the code
+writes to it); doctor asked for a recycle bin with no arr to make one; one
+slow RIPEstat answer left an install without its host record (three tries
+now). Wizarr's API key is the matrix's one known drift: its UI makes it. Traefik and authentik passes wait for the
 own certificate in an answers file; the pairwise set for the generator.
 
 After the MVP: an install without a VPN provider (the leak gate, the boot

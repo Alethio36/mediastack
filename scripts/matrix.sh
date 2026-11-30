@@ -51,6 +51,9 @@ REPO=$PWD
 FIX=scripts/fixtures/matrix
 # doctor and install FAIL lines a fresh install has by design: no indexers until the owner adds them
 KNOWN='No indexers (available|enabled)|^FAIL doctor: [0-9]+ problem'
+# drift an unattended install has by design: Wizarr's API key is made in its UI only
+KNOWN_DRIFT='store \+ verify a wizarr API key'
+
 
 die() { echo "matrix: $*" >&2; exit 1; }
 ARGS=("$@")
@@ -208,8 +211,15 @@ judge_stack() { # EV TAG — doctor, wire --verify (and after the install: leak-
     f=$(unknown_fails "$ev/doctor-$tag.log"); [[ -z "$f" ]] || problem "doctor ($tag): $(wc -l <<<"$f") FAIL line(s): $(head -3 <<<"$f" | tr '\n' '|')"
     say "  wire --verify ($tag)"
     rc=0; ms "$LIMIT_STEP" "$ev/verify-$tag.log" wire --verify || rc=$?
-    (( rc == 0 )) || problem "wire --verify ($tag): exit $rc (verify-$tag.log)"
-    f=$(grep -E 'would:' "$ev/verify-$tag.log" || true); [[ -z "$f" ]] || problem "wire --verify ($tag): $(wc -l <<<"$f") drift line(s): $(head -3 <<<"$f" | tr '\n' '|')"
+    # the would: lines themselves (its closing FAIL line says "the would: lines above" too)
+    f=$(grep -E '^([0-9:]+ )?[[:space:]]*would:' "$ev/verify-$tag.log" | grep -vE "$KNOWN_DRIFT" || true)
+    [[ -z "$f" ]] || problem "wire --verify ($tag): $(wc -l <<<"$f") drift line(s): $(head -3 <<<"$f" | tr '\n' '|')"
+    # a non-zero exit passes only when the known drift explains it: no other drift, no other FAIL
+    local other
+    other=$(grep -E '^([0-9:]+ )?FAIL ' "$ev/verify-$tag.log" | grep -vE 'FAIL wire --verify: [0-9]+ drift' || true)
+    if (( rc )) && { [[ -n "$f$other" ]] || ! grep -qE "$KNOWN_DRIFT" "$ev/verify-$tag.log"; }; then
+        problem "wire --verify ($tag): exit $rc (verify-$tag.log)"
+    fi
     [[ "$tag" == install ]] || return 0
     say "  leak-test"
     rc=0; ms "$LIMIT_STEP" "$ev/leak-test.log" leak-test || rc=$?
@@ -253,7 +263,7 @@ for p in "${PASSES[@]}"; do
     rc=0; ms "$LIMIT_INSTALL" "$ev/install.log" install --answers "$ANS" || rc=$?
     rm -f "$ANS"; ANS=""
     # the answers refused (a wrong token, say): every pass would fail the same way
-    stop=0; grep -q 'FAIL the answers file' "$ev/install.log" && { problem "install: the answers file was refused — the run stops: $(grep -A3 'FAIL the answers file' "$ev/install.log" | grep -E '^\s+\*' | head -3 | tr '\n' '|')"; stop=1; }
+    stop=0; grep -q 'FAIL the answers file' "$ev/install.log" && { problem "install: the answers file was refused — the run stops: $(grep -A3 'FAIL the answers file' "$ev/install.log" | grep -E '^\s+\*' | sed -n '1,3p' | tr '\n' '|')"; stop=1; }
     if timed_out "$rc"; then problem "install: out of time ($LIMIT_INSTALL min)"; elif (( rc )); then problem "install: exit $rc (install.log)"; fi
     grep -qE 'OK All [0-9]+ steps done' "$ev/install.log" || problem "install: its steps did not all finish (install.log)"
     f=$(unknown_fails "$ev/install.log"); [[ -z "$f" ]] || problem "install: $(wc -l <<<"$f") FAIL line(s): $(head -3 <<<"$f" | tr '\n' '|')"

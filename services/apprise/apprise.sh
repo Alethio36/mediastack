@@ -103,7 +103,10 @@ apprise_arr_hub() { # apprise_arr_hub SVC "NEWS-EVENTS" — the app's hub entrie
         apprise_entry_typed "$s" "$tmpl" || return 0
         body=$(apprise_entry_want "$tmpl" "$name" "$type" "$evs" "$all" | jq -c --arg srv "http://$(svc_addr apprise)" '
             .fields = [ .fields[] | if .name == "serverUrl" then .value = $srv elif .name == "configurationKey" then .value = "mediastack" else . end ]')
-        resp=$(api POST "$url/api/$ver/notification" "$key" "$body") \
+        # forceSave as the update's: the app's test needs the hub to hold an
+        # endpoint, which an unattended install has none of yet ("There was no
+        # configuration found" — found by the install matrix, 30 Nov 2026)
+        resp=$(api POST "$url/api/$ver/notification?forceSave=true" "$key" "$body") \
             && ok "$s now notifies the hub of ${evs// /, } ($type)" \
             || wfail "$s: notification connection $name rejected: $(head -c200 <<<"$resp")"
     done
