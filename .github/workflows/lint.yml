@@ -210,3 +210,14 @@ jobs:
           scripts/check-schema-bump.sh "$base"
       - name: every other test script — one no step above names runs here, a new service's own test included (scripts/ci-unlisted.sh)
         run: scripts/ci-unlisted.sh
+      - name: compose renders on the oldest compose install accepts, COMPOSE_MIN in lib/lifecycle.sh (scripts/test-render.sh)
+        run: |
+          # the floor was 2.24.0 on paper and could not render the stack (found
+          # 29 Nov 2026): it is tested here, last, so the steps above keep the
+          # runner's own compose. root's plugin dir first: tests run sudo docker
+          v=$(sed -n 's/^COMPOSE_MIN=\([0-9.]*\).*/\1/p' lib/lifecycle.sh)
+          curl -fsSL -o /tmp/docker-compose "https://github.com/docker/compose/releases/download/v$v/docker-compose-linux-x86_64"
+          chmod +x /tmp/docker-compose
+          for d in "$HOME/.docker/cli-plugins" /root/.docker/cli-plugins; do sudo mkdir -p "$d"; sudo cp /tmp/docker-compose "$d/docker-compose"; done
+          have=$(sudo docker compose version --short); [ "${have#v}" = "$v" ] || { echo "::error::compose $have, not $v"; exit 1; }
+          scripts/test-render.sh

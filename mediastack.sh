@@ -224,10 +224,12 @@ render() { # cache rendered config as json for discovery
     if ! RENDERED_JSON=$(DC --profile "*" config --format json 2>"$rerr"); then
         echo "${C_RED}compose said:${C_RST}" >&2
         sed 's/^/  /' "$rerr" >&2; rm -f "$rerr"
+        local why; why=$(compose_unsupported)
+        [[ -z "$why" ]] || die "docker compose could not render the config: $why.
+  Upgrade it: sudo apt-get install --only-upgrade docker-compose-plugin"
         die "docker compose could not render the config (see compose's message above).
-  Needs compose >= 2.24 ('include:' + wildcard profiles); check .env syntax.
-  Just removed one of your services (custom/)? Its generated stanza is
-  stale: ./mediastack.sh up regenerates local/vpn-overlay.yml."
+  Check .env syntax. Just removed one of your services (custom/)? Its
+  generated stanza is stale: ./mediastack.sh up regenerates local/vpn-overlay.yml."
     fi
     rm -f "$rerr"
 }

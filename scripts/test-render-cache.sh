@@ -65,4 +65,18 @@ arr_key() { echo key; }; bazarr_key() { echo key; }
 fresh; cmd_credentials > /dev/null 2>&1
 (( $(renders) == 1 )) || fail_ "credentials: $(renders) renders, expected 1 (it renders in its own scope first)"; pass
 
+
+# the Compose floor is the one test-render proved (29 Nov 2026): install said
+# 2.24.0 and only warned, and 2.24.0-2.24.5 cannot render the stack at all
+for v in 2.24.5 v2.24.5 2.29.0 2.9.0; do [[ -n "$(compose_unsupported "$v")" ]] || fail_ "compose $v is refused"; pass; done
+for v in 2.24.6 v2.24.6 2.29.1 2.29.7 2.40.0 5.8.1; do [[ -z "$(compose_unsupported "$v")" ]] || fail_ "compose $v is accepted: $(compose_unsupported "$v")"; pass; done
+# a render that fails on an unsupported compose names the compose, not .env
+compose_unsupported() { echo "compose 2.24.5 is older than $COMPOSE_MIN, the oldest the stack renders on"; }
+DC() { echo "services.x conflicts with imported resource" >&2; return 1; }
+out=$( (RENDERED_JSON=""; render) 2>&1 ) && fail_ "a failed render dies"
+[[ "$out" == *"could not render the config: compose 2.24.5 is older than 2.24.6"* && "$out" == *"--only-upgrade docker-compose-plugin"* ]] \
+    || fail_ "a failed render on an old compose names it: $out"; pass
+compose_unsupported() { :; }
+out=$( (RENDERED_JSON=""; render) 2>&1 ) && fail_ "a failed render dies"
+[[ "$out" == *"Check .env syntax"* && "$out" != *"older than"* ]] || fail_ "a failed render on a good compose points at the files: $out"; pass
 echo "test-render-cache: $checks checks passed"
