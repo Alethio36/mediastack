@@ -988,6 +988,11 @@ agreed first:
       checks it (off WIRE_BLIND). (3) A new arr's key read straight after
       `up` started it, before it wrote it: a false "no API key readable" —
       now read once it answers /ping. `test-wire`, `test-restore-point`.
+      Then live: a switch reads back '1' on and '' off (its
+      ConfigBool.get_str) — the off one, refused, broke every change of
+      client; and LazyLibrarian had turned telemetry ON upstream (a notice
+      in its UI, first send a day after start, against the stack's "no
+      telemetry" rule): off once, remembered, as Bazarr's and Kavita's.
       *jq 1.6 (gated):* the whole CI run on jq 1.6, 1.7 and 1.8.1: 1.7 and
       1.8.1 pass, 1.6 fails two tests for one reason — its `-e` exits 0 on
       empty input (1.7: 4), so every `… | jq -e` check of an app that
