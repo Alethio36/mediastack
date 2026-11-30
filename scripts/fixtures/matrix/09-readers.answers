@@ -1,0 +1,36 @@
+# matrix pass 09-readers — books and music without Jellyfin: Kavita, Audiobookshelf, Navidrome, LazyLibrarian and Lidarr with Deluge
+# (scripts/matrix.sh adds the VPN lines from your secrets file; every other answer takes its recommendation)
+# churn: lazylibrarian
+CONFIGURE_MODE=quick
+START=yes
+SIGNIN=none
+DOWNLOAD_CLIENT=deluge
+ENABLE_APPRISE=no
+ENABLE_AUDIOBOOKSHELF=yes
+ENABLE_BAZARR=no
+ENABLE_CLEANUPARR=no
+ENABLE_CLOUDFLARED=no
+ENABLE_DELUGE=yes
+ENABLE_DISPATCHARR=no
+ENABLE_ERSATZTV=no
+ENABLE_FLARESOLVERR=no
+ENABLE_GLUETUN=yes
+ENABLE_JELLYFIN=no
+ENABLE_JELLYSEARCH=no
+ENABLE_KAVITA=yes
+ENABLE_LAZYLIBRARIAN=yes
+ENABLE_LIDARR=yes
+ENABLE_MEILISEARCH=no
+ENABLE_NAVIDROME=yes
+ENABLE_NPM=no
+ENABLE_PIHOLE=no
+ENABLE_PROWLARR=yes
+ENABLE_QBITTORRENT=no
+ENABLE_RADARR=no
+ENABLE_RADARR_4K=no
+ENABLE_SEERR=no
+ENABLE_SONARR=no
+ENABLE_SONARR_ANIME=no
+ENABLE_TRAEFIK=no
+ENABLE_TRANSMISSION=no
+ENABLE_WATCHSTATE=no

@@ -1278,7 +1278,18 @@ download client, edge, certificate, services); (3) a live matrix on the
 canary — the pairwise set as answers files, each installed unattended from a
 snapshot and judged by the soak's judges (needs scripted snapshot reverts, a
 pull-through image cache for Docker Hub's limits, an own certificate rather
-than Let's Encrypt's, run records to triage).
+than Let's Encrypt's, run records to triage). *Started (30 Nov 2026):*
+`scripts/matrix.sh` installs each answers file in `scripts/fixtures/matrix/`
+unattended on the test box, judges it (install, doctor, `wire --verify`,
+leak-test, containers), nukes it and resets the folder for the next — nuke
+in place of a snapshot revert (it keeps the pulled images, so Docker Hub's
+limits are not met), unattended overnight (a sudoers drop-in for the run,
+a time limit on every step); eleven hand-chosen passes cover what the
+canary never ran (no sign-in, no edge, each download client chosen, Wizarr
+without a domain, NPM, live TV, Pi-hole, the extra instances without their
+base, no media server, readers only), each churning a service or two
+(disabled and enabled again: what disable takes out comes back, no drift). Traefik and authentik passes wait for the
+own certificate in an answers file; the pairwise set for the generator.
 
 After the MVP: an install without a VPN provider (the leak gate, the boot
 guard, the timers, qBittorrent's tun0 binding and doctor all assume gluetun —

@@ -1,0 +1,36 @@
+# matrix pass 07-extras-only — the 4K and anime instances without their base Radarr and Sonarr: Bazarr, Seerr and Prowlarr with only the extras
+# (scripts/matrix.sh adds the VPN lines from your secrets file; every other answer takes its recommendation)
+# churn: sonarr-anime
+CONFIGURE_MODE=quick
+START=yes
+SIGNIN=none
+DOWNLOAD_CLIENT=qbittorrent
+ENABLE_APPRISE=no
+ENABLE_AUDIOBOOKSHELF=no
+ENABLE_BAZARR=yes
+ENABLE_CLEANUPARR=no
+ENABLE_CLOUDFLARED=no
+ENABLE_DELUGE=no
+ENABLE_DISPATCHARR=no
+ENABLE_ERSATZTV=no
+ENABLE_FLARESOLVERR=no
+ENABLE_GLUETUN=yes
+ENABLE_JELLYFIN=yes
+ENABLE_JELLYSEARCH=no
+ENABLE_KAVITA=no
+ENABLE_LAZYLIBRARIAN=no
+ENABLE_LIDARR=no
+ENABLE_MEILISEARCH=no
+ENABLE_NAVIDROME=no
+ENABLE_NPM=no
+ENABLE_PIHOLE=no
+ENABLE_PROWLARR=yes
+ENABLE_QBITTORRENT=yes
+ENABLE_RADARR=no
+ENABLE_RADARR_4K=yes
+ENABLE_SEERR=yes
+ENABLE_SONARR=no
+ENABLE_SONARR_ANIME=yes
+ENABLE_TRAEFIK=no
+ENABLE_TRANSMISSION=no
+ENABLE_WATCHSTATE=no
