@@ -79,4 +79,10 @@ out=$( (RENDERED_JSON=""; render) 2>&1 ) && fail_ "a failed render dies"
 compose_unsupported() { :; }
 out=$( (RENDERED_JSON=""; render) 2>&1 ) && fail_ "a failed render dies"
 [[ "$out" == *"Check .env syntax"* && "$out" != *"older than"* ]] || fail_ "a failed render on a good compose points at the files: $out"; pass
+# the jq floor: 1.6's -e passes an empty answer (Debian 12, Ubuntu 22.04)
+for v in jq-1.6 jq-1.6-159-gcff5336 jq-1.5; do [[ -n "$(jq_unsupported "$v")" ]] || fail_ "$v is refused"; pass; done
+for v in jq-1.7 jq-1.7.1 jq-1.8.1; do [[ -z "$(jq_unsupported "$v")" ]] || fail_ "$v is accepted: $(jq_unsupported "$v")"; pass; done
+[[ "$(echo | jq -e . >/dev/null 2>&1; echo $?)" != 0 ]] || fail_ "this jq passes an empty answer: the floor is wrong"; pass
+declare -f main | grep -F 'why=$(jq_unsupported)' >/dev/null && declare -f cmd_install | grep -F 'jqwhy=$(jq_unsupported)' >/dev/null \
+    || fail_ "every verb and install check the jq floor"; pass
 echo "test-render-cache: $checks checks passed"

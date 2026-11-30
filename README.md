@@ -24,8 +24,9 @@ internet — the hostnames resolve to your LAN.
 
 ## Requirements
 
-* 64-bit Debian 12+ or Ubuntu 22.04+ (the installer handles Docker and
-  dependencies)
+* 64-bit Debian 13+ or Ubuntu 24.04+ (the installer handles Docker and
+  dependencies). Debian 12 and Ubuntu 22.04 ship jq 1.6, which reads an
+  app's empty answer as success: every command refuses to run on it
 * 4 CPU cores, 8 GB RAM, 40 GB SSD for the OS and app configs
   * search profile with a large library: 12 GB+ (Meilisearch keeps its
     index in memory)
@@ -91,8 +92,8 @@ This follows `stable`, the release channel for everyday use (see
 Installs curl, git, jq, ca-certificates, argon2 and rsync, leak-test's tools
 (conntrack and tcpdump — uninstall removes them again unless they were
 already there), and Docker with its compose plugin from Docker's own
-repository (skipped when Docker is already there). Debian 12+ or Ubuntu
-22.04+. Safe to re-run: an existing install gets the tools that way. At the
+repository (skipped when Docker is already there). Debian 13+ or Ubuntu
+24.04+. Safe to re-run: an existing install gets the tools that way. At the
 end it offers to carry straight on into `configure` (Enter).
 
 ### 3. Set it up
