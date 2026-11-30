@@ -8,7 +8,7 @@
 #     whole-code audit: qBittorrent's rotation took the first QBittorrent
 #     entry, so a second one of yours got the stack's login
 #   * LazyLibrarian's values reach it URL-encoded (a password with & # + or a
-#     space arrived cut or changed), and its qBittorrent login follows
+#     space arrived cut or changed), and its chosen client's login follows
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -58,16 +58,17 @@ LIST='[{"id":1,"name":"qBittorrent","implementation":"QBittorrent","fields":[{"n
   : > "$T/ll"; ll_api writeCFG name=PASS group=QBITTORRENT 'value=p&w#d +x=y%'
   [[ "$(cat "$T/ll")" == 'http://ll/api?apikey=LK&cmd=writeCFG&name=PASS&group=QBITTORRENT&value=p%26w%23d%20%2Bx%3Dy%25' ]] ) \
     || fail_ "ll_api encodes each value: $(cat "$T/ll")"; pass
-( ll_key() { echo LK; }; ll_url() { echo http://ll; }; svc_enabled() { [[ "$1" == lazylibrarian ]]; }
-  env_get() { case "$1" in QBITTORRENT_USER) echo u1 ;; QBITTORRENT_PASSWORD) echo 'p&1' ;; esac; }
-  scurl() { printf '%s\n' "${*: -1}" >> "$T/ll"; echo OK; }
+# its login goes through ll_settings_apply (config.ini, read back: test-wire),
+# never writeCFG, which logs the value it is given (29 Nov 2026)
+( ll_key() { echo LK; }; svc_enabled() { [[ "$1" == lazylibrarian ]]; }; role_pick() { echo qbittorrent; }
+  AP=0; ll_settings_apply() { echo "apply $1" >> "$T/ll"; return "$AP"; }
+  ll_api() { echo "api $*" >> "$T/ll"; }
   : > "$T/ll"; : > "$T/out"; lazylibrarian_dl_login_resync deluge
-  [[ ! -s "$T/ll" ]] || exit 1
+  [[ ! -s "$T/ll" ]] || exit 1   # not its client: untouched
   lazylibrarian_dl_login_resync qbittorrent
-  [[ "$(cat "$T/ll")" == "http://ll/api?apikey=LK&cmd=writeCFG&name=USER&group=QBITTORRENT&value=u1
-http://ll/api?apikey=LK&cmd=writeCFG&name=PASS&group=QBITTORRENT&value=p%261
-http://ll/api?apikey=LK&cmd=loadCFG" ]] \
-    && grep -F "OK lazylibrarian: its qBittorrent login updated" "$T/out" >/dev/null ) \
-    || fail_ "LazyLibrarian: only qBittorrent's login, both fields, then its config reloaded: $(cat "$T/ll")"; pass
+  [[ "$(cat "$T/ll")" == "apply qbittorrent" ]] && grep -qF "OK lazylibrarian: its qbittorrent login follows" "$T/out" || exit 1
+  : > "$T/ll"; : > "$T/out"; AP=1; lazylibrarian_dl_login_resync qbittorrent
+  grep -qF "WFAIL lazylibrarian: its qbittorrent login was NOT updated" "$T/out" ) \
+    || fail_ "LazyLibrarian: only its chosen client's login, through its settings (never writeCFG); a failure said: $(cat "$T/ll" "$T/out")"; pass
 
 echo "OK dl-login: $checks checks"

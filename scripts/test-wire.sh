@@ -657,7 +657,7 @@ se() { # se ENTRY-PROFILE-ID MARKED -> the PUTs, then the marks
     || fail_ "an entry an earlier mediastack left on the arr's first moves to the TRaSH profile, once: $(se 1 '')"; pass
 [[ "$(se 5 '')" == 'marked=[radarr]' ]] || fail_ "a profile chosen in Seerr stays: $(se 5 '')"; pass
 [[ "$(se 1 'radarr')" == 'marked=[radarr]' ]] || fail_ "after the once, even the arr's first is a choice: $(se 1 radarr)"; pass
-declare -f cmd_trash_sync | grep -q 'SEERR_WAITS_STATE' && declare -f seerr_arrs | grep -q 'SEERR_WAITS_STATE' \
+[[ "$(declare -f cmd_trash_sync)" == *SEERR_WAITS_STATE* && "$(declare -f seerr_arrs)" == *SEERR_WAITS_STATE* ]] \
     || fail_ "seerr_arrs records the entries that wait; trash-sync adds them when it made the profiles"; pass
 
 echo "OK wire: $checks checks"

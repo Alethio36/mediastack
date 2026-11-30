@@ -33,12 +33,14 @@ LL_SAVE=/data/torrent/books   # its downloads: the client saves there under the 
 LL_LABEL=books
 ll_ini() { echo "$(env_get CONFIG_ROOT)/lazylibrarian/config.ini"; }
 ll_ini_get() { # ll_ini_get SECTION KEY -> its value in config.ini ("" when unset); key and section as LazyLibrarian writes them (case aside)
-    sudo cat "$(ll_ini)" 2>/dev/null | S="$1" K="$2" awk '
+    local ini
+    ini=$(sudo cat "$(ll_ini)" 2>/dev/null) || ini=""   # no file yet: nothing set (its writer reads every value back)
+    S="$1" K="$2" awk '
         /^\[.*\]$/ { sec = toupper(substr($0, 2, length($0) - 2)); next }
         sec == toupper(ENVIRON["S"]) && index($0, "=") {
             k = substr($0, 1, index($0, "=") - 1); gsub(/ /, "", k)
             if (tolower(k) == tolower(ENVIRON["K"])) { v = substr($0, index($0, "=") + 1); sub(/^ /, "", v); print v; exit }
-        }'
+        }' <<<"$ini"
 }
 ll_dl_settings() { # ll_dl_settings CLIENT -> "SECTION<TAB>key<TAB>value" lines: CLIENT as its torrent client, books under one label
     local c="$1" o u p s
