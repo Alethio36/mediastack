@@ -931,6 +931,22 @@ agreed first:
       `test-render` that every container sits where its labels say.
       `test-registries`, `test-render`, `test-authentik`, `test-jf-proxies`,
       `test-footprint`, the snapshots (vpn-moved: Dispatcharr behind the VPN).
+      *H3, gluetun's shared localhost (accepted, 29 Nov 2026):* the plan was
+      FlareSolverr off the namespace, on a network of its own, out through
+      gluetun's HTTP proxy. Proven on anzac4 against a throwaway gluetun
+      (same image, a dummy peer): the proxy forwards GET and CONNECT to
+      127.0.0.1 for a client outside the namespace as for one inside
+      (gluetun's `internal/httpproxy` dials any host it is asked for), so
+      an isolated FlareSolverr would still reach every arr on gluetun's
+      localhost. And the namespace is no wider than H2's backend: gluetun's
+      firewall lets it reach the backend, where the arrs trust whoever
+      reaches them (the portal is their login). Moving FlareSolverr would
+      buy nothing; the only lever left, a login on each arr, undoes the
+      portal. Accepted: the VPN group and the backend are one trust domain,
+      with the internet-facing parsers inside it (torrent peers,
+      FlareSolverr's browser, indexer responses) — step 12's docs say so,
+      with the H4/H6 incident runbook. What only gluetun's localhost hears
+      stays shut: its control server asks for a key (leak-test).
     - **A failure summary names its role twice** (`wizarr: wizarr: …`,
       `authentik: authentik: …`): the summary adds the role, and the
       messages already start with it. *Done (P1, 25 Nov 2026):* a message
