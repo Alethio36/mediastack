@@ -30,10 +30,14 @@
 # Each pass's answers file is the fixture plus those lines, written mode 600
 # and deleted once the install read it. Secrets never reach a command line.
 #
-# Nothing asks once it runs: sudo is asked once at the start, then a sudoers
-# drop-in (/etc/sudoers.d/zz-mediastack-matrix: this user, no password) lets
-# the passes run unattended — the session may drop — and it is removed when
-# the run ends, however it ends (a power cut leaves it: remove it by hand).
+# Started in your terminal, it checks the first pass's answers with your
+# secrets through the real questionnaire (a wrong token fails then, not every
+# pass overnight), asks sudo once, then goes on detached: the prompt comes
+# back and the session may close. A sudoers drop-in
+# (/etc/sudoers.d/zz-mediastack-matrix: this user, no password) lets the
+# detached passes use sudo — a sudo ticket is tied to the terminal — and it is
+# removed when the run ends, however it ends (a power cut leaves it: remove it
+# by hand). Nothing asks after that.
 # It starts only on a box with no stack (no .env, no stack container), keeps
 # the pulled images between passes (Docker Hub's limits; nuke keeps them
 # too), and ends with the box as it found it unless --keep-last leaves the
@@ -49,6 +53,7 @@ FIX=scripts/fixtures/matrix
 KNOWN='No indexers (available|enabled)|^FAIL doctor: [0-9]+ problem'
 
 die() { echo "matrix: $*" >&2; exit 1; }
+ARGS=("$@")
 TESTBOX=0 SECRETS="" ONLY="" KEEP_LAST=0 LIST=0 ROUNDS=1
 while (( $# )); do
     case "$1" in
@@ -84,21 +89,51 @@ if command -v docker >/dev/null && [[ -n "$(sudo docker ps -aq --filter label=co
     die "stack containers exist: start from a clean box"
 fi
 
-OUT=$HOME/matrix-$(date +%Y%m%d-%H%M%S)
-( umask 077; mkdir -p "$OUT" )
-SUMMARY=$OUT/summary.txt
-
-# sudo without a password for this run only: an unattended install's sudo must
-# not ask, and a ticket would not outlive the session or the night
 SUDOERS=/etc/sudoers.d/zz-mediastack-matrix
-sudo -n true 2>/dev/null || die "sudo must not ask now: run 'sudo -v' first, then start this within a few minutes"
+
+preflight() { # the first pass's answers, with your secrets, through the real questionnaire in a scratch copy: a wrong token fails now, not each pass overnight
+    local w rc=0
+    w=$(mktemp -d)
+    git ls-files -z | xargs -0 cp --parents -t "$w"
+    ( umask 077; cat "$FIX/${PASSES[0]}.answers" "$SECRETS" > "$w/answers-preflight.env" )
+    ( cd "$w" && cp .env.example .env && timeout 300 bash mediastack.sh questionnaire --fresh --answers "$w/answers-preflight.env" </dev/null > "$w/out" 2>&1 ) || rc=$?
+    if (( rc )); then
+        echo "matrix: your answers do not pass configure's questions (exit $rc) — nothing was started:" >&2
+        grep -E '^\s+\*|FAIL' "$w/out" | sed 's/^/  /' >&2 || tail -5 "$w/out" >&2
+        rm -rf "$w"; exit 1
+    fi
+    rm -rf "$w"   # its .env holds the VPN's key
+    echo "matrix: preflight passed — your answers and VPN login are taken"
+}
+
+if [[ -z "${MATRIX_CHILD:-}" ]]; then
+    # in your terminal: check the answers, ask sudo once, then the run goes on
+    # on its own — detached, so a closed session or a sleeping laptop is no matter
+    preflight
+    sudo -v || die "sudo is needed"
+    # sudo without a password for this run only: a ticket is tied to this
+    # terminal and would not reach the detached run, nor last the night
+    trap 'sudo -n rm -f "$SUDOERS" "$SUDOERS.tmp" 2>/dev/null || true' EXIT
+    printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$(id -un)" | sudo -n tee "$SUDOERS.tmp" >/dev/null
+    sudo -n chmod 440 "$SUDOERS.tmp"
+    sudo -n visudo -cf "$SUDOERS.tmp" >/dev/null || die "the sudoers drop-in did not validate"
+    sudo -n mv "$SUDOERS.tmp" "$SUDOERS"
+    OUT=$HOME/matrix-$(date +%Y%m%d-%H%M%S)
+    ( umask 077; mkdir -p "$OUT" )
+    MATRIX_CHILD=1 MATRIX_OUT=$OUT setsid nohup bash "$REPO/scripts/matrix.sh" "${ARGS[@]}" > "$OUT/run.log" 2>&1 < /dev/null &
+    trap - EXIT   # the detached run removes the drop-in when it ends
+    echo "matrix: started in the background (pid $!) — ${#PASSES[@]} pass(es) x $ROUNDS round(s)"
+    echo "  watch it:    tail -f $OUT/progress.log"
+    echo "  the verdict: $OUT/summary.txt (when it is done)"
+    exit 0
+fi
+
+OUT=${MATRIX_OUT:?}
+SUMMARY=$OUT/summary.txt
+sudo -n true 2>/dev/null || die "sudo asks: the sudoers drop-in ($SUDOERS) is missing"
 ANS=""   # the pass's answers file (the VPN's secret in it): gone however the run ends
 trap 'sudo -n rm -f "$SUDOERS" 2>/dev/null || true; [[ -z "$ANS" ]] || rm -f "$ANS"' EXIT
-trap 'exit 130' INT TERM HUP
-printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$(id -un)" | sudo -n tee "$SUDOERS.tmp" >/dev/null
-sudo -n chmod 440 "$SUDOERS.tmp"
-sudo -n visudo -cf "$SUDOERS.tmp" >/dev/null || { sudo -n rm -f "$SUDOERS.tmp"; die "the sudoers drop-in did not validate"; }
-sudo -n mv "$SUDOERS.tmp" "$SUDOERS"
+trap 'exit 130' INT TERM
 
 say() { printf '%s %s\n' "$(date +%T)" "$*" | tee -a "$OUT/progress.log"; }
 # each step's time limit, in minutes: a hang is a problem, not a lost night
