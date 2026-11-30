@@ -82,6 +82,7 @@ app's source, Nov 2026):
 | Bazarr | a Google Analytics event for every subtitle download and provider throttle | `wire bazarr`, once |
 | Navidrome | a daily usage report to insights.navidrome.org | `ND_ENABLEINSIGHTSCOLLECTOR=false` |
 | Kavita | daily anonymous stats to Kavita's server | `wire kavita`, once — Kavita then tells its server once that this install opted out |
+| LazyLibrarian | how it is set up and used, to lazylibrarian.telem.ch (on by default since late 2026, the first send a day after its start) | `wire lazylibrarian`, once — its notice acknowledged too |
 | authentik | a "pageview" to goauthentik.io at every start; error reports | `AUTHENTIK_DISABLE_STARTUP_ANALYTICS`, `AUTHENTIK_ERROR_REPORTING__ENABLED=false` |
 | Meilisearch | usage analytics | `MEILI_NO_ANALYTICS=true` |
 
@@ -98,10 +99,11 @@ OliveTin's is off by its own default. **These have no switch, and still ask**,
 from whichever address the app uses (an app inside the VPN asks through it):
 the arrs and Prowlarr (their update server; without analytics it learns only
 the version and platform), Seerr (GitHub), Wizarr (update.wizarr.dev, its
-version in the request), Kavita (GitHub), Pi-hole (GitHub, daily) — and
+version in the request), Kavita (GitHub), Pi-hole (GitHub, daily),
+LazyLibrarian (GitLab, daily) — and
 Audiobookshelf's web page, which asks GitHub from each visitor's own browser.
 
-Bazarr's and Kavita's switches live in their own settings, not in a file the
+Bazarr's, Kavita's and LazyLibrarian's switches live in their own settings, not in a file the
 stack writes, so `wire` sets them once and remembers it: turn one back on in
 the app's UI and wire leaves it on. The switches in compose files can be
 turned back on in `custom/` (an override file).

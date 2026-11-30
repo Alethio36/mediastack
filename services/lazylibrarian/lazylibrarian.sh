@@ -60,14 +60,22 @@ ll_settings() { # ll_settings CLIENT -> every setting wire owns in it, as ll_dl_
     printf 'GENERAL\tdownload_dir\t%s\nGENERAL\tebook_dir\t/data/media/books\nGENERAL\taudio_dir\t/data/media/audiobooks\n' "$LL_SAVE"
     # an earlier wire set the per-book folder PATTERN to the library itself: its default again
     [[ "$(ll_ini_get POSTPROCESS ebook_dest_folder)" == /data/media/books ]] && printf 'POSTPROCESS\tebook_dest_folder\t$Author/$Title\n'
+    # its telemetry (on by default, first send a day after its start: seen
+    # live 29 Nov 2026) off once, as Bazarr's analytics and Kavita's stats;
+    # its notice acknowledged so it does not ask. Turned back on in its UI: on
+    [[ -n "$(state_get LL_TELEMETRY_OFF)" ]] || printf 'TELEMETRY\ttelemetry_enable\t0\nTELEMETRY\ttelemetry_notice_ack\t1\n'
     return 0
 }
+ll_bool_default() { # ll_bool_default KEY -> a switch's default (what it is while config.ini leaves it out); nothing for a value
+    case "$1" in tor_downloader_*|telemetry_notice_ack) echo 0 ;; telemetry_enable) echo 1 ;; esac
+}
 ll_settings_stale() { # stdin: settings -> the ones config.ini does not hold yet (same form)
-    local sec key val cur
+    local sec key val cur d
     while IFS=$'\t' read -r sec key val; do
         cur=$(ll_ini_get "$sec" "$key")
-        # a switch it saves as True/False, and leaves out while it is off (its default)
-        [[ "$key" == tor_downloader_* ]] && case "$cur" in 1|True|true) cur=1 ;; ""|0|False|false) cur=0 ;; esac
+        # a switch it saves as True/False, and leaves out while it is at its default
+        d=$(ll_bool_default "$key")
+        [[ -n "$d" ]] && case "$cur" in 1|True|true) cur=1 ;; 0|False|false) cur=0 ;; "") cur=$d ;; esac
         [[ "$cur" == "$val" ]] || printf '%s\t%s\t%s\n' "$sec" "$key" "$val"
     done
 }
@@ -118,6 +126,18 @@ ll_settings_apply() { # ll_settings_apply CLIENT — wire's settings, written wh
     printf '%s\n' "$stale" > "$spec"
     ll_settings_write "$spec"; local rc=$?
     rm -f "$spec"; return $rc
+}
+
+ll_telemetry_said() { # after ll_settings_apply: its telemetry off is remembered once it reads off; on again (its UI), said and left
+    local on; on=$(ll_api readCFG name=TELEMETRY_ENABLE group=Telemetry)
+    if [[ "$on" == "[]" ]]; then
+        [[ -n "$(state_get LL_TELEMETRY_OFF)" ]] || (( WIRE_DRY )) || state_set LL_TELEMETRY_OFF 1
+        ok "lazylibrarian: no telemetry sent"
+    elif [[ -n "$(state_get LL_TELEMETRY_OFF)" ]]; then
+        ok "lazylibrarian: telemetry was turned on in its UI — untouched"
+    else
+        wfail "lazylibrarian: its telemetry reads ${on:-nothing}, not off — inspect: ./mediastack.sh logs lazylibrarian"
+    fi
 }
 
 lazylibrarian_arr_login_follow() { ll_login || true; }   # set-credentials arr: its page takes the same login (none behind the portal); ll_login reports a failure
@@ -217,6 +237,7 @@ wire_lazylibrarian() {
     local dl; dl=$(role_pick download-client)
     [[ -n "$dl" ]] || info "lazylibrarian: no download client runs — its folders set, it sends nothing"
     ll_settings_apply "$dl" || return 0
+    ll_telemetry_said
     if [[ -n "$dl" ]]; then ok "lazylibrarian: sends to $dl (label '$LL_LABEL', $LL_SAVE), files into /data/media/books and /data/media/audiobooks"
     else ok "lazylibrarian: files into /data/media/books and /data/media/audiobooks"; fi
     info "indexers arrive automatically from Prowlarr (registered in the prowlarr pass)"

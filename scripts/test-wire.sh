@@ -152,13 +152,15 @@ audiobook_dest_folder = $Author/$Title
 host = https://libgen.li
 INI
 LLPW='p&w d#1=x'
+STATE_DIR=$T/llstate; mkdir -p "$STATE_DIR"; repo_owned() { :; }
 printf 'CONFIG_ROOT=%s\nQBITTORRENT_USER=qu\nQBITTORRENT_PASSWORD="%s"\nDELUGE_PASSWORD=dpw\nTRANSMISSION_USER=tu\nTRANSMISSION_PASSWORD=tpw\n' "$T/cfg" "$LLPW" > "$ENV_FILE"
 sudo() { printf '%s\n' "$*" >> "$T/sudo-argv"; "$@"; }
 svc_host() { echo gluetun; }; svc_cport() { case "$1" in qbittorrent) echo 8085 ;; deluge) echo 8112 ;; transmission) echo 9091 ;; esac; }
 ll_api() { # LazyLibrarian's readCFG: what it took is what its file says; a switch reads '1' on, '' off (its ConfigBool.get_str, read live)
     [[ "$1" == readCFG ]] || return 0
     local v; v=$(ll_ini_get "${3#group=}" "${2#name=}")
-    [[ "${2#name=}" == TOR_DOWNLOADER_* ]] && case "$v" in 1|True) v=1 ;; *) v="" ;; esac
+    local d; d=$(ll_bool_default "$(tr 'A-Z' 'a-z' <<<"${2#name=}")")   # a switch: '1' on, '' off; left out, its default
+    [[ -n "$d" ]] && { [[ -z "$v" ]] && v=$d; case "$v" in 1|True|true) v=1 ;; *) v="" ;; esac; }
     [[ -n "${LL_REFUSE:-}" && "${2#name=}" == "$LL_REFUSE" ]] && v="refused"
     echo "[$v]"
 }
@@ -172,7 +174,9 @@ sect() { sed -n "/^\[$1\]$/,/^\[/p" "$ini" | grep -v '^\[' | grep -v '^$'; }
     || fail_ "the library and download folders, set where they are or added to their section: $(sect GENERAL)"; pass
 [[ "$(sect POSTPROCESS | tr '\n' '|')" == 'ebook_dest_folder = $Author/$Title|audiobook_dest_folder = $Author/$Title|' ]] \
     || fail_ "the per-book folder pattern an earlier wire set to the library: its default again: $(sect POSTPROCESS)"; pass
-[[ "$(sect GEN_0)" == "host = https://libgen.li" && "$(grep -c '^\[' "$ini")" == 7 ]] || fail_ "another section's 'host' untouched, each section once: $(cat "$ini")"; pass
+[[ "$(sect TELEMETRY | tr '\n' '|')" == "telemetry_enable = 0|telemetry_notice_ack = 1|" ]] \
+    || fail_ "its telemetry off (on by default, seen live), its notice acknowledged: $(sect TELEMETRY)"; pass
+[[ "$(sect GEN_0)" == "host = https://libgen.li" && "$(grep -c '^\[' "$ini")" == 8 ]] || fail_ "another section's 'host' untouched, each section once: $(cat "$ini")"; pass
 ! grep -qF "$LLPW" "$T/sudo-argv" || fail_ "the password reached a command line (sudo logs it)"; pass
 [[ "$(lla qbittorrent)" == "rc=0 dc=0 fails=0" ]] || fail_ "nothing changed: not stopped again: $(lla qbittorrent)"; pass
 sed -i 's/^tor_downloader_qbittorrent = 1/tor_downloader_qbittorrent = True/' "$ini"
@@ -184,6 +188,15 @@ sed -i 's/^tor_downloader_qbittorrent = 1/tor_downloader_qbittorrent = True/' "$
 [[ "$(LL_REFUSE=TOR_DOWNLOADER_DELUGE lla deluge)" == "rc=1 dc=2 fails=1" ]] || fail_ "a setting it did not take, read back, is a failure"; pass
 [[ "$(WIRE_DRY=1 lla qbittorrent)" == "rc=1 dc=0 fails=0" ]] || fail_ "--verify: the drift said, nothing written, no stop"; pass
 WIRE_DRY=0
+# telemetry: off once, remembered; on again in its UI, left on and said
+( ok() { echo "OK $*"; }; wfail() { echo "WFAIL $*"; }
+  [[ "$(ll_telemetry_said)" == "OK lazylibrarian: no telemetry sent" && -n "$(state_get LL_TELEMETRY_OFF)" ]] || fail_ "off read back: remembered"
+  [[ "$(ll_settings qbittorrent | grep -c telemetry)" == 0 ]] || fail_ "remembered: wire no longer writes it"
+  sed -i 's/^telemetry_enable = 0/telemetry_enable = True/' "$ini"
+  [[ "$(ll_telemetry_said)" == "OK lazylibrarian: telemetry was turned on in its UI — untouched" ]] || fail_ "turned back on: said, left: $(ll_telemetry_said)"
+  [[ -z "$(ll_settings qbittorrent | ll_settings_stale | grep telemetry)" ]] || fail_ "and not stale" ) || exit 1; pass
+[[ "$(printf 'TELEMETRY\ttelemetry_enable\t0\n' | ( ll_ini_get() { :; }; ll_settings_stale ))" == $'TELEMETRY\ttelemetry_enable\t0' ]] \
+    || fail_ "left out of config.ini, its telemetry is on (its default): stale"; pass
 ! grep -q 'll_api writeCFG' services/lazylibrarian/lazylibrarian.sh || fail_ "no writeCFG: it logs the value it is given (a password would land in its log)"; pass
 ! wire_is_blind lazylibrarian || fail_ "LazyLibrarian is read back: --verify checks it"; pass
 ( role_pick() { echo deluge; }; svc_enabled() { return 0; }; ll_key() { echo k; }; ll_settings_apply() { echo "APPLY $1"; }; ok() { :; }
