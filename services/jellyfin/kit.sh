@@ -37,7 +37,7 @@ jellyfin_css_merge() { # jellyfin_css_merge CURRENT BLOCK -> Jellyfin's CSS with
 jellyfin_kit_disclaimer() { # -> the sign-in line: with the portal, the household's name and that its password is the portal's
     signin_is authentik || return 0
     local n; n=$(env_get PORTAL_TITLE)
-    n=${n//\\/\\\\}; n=${n//\*/\\*}; n=${n//_/\\_}; n=${n//\[/\\[}; n=${n//</&lt;}   # the name is text, never markdown or markup
+    n=${n//\\/\\\\}; n=${n//\*/\\*}; n=${n//_/\\_}; n=${n//\[/\\[}; n=${n//</"&lt;"}   # the name is text, never markdown or markup. "&lt;" quoted: bash 5.2 makes a bare & the match
     echo "Sign in with your **$n** account — the same username and password as the portal."
 }
 

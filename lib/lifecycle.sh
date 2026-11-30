@@ -19,6 +19,24 @@ leak_tools_install() { # leak-test reads the host's traffic: conntrack (flows), 
     ok "${need[*]} installed — uninstall removes them again"
 }
 
+# The Compose versions the stack renders on, found by running test-render on
+# each (29 Nov 2026): below 2.24.6 a service from an included file cannot be
+# overridden ("conflicts with imported resource"), and 2.29.0 drops
+# ${VAR:-default}s (2.29.1 fixed it). Install said 2.24.0 and only warned. CI
+# runs test-render on COMPOSE_MIN itself, so the floor stays true.
+COMPOSE_MIN=2.24.6
+COMPOSE_BROKEN=" 2.29.0 "
+compose_unsupported() { # [VERSION] -> why this compose cannot run the stack; nothing when it can
+    local cv=${1:-}
+    [[ -n "$cv" ]] || cv=$(sudo docker compose version --short 2>/dev/null) || { echo "docker compose is not installed"; return 0; }
+    cv=${cv#v}
+    if [[ "$(printf '%s\n%s\n' "$cv" "$COMPOSE_MIN" | sort -V | sed -n 1p)" != "$COMPOSE_MIN" ]]; then
+        echo "compose $cv is older than $COMPOSE_MIN, the oldest the stack renders on"
+    elif [[ "$COMPOSE_BROKEN" == *" $cv "* ]]; then
+        echo "compose $cv is a release the stack cannot render on (it drops \${VAR:-default}s; the next release fixed it)"
+    fi
+}
+
 cmd_install() { # install [--answers FILE] [--domain D] [--services a,b] [--signin X] — the host's dependencies, then configure (with the answers, it asks nothing)
     answers_opts "$@"
     (( ${#ANSWERS_REST[@]} == 0 )) || die "unknown argument '${ANSWERS_REST[0]}' for 'install' (accepts: --answers FILE, --domain D, --services a,b, --signin none|wizarr|authentik)"
@@ -52,11 +70,11 @@ https://download.docker.com/linux/${ID} ${VERSION_CODENAME} stable" \
     else
         ok "Docker already present: $(docker --version)"
     fi
-    local cv min=2.24.0
+    local cv why
     cv=$(sudo docker compose version --short 2>/dev/null || echo "0"); cv=${cv#v}
+    why=$(compose_unsupported "$cv")
+    [[ -z "$why" ]] || die "$why — upgrade the compose plugin: sudo apt-get install --only-upgrade docker-compose-plugin"
     ok "docker compose $cv"
-    [[ "$(printf '%s\n%s\n' "$cv" "$min" | sort -V | sed -n 1p)" == "$min" ]] \
-        || warn "compose $cv < $min — 'include:'/wildcard profiles need $min+. Upgrade the compose plugin."
     echo; hr "Dependencies ready"
     cat <<'EOT'
 Next: ./mediastack.sh configure — the guided setup. Quick (the default) asks

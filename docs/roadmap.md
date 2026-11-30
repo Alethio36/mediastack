@@ -947,6 +947,24 @@ agreed first:
       FlareSolverr's browser, indexer responses) — step 12's docs say so,
       with the H4/H6 incident runbook. What only gluetun's localhost hears
       stays shut: its control server asks for a key (leak-test).
+    - **Assumptions, tested (29 Nov 2026)** — the code's beliefs about the
+      tools and hosts it runs on, each run against the real thing.
+      *Compose's floor (fixed):* install accepted 2.24.0 and only warned
+      below it; every release before 2.24.6 cannot render the stack (a
+      service from an included file cannot be overridden: "conflicts with
+      imported resource"), and 2.29.0 drops `${VAR:-default}`s (2.29.1
+      fixed it). Found by running test-render on 2.24.0–2.29.7 and 5.8.1,
+      the newest. `COMPOSE_MIN` (2.24.6) and the broken release are refused
+      at install, and a failed render names the compose instead of
+      pointing at .env; CI runs test-render on `COMPOSE_MIN` itself, so the
+      floor cannot drift back into fiction. `test-render-cache`.
+      *bash 5.2's `&` (fixed):* in `${var//pattern/replacement}` a bare `&`
+      is the matched text under bash 5.2 (patsub_replacement, on by
+      default: Debian 12 and 13, Ubuntu 24.04) and a literal under 5.1
+      (Ubuntu 22.04). Jellyfin's sign-in line escaped `<` as `<lt;`,
+      leaving the tag whole. Quoted; env_set's `\\&` was right on both by
+      luck, quoted too. `lint.sh` fails a bare `&` in a replacement;
+      `test-brand`.
     - **A failure summary names its role twice** (`wizarr: wizarr: …`,
       `authentik: authentik: …`): the summary adds the role, and the
       messages already start with it. *Done (P1, 25 Nov 2026):* a message

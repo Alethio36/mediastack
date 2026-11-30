@@ -216,6 +216,10 @@ mine='.card { border-radius: 0; }'
 signin_model() { echo authentik; }
 echo 'PORTAL_TITLE="A*B_C"' >> "$ENV_FILE"
 [[ "$(jellyfin_kit_disclaimer)" == 'Sign in with your **A\*B\_C** account — the same username and password as the portal.' ]] || fail_ "the sign-in line: the name as text: $(jellyfin_kit_disclaimer)"; pass
+# markup stays text — a bare & in the replacement is the match under bash 5.2
+# (patsub_replacement, on by default): "<b>" came out as "<lt;b>", the tag intact
+sed -i 's|^PORTAL_TITLE=.*|PORTAL_TITLE="Smith <b>Home</b>"|' "$ENV_FILE"
+[[ "$(jellyfin_kit_disclaimer)" == 'Sign in with your **Smith &lt;b>Home&lt;/b>** account — the same username and password as the portal.' ]] || fail_ "the sign-in line: markup as text: $(jellyfin_kit_disclaimer)"; pass
 signin_model() { echo jellyfin; }
 [[ -z "$(jellyfin_kit_disclaimer)" ]] || fail_ "no portal: no sign-in line"; pass
 signin_model() { echo authentik; }; echo 'PORTAL_TITLE="Our House"' >> "$ENV_FILE"

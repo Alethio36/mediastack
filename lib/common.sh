@@ -261,7 +261,7 @@ env_set() { # env_set VAR value  (idempotent upsert, preserves file order)
     if grep -qE "^${var}=" "$ENV_FILE"; then
         # sed with | delimiter; escape | and & in value. The script goes in on
         # stdin (-f -): a value is often a secret, and ps shows a command line
-        local esc=${val//\\/\\\\}; esc=${esc//|/\\|}; esc=${esc//&/\\&}
+        local esc=${val//\\/\\\\}; esc=${esc//|/\\|}; esc=${esc//&/"\\&"}
         printf 's|^%s=.*|%s=%s|\n' "$var" "$var" "$esc" | sed -i -f - "$ENV_FILE"
     else
         echo "${var}=${val}" >> "$ENV_FILE"

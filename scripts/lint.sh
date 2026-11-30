@@ -20,5 +20,12 @@ if [[ "$have" != "$SHELLCHECK_CI" ]]; then
     fi
     echo "lint: your shellcheck is $have; CI runs $SHELLCHECK_CI — a pass here can fail there, and the reverse" >&2
 fi
-shellcheck -S warning -x mediastack.sh lib/*.sh services/*/*.sh services/*/providers/*/*.sh scripts/*.sh
+files=(mediastack.sh lib/*.sh services/*/*.sh services/*/providers/*/*.sh scripts/*.sh)
+shellcheck -S warning -x "${files[@]}"
+# a bare & in a ${var//pattern/replacement} replacement is the matched text
+# under bash 5.2 (patsub_replacement, on by default) and a literal & under 5.1:
+# the two supported floors (Debian 12, Ubuntu 22.04) read it differently. Quote
+# it. Found: Jellyfin's sign-in line turned "<" into "<lt;" (29 Nov 2026)
+bare=$(grep -nP '\$\{\w+/{1,2}+(?:[^}/\\]|\\.)*/(?:[^}"\x27\\]|\\.)*&' "${files[@]}" || true)
+[[ -z "$bare" ]] || { echo "lint: a bare & in a replacement (quote it: \"&...\"):" >&2; echo "$bare" >&2; exit 1; }
 echo "OK lint: shellcheck $have, as CI runs it"
