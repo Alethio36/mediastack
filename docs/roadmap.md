@@ -1253,6 +1253,23 @@ agreed first:
     portal's own). It becomes the household's manual — the built-in how-to
     page: which app to install for what, the one username and password, the
     portal's own address for each — written with this step's rewrite.
+    *Done 30 Nov 2026 — the pages:* every service folder has its page, in the
+    template's order (docs/contributing-a-service.md, step 7), each from its
+    code; the arrs share `services/_arr/README.md`, each instance a short
+    page of its own. `check-registries` fails a folder without one, and
+    `check-commands` any `./mediastack.sh <command>` they name that does not
+    exist. Writing them found, each fixed (with a test where code changed):
+    doctor naming a `restart` command that never existed; Navidrome, Kavita
+    and Audiobookshelf unreachable without a domain; gluetun publishing
+    disabled apps' ports; Cloudflared's guidance (a hostname straight at an
+    app, unreachable from the edge zone; `http://traefik:80`, which only
+    redirects); the README saying the standard pick has Traefik. Still to do in
+    this step: the root README's chapter rewrite — its middle third still
+    repeats the pages (Notifications, the portal, WatchState, LazyLibrarian,
+    Wizarr) — the docs index, and the portal's "Getting started" page.
+    *Open:* Cloudflared's routing (HTTPS to Traefik, the origin server name)
+    is the design, not yet proven live: no matrix pass covers the tunnel —
+    to cover in step 13.
 13. **Validation** — soak stages 2 (synthetic media) and 3 (mishaps); the
     dependency layers below; Wizarr sign-in live; `restore --service
     authentik`, Kavita and Audiobookshelf restores; the household's own preset

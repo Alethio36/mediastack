@@ -1,0 +1,82 @@
+# LazyLibrarian — books, found and fetched
+
+LazyLibrarian is the arrs' counterpart for books — the stack's Readarr
+replacement: it follows authors, searches the indexers Prowlarr gives it for
+their ebooks and audiobooks, sends them to the download client, and files them
+where Kavita and Audiobookshelf read them.
+
+## Turning it on
+
+```
+./mediastack.sh enable lazylibrarian
+```
+
+Its address: `https://books-dl.<your domain>` with Traefik, or
+`http://<host>:5299` on the LAN — this host only while the portal guards it.
+It runs behind the VPN by default, so its searches and grabs use the tunnel.
+
+## Signing in
+
+**Its page has no login of its own.** With the portal, the portal guards it
+(an admin tool). Without, `wire` gives it the shared arr login — a browser
+sign-in prompt — and `set-credentials arr` keeps it in step. Its API takes
+only its key either way, so Prowlarr is unaffected.
+
+## Commands
+
+The ones that touch LazyLibrarian; every option is in
+[docs/commands.md](../../docs/commands.md), or `./mediastack.sh help <command>`.
+
+```
+./mediastack.sh status lazylibrarian          # a deep view: state, health, version, address
+./mediastack.sh logs lazylibrarian            # its log, live (--no-follow: what is there now)
+./mediastack.sh wire lazylibrarian            # its API, download client, folders, login, telemetry off
+./mediastack.sh wire --verify                 # what drifted, changing nothing (its settings included)
+./mediastack.sh set-credentials arr           # a new shared login (its page's too)
+./mediastack.sh vpn lazylibrarian off         # outside the VPN (on: back inside)
+./mediastack.sh disable lazylibrarian         # off; Prowlarr's entry for it saved
+```
+
+## What mediastack sets up
+
+- **Its API**, off on a fresh install, switched on with a key of its own.
+- **The download client** the stack uses (`DOWNLOAD_CLIENT`: qBittorrent,
+  Deluge or Transmission), with its login; downloads under the label `books`
+  in `data/torrent/books`, picked up there and filed into `data/media/books`
+  (ebooks) and `data/media/audiobooks`.
+- These live in its `config.ini`, so they are written while it is stopped —
+  only when one differs — and each is read back after its start; its API
+  could not set them reliably.
+- **Registered in Prowlarr** as an app, Full Sync: its indexers come from
+  Prowlarr like the arrs'.
+- **Its login** (above).
+- **No telemetry and no update check** (the stack owns updates), each turned
+  off once; turned back on in its UI, they stay on.
+
+## What stays yours
+
+- Authors and books it follows, its search and processing settings, its own
+  notifications.
+- Its folder naming pattern, once you change it.
+
+## What it stores where
+
+| What | Where | In a restore point |
+|---|---|---|
+| its database, `config.ini` (its API key, its download client's login), covers | `config/lazylibrarian/` | yes |
+| downloads in progress | `data/torrent/books/` | no — the data tree |
+| ebooks and audiobooks it filed | `data/media/books/`, `data/media/audiobooks/` | no — the data tree |
+
+## Known gaps
+
+- **Its `config.ini` holds passwords in plain text** — the download client's,
+  and its page's login — and so does every restore point that holds it.
+- **No portal sign-in of its own**: past the portal it is open to whoever the
+  gate admits.
+
+## Troubleshooting
+
+- `./mediastack.sh wire lazylibrarian` — says each setting it wrote or found,
+  and the ones that did not read back.
+- **Prowlarr skipped it**: it had no API key yet — `wire lazylibrarian`, then
+  `wire prowlarr` (a full `wire` does both in order).

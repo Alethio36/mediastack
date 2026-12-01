@@ -12,7 +12,8 @@ This page is what is its own.
 - Files into `data/media/movies-4k` (`MEDIA_DIR_MOVIES_4K`); downloads under
   the category `movies-4k`; Jellyfin's library *Movies (4K)*.
 - Seerr's 4K server: a request marked 4K goes here.
-- Its own TRaSH profile (`TRASH_PROFILE_RADARR_4K`), separate from Radarr's.
+- Its TRaSH profile is set by what it is for — UHD — never asked
+  (`TRASH_PROFILE_RADARR_4K`).
 - Stands on its own: `radarr` need not be enabled.
 
 ## Known gaps

@@ -12,7 +12,8 @@ This page is what is its own.
 - Files into `data/media/tv-anime` (`MEDIA_DIR_TV_ANIME`); downloads under the
   category `tv-anime`; Jellyfin's library *Anime*.
 - In Seerr as a server, but not the default: pick it on a request.
-- Its own TRaSH profile (`TRASH_PROFILE_SONARR_ANIME`).
+- Its TRaSH profile is set by what it is for — TRaSH's anime profile — never
+  asked (`TRASH_PROFILE_SONARR_ANIME`).
 - Stands on its own: `sonarr` need not be enabled.
 
 ## Known gaps
