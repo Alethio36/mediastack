@@ -7,6 +7,7 @@
 #   * each section's first line is the registry's usage line, exactly
 #   * every command but the Internal ones has an Examples block
 #   * `help <command>` prints that section (one command, end to end)
+#   * every `./mediastack.sh <command>` the code and the docs name exists
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -35,6 +36,15 @@ done
 while IFS= read -r v; do
     [[ -n "${known[$v]:-}" ]] || bad "$doc has a section for '$v', which is no command"
 done < <(sed -n 's/^### //p' "$doc")
+
+# every "./mediastack.sh <command>" the code and the docs tell someone to run
+# names one that exists (doctor told people to run `restart`, which never did)
+refs=0
+while IFS= read -r m; do
+    refs=$((refs + 1)); v=${m##* }
+    [[ -n "${known[$v]:-}" ]] || bad "${m%%:./mediastack.sh*}: tells someone to run './mediastack.sh $v', which is no command"
+done < <(grep -rnoE '\./mediastack\.sh [a-z][a-z0-9-]*' mediastack.sh lib services docs README.md)
+(( refs > 100 )) || bad "only $refs references to commands found — the files were not read"
 
 # help prints the section, end to end
 out=$(bash mediastack.sh help disable 2>&1) || bad "help disable failed: $out"
