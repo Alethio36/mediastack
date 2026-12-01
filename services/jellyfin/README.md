@@ -67,6 +67,41 @@ entry (Settings → Servers) — its API cannot set it.
 
 **With neither**, make each person's account in Jellyfin's dashboard (Users).
 
+## Commands
+
+The ones that touch Jellyfin; every option is in
+[docs/commands.md](../../docs/commands.md), or `./mediastack.sh help <command>`.
+
+```
+./mediastack.sh status jellyfin               # a deep view: state, health, version, address
+./mediastack.sh logs jellyfin                 # its log, live (--no-follow: what is there now)
+./mediastack.sh wire jellyfin                 # set it up again — only what drifted changes
+./mediastack.sh wire jellyfin --verify        # what drifted, changing nothing
+./mediastack.sh update jellyfin               # its newest image, after a restore point
+./mediastack.sh rollback jellyfin             # an update broke it: the image and config it had before
+./mediastack.sh restore --service jellyfin    # its config from the newest restore point
+./mediastack.sh credentials jellyfin          # the stack's admin, its API key, what each is for
+./mediastack.sh set-credentials jellyfin      # a new password for the stack's admin
+./mediastack.sh disable jellyfin              # off — Seerr and Wizarr need it, so they go first
+```
+
+With the portal:
+
+```
+./mediastack.sh access tier jellyfin admin    # admins only (frontend: the household again)
+./mediastack.sh access grant sam jellyfin     # one person, whatever its tier (revoke: taken back)
+./mediastack.sh signout sam                   # end their sign-ins on every device
+./mediastack.sh link-account sam              # tie their old Jellyfin account to their portal one
+./mediastack.sh reset-password sam            # locked out: a single-use sign-in link to send them
+```
+
+Its look:
+
+```
+./mediastack.sh brand accent '#E6701E'        # buttons and links in its web client (quote the #)
+./mediastack.sh brand background photo.jpg    # the picture behind its sign-in form
+```
+
 ## What mediastack sets up
 
 `wire jellyfin` (part of every `wire`) does, in order:
