@@ -1,28 +1,64 @@
 # Mediastack
 
 A self-hosted media server stack — VPN-isolated downloading, the *arr suite,
-Jellyfin, a request site, and HTTPS for everything — managed by one script
-that installs, configures, wires, updates, backs up, and diagnoses the whole
-thing.
+Jellyfin, a request site, optional HTTPS names and a sign-in portal — managed
+by one script that installs, configures, wires, updates, backs up, and
+diagnoses the whole thing.
 
 Built to work for anyone: every setting has a sane default, every wizard
 prompt explains itself, and every failure states its fix.
 
 ```
-your users ──HTTPS──▶ traefik ──▶ jellyfin / seerr / dashboards
+your users ──▶ edge (Traefik or NPM, optional) ──▶ jellyfin / seerr / dashboards
                                       │
                                       ▼ (watches)
 media library  ◀── imports ──  sonarr / radarr / lidarr / bazarr
                                       │
-                              qBittorrent + prowlarr
+                           download client + prowlarr
                                       │
 internet  ◀──── VPN tunnel ────  gluetun  (kill-switch enforced)
 ```
 
-One wildcard certificate covers every service; nothing is exposed to the
-internet — the hostnames resolve to your LAN.
+Without a domain, every app answers on `http://<host>:<port>` on your LAN.
+With Traefik and a domain, one wildcard certificate covers every service and
+nothing is exposed to the internet — the hostnames resolve to your LAN.
 
-## Requirements
+**Pre-alpha** — see [Status](#status).
+
+## Contents
+
+* [Getting started](#getting-started)
+  * [Requirements](#requirements)
+  * [Install](#install)
+  * [After install](#after-install)
+* [What runs](#what-runs)
+  * [How people sign in](#how-people-sign-in)
+* [Day to day](#day-to-day)
+  * [Command reference](#command-reference)
+  * [Updates and release channels](#updates-and-release-channels)
+  * [Notifications (Apprise)](#notifications-apprise)
+  * [Web front door](#web-front-door)
+  * [Arr recycle bin](#arr-recycle-bin)
+  * [Adding your own services](#adding-your-own-services)
+* [The apps](#the-apps)
+  * [Media apps (Jellyfin, Seerr)](#media-apps-jellyfin-seerr)
+  * [Books & audiobooks (Audiobookshelf, Kavita)](#books--audiobooks-audiobookshelf-kavita)
+  * [Music (Navidrome)](#music-navidrome)
+  * [Watch state (WatchState)](#watch-state-watchstate)
+* [Accounts and sign-in](#accounts-and-sign-in)
+  * [The portal and the gate (authentik)](#the-portal-and-the-gate-authentik)
+  * [Invites (Wizarr)](#invites-wizarr)
+* [How it's built](#how-its-built)
+  * [The rules the tooling enforces](#the-rules-the-tooling-enforces)
+  * [Where things live](#where-things-live)
+* [Project](#project)
+  * [Status](#status)
+  * [Docs](#docs)
+  * [License](#license)
+
+## Getting started
+
+### Requirements
 
 * 64-bit Debian 13+ or Ubuntu 24.04+ (the installer handles Docker and
   dependencies). Debian 12 and Ubuntu 22.04 ship jq 1.6, which reads an
@@ -40,13 +76,13 @@ internet — the hostnames resolve to your LAN.
   your own WireGuard or OpenVPN config (`custom`)
 * Optional, for HTTPS hostnames: a domain with DNS on Cloudflare
 
-## Install
+### Install
 
 Six steps. Run every command from the `mediastack` folder as your normal
 user — the script asks for your `sudo` password when it needs it and
 keeps it for the rest of that run, so a long step does not stop to ask again.
 
-### Before you start
+#### Before you start
 
 `configure` asks for these, so have them ready:
 
@@ -72,7 +108,7 @@ keeps it for the rest of that run, so a long step does not stop to ask again.
 * **For the portal's email** (optional, authentik only): an SMTP account —
   [docs/email.md](docs/email.md).
 
-### 1. Get the code
+#### 1. Get the code
 
 ```
 sudo apt update && sudo apt install -y git
@@ -81,9 +117,9 @@ cd mediastack
 ```
 
 This follows `stable`, the release channel for everyday use (see
-**Release channels** below).
+[Updates and release channels](#updates-and-release-channels)).
 
-### 2. Install the host dependencies
+#### 2. Install the host dependencies
 
 ```
 ./mediastack.sh install
@@ -96,7 +132,7 @@ repository (skipped when Docker is already there). Debian 13+ or Ubuntu
 24.04+. Safe to re-run: an existing install gets the tools that way. At the
 end it offers to carry straight on into `configure` (Enter).
 
-### 3. Set it up
+#### 3. Set it up
 
 ```
 ./mediastack.sh configure
@@ -124,7 +160,7 @@ answers become the new defaults.
 authentik portal needs Traefik and a domain: pick **everything**, or
 **custom** with `traefik`, if you want it.
 
-### 4. Start it, connect it, check it — configure's last steps
+#### 4. Start it, connect it, check it — configure's last steps
 
 After the summary of your answers, configure asks **"Start everything
 now?"** — Enter runs, in order: the web panel's install (when you chose
@@ -155,7 +191,7 @@ so Kavita's portal sign-in is skipped until production (wire says so) and
 Audiobookshelf's is expected to fail; Jellyfin's LDAP sign-in skips the
 check on staging.
 
-### 5. Connect the apps (configure runs these)
+#### 5. Connect the apps (configure runs these)
 
 ```
 ./mediastack.sh wire
@@ -175,7 +211,7 @@ profile configure recorded for each arr (`--dry-run` previews;
 [docs/trash-sync.md](docs/trash-sync.md)). An arr without one — enabled
 after configure — is refused by name until configure asks it.
 
-### 6. Check it (configure runs these too)
+#### 6. Check it (configure runs these too)
 
 ```
 ./mediastack.sh doctor
@@ -196,40 +232,13 @@ finds; `leak-test` proves downloads cannot leave outside the VPN.
   `./mediastack.sh access admin <you> on`, and add your household with
   `invite` too — see **The portal and the gate**.
 * Three Jellyfin settings stay yours — see **Jellyfin polish**.
+* `./mediastack.sh help` lists every command ([docs/commands.md](docs/commands.md)
+  has each in full); `menu` gives you an interactive menu.
 * Updates and backups run on the schedule you chose.
   `./mediastack.sh down` stops the stack and pauses them until
   `./mediastack.sh up`.
 
-`./mediastack.sh` with no arguments lists every command; `menu` gives you an
-interactive menu. Passwords the stack created: `credentials`; every
-service's address: `status`.
-
-How your household signs in is your choice, and one at most — `configure`
-asks it on its own, whatever services you picked: **none** (you make each
-person's accounts in each app), **Wizarr** (invitation links; each app keeps
-its own login) or **authentik** (the portal — one login for every app; see
-"The portal and the gate"). Re-run `configure` to switch; leaving the portal
-warns you first (its accounts stay in its database, unusable, and every app
-goes back to its own login — each one put back and checked while the ports
-are still closed; if one cannot be, the portal stays and nothing reopens). With Wizarr, its one-time first run is the only
-hands-on step — `wire` walks you through it with the exact values to paste.
-
-**Release channels.** A clone follows `stable`, the default branch, and
-`upgrade` pulls whatever branch is checked out. `unstable` gets every change
-first (for testing it: `git checkout -b unstable origin/unstable`, then
-`upgrade`); `legacy` is the old project, kept frozen.
-
-**Knowing an upgrade exists.** The update run pulls images, never mediastack
-itself, so the script moves only when you run `upgrade`. To say when to,
-`doctor` shows how far your checkout is behind its branch, and the update run
-tells ops once per new commit there, with the newest subjects — a `git fetch`
-as the repo's owner, never a pull (`SCRIPT_UPDATES=notify`, the default;
-`off` never asks). A remote that needs your SSH key's passphrase cannot be
-fetched unattended: the check says so once, and a public `https://` remote
-needs none. Upgrading on its own comes with versions from the repo
-(docs/roadmap.md).
-
-## What runs (à la carte)
+## What runs
 
 Pick any combination — the wizard walks you through it, and
 `enable <service>` / `disable <service>` change it any time. Dependencies
@@ -288,219 +297,52 @@ Recyclarr rides along as a tool container (not a service) powering
 `trash-sync`. The recommended "standard" pick: gluetun, qbittorrent, the
 base arrs, prowlarr, jellyfin, search, traefik, seerr.
 
-## Command reference
+### How people sign in
+
+How your household signs in is your choice, and one at most — `configure`
+asks it on its own, whatever services you picked: **none** (you make each
+person's accounts in each app), **Wizarr** (invitation links; each app keeps
+its own login) or **authentik** (the portal — one login for every app; see
+"The portal and the gate"). Re-run `configure` to switch; leaving the portal
+warns you first (its accounts stay in its database, unusable, and every app
+goes back to its own login — each one put back and checked while the ports
+are still closed; if one cannot be, the portal stays and nothing reopens). With Wizarr, its one-time first run is the only
+hands-on step — `wire` walks you through it with the exact values to paste.
+
+## Day to day
+
+### Command reference
 
 Every command, with its options, sub-commands and examples:
 **[docs/commands.md](docs/commands.md)** — or at the terminal,
 `./mediastack.sh help <command>` (the same text). `./mediastack.sh help` lists
 them all.
 
-## Arr recycle bin
+### Updates and release channels
 
-**On by default.** Files an arr (Radarr, Sonarr, Lidarr, every instance)
-deletes — including the old copy it replaces on an upgrade — are *moved* to
-`RECYCLE_ROOT/<arr>` (default `DATA_ROOT/recycle`) instead of deleted, and the
-arrs remove them after `RECYCLE_DAYS` (default 7; 0 = never). `wire arr` sets
-it up; a recycle bin you set in an arr's own UI is left alone.
+**Release channels.** A clone follows `stable`, the default branch, and
+`upgrade` pulls whatever branch is checked out. `unstable` gets every change
+first (for testing it: `git checkout -b unstable origin/unstable`, then
+`upgrade`); `legacy` is the old project, kept frozen.
 
-**It costs disk.** The bin lives on the media drive and needs room for
-`RECYCLE_DAYS` of deletes and upgrades — a 4K remux can be 50+ GB, and a
-quality-profile change can replace a whole library at once. `doctor` and the
-nightly manifest warn (and notify the ops stream) when the bin holds more than
-10% of the media drive or the drive is under 10% free. mediastack never
-deletes from the bin: free space early by deleting what you no longer need
-from it yourself, or lower `RECYCLE_DAYS` and run `wire arr`.
+**Knowing an upgrade exists.** The update run pulls images, never mediastack
+itself, so the script moves only when you run `upgrade`. To say when to,
+`doctor` shows how far your checkout is behind its branch, and the update run
+tells ops once per new commit there, with the newest subjects — a `git fetch`
+as the repo's owner, never a pull (`SCRIPT_UPDATES=notify`, the default;
+`off` never asks). A remote that needs your SSH key's passphrase cannot be
+fetched unattended: the check says so once, and a public `https://` remote
+needs none. Upgrading on its own comes with versions from the repo
+(docs/roadmap.md).
 
-**Where it may live:** inside `DATA_ROOT` (the arrs already see it), outside
-`DATA_ROOT/media` (the library must not see recycled files), on the same drive
-as the media (a recycle is a move; across drives it would be a full copy).
-Anything else is refused with the reason. Turn it off: `RECYCLE_ENABLED=false`
-in `.env`, then `./mediastack.sh wire arr` (it clears only what it set).
-
-It covers arr deletes only — a delete by Jellyfin, a person or another tool is
-gone at once (deletion attribution, `audit`, still says who made it).
-
-## Web front door
-
-An optional OliveTin web panel exposes the stack's safe verbs as buttons, so
-routine operations don't need a shell — live per-service status tiles plus
-Diagnostics / Services / Maintenance actions. It is thin by design: no Docker
-access, and it can only run a fixed allowlist of verbs, each as one SSH call
-through a forced-command wrapper. Enable it with `./mediastack.sh
-frontdoor-install`. See [docs/frontdoor.md](docs/frontdoor.md) for usage and
-[docs/frontdoor-safety.md](docs/frontdoor-safety.md) for the safety model.
-
-## The rules the tooling enforces
-
-* **Configs on local disk only** — SQLite corrupts on NFS/SMB; the wizard
-  refuses network paths for CONFIG_ROOT. Media on a NAS is fine; backups on
-  a NAS is encouraged — `doctor` warns while BACKUP_ROOT shares a filesystem
-  with the configs (the default does).
-* **DATA_ROOT should be one filesystem.** Imports work by hardlinking
-  torrent → media: instant, zero duplicate space, seeding uninterrupted —
-  and hardlinks cannot cross filesystems. If your media spans multiple
-  drives, don't point apps at per-drive folders (that forces slow, space-
-  doubling copies); union the drives into one filesystem first — mergerfs
-  is the standard tool — and use the pool as DATA_ROOT. `configure` warns
-  when it detects a split.
-* **Every update is preceded by a restore point**, and restore points are
-  kept on a daily/weekly/monthly schedule (7 daily, one per week for 4
-  weeks, one per month for 6 months — `BACKUP_KEEP_*` in `.env`).
-  Anything broken after an update: `rollback <service>`. A new version that
-  merely reset its settings shows up as drift (`wire --verify` runs after
-  every version change) and `wire` puts them back.
-* **Downloads cannot leak.** VPN'd services run inside gluetun's network
-  namespace, start only after the tunnel is verifiably up, qBittorrent's
-  transfers are additionally bound to the tunnel interface itself (tun0),
-  and `leak-test` proves the chain — who the internet sees over TCP and UDP,
-  every resolver that answers, gluetun's DNS, firewall and control server,
-  and the traffic the host itself sees leaving gluetun — without
-  telling any one outside party both of your addresses. A check it cannot run
-  is UNPROVEN, never a pass. A proven leak stops the VPN'd services until
-  `up` proves gluetun again. Membership is operator-selectable with the
-  `vpn` command and audited by the tooling — see
-  [docs/vpn-membership.md](docs/vpn-membership.md); what leaves your box, and
-  to whom: [docs/privacy.md](docs/privacy.md).
-* **No telemetry by default.** Every app that reports usage, errors or its
-  own installation to its makers has it switched off: the arrs and Prowlarr,
-  Bazarr, Navidrome, Kavita, LazyLibrarian, authentik and Meilisearch; the
-  version checks of authentik, Traefik, gluetun and LazyLibrarian too (the
-  stack owns updates). Bazarr's, Kavita's and LazyLibrarian's live in their own
-  settings, so `wire` turns them off once and a
-  choice you make in their UI afterwards stays. What is left — version checks
-  with no switch — is in [docs/privacy.md](docs/privacy.md).
-* **Containers ignore the host's search domain.** A bare name inside the
-  stack means a sibling container and nothing else — never
-  `<name>.<your-domain>`, which a wildcard DNS record would answer with a
-  public address. So a LAN machine you point an app at (a NAS, an SMTP
-  relay) needs its full name or its address, not a short one.
-* **Host ports are yours to move, and never collide.** Every service's
-  host port is `<SVC>_PORT` in `.env` (default: its container port); the
-  status table, `wire`, `doctor` and the readiness gates all follow the
-  override. `up` and `enable` refuse to proceed when two enabled services
-  would publish the same host port, naming both — you fix it in `.env`
-  instead of docker failing halfway through a start.
-* **One wildcard certificate, nothing exposed.** HTTPS via Let's Encrypt
-  DNS-01: the hostnames point at your LAN, no ports are forwarded, and a
-  staging mode exists so testing never hits production rate limits
-  (`traefik-setup --certs` switches, safely, either way).
-* **Machine-managed settings are marked.** Synced quality profiles carry a
-  `[synced]` prefix and a banner custom format; hand edits to them are
-  reverted nightly by design — durable tuning goes in
-  `custom/trash-overrides.yml` ([docs/trash-sync.md](docs/trash-sync.md)).
-* **No silent stops.** A command the script did not expect to fail names
-  itself before the run ends — one `ERROR unhandled failure` line with the
-  exit code, file:line, the functions it was called from and the command
-  (as written, so no secret is printed). Paste that line into a bug report.
-* **`git pull` is always safe.** Your state lives in `.env` and gitignored
-  dirs; tracked files are never written at runtime. `upgrade` wraps pull +
-  config migration.
-
-## Where things live
-
-| Where | What | Who writes it |
-|---|---|---|
-| repo root | the code (`mediastack.sh`, `lib/`, `services/` — one folder per service, `docs/`) | the project — `upgrade` replaces it |
-| `.env` | every setting | you (and `configure`) |
-| `custom/` | `override.yml` (changes to shipped services), `compose.d/` (your own services, one file each), `proxy.d/` (your own Traefik routes), `trash-overrides.yml` | you — never touched by the script's upgrades, saved in every restore point |
-| `local/` | the VPN overlay, pinned images, `.env` backups (the first and the newest 9), a marker while a backup has services stopped, and `runs/`: a record of every run (below) | the script — delete it and it is rebuilt (pins and backups excepted) |
-| `config/` `cache/` `transcodes/` `data/` `backups/` | the default roots | the apps — move them with `configure` |
-
-A deployment is `.env` + `custom/` + the roots: that is what to keep, copy
-or back up.
-
-**`.env` is checked.** Every setting is described in `lib/env.schema.tsv`
-(the shared ones) and `services/<name>/env.tsv` (each service's own) — its type, whether it may be empty, who writes it, its default, configure's recommended answer, what it means — including
-the advanced ones read with a default, like `<SERVICE>_PORT` or
-`WIZARR_HOST`). **Empty means the default.** `KEY=` with nothing after it and
-no line at all read the same, for the script and compose alike: the
-setting's default, written once in the schema. A setting without one (a
-schedule, where empty means never; a secret, generated on first use) keeps
-empty as a value of its own. Before any command runs, every value is checked against it: a
-malformed one stops the command, naming the key and what is expected (a
-secret's value is never shown). Write values plain — no quotes, no comment
-after the value: compose would strip them but the script would not, so the
-two would read different settings; a comment goes on its own line. `doctor`
-lists keys nothing reads (a typo, a leftover); one that is yours on purpose
-— say, for a script of your own — is marked with a line directly above it:
-
-```
-# mediastack: ignore
-MY_OWN_VAR=value
-```
-
-Variables your `custom/` files use (`${MYAPP_API_KEY}`) count as used and need
-no mark. The script's own pending work (a re-point after a VPN toggle, an
-ownership handover) lives in `local/state/`, not in `.env`.
-
-**Every run is recorded** in `local/runs/` — from a terminal, the panel, a
-timer or the boot guard: one file per run, named for when it started and the
-command, with who started it, the commit, everything it printed (each line
-timestamped in the stack's time zone) and, at the end, its exit status. A
-record without that last line never finished (a dropped SSH session, a
-reboot): `doctor` names any from the last 7 days. When a timer's run fails,
-the notice to ops quotes the last lines of its record and names the file. The screen shows exactly what it did before; one difference: image
-pulls show a line per image, not the progress bars. `credentials`,
-`invite`, `reset-password`, `set-credentials` and `logs` record only when
-they ran and how they ended, and any secret from `.env` that a run prints is
-kept in its record as `<secret:KEY>`. The newest 20 runs of each command are
-kept, and a failed or unfinished one 30 days. Records are yours alone
-(mode 600) and never leave the host by themselves.
-
-**Outside this folder**, mediastack places only what its features need, and
-one registry (`lib/footprint.sh`) lists all of it — `doctor` shows what is on
-this host under "on this host, outside this folder", and `uninstall` removes
-through the same list:
-
-| Feature | What | Uninstall |
-|---|---|---|
-| timers | `/etc/systemd/system/mediastack-*` (updates, manifest, VPN guard) | removed |
-| web panel | its refresh units, `/etc/sudoers.d/mediastack-frontdoor`, `/usr/local/bin/olivetin-frontdoor`, the `olivetin` user | removed |
-| deletion attribution | `/etc/audit/rules.d/99-mediastack.rules`, its units; auditd itself if mediastack installed it | removed (auditd: asked) |
-| service users | one system user per service, the `mediacenter` group | asked (tier 2) |
-| `add-mount` | an `/etc/fstab` entry (marked `# mediastack add-mount`), `/etc/mediastack-cifs-*` for SMB, the mountpoint | offered one at a time, default No |
-| `install` | Docker's apt source and key, the packages it installed | kept — your host may use them |
-
-CI fails a change that writes anywhere else outside the repo.
-
-### Removing a mount
-
-`uninstall` offers each mount `add-mount` made; to remove one yourself
-(stop the stack first, or anything using the share):
-
-```
-sudo systemctl stop "$(systemd-escape -p --suffix=automount /mnt/media)"
-sudo umount /mnt/media                        # "target is busy": something still uses it
-sudo sed -i '\|^# mediastack add-mount /mnt/media$|,+1d' /etc/fstab
-sudo systemctl daemon-reload
-sudo rm -f /etc/mediastack-cifs-media         # SMB only: the stored credentials
-sudo chattr -i /mnt/media && sudo rmdir /mnt/media
-```
-
-The share itself (and everything on it) is not touched. Entries added before
-the marker existed — or by hand — are yours: mediastack never claims them. Installs from before schema 28 are moved into this layout once,
-on `upgrade`; a `docker-compose.override.yml` that later reappears at the
-root is refused with where it belongs.
-
-## Adding your own services
-
-`./mediastack.sh new-service <name>` asks for the image, container port,
-hostname, VPN membership, folders and permissions, writes a complete
-service into `custom/compose.d/<name>.yml` — untracked, upgrade-safe, yours
-to extend (a file can hold the database an app needs too) — then enables
-and starts it and prints its URL. Its HTTPS route and VPN membership are generated like a
-shipped service's (`vpn <name> on|off` works immediately). Never add
-services to `services/` or edit `docker-compose.yml`: those are the repo's
-territory and local changes there block `upgrade` by design.
-
-## Notifications (Apprise)
+### Notifications (Apprise)
 
 The `apprise` profile gives the stack one notification hub with two
 streams, routed by audience: **ops** (you — errors, the update
 pipeline, backups, doctor, incoming requests) and **users** (the
 household — new media, invites, and service notices like restarts and
-updates). `wire apprise` asks for your endpoints once, stores them
-under one key, and connects every arr to the hub; after that, manage them
+updates). `configure` asks for your endpoints, `wire apprise` stores them
+under one key and connects every arr to the hub; after that, manage them
 with `notify`:
 
 ```
@@ -632,32 +474,63 @@ notification account (why, and how to move it: docs/vpn-membership.md).
 What a notification says is read by the service you send it to either way —
 for the `ops` stream, an endpoint you host yourself keeps it at home.
 
-## Jellyfin polish (GUI, once)
+### Web front door
 
-wire names the server (the container default is a random ID hash) and
-builds libraries/keys, but three worthwhile settings stay yours in the
-Dashboard: **Networking -> Published server URL** (set your
-`https://jellyfin.<domain>` so apps and casting advertise the right
-address), **Playback -> Transcoding** (enable hardware acceleration only
-if you pass a GPU/QSV device into the container), and library metadata
-language/country if you want something other than en-US.
+An optional OliveTin web panel exposes the stack's safe verbs as buttons, so
+routine operations don't need a shell — live per-service status tiles plus
+Diagnostics / Services / Maintenance actions. It is thin by design: no Docker
+access, and it can only run a fixed allowlist of verbs, each as one SSH call
+through a forced-command wrapper. Enable it with `./mediastack.sh
+frontdoor-install`. See [docs/frontdoor.md](docs/frontdoor.md) for usage and
+[docs/frontdoor-safety.md](docs/frontdoor-safety.md) for the safety model.
 
-## Search (JellySearch)
+### Arr recycle bin
 
-The `search` profile makes Jellyfin search instant and typo-tolerant.
-Routing is automatic: JellySearch carries a Traefik router on Jellyfin's
-own hostname that captures `?searchTerm` requests at a higher priority
-(Traefik >= 3.0 — the stack's edge). No configuration needed.
+**On by default.** Files an arr (Radarr, Sonarr, Lidarr, every instance)
+deletes — including the old copy it replaces on an upgrade — are *moved* to
+`RECYCLE_ROOT/<arr>` (default `DATA_ROOT/recycle`) instead of deleted, and the
+arrs remove them after `RECYCLE_DAYS` (default 7; 0 = never). `wire arr` sets
+it up; a recycle bin you set in an arr's own UI is left alone.
 
-## Media apps (Jellyfin, Seerr)
+**It costs disk.** The bin lives on the media drive and needs room for
+`RECYCLE_DAYS` of deletes and upgrades — a 4K remux can be 50+ GB, and a
+quality-profile change can replace a whole library at once. `doctor` and the
+nightly manifest warn (and notify the ops stream) when the bin holds more than
+10% of the media drive or the drive is under 10% free. mediastack never
+deletes from the bin: free space early by deleting what you no longer need
+from it yourself, or lower `RECYCLE_DAYS` and run `wire arr`.
+
+**Where it may live:** inside `DATA_ROOT` (the arrs already see it), outside
+`DATA_ROOT/media` (the library must not see recycled files), on the same drive
+as the media (a recycle is a move; across drives it would be a full copy).
+Anything else is refused with the reason. Turn it off: `RECYCLE_ENABLED=false`
+in `.env`, then `./mediastack.sh wire arr` (it clears only what it set).
+
+It covers arr deletes only — a delete by Jellyfin, a person or another tool is
+gone at once (deletion attribution, `audit`, still says who made it).
+
+### Adding your own services
+
+`./mediastack.sh new-service <name>` asks for the image, container port,
+hostname, VPN membership, folders and permissions, writes a complete
+service into `custom/compose.d/<name>.yml` — untracked, upgrade-safe, yours
+to extend (a file can hold the database an app needs too) — then enables
+and starts it and prints its URL. Its HTTPS route and VPN membership are generated like a
+shipped service's (`vpn <name> on|off` works immediately). Never add
+services to `services/` or edit `docker-compose.yml`: those are the repo's
+territory and local changes there block `upgrade` by design.
+
+## The apps
+
+### Media apps (Jellyfin, Seerr)
 
 `wire jellyfin` performs the minimum first-run only: metadata defaults,
 one admin account (the operator/recovery login, stored in `.env` — view:
 `credentials`), remote access on with UPnP off, the server name `configure` asked
 (`JELLYFIN_SERVER_NAME`; set once, while the name is still the container's
-random ID hash — a name set in Jellyfin stays), Traefik's address in Known
-proxies while Traefik is on (so sessions show each client's own address
-rather than Traefik's; one Jellyfin restart when it changes; any other
+random ID hash — a name set in Jellyfin stays), the edge's address (Traefik's or
+NPM's) in Known proxies while one is on (so sessions show each client's own
+address rather than the edge's; one Jellyfin restart when it changes; any other
 entries stay yours), the transcode path moved
 to `TRANSCODE_ROOT` (Jellyfin's default is inside `/config`, which
 `backup` archives; segments are written at source bitrate for the whole
@@ -680,7 +553,24 @@ watch) ([docs/design-access.md](docs/design-access.md), decision 14).
 Jellyfin admin, libraries enabled, every arr connected with its TRaSH
 profile); an initialised Seerr is never touched.
 
-## Books & audiobooks (Audiobookshelf, Kavita)
+#### Search (JellySearch)
+
+The `search` profile makes Jellyfin search instant and typo-tolerant.
+Routing is automatic: JellySearch carries a Traefik router on Jellyfin's
+own hostname that captures `?searchTerm` requests at a higher priority
+(Traefik >= 3.0 — the stack's edge). No configuration needed.
+
+#### Jellyfin polish (GUI, once)
+
+wire names the server (the container default is a random ID hash) and
+builds libraries/keys, but three worthwhile settings stay yours in the
+Dashboard: **Networking -> Published server URL** (set your
+`https://jellyfin.<domain>` so apps and casting advertise the right
+address), **Playback -> Transcoding** (enable hardware acceleration only
+if you pass a GPU/QSV device into the container), and library metadata
+language/country if you want something other than en-US.
+
+### Books & audiobooks (Audiobookshelf, Kavita)
 
 Two serving apps cover the reading/listening side. `wire audiobookshelf` and
 `wire kavita` do each one's first run (the stack's own admin, in
@@ -697,7 +587,7 @@ app's UI.
   sign-in through the portal (`/oidc/login`) and lands you inside; its bare
   address works too, after an "unauthorized" notice and its login page.
 
-### Acquisition (LazyLibrarian)
+#### Acquisition (LazyLibrarian)
 
 The `lazylibrarian` profile automates book acquisition — the Readarr
 replacement. It monitors authors, grabs ebooks/audiobooks, and hands them
@@ -717,7 +607,7 @@ sign-in prompt — its API still takes only its key, so Prowlarr is
 unaffected), and `set-credentials arr` keeps it in step. LazyLibrarian
 keeps that password in plain text in its `config.ini`.
 
-## Music (Navidrome)
+### Music (Navidrome)
 
 The `navidrome` profile serves the music lidarr manages through the
 Subsonic API — any Subsonic client (phone, desktop, car stereo) plays
@@ -744,7 +634,7 @@ made by hand, is never touched. Navidrome on an install from before this
 already has its first visitor as admin: `wire navidrome` says how to add the
 stack's.
 
-## Watch state (WatchState)
+### Watch state (WatchState)
 
 The `watchstate` profile runs [WatchState](https://github.com/arabcoders/watchstate):
 per-user play state, matched by metadata GUIDs rather than server-internal
@@ -763,7 +653,9 @@ the portal it then asks for it no more; keep the password anyway — it is the
 way in once the portal is off, and `disable authentik` warns if no account
 was ever made.
 
-## The portal and the gate (authentik)
+## Accounts and sign-in
+
+### The portal and the gate (authentik)
 
 With authentik enabled, `portal.<domain>` is where your users join (by
 invitation: `./mediastack.sh invite`, or `invite --email <address>` to have the
@@ -781,6 +673,12 @@ access kept; a group changed by hand there ends nobody's session, so end the
 person's sessions too: Directory → Users → the person → Sessions). Sign-up refuses a username the
 apps would confuse: the stack's own accounts there (Audiobookshelf's root,
 Jellyfin's local admin) and an existing person's name in a different case.
+After enabling authentik, run `./mediastack.sh wire` once: it waits for the
+portal's first start, attaches the gate, adds the admin cards to your dashboard
+and switches Jellyfin's sign-in to the portal (doctor fails until it has).
+
+#### Passwords and lockouts
+
 The sign-in page has a show-password button, so a mistyped password can be
 seen before it is sent (`wire authentik` adds it once; switched off in
 authentik's UI, it stays off). The portal's website takes only a person's
@@ -802,6 +700,8 @@ dead one. Without email, `./mediastack.sh reset-password <username>` clears
 their login throttle and prints a single-use sign-in link to send them; they
 set a new password in the portal's Settings.
 
+#### Email
+
 Each person's email is their own: sign-up refuses one another account already
 has, and nobody can change their own (apps such as Kavita know people by it).
 An admin changes one with `./mediastack.sh set-email <user> <address>` —
@@ -812,7 +712,9 @@ groups. The portal can also send email — optional, through any SMTP service
 [docs/email.md](docs/email.md), then `./mediastack.sh email test <address>` —
 a passed test turns on **Forgot password?** on the sign-in page.
 
-Moving an existing household onto the portal: invite each person, and once
+#### Moving an existing household onto the portal
+
+Invite each person, and once
 they have joined, `./mediastack.sh link-account <username>` ties their local
 accounts to the portal one — same accounts, so watch history, reading and
 listening progress and Seerr requests stay. You pick which local account is
@@ -824,7 +726,9 @@ so for one sign-in it matches by username — only after checking no other
 account could be claimed that way, and closed again as soon as they sign in
 (or after 10 minutes). Their old passwords stop working in these apps.
 
-The **gate**: every web interface declares who logs it in —
+#### The gate
+
+Every web interface declares who logs it in —
 `mediastack.auth: gate` (behind the portal), `native` (its own login) or `open`.
 A gated interface's domain address asks the portal first: not logged in → the
 portal's login, then straight back; logged in but not in `admin` → refused.
@@ -834,7 +738,10 @@ address, with its dashboard card saying who may open it (`admin` and
 catch-all: an address without a gate of its own admits `admin` only. `doctor`
 fails a card of ours that has a gate but no rule (authentik would let everyone
 signed in through it).
-**Tiers:** each app behind the gate is for the household (`frontend` — the
+
+#### Tiers and grants
+
+Each app behind the gate is for the household (`frontend` — the
 household and its admins; on the dashboard's Media shelf) or for admins only
 (`admin`; with the tools). The tools start as `admin`, Navidrome, Jellyfin,
 Kavita and Audiobookshelf as `frontend`; `./mediastack.sh access` lists them and `access tier <app>
@@ -843,6 +750,9 @@ frontend|admin` moves one. One person, one app: `access grant <user> <app>`
 authentik's admin shows on that person's dashboard only once the person is
 saved there (Directory → Users → the person → Edit, saved unchanged) or a day later;
 `access grant` does that itself.
+
+#### What sits behind the gate
+
 Gated: the panel, Apprise, every admin tool (the arrs, Prowlarr, Bazarr, the
 download clients, LazyLibrarian, Cleanuparr, WatchState, Pi-hole, ErsatzTV) and
 Traefik's dashboard. Navidrome sits behind a *household* gate: anyone in
@@ -874,6 +784,8 @@ one fixed address on the stack network's fixed range (`MEDIASTACK_BACKEND_SUBNET
 `MEDIASTACK_BACKEND_IP_RANGE`, `TRAEFIK_BACKEND_ADDRESS`; change them only if they clash with
 your LAN — the first `up` after the change recreates the network once). Your
 household apps appear on everyone's dashboard under Media.
+
+#### Jellyfin's sign-in
 
 Jellyfin checks passwords against the portal (LDAP, through Traefik on
 `ldap.<domain>`, reachable from the stack only): anyone who may open Jellyfin
@@ -907,7 +819,9 @@ own page do not count toward it. Jellyfin refuses a locked-out person exactly
 as it refuses a wrong password, even when they typed the right one; authentik's
 log names each such refusal (`./mediastack.sh logs authentik --no-follow | grep throttled`).
 
-**A device's own password** (Jellyfin only, with `LDAP_APP_PASSWORDS=yes`). A
+#### A device's own password
+
+Jellyfin only, with `LDAP_APP_PASSWORDS=yes`. A
 TV or a phone can sign in to Jellyfin with a password made just for it, so it
 never holds the person's real one. The person makes it themselves:
 1. In the portal: Settings (⚙) → Credentials → Tokens and App passwords →
@@ -934,7 +848,9 @@ Jellyfin takes only the real password. To change it: a full
 `./mediastack.sh wire authentik` (the portal's setup takes about four
 minutes to apply).
 
-**A phone app for the arrs** (nzb360 and the like, with the portal). The
+#### A phone app for the arrs
+
+For nzb360 and the like, with the portal. The
 arrs', Prowlarr's and Bazarr's API is behind the portal's gate, like their
 pages: their API key is one key that everyone who ever opened the app could
 read, so on its own it opens nothing. A phone app sends the key *and* a
@@ -962,6 +878,8 @@ away from the person (`access tier`, or out of a group) or deleting the
 password refuses the phone within a minute: the gate checks the password
 afresh after that long, with no session to end. The stack's own calls between the apps never
 pass the gate.
+
+#### Audiobookshelf and Kavita
 
 Audiobookshelf signs people in through the portal (OIDC): its login page goes
 straight to the portal (the app shows a "Log in with <portal name>" button);
@@ -1016,7 +934,11 @@ which the household does not get — though an admin you demote keeps admin
 rights in a tab they already have open until it reloads. A person deleted
 from the portal has their Kavita account renamed `removed-<name>-<date>` with
 an email nobody can sign up with, so a newcomer with their name or email
-starts fresh. While the portal runs, their host ports listen on 127.0.0.1 only —
+starts fresh.
+
+#### The arrs and Apprise behind the portal
+
+While the portal runs, the arrs' host ports listen on 127.0.0.1 only —
 the domain address is the way in — and the arrs trust the portal (one login;
 `wire arr` switches them, never before their ports are closed). Companion apps
 (nzb360, Home Assistant…) use the domain address, and their API is behind the
@@ -1026,12 +948,9 @@ still ask for their own login behind the portal for now. Disabling authentik
 gives every arr its own login back — verified — before the ports reopen.
 Apprise has no login of its own, so it is served only through the portal:
 without it (Wizarr, or no account model) its address is refused to everyone
-and its port listens on 127.0.0.1 only — `notify` does what its UI would. After
-enabling authentik, run `./mediastack.sh wire` once: it waits for the portal's
-first start, attaches the gate, adds the admin cards to your dashboard and
-switches Jellyfin's sign-in to the portal (doctor fails until it has).
+and its port listens on 127.0.0.1 only — `notify` does what its UI would.
 
-### The portal's look
+#### The portal's look
 
 The portal takes the household's kit (`brand`): its sign-in page says
 *Welcome to* your name (`PORTAL_TITLE`), and in `custom/branding/` your
@@ -1063,7 +982,7 @@ panel take the household's name as their title (a title written in Seerr's
 settings stays). Kavita, Audiobookshelf and Navidrome take none of it:
 people reach them signed in through the portal, which carries the look.
 
-## Invites (Wizarr)
+### Invites (Wizarr)
 
 For installs that chose Wizarr as the account model (with the portal,
 `invite` makes a portal sign-up link instead — see above). Wizarr turns "set
@@ -1089,7 +1008,163 @@ reported, not enabled.
 After `rotate-secrets`, paste the new Jellyfin API key into Wizarr's server
 entry (Settings → Servers): Wizarr's API cannot set it.
 
-## Status
+## How it's built
+
+### The rules the tooling enforces
+
+* **Configs on local disk only** — SQLite corrupts on NFS/SMB; the wizard
+  refuses network paths for CONFIG_ROOT. Media on a NAS is fine; backups on
+  a NAS is encouraged — `doctor` warns while BACKUP_ROOT shares a filesystem
+  with the configs (the default does).
+* **DATA_ROOT should be one filesystem.** Imports work by hardlinking
+  torrent → media: instant, zero duplicate space, seeding uninterrupted —
+  and hardlinks cannot cross filesystems. If your media spans multiple
+  drives, don't point apps at per-drive folders (that forces slow, space-
+  doubling copies); union the drives into one filesystem first — mergerfs
+  is the standard tool — and use the pool as DATA_ROOT. `configure` warns
+  when it detects a split.
+* **Every update is preceded by a restore point**, and restore points are
+  kept on a daily/weekly/monthly schedule (7 daily, one per week for 4
+  weeks, one per month for 6 months — `BACKUP_KEEP_*` in `.env`).
+  Anything broken after an update: `rollback <service>`. A new version that
+  merely reset its settings shows up as drift (`wire --verify` runs after
+  every version change) and `wire` puts them back.
+* **Downloads cannot leak.** VPN'd services run inside gluetun's network
+  namespace, start only after the tunnel is verifiably up, qBittorrent's
+  transfers are additionally bound to the tunnel interface itself (tun0),
+  and `leak-test` proves the chain — who the internet sees over TCP and UDP,
+  every resolver that answers, gluetun's DNS, firewall and control server,
+  and the traffic the host itself sees leaving gluetun — without
+  telling any one outside party both of your addresses. A check it cannot run
+  is UNPROVEN, never a pass. A proven leak stops the VPN'd services until
+  `up` proves gluetun again. Membership is operator-selectable with the
+  `vpn` command and audited by the tooling — see
+  [docs/vpn-membership.md](docs/vpn-membership.md); what leaves your box, and
+  to whom: [docs/privacy.md](docs/privacy.md).
+* **No telemetry by default.** Every app that reports usage, errors or its
+  own installation to its makers has it switched off: the arrs and Prowlarr,
+  Bazarr, Navidrome, Kavita, LazyLibrarian, authentik and Meilisearch; the
+  version checks of authentik, Traefik, gluetun and LazyLibrarian too (the
+  stack owns updates). Bazarr's, Kavita's and LazyLibrarian's live in their own
+  settings, so `wire` turns them off once and a
+  choice you make in their UI afterwards stays. What is left — version checks
+  with no switch — is in [docs/privacy.md](docs/privacy.md).
+* **Containers ignore the host's search domain.** A bare name inside the
+  stack means a sibling container and nothing else — never
+  `<name>.<your-domain>`, which a wildcard DNS record would answer with a
+  public address. So a LAN machine you point an app at (a NAS, an SMTP
+  relay) needs its full name or its address, not a short one.
+* **Host ports are yours to move, and never collide.** Every service's
+  host port is `<SVC>_PORT` in `.env` (default: its container port); the
+  status table, `wire`, `doctor` and the readiness gates all follow the
+  override. `up` and `enable` refuse to proceed when two enabled services
+  would publish the same host port, naming both — you fix it in `.env`
+  instead of docker failing halfway through a start.
+* **With Traefik: one wildcard certificate, nothing exposed.** HTTPS via Let's Encrypt
+  DNS-01: the hostnames point at your LAN, no ports are forwarded, and a
+  staging mode exists so testing never hits production rate limits
+  (`traefik-setup --certs` switches, safely, either way).
+* **Machine-managed settings are marked.** Synced quality profiles carry a
+  `[synced]` prefix and a banner custom format; hand edits to them are
+  reverted nightly by design — durable tuning goes in
+  `custom/trash-overrides.yml` ([docs/trash-sync.md](docs/trash-sync.md)).
+* **No silent stops.** A command the script did not expect to fail names
+  itself before the run ends — one `ERROR unhandled failure` line with the
+  exit code, file:line, the functions it was called from and the command
+  (as written, so no secret is printed). Paste that line into a bug report.
+* **`git pull` is always safe.** Your state lives in `.env` and gitignored
+  dirs; tracked files are never written at runtime. `upgrade` wraps pull +
+  config migration.
+
+### Where things live
+
+| Where | What | Who writes it |
+|---|---|---|
+| repo root | the code (`mediastack.sh`, `lib/`, `services/` — one folder per service, `docs/`) | the project — `upgrade` replaces it |
+| `.env` | every setting | you (and `configure`) |
+| `custom/` | `override.yml` (changes to shipped services), `compose.d/` (your own services, one file each), `proxy.d/` (your own Traefik routes), `trash-overrides.yml` | you — never touched by the script's upgrades, saved in every restore point |
+| `local/` | the VPN overlay, pinned images, `.env` backups (the first and the newest 9), a marker while a backup has services stopped, and `runs/`: a record of every run (below) | the script — delete it and it is rebuilt (pins and backups excepted) |
+| `config/` `cache/` `transcodes/` `data/` `backups/` | the default roots | the apps — move them with `configure` |
+
+A deployment is `.env` + `custom/` + the roots: that is what to keep, copy
+or back up.
+
+**`.env` is checked.** Every setting is described in `lib/env.schema.tsv`
+(the shared ones) and `services/<name>/env.tsv` (each service's own) — its type, whether it may be empty, who writes it, its default, configure's recommended answer, what it means — including
+the advanced ones read with a default, like `<SERVICE>_PORT` or
+`WIZARR_HOST`). **Empty means the default.** `KEY=` with nothing after it and
+no line at all read the same, for the script and compose alike: the
+setting's default, written once in the schema. A setting without one (a
+schedule, where empty means never; a secret, generated on first use) keeps
+empty as a value of its own. Before any command runs, every value is checked against it: a
+malformed one stops the command, naming the key and what is expected (a
+secret's value is never shown). Write values plain — no quotes, no comment
+after the value: compose would strip them but the script would not, so the
+two would read different settings; a comment goes on its own line. `doctor`
+lists keys nothing reads (a typo, a leftover); one that is yours on purpose
+— say, for a script of your own — is marked with a line directly above it:
+
+```
+# mediastack: ignore
+MY_OWN_VAR=value
+```
+
+Variables your `custom/` files use (`${MYAPP_API_KEY}`) count as used and need
+no mark. The script's own pending work (a re-point after a VPN toggle, an
+ownership handover) lives in `local/state/`, not in `.env`.
+
+**Every run is recorded** in `local/runs/` — from a terminal, the panel, a
+timer or the boot guard: one file per run, named for when it started and the
+command, with who started it, the commit, everything it printed (each line
+timestamped in the stack's time zone) and, at the end, its exit status. A
+record without that last line never finished (a dropped SSH session, a
+reboot): `doctor` names any from the last 7 days. When a timer's run fails,
+the notice to ops quotes the last lines of its record and names the file. The screen shows exactly what it did before; one difference: image
+pulls show a line per image, not the progress bars. `credentials`,
+`invite`, `reset-password`, `set-credentials` and `logs` record only when
+they ran and how they ended, and any secret from `.env` that a run prints is
+kept in its record as `<secret:KEY>`. The newest 20 runs of each command are
+kept, and a failed or unfinished one 30 days. Records are yours alone
+(mode 600) and never leave the host by themselves.
+
+**Outside this folder**, mediastack places only what its features need, and
+one registry (`lib/footprint.sh`) lists all of it — `doctor` shows what is on
+this host under "on this host, outside this folder", and `uninstall` removes
+through the same list:
+
+| Feature | What | Uninstall |
+|---|---|---|
+| timers | `/etc/systemd/system/mediastack-*` (updates, manifest, VPN guard) | removed |
+| web panel | its refresh units, `/etc/sudoers.d/mediastack-frontdoor`, `/usr/local/bin/olivetin-frontdoor`, the `olivetin` user | removed |
+| deletion attribution | `/etc/audit/rules.d/99-mediastack.rules`, its units; auditd itself if mediastack installed it | removed (auditd: asked) |
+| service users | one system user per service, the `mediacenter` group | asked (tier 2) |
+| `add-mount` | an `/etc/fstab` entry (marked `# mediastack add-mount`), `/etc/mediastack-cifs-*` for SMB, the mountpoint | offered one at a time, default No |
+| `install` | Docker's apt source and key, the packages it installed | kept — your host may use them |
+
+CI fails a change that writes anywhere else outside the repo.
+
+#### Removing a mount
+
+`uninstall` offers each mount `add-mount` made; to remove one yourself
+(stop the stack first, or anything using the share):
+
+```
+sudo systemctl stop "$(systemd-escape -p --suffix=automount /mnt/media)"
+sudo umount /mnt/media                        # "target is busy": something still uses it
+sudo sed -i '\|^# mediastack add-mount /mnt/media$|,+1d' /etc/fstab
+sudo systemctl daemon-reload
+sudo rm -f /etc/mediastack-cifs-media         # SMB only: the stored credentials
+sudo chattr -i /mnt/media && sudo rmdir /mnt/media
+```
+
+The share itself (and everything on it) is not touched. Entries added before
+the marker existed — or by hand — are yours: mediastack never claims them. Installs from before schema 28 are moved into this layout once,
+on `upgrade`; a `docker-compose.override.yml` that later reappears at the
+root is refused with where it belongs.
+
+## Project
+
+### Status
 
 Shipped: one-fragment-per-service architecture · app wiring (`wire`) ·
 TRaSH Guides sync with ownership model and nightly automation · HTTPS edge
@@ -1120,7 +1195,7 @@ changes from here are fixes, polish and the rollout itself. Project goals and fo
 in [docs/roadmap.md](docs/roadmap.md); what was evaluated and set aside, and
 what would reopen it, in [docs/watchlist.md](docs/watchlist.md).
 
-## Docs
+### Docs
 
 * [docs/commands.md](docs/commands.md) — every command: what it does, its options and sub-commands, examples (`./mediastack.sh help <command>` prints the same)
 * [docs/edge.md](docs/edge.md) — HTTPS, hostnames, certificates, proxying non-stack hosts
@@ -1140,7 +1215,7 @@ what would reopen it, in [docs/watchlist.md](docs/watchlist.md).
 * [docs/frontdoor-safety.md](docs/frontdoor-safety.md) — the front door's safety model and what is (and isn't) exposable
 * [docs/testing.md](docs/testing.md) — the checks CI runs, the config matrix, and the soak harness that simulates days of use on a test box
 
-## License
+### License
 
 MIT — see [LICENSE](LICENSE). Share it around.
 
