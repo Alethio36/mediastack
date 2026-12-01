@@ -1263,10 +1263,15 @@ agreed first:
     and Audiobookshelf unreachable without a domain; gluetun publishing
     disabled apps' ports; Cloudflared's guidance (a hostname straight at an
     app, unreachable from the edge zone; `http://traefik:80`, which only
-    redirects); the README saying the standard pick has Traefik. Still to do in
-    this step: the root README's chapter rewrite — its middle third still
-    repeats the pages (Notifications, the portal, WatchState, LazyLibrarian,
-    Wizarr) — the docs index, and the portal's "Getting started" page.
+    redirects); the README saying the standard pick has Traefik. *Done 30 Nov
+    2026 — the README:* the journey — what you get, getting started,
+    everyday use (with backups and restore points, a chapter it lacked), the
+    household, how it is built, extending it — and a link to each service's
+    page from its table row. Per-service detail moved to the pages, not
+    rewritten: the notification hub's to Apprise's, the portal's in-depth
+    sections to authentik's; each sentence that left was checked to be on a
+    page. Its docs index lists every doc, the design records included. Still
+    to do in this step: the portal's "Getting started" page.
     *Open:* Cloudflared's routing (HTTPS to Traefik, the origin server name)
     is the design, not yet proven live: no matrix pass covers the tunnel —
     to cover in step 13.

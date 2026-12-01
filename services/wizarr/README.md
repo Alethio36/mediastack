@@ -52,7 +52,9 @@ The ones that touch Wizarr; every option is in
 
 - Its admin, its settings, invitation defaults, its notification agents.
   For invite notices to the household: Settings → Notifications, type
-  *apprise*, URL `apprise://apprise:8000/mediastack?tags=users`.
+  *apprise*, URL `apprise://apprise:8000/mediastack?tags=users`
+  (`gluetun:8000` if you moved Apprise into the VPN; an agent added before
+  schema 32, when it ran inside, still says `gluetun:8000` — change it).
 
 ## What it stores where
 
