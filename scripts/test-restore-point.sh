@@ -357,7 +357,7 @@ grep -q '^    prowlarr_indexers_retest' <(awk '/^cmd_up\(\)/,/^}/' mediastack.sh
   svc_enabled() { return 0; }; c_state() { echo running; }; svc_cname() { echo "$1"; }
   arr_key() { echo k; }; arr_url() { echo "http://$1"; }; arr_apiver() { [[ "$1" == prowlarr ]] && echo v1 || echo v3; }
   arr_instances() { echo radarr sonarr; }
-  http_ready() { return 0; }; wait_verdict() { return 0; }
+  http_ready() { return 0; }; wait_verdict() { return 0; }; flaresolverr_fetch_ready() { return 0; }
   # testall answers 400 with the results when one fails (api returns 1 with the body)
   api() { echo "$1 $2 timeout=${API_TIMEOUT:-20}" >> "$T/rt.calls"
           case "$2" in

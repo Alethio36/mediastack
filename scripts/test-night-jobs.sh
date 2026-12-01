@@ -9,6 +9,9 @@
 #     network starts only once HTTPS by name works through the tunnel twice in
 #     a row; a flapping tunnel resets the count; never working is a FAIL with
 #     the last error; a service not on gluetun's network is not probed
+#   * flaresolverr_fetch_ready: healthy is not fetching — it is asked to fetch
+#     the page Prowlarr tests with, 3 tries, its own reason kept; the
+#     registration and the re-test wait on it
 #   * prowlarr_indexers_retest: a passing proxy test is followed by Prowlarr's
 #     own health check (its health list keeps the old failure otherwise); a
 #     failing one is not
@@ -75,7 +78,59 @@ SVC=jellyfin egress fail || fail_ "a service off gluetun's network: no wait"; pa
 [[ ! -s "$T/probes" ]] || fail_ "and no probe"; pass
 unset -f sleep date
 
+# ---- flaresolverr: healthy is not fetching; it is asked to fetch first ----
+# (the install matrix, 30 Nov 2026: its first fetch timed out at 60s and failed
+# Prowlarr's proxy registration; every later one took seconds). A fake
+# FlareSolverr answers as the real one does: its 500 carries the reason.
+cat > "$T/fake.py" <<'PY'
+import http.server, json, sys
+fails, mode, n = int(sys.argv[2]), sys.argv[3], [0]
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        open(sys.argv[4], "a").write(req["cmd"] + " " + req["url"] + " " + str(req["maxTimeout"]) + "\n")
+        n[0] += 1
+        if n[0] <= fails:
+            body = b"<html>oops</html>" if mode == "html" else json.dumps({"status": "error", "message": "Error: Error solving the challenge. Timeout after 60.0 seconds."}).encode()
+            self.send_response(500)
+        else:
+            body = json.dumps({"status": "ok", "message": "Challenge not detected!"}).encode(); self.send_response(200)
+        self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+PY
+fake_fs() { # fake_fs FAILS MODE — a fake FlareSolverr, failing its first FAILS fetches
+    local port; port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+    : > "$T/fs-calls"
+    python3 "$T/fake.py" "$port" "$1" "$2" "$T/fs-calls" & FS_PID=$!
+    FLARESOLVERR_API=http://127.0.0.1:$port/v1
+    for _ in 1 2 3 4 5 6 7 8 9 10; do python3 -c "import socket; socket.create_connection(('127.0.0.1',$port),1)" 2>/dev/null && break; sleep 0.2; done
+}
+# docker exec into its container: here, the same python on this host
+sudo() { [[ "$1 $2 $3" == "docker exec -i" ]] || return 99; shift 5; python3 "$@"; }
+svc_cname() { echo "mediastack-$1"; }
+fake_fs 2 json; out=$(flaresolverr_fetch_ready 2>&1); rc=$?; kill "$FS_PID"
+(( rc == 0 )) && [[ "$(wc -l < "$T/fs-calls")" == 3 ]] || fail_ "two timed-out fetches, then one that works: ready on the third try — rc $rc: $out"; pass
+[[ "$(sed -n 1p "$T/fs-calls")" == "request.get https://prowlarr.servarr.com/v1/ping 60000" ]] || fail_ "it fetches the page Prowlarr's test fetches: $(cat "$T/fs-calls")"; pass
+[[ "$out" == *"try 1 of 3: Error: Error solving the challenge. Timeout after 60.0 seconds."*"fetches pages now (try 3)"* ]] || fail_ "each failed try says FlareSolverr's own reason: $out"; pass
+fake_fs 9 json
+# shellcheck disable=SC2218  # the real one, from the sourced entrypoint; the re-test below stubs it
+flaresolverr_fetch_ready >/dev/null 2>&1; rc=$?; kill "$FS_PID"
+(( rc == 1 )) && [[ "$(wc -l < "$T/fs-calls")" == 3 && "$FLARESOLVERR_WHY" == "Error: Error solving the challenge. Timeout after 60.0 seconds." ]] \
+    || fail_ "never fetching: not ready after 3 tries, its last reason kept — rc $rc, why '$FLARESOLVERR_WHY'"; pass
+fake_fs 9 html
+# shellcheck disable=SC2218  # the real one, from the sourced entrypoint; the re-test below stubs it
+flaresolverr_fetch_ready >/dev/null 2>&1; rc=$?; kill "$FS_PID"
+(( rc == 1 )) && [[ "$FLARESOLVERR_WHY" == "HTTP 500" ]] || fail_ "an answer that is not its JSON: the status, not a traceback — '$FLARESOLVERR_WHY'"; pass
+fake_fs 0 json; out=$(flaresolverr_fetch_ready 2>&1); rc=$?; kill "$FS_PID"
+(( rc == 0 )) && [[ -z "$out" ]] || fail_ "fetching at once: ready, and nothing said — rc $rc: $out"; pass
+unset -f sudo
+# the registration asks it first, before Prowlarr's test
+reg=$(sed -n '/w_would "register FlareSolverr as indexer proxy"/,/flaresolverr proxy registration failed/p' services/prowlarr/prowlarr.sh)
+[[ "$reg" == *"flaresolverr_fetch_ready"*"api POST \"\$purl/api/v1/indexerproxy\""* ]] || fail_ "the registration asks FlareSolverr to fetch before Prowlarr tests it"; pass
+
 # ---- prowlarr: a passing proxy test, then its own health check ----
+flaresolverr_fetch_ready() { return "${FS_READY_RC:-0}"; }
 svc_enabled()  { :; }
 c_state()      { echo running; }
 wait_verdict() { :; }
@@ -93,6 +148,10 @@ grep -qx 'POST /command {"name":"CheckHealth"}' "$T/api" || fail_ "a passing pro
 [[ $(grep -n 'indexerproxy/testall' "$T/api" | cut -d: -f1) -lt $(grep -n 'CheckHealth' "$T/api" | cut -d: -f1) ]] || fail_ "after the test, not before"; pass
 PROXY_OK=0; retest
 ! grep -q CheckHealth "$T/api" && grep -q 'WARN.*re-testing its proxies failed' "$T/out" || fail_ "a failing proxy test: a WARN, no health check — $(cat "$T/out")"; pass
+# healthy but not fetching yet: nothing re-tested (every test would fail and back the indexers off)
+PROXY_OK=1; FS_READY_RC=1; FLARESOLVERR_WHY="Error: Timeout after 60.0 seconds."; retest; FS_READY_RC=0
+[[ ! -e "$T/api" ]] && grep -q 'WARN.*not re-tested — flaresolverr cannot fetch a page yet (Error: Timeout after 60.0 seconds.' "$T/out" \
+    || fail_ "flaresolverr not fetching: a WARN naming its reason, no test sent — $(cat "$T/out") $(cat "$T/api" 2>/dev/null)"; pass
 
 # ---- doctor: how fresh the TRaSH sync should be follows the update schedule ----
 H=3600; NOW=$((1800000000)); WEEK=$((7 * 24 * H))

@@ -203,8 +203,13 @@ JSON
             # that outlasts api's default 20s (the first wire failed, a re-run
             # minutes later passed, Oct 2026): the re-test's wait applies here
             # too, and a failure keeps Prowlarr's answer as the evidence
+            # Its own first fetch can outlast that test's 60s too (the install
+            # matrix, 30 Nov 2026): asked to fetch the same page first
+            # (services/flaresolverr/flaresolverr.sh)
             local fout
-            if fout=$(API_TIMEOUT=$PROWLARR_TEST_WAIT api POST "$purl/api/v1/indexerproxy" "$pkey" "$(cat <<JSON
+            if ! flaresolverr_fetch_ready; then
+                wfail "flaresolverr proxy not registered: FlareSolverr cannot fetch a page through the VPN ($FLARESOLVERR_WHY) — check: ./mediastack.sh logs flaresolverr; then: ./mediastack.sh wire prowlarr"
+            elif fout=$(API_TIMEOUT=$PROWLARR_TEST_WAIT api POST "$purl/api/v1/indexerproxy" "$pkey" "$(cat <<JSON
 {"name":"FlareSolverr (mediastack)","implementation":"FlareSolverr",
  "configContract":"FlareSolverrSettings","tags":[${fid:-}],
  "fields":[{"name":"host","value":"http://$(svc_addr flaresolverr)/"},
@@ -231,6 +236,9 @@ prowlarr_indexers_retest() { # after a stack start: once FlareSolverr is up, Pro
     if svc_enabled flaresolverr; then
         wait_verdict flaresolverr \
             || { warn "prowlarr: indexers not re-tested — flaresolverr ${VERDICT_WHY[flaresolverr]} (check: ./mediastack.sh logs flaresolverr)"; return 0; }
+        # healthy is its browser up, not a page fetched (services/flaresolverr/flaresolverr.sh)
+        flaresolverr_fetch_ready \
+            || { warn "prowlarr: indexers not re-tested — flaresolverr cannot fetch a page yet ($FLARESOLVERR_WHY; check: ./mediastack.sh logs flaresolverr)"; return 0; }
     fi
     key=$(arr_key prowlarr); url="$(arr_url prowlarr)/api/$(arr_apiver prowlarr)"
     [[ -n "$key" ]] || { warn "prowlarr: no API key readable — indexers not re-tested"; return 0; }
