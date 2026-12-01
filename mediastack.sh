@@ -424,7 +424,21 @@ require_mounts() {
 }
 
 # ----------------------------------------------------------- help / menu --
-cmd_help() { # rendered from VERBS: one line per verb, grouped; depth lives in README
+COMMANDS_DOC=docs/commands.md
+help_section() { # help_section VERB -> its section of docs/commands.md (the usage line, options, examples)
+    awk -v h="### $1" '$0 == h { p = 1; next } p && /^##/ { exit } p' "$SCRIPT_DIR/$COMMANDS_DOC" \
+        | sed -e '/^```/d' -e 's/^`\(.*\)`$/\1/'
+}
+
+# shellcheck disable=SC2120  # the dispatcher passes its arguments; the menu and errors call it bare
+cmd_help() { # rendered from VERBS: one line per verb, grouped; with a verb, its section of docs/commands.md
+    if [[ -n "${1:-}" ]]; then
+        verb_entry "$1" >/dev/null || die "no command '$1' — ./mediastack.sh help lists them"
+        local s; s=$(help_section "$1")
+        [[ -n "$s" ]] || die "'$1' has no section in $COMMANDS_DOC (a bug: check-commands holds every command to one)"
+        echo "${C_BLD}./mediastack.sh $1${C_RST}"; printf '%s\n' "$s"
+        return 0
+    fi
     echo "${C_BLD}Mediastack${C_RST} — usage: ./mediastack.sh <command> [args]"
     local g e usage desc w=0
     for e in "${VERBS[@]}"; do usage=$(cut -d'~' -f2 <<<"$e"); (( ${#usage} > w )) && w=${#usage}; done
@@ -438,8 +452,8 @@ cmd_help() { # rendered from VERBS: one line per verb, grouped; depth lives in R
         done
     done
     echo
-    echo "Every verb rejects arguments it does not accept. Details, options and"
-    echo "worked examples: README.md and docs/."
+    echo "Every command rejects arguments it does not accept. One command's options"
+    echo "and examples: ./mediastack.sh help <command>  (all of them: $COMMANDS_DOC)"
 }
 
 cmd_menu() {
@@ -1361,7 +1375,7 @@ cmd_set_user_facing() {
 #          own   the verb takes it itself (a timer's run waits, or skips and says so)
 #          read  never takes it: it reads, or changes nothing the lock guards
 VERBS=(
-    "help~help~~Other~This list.~read"
+    "help~help [command]~max=1~Other~This list; with a command, its usage, options and examples (docs/commands.md).~read"
     "install~install [--answers FILE] [--domain D] [--services a,b] [--signin X]~free~Setup~Install host dependencies (docker, jq, ...), then configure; with answers given it asks nothing (docs/design-answers.md). Run once.~lock"
     "configure~configure [--answers FILE] [--domain D] [--services a,b] [--signin X]~free~Setup~Interactive setup wizard, quick or full: .env, users, folders; --answers: questions answered ahead (docs/design-answers.md). Safe to re-run.~lock"
     "add-mount~add-mount~none~Setup~Guided NFS/SMB mount on this host (fstab automount + poison layer).~lock"
@@ -1406,7 +1420,7 @@ VERBS=(
     "frontdoor-install~frontdoor-install~none~Other~Install the OliveTin web panel over the safe verbs.~lock"
     "uninstall~uninstall [--nuke]~allow=--nuke~Other~Remove the stack (tiered; --nuke: one confirmed shot). Media and backups are never touched.~lock"
     "menu~menu~none~Other~Interactive menu wrapping the common verbs.~read"
-    "list~list [--json]~free~Internal~Enabled services, one per line (--json: panel entity records).~read"
+    "list~list [all|managed|enabled|disabled|vpntoggle|wire|pinned] [--json]~free~Internal~Services by set, one per line — managed by default (--json: panel entity records).~read"
     "vpn-apply~vpn-apply <svc> on|off~max=2~Internal~Set a service's VPN membership AND apply it (panel button).~lock"
     "vpn-guard~vpn-guard [--boot]~allow=--boot~Internal~Start the VPN group through the leak gate (boot/daemon unit).~own"
     "vpn-watch~vpn-watch [--full]~allow=--full~Internal~The 5-minute leak check; starts any VPN'd service that is not running, through the gate (--full: the hourly run).~own"

@@ -9,7 +9,7 @@ bogus
 bogus --flag
 help extra
 
-# help  (unconstrained)
+# help  (max=1)
 help
 help a b c
 

@@ -19,7 +19,8 @@ CALL cmd_help [1] extra
 ## help
 CALL cmd_help [0]
 ## help a b c
-CALL cmd_help [3] a b c
+ERROR 'help' takes at most 1 argument(s) (got: a b c)
+rc=1
 ## install
 CALL cmd_install [0]
 ## install x
