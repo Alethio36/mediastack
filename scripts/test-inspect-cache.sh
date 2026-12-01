@@ -26,7 +26,7 @@ bad=""
 for f in mediastack.sh lib/*.sh services/*/*.sh; do
     while IFS=: read -r n _; do
         sed -n "$(( n > 3 ? n - 3 : 1 )),$(( n + 3 ))p" "$f" | grep -F 'INSPECT_JSON=""' >/dev/null || bad+=" $f:$n"
-    done < <(grep -nE '^[^#]*sudo docker (start|stop|restart|kill|rm)\b' "$f" || true)
+    done < <(grep -nE '^[^#]*sudo docker (start|stop|restart|kill|rm)\b' "$f" | grep -v 'cache-ok:' || true)   # cache-ok: a command shown to someone, not run
 done
 [[ -z "$bad" ]] || fail_ "a raw docker mutation leaves the inspect cache as it was:$bad"; pass
 

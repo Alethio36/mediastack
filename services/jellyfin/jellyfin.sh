@@ -639,7 +639,7 @@ jellyfin_doctor_plugins() { # jellyfin_doctor_plugins KEY — the plugins the st
                 case "$st" in
                     Active) ok "jellyfin: $name plugin loaded" ;;
                     "")     d_fail "jellyfin: $name plugin is not installed" "$why" "./mediastack.sh wire jellyfin" ;;
-                    *)      d_fail "jellyfin: $name plugin is $st, not loaded" "$why" "sudo docker restart $(svc_cname jellyfin) — still not Active: reinstall it in Dashboard -> Plugins" ;;
+                    *)      d_fail "jellyfin: $name plugin is $st, not loaded" "$why" "sudo docker restart $(svc_cname jellyfin) — still not Active: reinstall it in Dashboard -> Plugins" ;;   # cache-ok: a command shown, not run
                 esac
             done
         fi
