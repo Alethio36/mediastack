@@ -118,6 +118,33 @@ apprise_arr_hub() { # apprise_arr_hub SVC "NEWS-EVENTS" — the app's hub entrie
     done
 }
 
+apprise_store_recorded() { # configure's URLs (services/apprise/questions.sh) to the hub, once, then deleted; rc 1 when the hub refused them
+    local u s
+    NOTIFY_MODEL=""
+    # shellcheck disable=SC2034  # read by notify_cfg_render (lib/notify.sh)
+    NOTIFY_YOURS=""
+    for s in "${NOTIFY_STREAMS[@]}"; do
+        for u in $(notify_pending "$s" | tr ',' ' '); do NOTIFY_MODEL+="$s"$'\t'"$(notify_url_canon "$u")"$'\n'; done
+    done
+    ( hub_cfg_put "$(notify_cfg_render)" ) || return 1
+    ok "notification endpoints stored"
+    discord_senders_sync
+    state_del "$NOTIFY_URLS_STATE"; state_set "$NOTIFY_STORED_STATE" yes
+    notify ops "Notifications are on" "This is your **ops** stream: errors, updates, backups, the VPN and requests. The household's news goes to **users**." success
+}
+
+apprise_up_store() { # up: configure's URLs to the hub as soon as it answers, before up's own messages (the leak gate's)
+    # a first install ran up before wire, so those went nowhere ("There was
+    # no configuration found": the install of 1 Dec 2026). Once stored, wire
+    # finds the hub configured and only keeps its routing current
+    [[ -n "$(state_get "$NOTIFY_URLS_STATE")" ]] && hub_enabled && hub_running || return 0
+    if ! http_ready "$HUB_SVC" "$(hub_local_url)/status" '^2'; then
+        warn "the notification hub did not answer — wire hands it the URLs configure recorded"; return 0
+    fi
+    apprise_store_recorded && return 0
+    warn "the hub did not take the endpoints configure recorded (its answer is above) — wire tries again; check the URL syntax against https://github.com/caronc/apprise/wiki"
+}
+
 apprise_brand_apply() { # the kit (lib/brand.sh) reaches the running hub: its colours, mediastack's entries, the Discord senders
     # the colours of mediastack's own messages are the hub's start-up setting
     # (compose.yml): compose recreates it when they changed, and leaves it be when not
@@ -167,20 +194,8 @@ wire_apprise() {
     elif [[ -z "$(state_get "$NOTIFY_URLS_STATE")" ]]; then
         info "no notification URLs to store — ./mediastack.sh configure asks them (or: ./mediastack.sh notify set)"
     else
-        # configure's URLs (services/apprise/questions.sh): handed over once, then deleted
-        local u s
-        NOTIFY_MODEL=""
-        # shellcheck disable=SC2034  # read by notify_cfg_render (lib/notify.sh)
-        NOTIFY_YOURS=""
-        for s in "${NOTIFY_STREAMS[@]}"; do
-            for u in $(notify_pending "$s" | tr ',' ' '); do NOTIFY_MODEL+="$s"$'\t'"$(notify_url_canon "$u")"$'\n'; done
-        done
         if w_would "store the notification endpoints configure recorded, under key 'mediastack'"; then
-            ( hub_cfg_put "$(notify_cfg_render)" ) || { wfail "the hub did not take the endpoints configure recorded (its answer is above) — check the URL syntax against https://github.com/caronc/apprise/wiki"; return 0; }
-            ok "notification endpoints stored"
-            discord_senders_sync
-            state_del "$NOTIFY_URLS_STATE"; state_set "$NOTIFY_STORED_STATE" yes
-            notify ops "Notifications are on" "This is your **ops** stream: errors, updates, backups, the VPN and requests. The household's news goes to **users**." success
+            apprise_store_recorded || { wfail "the hub did not take the endpoints configure recorded (its answer is above) — check the URL syntax against https://github.com/caronc/apprise/wiki"; return 0; }
             info "a test notification went to the ops stream — check it arrived"
         fi
     fi

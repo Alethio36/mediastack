@@ -432,7 +432,13 @@ authentik_first_pass_settle() { # before the first wire's restore point: let a f
     [[ -z "$(authentik_blueprint_instance 2>/dev/null | jq -r '.last_applied_hash // ""' 2>/dev/null)" ]] || return 0
     info "authentik: a first start — letting its own first pass finish before the restore point (up to $((AUTHENTIK_DISCOVER_WAIT / 60)) minutes)"
     st=$(authentik_first_pass_wait)
-    info "authentik: first pass ${st:-not finished} — taking the restore point"
+    case "$st" in
+        successful) info "authentik: first pass done — taking the restore point" ;;
+        # its pass and its defaults' meet on a first start (logged without a
+        # reason: the install of 1 Dec 2026); wire's own apply follows
+        error) info "authentik: its own first pass of the portal setup failed — wire applies it next; taking the restore point" ;;
+        *) info "authentik: first pass ${st:-not finished} — wire applies the portal setup next; taking the restore point" ;;
+    esac
 }
 
 authentik_blueprint_why() { # authentik's own reasons for rejecting mediastack's blueprint (its validator, dry run — nothing applied)
