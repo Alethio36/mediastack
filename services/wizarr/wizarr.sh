@@ -136,8 +136,8 @@ wizarr_doctor() { # doctor: apps — its stored API key works ('invite' needs it
     fi
 }
 
-wizarr_invite() { # wizarr_invite [EXPIRES-DAYS] — mint a Wizarr invitation and print the ready-to-share URL
-    local expires="${1:-}" key
+wizarr_invite() { # wizarr_invite [EXPIRES-DAYS] [LINK-ONLY] — mint a Wizarr invitation and print the ready-to-share URL (LINK-ONLY: the URL alone)
+    local expires="${1:-}" only="${2:-}" key
     [[ "$(c_state "$(svc_cname wizarr)")" == running ]] || die "wizarr is not running: ./mediastack.sh up"
     key=$(env_get WIZARR_API_KEY)
     [[ -n "$key" ]] || die "No wizarr API key stored yet — run: ./mediastack.sh wire wizarr"
@@ -162,6 +162,7 @@ wizarr_invite() { # wizarr_invite [EXPIRES-DAYS] — mint a Wizarr invitation an
     [[ "$code" =~ ^2 ]] || die "invitation rejected [HTTP $code]: $(head -c200 <<<"$out")"
     url=$(jq -r '.invitation.url // empty' <<<"$out")
     [[ -n "$url" ]] || die "invitation created but no URL in the reply: $(head -c300 <<<"$out")"
+    [[ -z "$only" ]] || { echo "$(wizarr_public_base)${url}"; return 0; }
     exp_line="never expires"
     [[ -n "$expires" ]] && exp_line="expires in $expires day(s)"
     hr "Invitation ready"

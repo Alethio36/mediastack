@@ -1,8 +1,8 @@
 # OliveTin — the web panel
 
 The web panel puts the stack's safe commands behind buttons, so routine work
-needs no shell: live per-service status tiles, and Diagnostics, Services and
-Maintenance actions. It is thin by design: no Docker access, and it can run
+needs no shell: live per-service status tiles, and Diagnostics, Services,
+Maintenance and People actions (an invitation link, ready to copy). It is thin by design: no Docker access, and it can run
 only a fixed list of commands, each as one SSH call to a wrapper that allows
 nothing else.
 
@@ -47,8 +47,9 @@ The ones that touch the panel; every option is in
   pinned host key, the forced-command wrapper `/usr/local/bin/olivetin-frontdoor`
   and `/etc/sudoers.d/mediastack-frontdoor` — the only way the panel touches the
   host. `doctor` lists them under "on this host, outside this folder".
-- **Its buttons**: the safe commands only, from one table; anything else is
-  refused by the wrapper, whatever the panel sends.
+- **Its buttons**: the safe commands only, from one table; anything else —
+  including another form of a button's command — is refused by the wrapper,
+  whatever the panel sends.
 - **Its look**: the household's name and colours (`brand`).
 - **Its status tiles**, refreshed by a host timer.
 - **The portal's sign-in**, while the portal runs.
@@ -66,6 +67,9 @@ The ones that touch the panel; every option is in
 
 ## Known gaps
 
+- **The panel keeps what a run printed**: an invitation link stays in its
+  history for admins to see. The Invite button always sets an expiry, and with
+  the portal the link works once.
 - **Only what the table allows**: anything not on it needs the shell — by
   design ([docs/frontdoor-safety.md](../../docs/frontdoor-safety.md)).
 

@@ -85,6 +85,27 @@ actions:
         choices:
           - value: '{{ svc_logs.name }}'
 
+  - title: Verify wiring
+    icon: "✅"
+    timeout: 300
+    onclick: execution-dialog
+    shell: ssh -i /config/ssh/id_ed25519 -o UserKnownHostsFile=/config/ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes olivetin@host.docker.internal wire --verify
+
+  - title: Test notifications
+    icon: "🔔"
+    timeout: 60
+    onclick: execution-dialog
+    shell: ssh -i /config/ssh/id_ed25519 -o UserKnownHostsFile=/config/ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes olivetin@host.docker.internal notify test {{ stream }}
+    arguments:
+      - name: stream
+        title: Stream
+        choices:
+          - value: "ops"
+          - value: "users"
+      - title: Confirm
+        type: confirmation
+        description: "Sends a test message to everyone on that stream — users reaches the household."
+
   # -- services (pick one from the dropdown; confirm to run) --
   - title: Enable service
     icon: "▶️"
@@ -232,11 +253,63 @@ actions:
       - title: Confirm
         type: confirmation
 
+  - title: Restore points
+    icon: "🗂️"
+    timeout: 60
+    onclick: execution-dialog
+    shell: ssh -i /config/ssh/id_ed25519 -o UserKnownHostsFile=/config/ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes olivetin@host.docker.internal backup list
+
+  - title: TRaSH preview
+    icon: "🔎"
+    timeout: 300
+    onclick: execution-dialog
+    shell: ssh -i /config/ssh/id_ed25519 -o UserKnownHostsFile=/config/ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes olivetin@host.docker.internal trash-sync --dry-run
+
+  - title: TRaSH sync
+    icon: "🎯"
+    timeout: 300
+    maxConcurrent: 1
+    onclick: execution-dialog
+    shell: ssh -i /config/ssh/id_ed25519 -o UserKnownHostsFile=/config/ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes olivetin@host.docker.internal trash-sync
+    arguments:
+      - title: Confirm
+        type: confirmation
+        description: "Applies the TRaSH Guides quality profiles to the arrs (the preview shows what changes)."
+
   - title: Refresh panel
     icon: "♻️"
     timeout: 60
     onclick: execution-dialog
     shell: ssh -i /config/ssh/id_ed25519 -o UserKnownHostsFile=/config/ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes olivetin@host.docker.internal frontdoor-refresh
+
+  # -- people (the portal's accounts; Wizarr: Invite only) --
+  - title: Invite someone
+    icon: "✉️"
+    timeout: 60
+    onclick: execution-dialog
+    shell: ssh -i /config/ssh/id_ed25519 -o UserKnownHostsFile=/config/ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes olivetin@host.docker.internal invite --expires {{ days }} --link-only
+    arguments:
+      - name: days
+        title: Expires in (days)
+        choices:
+          - value: "7"
+          - value: "1"
+          - value: "30"
+      - title: Confirm
+        type: confirmation
+        description: "Copy the link with the copy button and send it — don't open it yourself: it's theirs. Single use with the portal."
+
+  - title: Who has access
+    icon: "🔑"
+    timeout: 60
+    onclick: execution-dialog
+    shell: ssh -i /config/ssh/id_ed25519 -o UserKnownHostsFile=/config/ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes olivetin@host.docker.internal access
+
+  - title: Accounts
+    icon: "👥"
+    timeout: 60
+    onclick: execution-dialog
+    shell: ssh -i /config/ssh/id_ed25519 -o UserKnownHostsFile=/config/ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes olivetin@host.docker.internal users
 
 # Putting every action on a dashboard makes OliveTin hide the default "Actions"
 # sidebar tab. The status fieldset iterates the `status` entity to render one
@@ -259,6 +332,8 @@ dashboards:
           - title: Status
           - title: VPN leak test
           - title: View logs
+          - title: Verify wiring
+          - title: Test notifications
       - title: Services
         type: fieldset
         contents:
@@ -276,4 +351,13 @@ dashboards:
           - title: Unpin service
           - title: Apply / reconcile
           - title: Fix perms
+          - title: Restore points
+          - title: TRaSH preview
+          - title: TRaSH sync
           - title: Refresh panel
+      - title: People
+        type: fieldset
+        contents:
+          - title: Invite someone
+          - title: Who has access
+          - title: Accounts

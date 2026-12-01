@@ -86,9 +86,9 @@ _fd_wrapper_src() {
 # olivetin-frontdoor — SSH forced-command wrapper (the path-to-root chokepoint).
 # authorized_keys pins this as the ONLY command the olivetin key may run; the
 # client's request arrives in $SSH_ORIGINAL_COMMAND. We whitelist the charset,
-# whitelist the verb, bound the arg count, then hand argv (never a shell string)
-# to mediastack.sh via a narrow sudo entry. No arbitrary evaluation, no
-# interpolating shell: injection has nowhere to land.
+# then the whole command: it must be exactly one a panel button runs. argv
+# (never a shell string) goes to mediastack.sh via a narrow sudo entry. No
+# arbitrary evaluation, no interpolating shell: injection has nowhere to land.
 set -euo pipefail
 MEDIASTACK="__MEDIASTACK__"
 cmd=${SSH_ORIGINAL_COMMAND:-}
@@ -96,22 +96,29 @@ cmd=${SSH_ORIGINAL_COMMAND:-}
 [[ "$cmd" =~ ^[a-z0-9]([a-z0-9' '-]*[a-z0-9])?$ ]] \
     || { echo "frontdoor: rejected — illegal characters" >&2; exit 3; }
 read -r -a argv <<<"$cmd"
-verb=${argv[0]}; args=("${argv[@]:1}")
-# the verbs and the argument limit are generated from the panel's PANEL table
-# (lib/frontdoor.sh) at frontdoor-install — exactly what a button runs
-case "$verb" in
-    __VERBS__) ;;
-    *) echo "frontdoor: verb '$verb' not permitted" >&2; exit 4 ;;
-esac
-(( ${#args[@]} <= __MAXARGS__ )) || { echo "frontdoor: too many arguments" >&2; exit 5; }
-exec sudo -n "$MEDIASTACK" "$verb" "${args[@]}"
+# the buttons' commands, generated from the panel's PANEL table (lib/frontdoor.sh)
+# at frontdoor-install: a verb's other forms never pass, only the ones a button runs
+SHAPES=(
+__SHAPES__
+)
+for shape in "${SHAPES[@]}"; do
+    [[ "$cmd" =~ $shape ]] && exec sudo -n "$MEDIASTACK" "${argv[@]}"
+done
+echo "frontdoor: '${argv[0]}' in this form not permitted (no panel button runs it)" >&2; exit 4
 FRONTDOOR_WRAPPER
 }
 
 _fd_wrapper_render() { # _fd_wrapper_render MEDIASTACK-PATH -> the wrapper, whitelist from PANEL
-    local verbs; verbs=$(_fd_panel_verbs | paste -sd'|')
-    [[ "$verbs" =~ ^[a-z0-9|-]+$ ]] || die "frontdoor: PANEL yields an unsafe verb list '$verbs'"
-    _fd_wrapper_src | sed -e "s#__MEDIASTACK__#$1#" -e "s#__VERBS__#$verbs#" -e "s#__MAXARGS__#$(_fd_panel_maxargs)#"
+    local shapes sh safe='^\^[][a-z0-9 |()*-]+\$$'   # anchored, and nothing a single-quoted string could break on
+    shapes=$(_fd_panel_shapes) || die "frontdoor: PANEL holds a command the wrapper cannot pin (see above)"
+    while read -r sh; do
+        [[ "$sh" =~ $safe ]] || die "frontdoor: PANEL yields an unsafe shape '$sh'"
+    done <<<"$shapes"
+    # literal substitution (no regex, no escapes): the path and shapes arrive as they are
+    _fd_wrapper_src | MS="$1" SHAPES=$(sed "s/.*/    '&'/" <<<"$shapes") awk '
+        $0 == "__SHAPES__" { print ENVIRON["SHAPES"]; next }
+        (i = index($0, "__MEDIASTACK__")) { $0 = substr($0, 1, i - 1) ENVIRON["MS"] substr($0, i + 14) }
+        { print }'
 }
 
 # ---- the panel: ONE table, everything else generated from it ----
@@ -124,15 +131,18 @@ _fd_wrapper_render() { # _fd_wrapper_render MEDIASTACK-PATH -> the wrapper, whit
 #             column is as wide as its longest label) and the line of help
 #             shown beside it; empty = no confirmation step
 #   flags     single = one run at a time (maxConcurrent: 1)
-# The wrapper's verb whitelist and argument limit are DERIVED from the command
-# column at frontdoor-install (_fd_wrapper_render), so a verb is reachable
-# through the panel's key exactly when a button here runs it. Adding a line
-# here is the security decision: review it as one (docs/frontdoor-safety.md).
+# The wrapper's whitelist is DERIVED from the command column at
+# frontdoor-install (_fd_wrapper_render): one pinned shape per button, so a
+# command passes the panel's key exactly when a button here runs it, in that
+# form — a verb's other forms (access grant, notify clear) never do. Adding a
+# line here is the security decision: review it as one (docs/frontdoor-safety.md).
 PANEL=(
     "Diagnostics~Doctor~🩺~300~doctor~~"
     "Diagnostics~Status~📊~120~status~~"
     "Diagnostics~VPN leak test~🛡️~300~leak-test~~"
     "Diagnostics~View logs~📜~60~logs {svc:entity=svc_logs:Service} --no-follow~~"
+    "Diagnostics~Verify wiring~✅~300~wire --verify~~"
+    "Diagnostics~Test notifications~🔔~60~notify test {stream:choices=ops,users:Stream}~Confirm|Sends a test message to everyone on that stream — users reaches the household.~"
     "Services~Enable service~▶️~180~enable {svc:entity=svc_enable:Service to enable}~Confirm~"
     "Services~Disable service~⏹️~180~disable {svc:entity=svc_disable:Service to disable}~Confirm~"
     "Services~Toggle VPN~🔒~300~vpn-apply {svc:entity=svc_vpn:Service} {state:choices=on,off:VPN}~Confirm|Restarts the VPN and every service behind it — about 1 minute; downloads resume.~"
@@ -144,13 +154,20 @@ PANEL=(
     "Maintenance~Unpin service~📌~180~unpin {svc:entity=svc_unpin:Service to unpin}~Confirm|Releases the pin: the next update includes it again.~"
     "Maintenance~Apply / reconcile~🔁~300~up~Confirm|Applies pending changes; services whose settings changed restart.~single"
     "Maintenance~Fix perms~🔧~120~fix-perms {svc:entity=svc_fixperms:Service}~Confirm~"
+    "Maintenance~Restore points~🗂️~60~backup list~~"
+    "Maintenance~TRaSH preview~🔎~300~trash-sync --dry-run~~"
+    "Maintenance~TRaSH sync~🎯~300~trash-sync~Confirm|Applies the TRaSH Guides quality profiles to the arrs (the preview shows what changes).~single"
     "Maintenance~Refresh panel~♻️~60~frontdoor-refresh~~"
+    "People~Invite someone~✉️~60~invite --expires {days:choices=7,1,30:Expires in (days)} --link-only~Confirm|Copy the link with the copy button and send it — don't open it yourself: it's theirs. Single use with the portal.~"
+    "People~Who has access~🔑~60~access~~"
+    "People~Accounts~👥~60~users~~"
 )
 # shellcheck disable=SC2034  # read by panel_config_render (services/olivetin/olivetin.sh)
 declare -A PANEL_GROUP_NOTE=(
     [Diagnostics]="diagnostics (read-only)"
     [Services]="services (pick one from the dropdown; confirm to run)"
     [Maintenance]="maintenance"
+    [People]="people (the portal's accounts; Wizarr: Invite only)"
 )
 FD_PLACEHOLDER='\{([a-z]+):(entity|choices)=([^:}]+):([^}]*)\}'
 
@@ -162,23 +179,37 @@ _fd_panel_argv() { # _fd_panel_argv COMMAND -> the argv with placeholders as {{ 
     done
     echo "$out$cmd"
 }
-_fd_panel_verbs() { # the verbs the panel runs, one per line, sorted
-    local row cmd
+_fd_panel_shapes() { # one anchored regex per button command, sorted: what the wrapper lets through
+    local row title cmd rest pre tok c ph kind src bad=0 shape; local -a out=() words
     for row in "${PANEL[@]}"; do
-        IFS='~' read -r _ _ _ _ cmd _ _ <<<"$row"
-        echo "${cmd%% *}"
-    done | sort -u
-}
-_fd_panel_maxargs() { # the most arguments any button passes
-    local row cmd argv max=0 n; local -a words
-    for row in "${PANEL[@]}"; do
-        IFS='~' read -r _ _ _ _ cmd _ _ <<<"$row"
-        # a placeholder is ONE argument: collapse "{{ svc }}" to "svc" to count
-        argv=$(_fd_panel_argv "$cmd"); argv=${argv//\{\{ /}; argv=${argv// \}\}/}
-        read -r -a words <<<"$argv"
-        n=$(( ${#words[@]} - 1 )); (( n > max )) && max=$n
+        IFS='~' read -r _ title _ _ cmd _ _ <<<"$row"
+        shape="" rest=$cmd
+        while :; do
+            # the plain words before the next placeholder (or to the end), then the placeholder itself
+            if [[ "$rest" =~ $FD_PLACEHOLDER ]]; then pre=${rest%%"${BASH_REMATCH[0]}"*}; else pre=$rest; fi
+            read -r -a words <<<"$pre"
+            for tok in "${words[@]}"; do
+                [[ "$tok" =~ ^[a-z0-9-]+$ ]] || { echo "button '$title': '$tok' is not a plain word" >&2; bad=1; }
+                shape+="${shape:+ }$tok"
+            done
+            [[ "$rest" =~ $FD_PLACEHOLDER ]] || break
+            ph=${BASH_REMATCH[0]} kind=${BASH_REMATCH[2]} src=${BASH_REMATCH[3]}
+            if [[ "$kind" == entity ]]; then
+                tok='[a-z0-9][a-z0-9-]*'   # an entity's value: a name, never a flag
+            else
+                IFS=, read -r -a words <<<"$src"
+                for c in "${words[@]}"; do
+                    [[ "$c" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "button '$title': choice '$c' is not a plain word" >&2; bad=1; }
+                done
+                tok="(${src//,/|})"
+            fi
+            shape+="${shape:+ }$tok"
+            rest=${rest#*"$ph"}
+        done
+        out+=("^$shape\$")
     done
-    echo "$max"
+    printf '%s\n' "${out[@]}" | sort -u
+    return "$bad"
 }
 
 # ---- what frontdoor-install writes, as pure renderers (same inputs, same bytes;

@@ -545,28 +545,30 @@ cmd_set_email() { # an admin changes a person's portal email; Kavita follows; a 
     authentik_set_email "${args[0]}" "${args[1]}" "$yes"
 }
 
-cmd_invite() { # mint an invitation (authentik's or Wizarr's, whichever runs) and print the ready-to-share URL
+cmd_invite() { # mint an invitation (authentik's or Wizarr's, whichever runs) and print the ready-to-share URL (--link-only: the URL alone, for the panel's copy button)
     load_env; render
     if signin_is authentik; then
-        local days=7 to=""   # single use, a week: an unused link stops working on its own
-        local usage="usage: invite [--expires 1|7|30] [--email ADDRESS]   (default: 7 days)"
+        local days=7 to="" only=""   # single use, a week: an unused link stops working on its own
+        local usage="usage: invite [--expires 1|7|30] [--email ADDRESS] [--link-only]   (default: 7 days)"
         while [[ $# -gt 0 ]]; do case "$1" in
             --expires) case "${2:-}" in 1|7|30) days="$2"; shift 2 ;; *) die "$usage" ;; esac ;;
+            --link-only) only=1; shift ;;
             --email) env_type_ok email "${2:-}" || die "'${2:-}' is not an email address — $usage"; to="$2"; shift 2 ;;
             *) die "$usage" ;;
         esac; done
         # checked before the invitation exists: no link is minted for a send that cannot happen
         [[ -z "$to" ]] || authentik_email_ready \
             || die "sending the invitation needs the portal's email working — set it up and test it: ./mediastack.sh email test <your address> (docs/email.md)"
-        authentik_invite "$days" "$to"; return 0
+        authentik_invite "$days" "$to" "$only"; return 0
     fi
-    local expires=""
+    local expires="" only=""
     while [[ $# -gt 0 ]]; do case "$1" in
         --expires) case "${2:-}" in 1|7|30) expires="$2"; shift 2 ;;
-                   *) die "usage: invite [--expires 1|7|30]   (no flag = never expires)" ;; esac ;;
+                   *) die "usage: invite [--expires 1|7|30] [--link-only]   (no --expires = never expires)" ;; esac ;;
+        --link-only) only=1; shift ;;
         --email) die "sending the invitation by email needs the portal (authentik) — with Wizarr, share the printed link yourself" ;;
-        *) die "usage: invite [--expires 1|7|30]   (no flag = never expires)" ;;
+        *) die "usage: invite [--expires 1|7|30] [--link-only]   (no --expires = never expires)" ;;
     esac; done
     signin_is wizarr || die "Neither account model is enabled — invitations come from authentik or Wizarr: ./mediastack.sh enable authentik   (or: enable wizarr)"
-    wizarr_invite "$expires"
+    wizarr_invite "$expires" "$only"
 }

@@ -1411,7 +1411,7 @@ VERBS=(
     "unpin~unpin <svc>~max=1~Maintain~Release a pinned service back to normal updates.~lock"
     "upgrade~upgrade~none~Maintain~Mediastack itself: git pull + .env migration, then says whether up has anything to apply (images stay put: update).~lock"
     "wire~wire [app] [--dry-run|--verify]~free~Connect~Connect the apps to each other; idempotent, GUI changes never overwritten (addresses it made follow VPN toggles).~lock"
-    "invite~invite [--expires 1|7|30] [--email ADDRESS]~free~Connect~Mint an invitation (the portal's, or Wizarr's) and print the ready-to-share URL; with the portal and working email, --email sends it.~read"
+    "invite~invite [--expires 1|7|30] [--email ADDRESS] [--link-only]~free~Connect~Mint an invitation (the portal's, or Wizarr's) and print the ready-to-share URL; with the portal and working email, --email sends it; --link-only prints the URL alone.~read"
     "credentials~credentials [service|--all]~max=1~Connect~The stack's own logins and the keys your apps ask for; one service's every secret, or every service's (--all).~read"
     "set-credentials~set-credentials <target|all>~max=1~Connect~Rotate a stored login everywhere it lives, atomically.~lock"
     "rotate-secrets~rotate-secrets~none~Connect~Give every secret the stack made for itself a new value, rewire what holds it, prove it (docs/design-rotate.md).~lock"
