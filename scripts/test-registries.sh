@@ -163,7 +163,7 @@ broken "a page without its known gaps" \
     "sed -i 's/^## Known gaps$/## Gaps/' services/jellyfin/README.md" \
     "FAIL pages: services/jellyfin/README.md has no '## Known gaps' heading"
 broken "a page written but still on the to-do list" \
-    "printf '# Bazarr\n\n## Known gaps\n\nNone known.\n' > services/bazarr/README.md" \
-    "FAIL pages: services/bazarr/README.md exists — take bazarr off PAGES_TODO"
+    "printf '# Recyclarr\n\n## Known gaps\n\nNone known.\n' > services/recyclarr/README.md" \
+    "FAIL pages: services/recyclarr/README.md exists — take recyclarr off PAGES_TODO"
 
 echo "OK registries: $checks checks"

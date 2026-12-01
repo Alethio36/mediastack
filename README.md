@@ -1153,7 +1153,7 @@ what would reopen it, in [docs/watchlist.md](docs/watchlist.md).
 
 ### Docs
 
-* `services/<name>/README.md` — each service's own page: what it is, how people sign in, what `wire` sets up and what stays yours, its commands, known gaps — so far [Jellyfin](services/jellyfin/README.md), [Seerr](services/seerr/README.md), [Navidrome](services/navidrome/README.md), [Kavita](services/kavita/README.md), [Audiobookshelf](services/audiobookshelf/README.md), [the arrs](services/_arr/README.md), [Prowlarr](services/prowlarr/README.md), [Dispatcharr](services/dispatcharr/README.md)
+* `services/<name>/README.md` — each service's own page, in its folder: what it is, how people sign in, what `wire` sets up and what stays yours, its commands, known gaps — e.g. [Jellyfin](services/jellyfin/README.md), [the arrs](services/_arr/README.md)
 * [docs/commands.md](docs/commands.md) — every command: what it does, its options and sub-commands, examples (`./mediastack.sh help <command>` prints the same)
 * [docs/edge.md](docs/edge.md) — HTTPS, hostnames, certificates, proxying non-stack hosts
 * [docs/email.md](docs/email.md) — adding email (SMTP): picking a sender, the settings, testing, troubleshooting
