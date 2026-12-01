@@ -57,6 +57,42 @@ role_pick() { # role_pick ROLE -> the one provider the stack uses ("" when none 
     fi
 }
 
+# disable takes a provider out of the setting that names it (a setting naming
+# a provider that no longer runs stops wire: found by the install matrix, 30 Nov
+# 2026 — `disable deluge` with DOWNLOAD_CLIENT=deluge), and enable puts it back:
+# disabling loses nothing. Saved in local/state, one per setting.
+ROLE_CHOICE_STATE=role-choice
+role_choice_release() { # role_choice_release SVC save|purge — with SVC no longer enabled: a setting naming it cleared (the next in priority order is used), saved for enable unless purged
+    local r var next
+    for r in "${!ROLE_SETTING[@]}"; do
+        var=${ROLE_SETTING[$r]}
+        # purged: nothing of it is kept, a choice saved by an earlier disable included
+        if [[ "$2" == purge && "$(state_get "$ROLE_CHOICE_STATE.$var")" == "$1" ]]; then state_del "$ROLE_CHOICE_STATE.$var"; fi
+        [[ "$(env_get "$var")" == "$1" ]] || continue
+        env_set "$var" ""
+        next=$(role_pick "$r")
+        if [[ "$2" == save ]]; then
+            state_set "$ROLE_CHOICE_STATE.$var" "$1"
+            info "$var was $1: cleared — the $r now is ${next:-none} (first in priority order); enabling $1 makes it $1 again"
+        else
+            info "$var was $1: cleared — the $r now is ${next:-none} (first in priority order)"
+        fi
+    done
+    return 0
+}
+role_choice_restore() { # role_choice_restore SVC — enable: a setting disable cleared for SVC names it again, unless another was chosen since
+    local r var saved cur
+    for r in "${!ROLE_SETTING[@]}"; do
+        var=${ROLE_SETTING[$r]}; saved=$(state_get "$ROLE_CHOICE_STATE.$var")
+        [[ "$saved" == "$1" ]] || continue
+        state_del "$ROLE_CHOICE_STATE.$var"
+        cur=$(env_get "$var")
+        if [[ -z "$cur" ]]; then env_set "$var" "$1"; info "$var is $1 again, as before it was disabled"
+        else info "$var stays $cur (chosen since $1 was disabled)"; fi
+    done
+    return 0
+}
+
 role_pick_note() { # role_pick_note ROLE -> one line naming the choice, when there is one to make
     local chosen others
     chosen=$(role_pick "$1")

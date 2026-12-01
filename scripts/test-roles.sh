@@ -166,4 +166,37 @@ body=$(jq -c --argjson e "$pe" '.name = $e.name | .enable = true | .fields = [ .
 [[ "$(jq -c '[.name, .enable, (.fields | map({(.name): .value}) | add)]' <<<"$body")" == '["qbittorrent",true,{"host":"gluetun","port":8085,"username":"admin","password":"p{a}ss\\1&x","category":"prowlarr","useSsl":false}]' ]] \
     || fail_ "prowlarr's qBittorrent entry changed: $body"; pass
 
+# ---- disable takes a provider out of the setting naming it, enable puts it back ----
+# (the install matrix, 30 Nov 2026: `disable deluge` with DOWNLOAD_CLIENT=deluge
+# left a setting naming a client that no longer ran, and the rewire stopped on it)
+STATE_DIR=$T/state; mkdir -p "$STATE_DIR"
+rc_env() { printf 'COMPOSE_PROFILES=%s\nDOWNLOAD_CLIENT=%s\n' "$1" "$2" > "$T/env7"; }
+rc_env qbittorrent,transmission deluge     # deluge just left COMPOSE_PROFILES
+out=$(ENV_FILE=$T/env7 role_choice_release deluge save 2>&1)
+[[ "$(ENV_FILE=$T/env7 env_get DOWNLOAD_CLIENT)" == "" && "$(ENV_FILE=$T/env7 role_pick download-client)" == qbittorrent ]] \
+    || fail_ "disabled, the chosen client is cleared and wire takes the next by priority: $out"; pass
+[[ "$out" == *"DOWNLOAD_CLIENT was deluge: cleared"*"now is qbittorrent"*"enabling deluge makes it deluge again"* ]] || fail_ "the release is said: $out"; pass
+[[ "$(state_get role-choice.DOWNLOAD_CLIENT)" == deluge ]] || fail_ "the choice is saved for enable"; pass
+rc_env qbittorrent,transmission,deluge ""
+ENV_FILE=$T/env7 role_choice_restore deluge >/dev/null
+[[ "$(ENV_FILE=$T/env7 env_get DOWNLOAD_CLIENT)" == deluge && -z "$(state_get role-choice.DOWNLOAD_CLIENT)" ]] \
+    || fail_ "enabled again, it is the chosen client again, and the saved choice is spent"; pass
+# another chosen in between: kept
+state_set role-choice.DOWNLOAD_CLIENT deluge; rc_env qbittorrent,transmission,deluge transmission
+out=$(ENV_FILE=$T/env7 role_choice_restore deluge 2>&1)
+[[ "$(ENV_FILE=$T/env7 env_get DOWNLOAD_CLIENT)" == transmission && "$out" == *"stays transmission"* ]] || fail_ "a choice made since is kept: $out"; pass
+# another provider disabled: the setting is not touched; purged: nothing saved, an old save dropped
+rc_env qbittorrent,deluge deluge
+ENV_FILE=$T/env7 role_choice_release transmission save >/dev/null
+[[ "$(ENV_FILE=$T/env7 env_get DOWNLOAD_CLIENT)" == deluge && -z "$(state_get role-choice.DOWNLOAD_CLIENT)" ]] || fail_ "a provider the setting does not name changes nothing"; pass
+state_set role-choice.DOWNLOAD_CLIENT deluge; rc_env qbittorrent ""
+ENV_FILE=$T/env7 role_choice_release deluge purge >/dev/null
+[[ -z "$(state_get role-choice.DOWNLOAD_CLIENT)" ]] || fail_ "purged: a saved choice for it is dropped"; pass
+# both verbs call them: disable (either path) before its rewire, enable before its questions and again on a cancel
+body=$(declare -f cmd_disable)
+[[ "$(grep -c 'role_choice_release "$svc" "$mode"' <<<"$body")" == 2 ]] || fail_ "disable releases the setting, enabled or already off"; pass
+[[ "$(sed -n '/role_choice_release "$svc" "$mode"/,$p' <<<"$body" | grep -c 'disable_rewire')" -ge 1 ]] || fail_ "released before the rewire"; pass
+body=$(declare -f cmd_enable)
+[[ "$body" == *'role_choice_restore "$svc"'*'questionnaire --for'*'role_choice_release "$svc" save'* ]] || fail_ "enable restores before its questions, and releases again when they are cancelled"; pass
+
 echo "OK roles: $checks checks"

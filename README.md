@@ -250,8 +250,9 @@ Disabling loses nothing. The service's config folder stays (and stays in the
 backups), and what other apps hold for it — Prowlarr's app for an arr, Seerr's
 server for a Radarr, Cleanuparr's connection, Jellyfin's tuner for a live TV
 source, Prowlarr's FlareSolverr proxy — is saved whole, then taken out so
-nothing points at a service that is gone. Enabling it again puts each back as
-it was, your changes to it included. To remove a service for good, `disable
+nothing points at a service that is gone; a download client `DOWNLOAD_CLIENT`
+names is cleared, the next taking its place. Enabling it again puts each back
+as it was, your changes to it included. To remove a service for good, `disable
 <svc> --purge` deletes all of that instead, its config folder too, after you
 type its name (`--yes` for scripts). It keeps your media and downloads, its
 settings in `.env` and its copies in the restore points (`restore --service

@@ -151,7 +151,9 @@ enabled service needs it — the message says which. Its config folder stays
 (and stays in the backups). What other apps hold for it — Prowlarr's app for
 an arr, Seerr's server, Cleanuparr's connection, Jellyfin's live TV tuner,
 Prowlarr's FlareSolverr proxy — is saved, then taken out, and the rest of the
-stack is rewired without it; `enable` puts it all back.
+stack is rewired without it; `enable` puts it all back. The download client
+`DOWNLOAD_CLIENT` names is cleared too (the next in priority order takes its
+place) and named again on `enable`, unless you chose another since.
 
 **Options**
 - `--purge` — delete everything instead: those entries and their saves, its

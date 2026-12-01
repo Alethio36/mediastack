@@ -850,11 +850,13 @@ cmd_enable() {
     # "A service enabled later") — asked with the new set enabled, so each hook
     # sees what it applies to; cancelled or refused, the set goes back as it was
     env_set COMPOSE_PROFILES "$(echo "$sel" | paste -sd, -)"
+    role_choice_restore "$svc"   # before the questions: their quick answer keeps it (lib/roles.sh)
     trap ':' INT   # Ctrl-C ends the questions; this process restores the set and says so
     bash "$SCRIPT_DIR/mediastack.sh" questionnaire --for "${new[@]}" || rc=$?
     int_trap_default   # the run record notes a Ctrl-C after this (lib/runs.sh)
     if (( rc )); then
         env_set COMPOSE_PROFILES "$old"
+        role_choice_release "$svc" save   # a choice it got back goes back to waiting for it
         (( rc == 3 )) && exit 3   # it said why: no terminal to ask on
         die "'$svc' not enabled: its questions did not finish (exit $rc) — nothing changed"
     fi
@@ -893,6 +895,7 @@ cmd_disable() {
         # (a service disabled before disable did this, or the doctor check's fix)
         (( ! purge )) || disable_purge_confirm "$svc" "$yes"
         info "'$svc' is not enabled — taking out what other apps still hold for it"
+        role_choice_release "$svc" "$mode"
         unwire_service "$svc" "$mode"
         (( ! purge )) || disable_purge_rest "$svc"
         if (( UNWIRE_COUNT || purge )); then disable_rewire; else ok "no app holds anything for $svc"; fi
@@ -933,6 +936,7 @@ cmd_disable() {
         (( ! WIRE_FAILS )) || die "$WIRE_FAILS tool(s) could not get their own login back (above) — authentik stays enabled, ports stay closed. Fix that, then retry: ./mediastack.sh disable authentik"
     fi
     env_set COMPOSE_PROFILES "$(env_get COMPOSE_PROFILES | tr ',' '\n' | grep -vx "$svc" | paste -sd, -)"
+    role_choice_release "$svc" "$mode"   # DOWNLOAD_CLIENT=<it> would stop the rewire below (lib/roles.sh)
     reconcile_disabled
     if [[ "$svc" == authentik ]]; then
         gate_bind_sync; vpn_gen; RENDERED_JSON=""
