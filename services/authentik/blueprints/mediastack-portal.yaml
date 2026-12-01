@@ -422,18 +422,68 @@ entries:
       policy: !KeyOf policy-recovery-clear-throttle
       order: 0
 
-  # -- the first card on the dashboard ------------------------------------
-  # No login behind it (an application needs no provider): it carries the
-  # setup text until the apps' own cards arrive with them.
+  # -- the first card on the dashboard: the household's manual ------------
+  # One page for someone signed in: a flow whose only stage shows text (a
+  # static prompt field renders its value as HTML — authentik's source,
+  # 2026.8: PromptStage.ts). Its apps are written by `wire authentik` from
+  # the apps' own labels (mediastack.guide, authentik_guide): its text is
+  # not in attrs, so a re-apply leaves it as wire wrote it (only the fields
+  # in attrs are written).
+  - model: authentik_flows.flow
+    id: flow-guide
+    identifiers:
+      slug: mediastack-getting-started
+    attrs:
+      name: mediastack - getting started
+      title: Getting started
+      designation: stage_configuration
+      authentication: require_authenticated
+  - model: authentik_stages_prompt.prompt
+    id: field-guide-intro
+    identifiers:
+      name: mediastack-guide-intro
+    attrs:
+      field_key: guide_intro
+      label: Getting started
+      type: static
+      required: false
+      initial_value: !Format
+        - "Your %s username and password work in every app below. Each one also has its card on your dashboard."
+        - !Env [MEDIASTACK_PORTAL_TITLE, Mediastack]
+      order: 0
+  - model: authentik_stages_prompt.prompt
+    id: field-guide-apps
+    identifiers:
+      name: mediastack-guide-apps
+    attrs:
+      field_key: guide_apps
+      label: Your apps
+      type: static
+      required: false
+      order: 10
+  - model: authentik_stages_prompt.promptstage
+    id: stage-guide
+    identifiers:
+      name: mediastack-guide-page
+    attrs:
+      fields:
+        - !KeyOf field-guide-intro
+        - !KeyOf field-guide-apps
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf flow-guide
+      stage: !KeyOf stage-guide
+      order: 10
+  # No login behind the card (an application needs no provider): it opens the page above
   - model: authentik_core.application
     identifiers:
       slug: mediastack-getting-started
     attrs:
       name: Getting started
       group: Start here
-      meta_launch_url: !Format ["%s/if/user/", !Env [MEDIASTACK_PORTAL_URL, ""]]
+      meta_launch_url: !Format ["%s/if/flow/mediastack-getting-started/", !Env [MEDIASTACK_PORTAL_URL, ""]]
       meta_publisher: !Env [MEDIASTACK_PORTAL_TITLE, Mediastack]
-      meta_description: "Your username and password here work in every app. Watch: install the Jellyfin app and sign in with them. Request something new: use the Requests card and sign in with Jellyfin."
+      meta_description: "Which app is for what, where to find it, and how to sign in: one username and password for all of them."
       open_in_new_tab: false
 
   # -- the gate: one rule for every admin tool ----------------------------

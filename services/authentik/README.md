@@ -73,6 +73,12 @@ The ones that touch the portal; every option is in
 - **Safety on its sign-in**: a show-password button; app passwords refused on
   its website (`doctor` fails if an upgrade turns that back on); usernames the
   apps would confuse refused at sign-up.
+- **The household's manual**: the dashboard's first card, **Getting
+  started**, opens a page listing the household's own apps — each one's
+  link and address, what it is for, and how to sign in — written by `wire`
+  from the apps' own labels (`mediastack.guide`, `mediastack.guide.signin`).
+  It follows what runs and each app's tier: an app made admins-only leaves
+  it at the next `wire` (or at once, from `access tier`).
 - **Its look**: the household's name, logo, icon, background and accent
   (`brand`).
 - **Email**, optional ([docs/email.md](../../docs/email.md)).

@@ -252,6 +252,14 @@ done < <(awk '
         svc != "" && /mediastack\.bridges: "/ { br = val("mediastack.bridges"); if ($0 ~ /" *# *[^ ]/) br = br " #why" }
         svc != "" && /mediastack\.links: "/ { lk = val("mediastack.links") }
         END { out() }' services/*/compose.yml)
+# the portal's Getting started page lists every household app from its own
+# words: a user-facing service says what it is for, and how people sign in
+for f in services/*/compose.yml; do
+    awk '/mediastack\.user_facing: "true"/ { uf = 1 } /mediastack\.guide: "[^"]/ { g = 1 } /mediastack\.guide\.signin: "[^"]/ { si = 1 }
+         END { exit !(uf && !(g && si)) }' "$f" || continue
+    s=${f#services/}; s=${s%/compose.yml}
+    echo "FAIL guide: $s is user-facing, but the portal's Getting started page has nothing to say about it — label it mediastack.guide (what it is for, to the household) and mediastack.guide.signin (how they sign in; {portal}: the portal's name)"; rc=1
+done
 # the Docker socket is root on the host (:ro does not narrow its API): one
 # container holds it, the proxy that passes Traefik its read calls (H1)
 while IFS='|' read -r s; do
