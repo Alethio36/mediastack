@@ -264,6 +264,6 @@ mkdir -p "$T/local/state"; printf 'bob\ton\ncarol\toff\n' > "$T/local/navidrome-
 
 # ---- the verb ----
 bash -c "source \"$PWD/$lib\"; verb_entry support >/dev/null" || fail_ "support is a verb"; pass
-grep -qE '`support( |`)' README.md || fail_ "README documents it"; pass
+grep -qxF '### support' docs/commands.md || fail_ "docs/commands.md documents it"; pass
 
 echo "OK support: $checks checks"
