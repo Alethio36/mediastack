@@ -61,6 +61,8 @@ backups and the update pipeline like any shipped service.
 | `mediastack.torrent: "true"` | a torrent client: out of the VPN its traffic leaks on the host IP, so `vpn_gen` warns and `vpn <svc> off` refuses without `--i-know` |
 | `mediastack.vpntoggle: "true"` | opt into operator-selectable VPN membership: `vpn_gen` generates this service's network, host port and Traefik route from its metadata, so the fragment carries none of those directly. See docs/vpn-membership.md |
 | `mediastack.hostport: "false"` | (toggle services only) Traefik-only — publish no host port in either VPN state, for serving apps whose container port would collide on the host (e.g. `:80`). Default `"true"` |
+| `mediastack.hostport: "local"` | (toggle services only) its host port on 127.0.0.1 only: the script's way in, never people's |
+| `mediastack.hostport: "people"` | (toggle services only) an app people sign in to themselves: its host port on 127.0.0.1 while the stack has a domain (people use it), on the LAN without one (`MEDIASTACK_DOMAIN_BIND`). A fixed service writes `"${MEDIASTACK_DOMAIN_BIND:-}${<SVC>_PORT:-<port>}:<port>"` instead |
 | `mediastack.config: "true"` | owns `${CONFIG_ROOT}/<service>` (provisioned, audited, backed up) |
 | `mediastack.backup: "true"` | its `${CONFIG_ROOT}/<service>` is in every restore point, but neither provisioned nor audited — for a folder whose files the stack writes itself (Traefik) |
 | `mediastack.cache: "true"` | owns `${CACHE_ROOT}/<service>` (provisioned, never backed up) |

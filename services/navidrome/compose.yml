@@ -37,9 +37,10 @@ services:
       # user sets once in Navidrome, so password editing stays on.
       - ND_EXTAUTH_TRUSTEDSOURCES=${MEDIASTACK_GATE_TRUST:-}
       - ND_EXTAUTH_USERHEADER=X-authentik-username
-    # 127.0.0.1 only: the script's way in (wire navidrome); people use the domain
     ports:
-      - "127.0.0.1:${NAVIDROME_PORT:-4533}:4533"
+      # 127.0.0.1 while the portal guards it (gated: MEDIASTACK_GATE_BIND) or the stack
+      # has a domain (people use it: MEDIASTACK_DOMAIN_BIND); the LAN with neither
+      - "${MEDIASTACK_GATE_BIND:-${MEDIASTACK_DOMAIN_BIND:-}}${NAVIDROME_PORT:-4533}:4533"
     volumes:
       - ${CONFIG_ROOT}/navidrome:/data
       # lidarr's music root, read-only — Navidrome serves, never writes

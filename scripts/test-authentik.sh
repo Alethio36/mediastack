@@ -1244,7 +1244,7 @@ PY
 pass
 
 # ---- Kavita: the stack's admin, sign-in through the portal, admin sync ----
-grep -q '"127.0.0.1:${KAVITA_PORT:-5000}:5000"' services/kavita/compose.yml || fail_ "Kavita is published on 127.0.0.1 only (the script's way in)"; pass
+grep -q '"${MEDIASTACK_DOMAIN_BIND:-}${KAVITA_PORT:-5000}:5000"' services/kavita/compose.yml || fail_ "Kavita's port: this host only with a domain (the portal needs one), the LAN without (MEDIASTACK_DOMAIN_BIND)"; pass
 grep -q 'MEDIASTACK_KAVITA_CLIENT_SECRET: ${AUTHENTIK_KAVITA_CLIENT_SECRET}$' services/authentik/compose.yml \
     && grep -q 'MEDIASTACK_KAVITA_URL: https://${KAVITA_HOST:-books}.' services/authentik/compose.yml \
     && grep -q 'AUTHENTIK_KAVITA_CLIENT_SECRET AUTHENTIK_CLEANUPARR_CLIENT_SECRET; do' services/authentik/authentik.sh \

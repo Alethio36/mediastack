@@ -269,7 +269,7 @@ settings in `.env` and its copies in the restore points (`restore --service
 | meilisearch + jellysearch | instant, typo-tolerant Jellyfin search |
 | traefik | HTTPS edge: hostnames + certificates for every UI. It reads the stack's containers through `traefik-socket`, a proxy that passes it read calls only — the Docker socket itself is root on the host, and Traefik faces the internet |
 | npm | Nginx Proxy Manager — GUI reverse proxy, the alternative edge (shipped, not wired: add hosts in its UI). Its admin UI listens on this host only — whoever opens it first sets its login: `ssh -L 81:127.0.0.1:81 <host>`, then http://localhost:81; `NPM_ADMIN_ADDRESS=0.0.0.0` in `.env` once the login is yours. It takes the edge's fixed address (`TRAEFIK_FRONTEND_ADDRESS`), which Jellyfin trusts, so Jellyfin sees each client's own address through it |
-| seerr | request/discovery site for your users. With a domain its port listens on this host only — people use `requests.<domain>`; without one, on the LAN (`http://<host>:5055`). Wizarr's the same |
+| seerr | request/discovery site for your users. With a domain its port listens on this host only — people use `requests.<domain>`; without one, on the LAN (`http://<host>:5055`). Wizarr, Navidrome, Kavita and Audiobookshelf the same |
 | bazarr | subtitle automation |
 | wizarr | invitation links — "set up my account" becomes a URL (the simple account model; each app keeps its own accounts) |
 | authentik | the portal (`portal.<domain>`): one login for every app, sign-up by invitation, groups as permissions (the full account model — authentik *or* Wizarr, never both). Its own PostgreSQL and worker run in the same shard; the admin login is in `credentials`. It is also the **gate**: a web interface marked `mediastack.auth: gate` (every admin tool, the panel and Apprise) asks the portal first, and only the `admin` group (or someone given that app) gets through — see "The gate" below |
@@ -295,8 +295,8 @@ amplification attacks: firewall port 53 to your own networks there. `doctor`
 asks it from this host's LAN address, as a LAN client would.
 
 Recyclarr rides along as a tool container (not a service) powering
-`trash-sync`. The recommended "standard" pick: gluetun, qbittorrent, the
-base arrs, prowlarr, jellyfin, search, traefik, seerr.
+`trash-sync`. The recommended "standard" pick: gluetun, qbittorrent, Sonarr,
+Radarr, Prowlarr, Jellyfin, search and Seerr — no proxy.
 
 ### How people sign in
 

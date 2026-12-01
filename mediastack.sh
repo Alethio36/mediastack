@@ -506,10 +506,13 @@ uid_handover() {
     state_del UID_HANDOVER
 }
 
-# The apps people sign in to themselves (Seerr, Wizarr: their compose binds
-# ${MEDIASTACK_DOMAIN_BIND:-}): with a domain people use its addresses, so their
-# plain-HTTP port is this host's alone (the script's way in); without one their
-# LAN address is people's only way in (wizarr_public_base). Docker's ports skip ufw.
+# The apps people sign in to themselves (Seerr, Wizarr, Navidrome, Kavita: their
+# compose binds ${MEDIASTACK_DOMAIN_BIND:-}; Audiobookshelf: mediastack.hostport
+# "people"): with a domain people use its addresses, so their plain-HTTP port is
+# this host's alone (the script's way in); without one their LAN address is
+# people's only way in (wizarr_public_base) — found 30 Nov 2026: Navidrome, Kavita
+# and Audiobookshelf listened on 127.0.0.1 always, so without a domain nobody
+# could reach them. Docker's ports skip ufw.
 domain_bind_sync() {
     local want=""
     [[ -z "$(env_get STACK_DOMAIN)" ]] || want="127.0.0.1:"   # addr-ok: host bind, not app-to-app
