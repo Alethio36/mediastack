@@ -846,7 +846,10 @@ cmd_enable() {
     local sel cur old new=() s rc=0; old=$(env_get COMPOSE_PROFILES); cur=$(tr ',' ' ' <<<"$old")
     # shellcheck disable=SC2086  # word splitting intended: service list
     sel=$(resolve_deps "$svc" $cur)
-    vpn_gen   # a toggle service enabled for the first time needs its overlay stanza before compose sees it
+    # its overlay stanza and, behind the VPN, its port on gluetun — for the set
+    # about to be enabled, so the collision check sees it (refused, nothing is
+    # applied: the next up writes the overlay for what is enabled)
+    vpn_gen "$(echo "$sel" | paste -sd, -)"
     RENDERED_JSON=""; require_free_ports "$(echo "$sel" | paste -sd, -)"   # refuse before .env changes
     for s in $sel; do [[ ",$old," == *",$s,"* ]] || new+=("$s"); done
     # its questions and its login, the way configure asks them (docs/design-install.md,
@@ -858,7 +861,7 @@ cmd_enable() {
     bash "$SCRIPT_DIR/mediastack.sh" questionnaire --for "${new[@]}" || rc=$?
     int_trap_default   # the run record notes a Ctrl-C after this (lib/runs.sh)
     if (( rc )); then
-        env_set COMPOSE_PROFILES "$old"
+        env_set COMPOSE_PROFILES "$old"; vpn_gen   # gluetun publishes the enabled set again
         role_choice_release "$svc" save   # a choice it got back goes back to waiting for it
         (( rc == 3 )) && exit 3   # it said why: no terminal to ask on
         die "'$svc' not enabled: its questions did not finish (exit $rc) — nothing changed"
@@ -941,6 +944,13 @@ cmd_disable() {
     env_set COMPOSE_PROFILES "$(env_get COMPOSE_PROFILES | tr ',' '\n' | grep -vx "$svc" | paste -sd, -)"
     role_choice_release "$svc" "$mode"   # DOWNLOAD_CLIENT=<it> would stop the rewire below (lib/roles.sh)
     reconcile_disabled
+    # behind the VPN, its port and routes were on gluetun: the overlay drops
+    # them now, gluetun at its next recreate — not here, which would restart
+    # every app behind the VPN for a port nothing listens on any more
+    local ov; ov=$(cat "$OVERLAY_FILE" 2>/dev/null || true)
+    vpn_gen
+    [[ "$ov" == "$(cat "$OVERLAY_FILE" 2>/dev/null || true)" ]] \
+        || info "gluetun stops publishing $svc's port at the next ./mediastack.sh up or update (gluetun is recreated then, and the apps behind the VPN restart with it)"
     if [[ "$svc" == authentik ]]; then
         gate_bind_sync; vpn_gen; RENDERED_JSON=""
         # Traefik's gate follows: without it every gated route kept asking the

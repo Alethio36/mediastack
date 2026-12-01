@@ -383,7 +383,18 @@ net_route_label() { # net_route_label ZONE INDENT -> the label telling Traefik w
     printf '%straefik.docker.network: "%s%s"\n' "$2" "$NET_PREFIX" "$1"
 }
 
+# vpn_gen [PROFILES] — PROFILES (comma-separated): the services to publish on
+# gluetun, default COMPOSE_PROFILES (enable passes the set it is about to write).
+# Only an enabled app behind the VPN has its port and routes on gluetun: every
+# VPN-capable app's used to be there, so a host program on a disabled app's
+# port (9091, Transmission off) stopped gluetun and every app behind it, and a
+# service of yours on it was refused as a collision with gluetun (found by the
+# install matrix, 30 Nov 2026). Enabling or disabling an app behind the VPN
+# changes gluetun's ports, so it is recreated (its group restarts with it), as
+# a VPN toggle already does. The app's own stanza is written either way.
+# shellcheck disable=SC2120  # cmd_enable passes PROFILES (mediastack.sh); every other caller takes the default
 vpn_gen() {
+    local on=",${1:-$(env_get COMPOSE_PROFILES)},"
     gluetun_control_key   # a fresh install: before its first up renders gluetun
     vpn_provider_gen      # the provider's settings (services/gluetun/provider.sh), wherever membership is rendered
     install -d -m 755 "$LOCAL_DIR"; repo_owned "$LOCAL_DIR"
@@ -427,8 +438,10 @@ vpn_gen() {
             for c in $(jq -r --arg s "$s" '.services[$s].labels["mediastack.reached_by"] // ""' <<<"$bj"); do
                 bridged[$c]+="${bridged[$c]:+, }$s"
             done
-            [[ "$hp" != false ]] && gports+="$(vpn_port_line "$stem" "$cport" "$auth" "$hp")"$'\n'
-            glabels+="$(edge_route_labels "      " "$rname" "$sub" "$cport" "$stem" "$auth" "$bypass" "$ownlogin" "$inject")"$'\n'
+            if [[ "$on" == *",$s,"* ]]; then   # enabled: published on gluetun (see above)
+                [[ "$hp" != false ]] && gports+="$(vpn_port_line "$stem" "$cport" "$auth" "$hp")"$'\n'
+                glabels+="$(edge_route_labels "      " "$rname" "$sub" "$cport" "$stem" "$auth" "$bypass" "$ownlogin" "$inject")"$'\n'
+            fi
             stanzas+="  ${s}:"$'\n'"    network_mode: \"service:gluetun\""$'\n'
             stanzas+="    depends_on:"$'\n'"      gluetun:"$'\n'"        condition: service_healthy"$'\n'   # addr-ok: a YAML key, no address
             stanzas+="    labels:"$'\n'"      mediastack.vpn: \"true\""$'\n'

@@ -698,11 +698,6 @@
         "traefik.http.routers.bazarr.rule": "Host(`bazarr.media.example.com`)",
         "traefik.http.routers.bazarr.service": "bazarr",
         "traefik.http.routers.bazarr.tls": "true",
-        "traefik.http.routers.deluge.entrypoints": "websecure",
-        "traefik.http.routers.deluge.middlewares": "mediastack-gate@file",
-        "traefik.http.routers.deluge.rule": "Host(`deluge.media.example.com`)",
-        "traefik.http.routers.deluge.service": "deluge",
-        "traefik.http.routers.deluge.tls": "true",
         "traefik.http.routers.lazylibrarian.entrypoints": "websecure",
         "traefik.http.routers.lazylibrarian.middlewares": "mediastack-gate@file",
         "traefik.http.routers.lazylibrarian.rule": "Host(`books-dl.media.example.com`)",
@@ -743,13 +738,7 @@
         "traefik.http.routers.sonarranime.rule": "Host(`sonarr-anime.media.example.com`)",
         "traefik.http.routers.sonarranime.service": "sonarranime",
         "traefik.http.routers.sonarranime.tls": "true",
-        "traefik.http.routers.transmission.entrypoints": "websecure",
-        "traefik.http.routers.transmission.middlewares": "mediastack-gate@file,transmission-login@file",
-        "traefik.http.routers.transmission.rule": "Host(`transmission.media.example.com`)",
-        "traefik.http.routers.transmission.service": "transmission",
-        "traefik.http.routers.transmission.tls": "true",
         "traefik.http.services.bazarr.loadbalancer.server.port": "6767",
-        "traefik.http.services.deluge.loadbalancer.server.port": "8112",
         "traefik.http.services.lazylibrarian.loadbalancer.server.port": "5299",
         "traefik.http.services.lidarr.loadbalancer.server.port": "8686",
         "traefik.http.services.prowlarr.loadbalancer.server.port": "9696",
@@ -757,8 +746,7 @@
         "traefik.http.services.radarr.loadbalancer.server.port": "7878",
         "traefik.http.services.radarr4k.loadbalancer.server.port": "7879",
         "traefik.http.services.sonarr.loadbalancer.server.port": "8989",
-        "traefik.http.services.sonarranime.loadbalancer.server.port": "8990",
-        "traefik.http.services.transmission.loadbalancer.server.port": "9091"
+        "traefik.http.services.sonarranime.loadbalancer.server.port": "8990"
       },
       "networks": {
         "mediastack-backend": {
@@ -771,12 +759,6 @@
           "protocol": "tcp",
           "published": "6767",
           "target": 6767
-        },
-        {
-          "host_ip": "127.0.0.1",
-          "protocol": "tcp",
-          "published": "8112",
-          "target": 8112
         },
         {
           "host_ip": "127.0.0.1",
@@ -825,12 +807,6 @@
           "protocol": "tcp",
           "published": "8990",
           "target": 8990
-        },
-        {
-          "host_ip": "127.0.0.1",
-          "protocol": "tcp",
-          "published": "9091",
-          "target": 9091
         }
       ],
       "profiles": [

@@ -79,26 +79,6 @@
         "mediastack.vpn": "false",
         "mediastack.zone": "backend",
         "traefik.enable": "true",
-        "traefik.http.routers.bazarr.entrypoints": "websecure",
-        "traefik.http.routers.bazarr.middlewares": "mediastack-gate@file",
-        "traefik.http.routers.bazarr.rule": "Host(`bazarr.unset.invalid`)",
-        "traefik.http.routers.bazarr.service": "bazarr",
-        "traefik.http.routers.bazarr.tls": "true",
-        "traefik.http.routers.deluge.entrypoints": "websecure",
-        "traefik.http.routers.deluge.middlewares": "mediastack-gate@file",
-        "traefik.http.routers.deluge.rule": "Host(`deluge.unset.invalid`)",
-        "traefik.http.routers.deluge.service": "deluge",
-        "traefik.http.routers.deluge.tls": "true",
-        "traefik.http.routers.lazylibrarian.entrypoints": "websecure",
-        "traefik.http.routers.lazylibrarian.middlewares": "mediastack-gate@file",
-        "traefik.http.routers.lazylibrarian.rule": "Host(`books-dl.unset.invalid`)",
-        "traefik.http.routers.lazylibrarian.service": "lazylibrarian",
-        "traefik.http.routers.lazylibrarian.tls": "true",
-        "traefik.http.routers.lidarr.entrypoints": "websecure",
-        "traefik.http.routers.lidarr.middlewares": "mediastack-gate@file",
-        "traefik.http.routers.lidarr.rule": "Host(`lidarr.unset.invalid`)",
-        "traefik.http.routers.lidarr.service": "lidarr",
-        "traefik.http.routers.lidarr.tls": "true",
         "traefik.http.routers.prowlarr.entrypoints": "websecure",
         "traefik.http.routers.prowlarr.middlewares": "mediastack-gate@file",
         "traefik.http.routers.prowlarr.rule": "Host(`prowlarr.unset.invalid`)",
@@ -114,37 +94,15 @@
         "traefik.http.routers.radarr.rule": "Host(`radarr.unset.invalid`)",
         "traefik.http.routers.radarr.service": "radarr",
         "traefik.http.routers.radarr.tls": "true",
-        "traefik.http.routers.radarr4k.entrypoints": "websecure",
-        "traefik.http.routers.radarr4k.middlewares": "mediastack-gate@file",
-        "traefik.http.routers.radarr4k.rule": "Host(`radarr-4k.unset.invalid`)",
-        "traefik.http.routers.radarr4k.service": "radarr4k",
-        "traefik.http.routers.radarr4k.tls": "true",
         "traefik.http.routers.sonarr.entrypoints": "websecure",
         "traefik.http.routers.sonarr.middlewares": "mediastack-gate@file",
         "traefik.http.routers.sonarr.rule": "Host(`sonarr.unset.invalid`)",
         "traefik.http.routers.sonarr.service": "sonarr",
         "traefik.http.routers.sonarr.tls": "true",
-        "traefik.http.routers.sonarranime.entrypoints": "websecure",
-        "traefik.http.routers.sonarranime.middlewares": "mediastack-gate@file",
-        "traefik.http.routers.sonarranime.rule": "Host(`sonarr-anime.unset.invalid`)",
-        "traefik.http.routers.sonarranime.service": "sonarranime",
-        "traefik.http.routers.sonarranime.tls": "true",
-        "traefik.http.routers.transmission.entrypoints": "websecure",
-        "traefik.http.routers.transmission.middlewares": "mediastack-gate@file,transmission-login@file",
-        "traefik.http.routers.transmission.rule": "Host(`transmission.unset.invalid`)",
-        "traefik.http.routers.transmission.service": "transmission",
-        "traefik.http.routers.transmission.tls": "true",
-        "traefik.http.services.bazarr.loadbalancer.server.port": "6767",
-        "traefik.http.services.deluge.loadbalancer.server.port": "8112",
-        "traefik.http.services.lazylibrarian.loadbalancer.server.port": "5299",
-        "traefik.http.services.lidarr.loadbalancer.server.port": "8686",
         "traefik.http.services.prowlarr.loadbalancer.server.port": "9696",
         "traefik.http.services.qbittorrent.loadbalancer.server.port": "8085",
         "traefik.http.services.radarr.loadbalancer.server.port": "7878",
-        "traefik.http.services.radarr4k.loadbalancer.server.port": "7879",
-        "traefik.http.services.sonarr.loadbalancer.server.port": "8989",
-        "traefik.http.services.sonarranime.loadbalancer.server.port": "8990",
-        "traefik.http.services.transmission.loadbalancer.server.port": "9091"
+        "traefik.http.services.sonarr.loadbalancer.server.port": "8989"
       },
       "networks": {
         "mediastack-backend": {
@@ -152,26 +110,6 @@
         }
       },
       "ports": [
-        {
-          "protocol": "tcp",
-          "published": "6767",
-          "target": 6767
-        },
-        {
-          "protocol": "tcp",
-          "published": "8112",
-          "target": 8112
-        },
-        {
-          "protocol": "tcp",
-          "published": "5299",
-          "target": 5299
-        },
-        {
-          "protocol": "tcp",
-          "published": "8686",
-          "target": 8686
-        },
         {
           "protocol": "tcp",
           "published": "9696",
@@ -189,23 +127,8 @@
         },
         {
           "protocol": "tcp",
-          "published": "7879",
-          "target": 7879
-        },
-        {
-          "protocol": "tcp",
           "published": "8989",
           "target": 8989
-        },
-        {
-          "protocol": "tcp",
-          "published": "8990",
-          "target": 8990
-        },
-        {
-          "protocol": "tcp",
-          "published": "9091",
-          "target": 9091
         }
       ],
       "profiles": [
