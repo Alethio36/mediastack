@@ -1593,6 +1593,50 @@ Docker's restart the stack — so only Docker's join its update.
 - **Later, with versions from the repo:** the engine version vouched for by the
   repo like the images (a Docker major can break the stack).
 
+### Interruptions wait for people, stack-wide — agreed (30 Nov 2026), after the MVP
+*The gap:* only Jellyfin is asked whether someone is using it (its sessions
+API, `jellyfin_sessions_active`), and only the update and backup timers ask
+(`defer_while_streaming`). Someone listening in Navidrome or Audiobookshelf, or
+reading in Kavita, is cut off at 4am; and every other disruption is blind to
+everyone — the restarts `wire` makes (Jellyfin for its plugins, Kavita for its
+sign-in, authentik and its LDAP outpost, which every Jellyfin sign-in goes
+through), `rotate-secrets` and `set-credentials` recreating apps, gluetun
+recreated by `up` after a VPN app is enabled or disabled. Asking each app was
+weighed in Sept 2026 and set aside (their session reporting is spotty:
+watchlist, "Deferring for other apps' sessions").
+
+- **The signal: what Traefik counts, not what the apps report.** Traefik v3
+  counts requests per router (`traefik_router_requests_total`, with
+  `metrics.prometheus.addRoutersLabels` on); per-service open connections are
+  gone in v3, so counts it is. A service declares the paths that mean someone
+  is *consuming*, not just connected — `mediastack.activity:
+  "/rest/stream /rest/download"` for Navidrome; Audiobookshelf's playback
+  sync; Kavita's page images — and `vpn_gen` writes one extra router for
+  them, which Traefik counts. Any request would not do: an open tab or a
+  phone app's background sync polls all day. Only counters: no access log, no
+  record of who played what; the metrics on an internal entrypoint, never
+  published.
+- **"In use" = its counter rose recently** (about 10 minutes — a paused
+  audiobook stops counting; recently used, not "playing now"). The 5-minute
+  check keeps the last samples in `local/state`. Jellyfin keeps its sessions
+  API (exact), the counters beside it.
+- **One gate for every interruption** — `interrupt_gate SVC... WHAT`: what it
+  stops (a VPN app means gluetun's whole group; authentik means every portal
+  sign-in; Meilisearch means search) checked against who is using it, then:
+  a timer's run defers as today (`UPDATE_DEFER_*`); a command by hand names
+  who is using what and asks (`--now` skips); the household's notice
+  (`notify_interruption`) and the Jellyfin grace pause move into it. A CI
+  rule holds every raw restart and recreate to calling it, as
+  `test-inspect-cache` holds them to clearing the inspect cache (a command
+  only shown is marked, as `cache-ok:`).
+- **Proven per app, live** — each `mediastack.activity` path played on the
+  test box and seen to count; `doctor` warns when an activity router has
+  never counted a request since it was added (a wrong path fails silently
+  otherwise).
+- **Limits, said where it applies**: it sees only what passes through
+  Traefik — without a domain (the standard pick), with NPM, or an app's own
+  LAN port, only Jellyfin is asked, as today.
+
 ### Decisions pending
 - **Updating mediastack itself** — *`notify` done (step 7, 19 Nov 2026);
   `auto` is step 14*. Doctor and the update run's ops message say "N commits

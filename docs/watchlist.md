@@ -322,6 +322,11 @@ beside Jellyfin's, and `defer_while_streaming` asks them all.
 **Revisit when:** an app's API reports live sessions reliably and the
 household actually uses it at the hours updates and backups run.
 
+*30 Nov 2026 — a way round, agreed for after the MVP:* not the apps' own
+reports but what Traefik counts on the paths that mean someone is consuming
+(roadmap, "Interruptions wait for people, stack-wide") — and every
+interruption, not only the timers, waits for it.
+
 ### Ending a person's Seerr session *(Nov 2026)*
 
 Taking Jellyfin away from someone (or turning their portal account off)
