@@ -142,6 +142,30 @@ What it is for, how people sign in, what `wire` sets up and leaves to you,
 what it costs (memory, first start), the VPN, what it stores where. The
 upstream gaps you found go in `docs/watchlist.md`.
 
+The page is the service's reference, next to its code, so code and page
+change in one commit; the root README links to it instead of carrying its
+detail. Write it for the person running the stack, in plain words, from what
+the code does (not from memory), in this order — leave out a section that
+has nothing to say, except **Known gaps** (`check-registries` fails a page
+without it; nothing known: say so):
+
+```
+# <App> — <its role in a few words>
+
+What it is for and who uses it: two or three sentences.
+
+## Turning it on            the verb, its address, its first start
+## Signing in               with the portal, with Wizarr, with neither
+## What mediastack sets up  what wire does, once and on every run
+## What stays yours         what wire never touches, and where to change it
+## What it stores where     a table: what | where | in a restore point?
+## Known gaps               each with its watchlist entry, linked
+## Troubleshooting          the verbs that show and fix it, the usual symptoms
+```
+
+`services/dispatcharr/README.md` and `services/jellyfin/README.md` are the
+examples.
+
 ## 8. Its tests
 
 - `scripts/lint.sh` before anything else: shellcheck as CI runs it, and it
