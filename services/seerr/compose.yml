@@ -43,6 +43,8 @@ services:
       traefik.http.routers.seerr.tls: "true"
       traefik.http.services.seerr.loadbalancer.server.port: "5055"
       mediastack.desc: "request/discovery site for your users"
+      mediastack.guide: "Ask for a film or show that isn't here yet, and follow what you asked for."   # the portal's Getting started page: what it is for, to the household
+      mediastack.guide.signin: "Sign in with Jellyfin: the same username and password"   # and how they sign in ({portal}: the portal's name)
       mediastack.preset: "standard"
       mediastack.vpn: "false"
       mediastack.config: "true"

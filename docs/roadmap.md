@@ -1270,8 +1270,13 @@ agreed first:
     page from its table row. Per-service detail moved to the pages, not
     rewritten: the notification hub's to Apprise's, the portal's in-depth
     sections to authentik's; each sentence that left was checked to be on a
-    page. Its docs index lists every doc, the design records included. Still
-    to do in this step: the portal's "Getting started" page.
+    page. Its docs index lists every doc, the design records included. *Done 1 Dec
+    2026 — the portal's Getting started page:* its card opens a one-page
+    flow (a static prompt field renders HTML — authentik's source, 2026.8)
+    listing the household's apps on the Media shelf: link, address, what it
+    is for and how to sign in, from each app's own `mediastack.guide` labels
+    (`check-registries` asks every user-facing app for them); `wire
+    authentik` writes it, the blueprint leaving that text alone.
     *Open:* Cloudflared's routing (HTTPS to Traefik, the origin server name)
     is the design, not yet proven live: no matrix pass covers the tunnel —
     to cover in step 13.

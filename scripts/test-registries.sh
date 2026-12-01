@@ -28,6 +28,10 @@ broken() { # broken "WHAT" "SHELL EDIT" "EXPECTED FAIL TEXT" — the check, run 
 broken "a doctor check doctor never runs" \
     "sed -i 's/^DOCTOR_APPS=(jellyfin seerr kavita wizarr olivetin pihole)/DOCTOR_APPS=(jellyfin seerr wizarr olivetin pihole)/' lib/doctor.sh" \
     "FAIL kavita_doctor() is kavita's doctor check, but DOCTOR_APPS (lib/doctor.sh) does not list it"
+# the Getting started page: a household app says what it is for, and how to sign in
+broken "a household app the Getting started page cannot describe" \
+    "sed -i '/mediastack.guide.signin:/d' services/kavita/compose.yml" \
+    "FAIL guide: kavita is user-facing, but the portal's Getting started page has nothing to say about it"
 # health: update passes a container with no healthcheck as soon as it runs
 broken "a long-running service with no proof of health" \
     "sed -i '/^    healthcheck:/,/^      start_period:/d' services/ersatztv/compose.yml" \

@@ -92,6 +92,7 @@ fail_() { echo "FAIL: $*" >&2; exit 1; }
 ok() { :; }
 people_timer_ensure() { :; }   # a wire reaching the portal step starts it (systemd): scripts/test-people.sh
 authentik_kit_icons() { :; }; authentik_brand_apply() { :; }   # the kit on the portal: scripts/test-brand.sh
+GUIDE_FN=$(declare -f authentik_guide); authentik_guide() { :; }   # the Getting started page: its own section below
 
 # ---- the upgrade path ----
 AUTHENTIK_RELEASES=(2026.2 2026.5 2026.8)
@@ -2230,5 +2231,43 @@ out=$(printf '1\n' | script -qec "bash $T/link-run.sh" /dev/null 2>&1 | tr -d '\
 
 ! grep -nE 'authentik|wizarr' <(sed -n '/^_doctor_accounts()/,/^}/p' lib/doctor.sh) || fail_ "doctor's accounts section names no sign-in model: each one's checks are its own folder's"; pass
 ! grep -rnE 'echo "http://127\.0\.0\.1:\$p' services || fail_ "a service's URL comes from svc_local_url, not a copy of it"; pass
+
+# ---- the Getting started page: the household's apps, from their own labels ----
+gs() { # gs — authentik_guide's run against a stubbed household; the page's write in $T/guide
+    ( authentik_household() { printf '%s\n' jellyfin seerr navidrome kavita; }
+      svc_label() { case "$1:$2" in
+          jellyfin:mediastack.guide) echo 'Watch <films> & shows on {portal}' ;; jellyfin:mediastack.guide.signin) echo 'your {portal} login' ;;
+          seerr:mediastack.guide) echo 'Ask for one' ;; seerr:mediastack.guide.signin) echo 'with Jellyfin' ;;
+          navidrome:mediastack.auth.group) echo frontend ;; navidrome:mediastack.guide) echo 'Music' ;; navidrome:mediastack.guide.signin) echo 'straight in' ;;
+          kavita:mediastack.guide) echo 'Read' ;; kavita:mediastack.guide.signin) echo 'the link' ;; esac; }
+      svc_access_of() { case "$1" in jellyfin|kavita) echo "$1" ;; seerr) echo jellyfin ;; esac; }
+      svc_tier() { if [[ "$1" == kavita ]]; then echo admin; else echo frontend; fi; }
+      env_get() { [[ "$1" == PORTAL_TITLE ]] && echo 'Smith & Co <home>'; }
+      svc_url() { echo "https://$1.example.com"; }; svc_card_url() { echo "https://$1.example.com/in?a=1&b=2"; }
+      ak_api_all() { if [[ -n "$HAVE" ]]; then jq -cn --arg v "$HAVE" '{results:[{pk:7, name:"mediastack-guide-apps", initial_value:$v}]}'; else echo '{"results":[]}'; fi; }
+      ak_api() { echo "$1 $2" > "$T/guide"; jq -r '.initial_value' <<<"$3" >> "$T/guide"; echo '{}'; }
+      wfail() { echo "WFAIL $*"; }; ok() { echo "OK $*"; }; WIRE_DRY=0; eval "$GUIDE_FN"
+      "$@" ) 2>&1
+}
+[[ "$(gs authentik_guide_apps | paste -sd' ')" == "jellyfin seerr navidrome" ]] \
+    || fail_ "the page lists the Media shelf: the household's apps, an admins-only one (kavita) left out: $(gs authentik_guide_apps)"; pass
+html=$(gs authentik_guide_html)
+[[ "$html" == *'Smith &amp; Co &lt;home&gt;'* && "$html" != *'<home>'* && "$html" != *'{portal}'* ]] \
+    || fail_ "the portal's name stands for {portal}, HTML-escaped (an & stays itself): $html"; pass
+[[ "$html" == *'Watch &lt;films&gt; &amp; shows'* && "$html" == *'href="https://jellyfin.example.com/in?a=1&amp;b=2"'* && "$html" == *'· https://seerr.example.com<br>'* ]] \
+    || fail_ "an app's words and link are escaped; its address shown: $html"; pass
+[[ "$html" != *Read* && "$html" == *'<strong><a href="https://navidrome.example.com/in?a=1&amp;b=2" target="_blank" rel="noopener">Navidrome</a></strong>'* ]] \
+    || fail_ "each listed app is its link, by name: $html"; pass
+rm -f "$T/guide"; out=$(HAVE=old gs authentik_guide)
+[[ "$(head -1 "$T/guide")" == "PATCH /stages/prompt/prompts/7/" && "$(tail -n +2 "$T/guide")" == "$html" && "$out" == *"lists jellyfin, seerr, navidrome"* ]] \
+    || fail_ "a page that differs is rewritten, and said: $out $(cat "$T/guide" 2>/dev/null)"; pass
+rm -f "$T/guide"; out=$(HAVE=$html gs authentik_guide)
+[[ ! -e "$T/guide" && "$out" == *"lists jellyfin"* ]] || fail_ "a current page is left alone: $out"; pass
+rm -f "$T/guide"; out=$(HAVE='' gs authentik_guide)
+[[ ! -e "$T/guide" && "$out" == *"WFAIL"*"mediastack-guide-apps"* ]] || fail_ "no page to write: said, nothing written: $out"; pass
+grep -q 'slug: mediastack-getting-started' services/authentik/blueprints/mediastack-portal.yaml \
+    && grep -q 'if/flow/mediastack-getting-started/' services/authentik/blueprints/mediastack-portal.yaml \
+    && ! awk '/name: mediastack-guide-apps/,/order:/' services/authentik/blueprints/mediastack-portal.yaml | grep 'initial_value' >/dev/null \
+    || fail_ "the card opens the page; the blueprint leaves its apps field's text to wire (not in attrs)"; pass
 
 echo "OK authentik: $checks checks"

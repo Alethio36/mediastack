@@ -47,6 +47,8 @@ services:
       traefik.http.routers.kavita.tls: "true"
       traefik.http.services.kavita.loadbalancer.server.port: "5000"
       mediastack.desc: "reading server for ebooks, comics and manga"
+      mediastack.guide: "Read books, comics and manga in your browser."   # the portal's Getting started page: what it is for, to the household
+      mediastack.guide.signin: "the link above signs you in with your {portal} login"   # and how they sign in ({portal}: the portal's name)
       mediastack.vpn: "false"
       mediastack.config: "true"
       mediastack.user_facing: "true"

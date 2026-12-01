@@ -1518,7 +1518,51 @@ wire_authentik_cards_() {
     # shellcheck disable=SC2046  # service names, one word each
     ak_card_prune "$all" mediastack-app- $(authentik_gate_apps) $(authentik_household)
     authentik_kit_icons   # each card its app's icon (services/authentik/kit.sh)
+    authentik_guide       # and the Getting started page lists what is on the Media shelf
     return 0
+}
+
+# -- the Getting started page: the household's manual ------------------------
+# The blueprint makes the page (a flow, flow-guide); its apps field is written
+# here from each household app's own labels — mediastack.guide (what it is
+# for) and mediastack.guide.signin (how), {portal} standing for the portal's
+# name — so a new app brings its own entry (check-registries asks for it)
+AUTHENTIK_GUIDE_FIELD=mediastack-guide-apps
+ak_html_esc() { local t=$1; t=${t//&/"&amp;"}; t=${t//</"&lt;"}; t=${t//>/"&gt;"}; t=${t//\"/"&quot;"}; t=${t//\'/"&#39;"}; printf '%s' "$t"; }
+authentik_guide_apps() { # the household's apps on its Media shelf, by the cards' own rule (wire_authentik_cards_): what the page lists
+    local s r
+    for s in $(authentik_household); do
+        if [[ -n "$(svc_label "$s" mediastack.auth.group)" ]]; then r=$s; else r=$(svc_access_of "$s"); fi
+        if [[ -z "$r" || "$(svc_tier "$r")" == frontend ]]; then echo "$s"; fi
+    done
+    return 0
+}
+authentik_guide_html() { # the page's apps, as the HTML the static field shows: each app's link and address, what it is for, how to sign in
+    local s t g si out=""
+    t=$(ak_html_esc "$(env_get PORTAL_TITLE)")
+    for s in $(authentik_guide_apps); do
+        g=$(ak_html_esc "$(svc_label "$s" mediastack.guide)"); si=$(ak_html_esc "$(svc_label "$s" mediastack.guide.signin)")
+        [[ -n "$g" ]] || continue   # every household app carries one (check-registries)
+        out+="<p><strong><a href=\"$(ak_html_esc "$(svc_card_url "$s")")\" target=\"_blank\" rel=\"noopener\">${s^}</a></strong> · $(ak_html_esc "$(svc_url "$s")")<br>${g//\{portal\}/"$t"}<br><em>Sign in:</em> ${si//\{portal\}/"$t"}</p>"   # quoted: an & in the name stays itself (bash 5.2's patsub_replacement)
+    done
+    printf '%s' "${out:-<p>No apps for the household yet.</p>}"
+}
+authentik_guide() { # the Getting started page lists the household's apps — rewritten when they change (AK_CARDS_QUIET=1: said only then)
+    local out field pk want names
+    want=$(authentik_guide_html)
+    names=$(authentik_guide_apps | paste -sd' ' | sed 's/ /, /g')
+    out=$(ak_api_all "/stages/prompt/prompts/?name=$AUTHENTIK_GUIDE_FIELD") || { wfail "authentik: the Getting started page is unreadable: $(oneline "$out")"; return 0; }
+    field=$(jq -c --arg n "$AUTHENTIK_GUIDE_FIELD" '[.results[] | select(.name == $n)][0] // empty' <<<"$out")
+    pk=$(jq -r '.pk // empty' <<<"${field:-null}")
+    [[ -n "$pk" ]] || { wfail "authentik: the Getting started page has no apps field ($AUTHENTIK_GUIDE_FIELD) — the portal setup makes it: ./mediastack.sh wire authentik"; return 0; }
+    if [[ "$(jq -r '.initial_value // ""' <<<"$field")" == "$want" ]]; then
+        (( ${AK_CARDS_QUIET:-0} )) || ok "authentik: the Getting started page lists ${names:-no apps}"
+        return 0
+    fi
+    w_would "authentik: the Getting started page lists ${names:-no apps}" || return 0
+    out=$(ak_api PATCH "/stages/prompt/prompts/$pk/" "$(jq -cn --arg v "$want" '{initial_value: $v}')") \
+        || { wfail "authentik refused the Getting started page: $(oneline "$out")"; return 0; }
+    ok "authentik: the Getting started page lists ${names:-no apps}"
 }
 
 authentik_credentials() { # credentials (lib/access.sh): the portal's admin — not one of the stack's logins (set-credentials portal)

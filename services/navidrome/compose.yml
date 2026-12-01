@@ -64,6 +64,8 @@ services:
       traefik.http.routers.navidrome-api.middlewares: "mediastack-strip@file"
       traefik.http.services.navidrome.loadbalancer.server.port: "4533"
       mediastack.desc: "music server (Subsonic API) over lidarr's library"
+      mediastack.guide: "Listen to music in your browser. For a music app on your phone (any Subsonic app), set a password for it once in Navidrome's own change-password form, leaving the current password blank."   # the portal's Getting started page: what it is for, to the household
+      mediastack.guide.signin: "it opens straight in while you're signed in to {portal}"   # and how they sign in ({portal}: the portal's name)
       mediastack.vpn: "false"
       mediastack.config: "true"
       mediastack.user_facing: "true"
