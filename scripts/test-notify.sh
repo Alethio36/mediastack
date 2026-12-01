@@ -11,7 +11,8 @@
 #     "delivered") and recorded per stream; `send` checks its arguments
 #   * an arr's hub entry carries mediastack's tag (ops): --verify names a stale
 #     one, wire re-tags it and changes nothing else; mediastack's own writes
-#     to it skip the app's test (forceSave), a download client's do not
+#     to it skip the app's test (forceSave; a new one made with its events
+#     off, then given them), a download client's do not
 #   * Apprise defaults outside the VPN; the schema-32 migration marks its
 #     callers for re-pointing only where it actually moves
 #   * the hub is reached only through its interface (hub_*): nothing outside
@@ -269,20 +270,37 @@ hub_() { ( arr_key() { echo k; }; arr_url() { echo http://h; }; arr_apiver() { e
                    case "$1 $2" in
                        "GET http://h/api/v3/notification") printf '%s' "$CUR" ;;
                        "GET http://h/api/v3/notification/schema") printf '%s' "$SCHEMA" ;;
-                       POST*) printf '%s\n' "$4" >> "$T/post"; echo '{}' ;;
+                       # Servarr's create: any event on -> tested, forceSave or not (it
+                       # drops only warnings); the test fails with no hub endpoint yet
+                       POST*) printf '%s\n' "$4" >> "$T/post"
+                              if jq -e 'to_entries | any((.key | startswith("on")) and .value == true)' <<<"$4" >/dev/null; then
+                                  echo '[{"errorMessage":"Unable to send test message. Response from API: There was no configuration found"}]'; return 1
+                              fi
+                              echo "{\"id\":$(wc -l < "$T/post")}" ;;
+                       PUT*) printf '%s\n' "$4" >> "$T/hubput"; return "${HUB_PUT_RC:-0}" ;;
                    esac; }
            apprise_arr_hub radarr "$APPRISE_ARR_NEWS" ) > "$T/o" 2>&1; }
-CUR="[$(cat "$T/put")]"; : > "$T/calls"; : > "$T/post"; WIRE_DRY=0
+CUR="[$(cat "$T/put")]"; : > "$T/calls"; : > "$T/post"; : > "$T/hubput"; WIRE_DRY=0; WIRE_FAILS=0
 hub_
-[[ "$(grep -c "^POST" "$T/calls")" == 2 ]] || fail_ "the two health entries are made: $(cat "$T/calls") $(cat "$T/o")"; pass
-# made as they are updated, without the app's test: a hub with no endpoint yet
-# answers it "There was no configuration found" (the install matrix, 30 Nov 2026)
-[[ "$(grep -c "^POST http://h/api/v3/notification?forceSave=true$" "$T/calls")" == 2 ]] || fail_ "made with forceSave: $(cat "$T/calls")"; pass
-[[ "$(jq -c 'select(.name=="mediastack-apprise-health") | [(.fields[]|select(.name=="notificationType").value), .onHealthIssue, .onHealthRestored, .onGrab, .includeHealthWarnings, (.fields[]|select(.name=="tags").value[0]), (.fields[]|select(.name=="serverUrl").value), (.fields[]|select(.name=="configurationKey").value)]' "$T/post")" \
+[[ "$(grep -c "^POST" "$T/calls")" == 2 ]] && ! grep -q '^FAIL' "$T/o" || fail_ "the two health entries are made, past the app's test: $(cat "$T/calls") $(cat "$T/o")"; pass
+# made with every event off (no test), then given them by an update with
+# forceSave (no test): a hub with no endpoint yet fails the test "There was no
+# configuration found" (the install matrix, 30 Nov 2026)
+[[ "$(jq -s -c 'map([to_entries[] | select(.key | startswith("on")) | .value] | any) | unique' "$T/post")" == '[false]' ]] \
+    || fail_ "made with every event off: $(cat "$T/post")"; pass
+[[ "$(grep -E '^PUT' "$T/calls" | tr '\n' ' ')" == "PUT http://h/api/v3/notification/1?forceSave=true PUT http://h/api/v3/notification/2?forceSave=true " ]] \
+    || fail_ "then given their events by the made entry's id, with forceSave: $(cat "$T/calls")"; pass
+[[ "$(jq -s -c 'map(.id)' "$T/hubput")" == '[1,2]' ]] || fail_ "the update carries the entry's id: $(cat "$T/hubput")"; pass
+[[ "$(jq -c 'select(.name=="mediastack-apprise-health") | [(.fields[]|select(.name=="notificationType").value), .onHealthIssue, .onHealthRestored, .onGrab, .includeHealthWarnings, (.fields[]|select(.name=="tags").value[0]), (.fields[]|select(.name=="serverUrl").value), (.fields[]|select(.name=="configurationKey").value)]' "$T/hubput")" \
     == '[3,true,false,false,false,"ops","http://apprise:8000","mediastack"]' ]] \
-    || fail_ "a failing check: its own entry, type failure (red), errors only: $(cat "$T/post")"; pass
-[[ "$(jq -c 'select(.name=="mediastack-apprise-restored") | [(.fields[]|select(.name=="notificationType").value), .onHealthRestored, .onHealthIssue]' "$T/post")" == '[1,true,false]' ]] \
-    || fail_ "a restored check: its own entry, type success (green): $(cat "$T/post")"; pass
+    || fail_ "a failing check: its own entry, type failure (red), errors only: $(cat "$T/hubput")"; pass
+[[ "$(jq -c 'select(.name=="mediastack-apprise-restored") | [(.fields[]|select(.name=="notificationType").value), .onHealthRestored, .onHealthIssue]' "$T/hubput")" == '[1,true,false]' ]] \
+    || fail_ "a restored check: its own entry, type success (green): $(cat "$T/hubput")"; pass
+# made but its events refused: a failure that says the entry exists and the next wire retries
+: > "$T/calls"; : > "$T/post"; : > "$T/hubput"; HUB_PUT_RC=1
+hub_
+unset HUB_PUT_RC
+[[ "$(grep -c 'made, but its events were refused (the next wire retries)' "$T/o")" == 2 ]] || fail_ "a refused update after the create is said: $(cat "$T/o")"; pass
 [[ "$(grep -c 'notification/schema' "$T/calls")" == 1 ]] || fail_ "the schema read once for both"; pass
 # both owners of hub entries (each arr, and Prowlarr) go through the one function, Prowlarr with its own news
 body=$(declare -f wire_apprise)

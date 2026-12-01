@@ -15,9 +15,10 @@
 # three: the news (info), a health check failing (failure — only errors: its
 # "include health warnings" stays off) and one restored (success). Checked on
 # every run like their address; every other setting in them stays as you set
-# it. Saved with forceSave: the app's own test would send a message out to
-# your endpoint, and a slow one must not block where mediastack points them
-# (delivery is what `notify test` checks).
+# it. Never through the app's own test: it would send a message out to your
+# endpoint, a slow one must not block where mediastack points them, and with
+# none set yet it fails (delivery is what `notify test` checks). Updates skip
+# it with forceSave; a new entry is made with its events off, then given them.
 APPRISE_ENTRY_TAGS='["ops"]'
 APPRISE_TYPES=(info success warning failure)   # Servarr's AppriseNotificationType: the select's values 0-3, in order
 APPRISE_ARR_ENTRIES=(   # name<TAB>type<TAB>events ("-": the app's news events, given per app)
@@ -69,7 +70,7 @@ apprise_entry_sync() { # apprise_entry_sync SVC API-BASE KEY LIST-JSON NAME TYPE
 }
 
 apprise_arr_hub() { # apprise_arr_hub SVC "NEWS-EVENTS" — the app's hub entries (APPRISE_ARR_ENTRIES): re-pointed, made current, made when missing
-    local s="$1" news="$2" key url ver notes row name type evs all have schema="" tmpl body resp st
+    local s="$1" news="$2" key url ver notes row name type evs all have schema="" tmpl body resp st id
     key=$(arr_key "$s"); url=$(arr_url "$s"); ver=$(arr_apiver "$s")
     [[ -n "$key" ]] || { wfail "$s: no ApiKey readable — re-run wire in a minute"; return 0; }
     notes=$(api GET "$url/api/$ver/notification" "$key") \
@@ -103,12 +104,17 @@ apprise_arr_hub() { # apprise_arr_hub SVC "NEWS-EVENTS" — the app's hub entrie
         apprise_entry_typed "$s" "$tmpl" || return 0
         body=$(apprise_entry_want "$tmpl" "$name" "$type" "$evs" "$all" | jq -c --arg srv "http://$(svc_addr apprise)" '
             .fields = [ .fields[] | if .name == "serverUrl" then .value = $srv elif .name == "configurationKey" then .value = "mediastack" else . end ]')
-        # forceSave as the update's: the app's test needs the hub to hold an
-        # endpoint, which an unattended install has none of yet ("There was no
-        # configuration found" — found by the install matrix, 30 Nov 2026)
-        resp=$(api POST "$url/api/$ver/notification?forceSave=true" "$key" "$body") \
+        # made with every event off, then given them: Servarr tests a new entry
+        # with any event on, forceSave or not (on create it drops only the
+        # warnings; on update it skips the test), and the test needs the hub to
+        # hold an endpoint — an unattended install's has none yet ("There was
+        # no configuration found": the install matrix, 30 Nov 2026)
+        resp=$(api POST "$url/api/$ver/notification?forceSave=true" "$key" "$(jq -c 'with_entries(if (.key | startswith("on")) and (.value | type) == "boolean" then .value = false else . end)' <<<"$body")") \
+            && id=$(jq -er '.id // empty' <<<"$resp" 2>/dev/null) \
+            || { wfail "$s: notification connection $name rejected: $(head -c200 <<<"$resp")"; continue; }
+        resp=$(api PUT "$url/api/$ver/notification/$id?forceSave=true" "$key" "$(jq -c --argjson id "$id" '.id = $id' <<<"$body")") \
             && ok "$s now notifies the hub of ${evs// /, } ($type)" \
-            || wfail "$s: notification connection $name rejected: $(head -c200 <<<"$resp")"
+            || wfail "$s: hub entry $name made, but its events were refused (the next wire retries): $(head -c200 <<<"$resp")"
     done
 }
 
