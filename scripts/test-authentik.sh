@@ -2237,6 +2237,7 @@ gs() { # gs — authentik_guide's run against a stubbed household; the page's wr
     ( authentik_household() { printf '%s\n' jellyfin seerr navidrome kavita; }
       svc_label() { case "$1:$2" in
           jellyfin:mediastack.guide) echo 'Watch <films> & shows on {portal}' ;; jellyfin:mediastack.guide.signin) echo 'your {portal} login' ;;
+          jellyfin:mediastack.guide.order) echo 10 ;; seerr:mediastack.guide.order) echo 20 ;; navidrome:mediastack.guide.order) echo x ;;
           seerr:mediastack.guide) echo 'Ask for one' ;; seerr:mediastack.guide.signin) echo 'with Jellyfin' ;;
           navidrome:mediastack.auth.group) echo frontend ;; navidrome:mediastack.guide) echo 'Music' ;; navidrome:mediastack.guide.signin) echo 'straight in' ;;
           kavita:mediastack.guide) echo 'Read' ;; kavita:mediastack.guide.signin) echo 'the link' ;; esac; }
@@ -2250,7 +2251,7 @@ gs() { # gs — authentik_guide's run against a stubbed household; the page's wr
       "$@" ) 2>&1
 }
 [[ "$(gs authentik_guide_apps | paste -sd' ')" == "jellyfin seerr navidrome" ]] \
-    || fail_ "the page lists the Media shelf: the household's apps, an admins-only one (kavita) left out: $(gs authentik_guide_apps)"; pass
+    || fail_ "the page lists the Media shelf by mediastack.guide.order (not a number: 50), an admins-only app (kavita) left out: $(gs authentik_guide_apps)"; pass
 html=$(gs authentik_guide_html)
 [[ "$html" == *'Smith &amp; Co &lt;home&gt;'* && "$html" != *'<home>'* && "$html" != *'{portal}'* ]] \
     || fail_ "the portal's name stands for {portal}, HTML-escaped (an & stays itself): $html"; pass
@@ -2258,6 +2259,8 @@ html=$(gs authentik_guide_html)
     || fail_ "an app's words and link are escaped; its address shown: $html"; pass
 [[ "$html" != *Read* && "$html" == *'<strong><a href="https://navidrome.example.com/in?a=1&amp;b=2" target="_blank" rel="noopener">Navidrome</a></strong>'* ]] \
     || fail_ "each listed app is its link, by name: $html"; pass
+[[ "$html" == '<strong>'*'</em> your Smith &amp; Co &lt;home&gt; login<br><br><strong><a href="https://seerr.'* && "$html" != *'<p>'* && "$html" != *'<br><br>' ]] \
+    || fail_ "apps apart by a blank line, no paragraphs (the page's styling takes their gaps away): $html"; pass
 rm -f "$T/guide"; out=$(HAVE=old gs authentik_guide)
 [[ "$(head -1 "$T/guide")" == "PATCH /stages/prompt/prompts/7/" && "$(tail -n +2 "$T/guide")" == "$html" && "$out" == *"lists jellyfin, seerr, navidrome"* ]] \
     || fail_ "a page that differs is rewritten, and said: $out $(cat "$T/guide" 2>/dev/null)"; pass

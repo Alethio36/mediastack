@@ -52,6 +52,7 @@ services:
       mediastack.desc: "the media server your users watch"
       mediastack.guide: "Watch films and shows: here in your browser, or in the Jellyfin app on your phone, tablet, TV, Fire TV or Roku (give it the address above as its server)."   # the portal's Getting started page: what it is for, to the household
       mediastack.guide.signin: "your {portal} username and password"   # and how they sign in ({portal}: the portal's name)
+      mediastack.guide.order: "10"   # its place on the page (lowest first; else 50): what the household opens most, first
       mediastack.preset: "standard"
       mediastack.vpn: "false"
       mediastack.config: "true"

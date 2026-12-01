@@ -1529,23 +1529,25 @@ wire_authentik_cards_() {
 # name — so a new app brings its own entry (check-registries asks for it)
 AUTHENTIK_GUIDE_FIELD=mediastack-guide-apps
 ak_html_esc() { local t=$1; t=${t//&/"&amp;"}; t=${t//</"&lt;"}; t=${t//>/"&gt;"}; t=${t//\"/"&quot;"}; t=${t//\'/"&#39;"}; printf '%s' "$t"; }
-authentik_guide_apps() { # the household's apps on its Media shelf, by the cards' own rule (wire_authentik_cards_): what the page lists
+authentik_guide_apps() { # the household's apps on its Media shelf, by the cards' own rule (wire_authentik_cards_): what the page lists, by mediastack.guide.order (else 50), then name
     local s r
     for s in $(authentik_household); do
         if [[ -n "$(svc_label "$s" mediastack.auth.group)" ]]; then r=$s; else r=$(svc_access_of "$s"); fi
-        if [[ -z "$r" || "$(svc_tier "$r")" == frontend ]]; then echo "$s"; fi
-    done
+        if [[ -z "$r" || "$(svc_tier "$r")" == frontend ]]; then printf '%s %s\n' "$(svc_label "$s" mediastack.guide.order | grep -E '^[0-9]+$' || echo 50)" "$s"; fi
+    done | sort -k1,1n -k2,2 | cut -d' ' -f2
     return 0
 }
 authentik_guide_html() { # the page's apps, as the HTML the static field shows: each app's link and address, what it is for, how to sign in
+    # line breaks, a blank line between apps: the page's own styling takes
+    # paragraphs' gaps away (seen live, 1 Dec 2026), and keeps a <br>
     local s t g si out=""
     t=$(ak_html_esc "$(env_get PORTAL_TITLE)")
     for s in $(authentik_guide_apps); do
         g=$(ak_html_esc "$(svc_label "$s" mediastack.guide)"); si=$(ak_html_esc "$(svc_label "$s" mediastack.guide.signin)")
         [[ -n "$g" ]] || continue   # every household app carries one (check-registries)
-        out+="<p><strong><a href=\"$(ak_html_esc "$(svc_card_url "$s")")\" target=\"_blank\" rel=\"noopener\">${s^}</a></strong> · $(ak_html_esc "$(svc_url "$s")")<br>${g//\{portal\}/"$t"}<br><em>Sign in:</em> ${si//\{portal\}/"$t"}</p>"   # quoted: an & in the name stays itself (bash 5.2's patsub_replacement)
+        out+="${out:+<br><br>}<strong><a href=\"$(ak_html_esc "$(svc_card_url "$s")")\" target=\"_blank\" rel=\"noopener\">${s^}</a></strong> · $(ak_html_esc "$(svc_url "$s")")<br>${g//\{portal\}/"$t"}<br><em>Sign in:</em> ${si//\{portal\}/"$t"}"   # quoted: an & in the name stays itself (bash 5.2's patsub_replacement)
     done
-    printf '%s' "${out:-<p>No apps for the household yet.</p>}"
+    printf '%s' "${out:-No apps for the household yet.}"
 }
 authentik_guide() { # the Getting started page lists the household's apps — rewritten when they change (AK_CARDS_QUIET=1: said only then)
     local out field pk want names
