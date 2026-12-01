@@ -463,6 +463,27 @@ wa 204 </dev/null || fail_ "nothing recorded, no terminal"
 ! grep -q '/add/mediastack' "$T/hub" && grep -q 'configure asks them' "$T/out" || fail_ "nothing to store: wire asks nothing, says where they come from"; pass
 ! grep -nE 'ask_hidden|ask_token|ask_secret|read -r -[sp]' services/apprise/apprise.sh || fail_ "wire apprise asks nothing"; pass
 
+# ---- up hands configure's URLs to the hub before its own messages (the leak gate's) ----
+# a first install ran up before wire: the gate's ops message met "There was no
+# configuration found" and was lost (the install of 1 Dec 2026)
+us() { # us RUNNING READY — up's store step, the hub stubbed; its calls in $T/hub
+    ( hub_enabled() { :; }; hub_running() { [[ $RUN == 1 ]]; }; http_ready() { [[ $RDY == 1 ]]; }
+      notify() { echo "SENT $1" >> "$T/hub"; }; discord_senders_sync() { :; }; hub_local_url() { echo http://hub; }
+      scurl() { case "$*" in *"/add/mediastack"*) echo "ADD" >> "$T/hub"; printf 'ok\n200' ;; esac; }
+      RUN=$1 RDY=$2; apprise_up_store ) > "$T/out" 2>&1
+}
+state_set "$NOTIFY_URLS_STATE" $'ops\tntfy://ntfy.sh/a'; state_del "$NOTIFY_STORED_STATE"; : > "$T/hub"
+us 1 1 || fail_ "up's store step runs: $(cat "$T/out")"
+grep -q ADD "$T/hub" && grep -q 'SENT ops' "$T/hub" && [[ -z "$(state_get "$NOTIFY_URLS_STATE")" && -n "$(state_get "$NOTIFY_STORED_STATE")" ]] \
+    || fail_ "up stores configure's URLs once the hub answers, then ops hears: $(cat "$T/hub" "$T/out")"; pass
+: > "$T/hub"; us 1 1; [[ ! -s "$T/hub" ]] || fail_ "stored once: a second up sends nothing more to the hub"; pass
+state_set "$NOTIFY_URLS_STATE" $'ops\tntfy://ntfy.sh/a'; state_del "$NOTIFY_STORED_STATE"; : > "$T/hub"
+us 0 1; [[ ! -s "$T/hub" && -n "$(state_get "$NOTIFY_URLS_STATE")" ]] || fail_ "a hub not running yet (inside the VPN group): left for up's later call"; pass
+us 1 0; [[ ! -s "$T/hub" && -n "$(state_get "$NOTIFY_URLS_STATE")" ]] && grep -q 'wire hands it' "$T/out" \
+    || fail_ "a hub that does not answer: kept for wire, and said: $(cat "$T/out")"; pass
+state_del "$NOTIFY_URLS_STATE"
+grep -A1 'apprise_up_store   # before' mediastack.sh | grep 'leak_gate_up' >/dev/null || fail_ "up stores the URLs before the leak gate's first message"; pass
+
 # ---- doctor tells ops when its problems change, weekly while they stand ----
 (
     STATE_DIR=$(mktemp -d); SENT=$(mktemp)

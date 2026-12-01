@@ -787,6 +787,7 @@ cmd_up()   {
         wait_verdict --recover gluetun \
             || die "gluetun ${VERDICT_WHY[gluetun]} — nothing VPN'd was started.
   Inspect: ./mediastack.sh logs gluetun (bad credentials? provider outage?)"
+        apprise_up_store   # before the gate's first message
         leak_gate_up
         vpn_rejoin_stopped "${group[@]}" || die "Recreating the VPN'd services onto the live gluetun failed — compose's error is above. Fix it, then: ./mediastack.sh up"
     fi
@@ -800,6 +801,7 @@ cmd_up()   {
         info "Tunnel up — starting the remaining services..."
         DC up -d --remove-orphans
     fi
+    apprise_up_store     # with no VPN group (or the hub inside it): now that it runs
     vpn_reattach_guard   # fail-closed: no service may run pinned to a dead gluetun
     vpnguard_ensure      # (re)install the boot/daemon guard unit
     gate_timers_ensure   # and the leak checks: local every 5 minutes (the VPN group's supervisor), full hourly, the host's address daily
