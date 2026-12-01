@@ -156,6 +156,7 @@ What it is for and who uses it: two or three sentences.
 
 ## Turning it on            the verb, its address, its first start
 ## Signing in               with the portal, with Wizarr, with neither
+## Commands                 the verbs that touch it, one example a line, a comment each
 ## What mediastack sets up  what wire does, once and on every run
 ## What stays yours         what wire never touches, and where to change it
 ## What it stores where     a table: what | where | in a restore point?
