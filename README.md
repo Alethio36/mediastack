@@ -231,7 +231,8 @@ finds; `leak-test` proves downloads cannot leave outside the VPN.
   `./mediastack.sh invite`, make it an admin with
   `./mediastack.sh access admin <you> on`, and add your household with
   `invite` too — see **The portal and the gate**.
-* Three Jellyfin settings stay yours — see **Jellyfin polish**.
+* A few Jellyfin settings stay yours — its page, "What stays yours"
+  ([services/jellyfin/README.md](services/jellyfin/README.md)).
 * `./mediastack.sh help` lists every command ([docs/commands.md](docs/commands.md)
   has each in full); `menu` gives you an interactive menu.
 * Updates and backups run on the schedule you chose.
@@ -525,34 +526,17 @@ territory and local changes there block `upgrade` by design.
 
 ### Media apps (Jellyfin, Seerr)
 
-`wire jellyfin` performs the minimum first-run only: metadata defaults,
-one admin account (the operator/recovery login, stored in `.env` — view:
-`credentials`), remote access on with UPnP off, the server name `configure` asked
-(`JELLYFIN_SERVER_NAME`; set once, while the name is still the container's
-random ID hash — a name set in Jellyfin stays), the edge's address (Traefik's or
-NPM's) in Known proxies while one is on (so sessions show each client's own
-address rather than the edge's; one Jellyfin restart when it changes; any other
-entries stay yours), the transcode path moved
-to `TRANSCODE_ROOT` (Jellyfin's default is inside `/config`, which
-`backup` archives; segments are written at source bitrate for the whole
-session, so give `TRANSCODE_ROOT` a few GB per concurrent stream on local
-disk — a NAS share stutters, a tmpfs flies), and
-libraries derived from the arrs' root folders — created with their default
-names (Movies, Shows, ...), never asked; rename them in Jellyfin. Everything
-else is yours to manage in the GUI, and wire can't undo you: libraries
-are matched by **path, never name**, so renames, merges, and settings
-changes are respected — wire only ever creates what's missing, and the
-wizard gate closes itself after the first run.
+**Jellyfin** is the media server the household watches. `wire jellyfin` does
+its first run, names it, moves its transcodes off the config disk, trusts the
+edge, makes a library per arr — never renaming or removing one — and, with
+the portal, signs people in with their portal accounts. What it sets up, what
+stays yours (the published address, hardware transcoding), its commands and
+known gaps: [services/jellyfin/README.md](services/jellyfin/README.md).
 
-Seerr has no logins of its own: everyone signs in with their Jellyfin
-account. It asks Jellyfin only at sign-in and keeps its own session: someone
-whose Jellyfin access you take away (or whose portal account you turn off)
-cannot sign in to Seerr again, but a Seerr page they already have open keeps
-working until its session expires — they can still make requests there (not
-watch) ([docs/design-access.md](docs/design-access.md), decision 14).
-`wire seerr` bootstraps an uninitialised Seerr (owner = the
-Jellyfin admin, libraries enabled, every arr connected with its TRaSH
-profile); an initialised Seerr is never touched.
+**Seerr** is the request site: people sign in with their Jellyfin accounts and
+their requests go to Radarr and Sonarr. `wire seerr` sets a new Seerr up —
+its arrs with their TRaSH profiles, its notifications — and then leaves it to
+you: [services/seerr/README.md](services/seerr/README.md).
 
 #### Search (JellySearch)
 
@@ -560,16 +544,6 @@ The `search` profile makes Jellyfin search instant and typo-tolerant.
 Routing is automatic: JellySearch carries a Traefik router on Jellyfin's
 own hostname that captures `?searchTerm` requests at a higher priority
 (Traefik >= 3.0 — the stack's edge). No configuration needed.
-
-#### Jellyfin polish (GUI, once)
-
-wire names the server (the container default is a random ID hash) and
-builds libraries/keys, but three worthwhile settings stay yours in the
-Dashboard: **Networking -> Published server URL** (set your
-`https://jellyfin.<domain>` so apps and casting advertise the right
-address), **Playback -> Transcoding** (enable hardware acceleration only
-if you pass a GPU/QSV device into the container), and library metadata
-language/country if you want something other than en-US.
 
 ### Books & audiobooks (Audiobookshelf, Kavita)
 
@@ -584,9 +558,8 @@ app's UI.
   `${DATA_ROOT}/media/audiobooks` and `.../podcasts`.
 * **Kavita** (`https://books.<your-domain>`) — ebooks, comics and manga
   in one modern reader with OPDS and Kobo/KOReader sync. Reads
-  `.../media/books`, `.../comics`, `.../manga`. Its portal card opens its
-  sign-in through the portal (`/oidc/login`) and lands you inside; its bare
-  address works too, after an "unauthorized" notice and its login page.
+  `.../media/books`, `.../comics`, `.../manga`; its libraries are yours to
+  add: [services/kavita/README.md](services/kavita/README.md).
 
 #### Acquisition (LazyLibrarian)
 
@@ -610,30 +583,11 @@ keeps that password in plain text in its `config.ini`.
 
 ### Music (Navidrome)
 
-The `navidrome` profile serves the music lidarr manages through the
-Subsonic API — any Subsonic client (phone, desktop, car stereo) plays
-your collection, a real music experience where Jellyfin's is an
-afterthought. It reads `${DATA_ROOT}/media/music` **read-only**: it
-serves, lidarr owns the files. Its first account is the stack's own admin:
-`wire navidrome` makes it on a fresh install (see `credentials`). Without the
-portal, that admin adds people in Navidrome (Settings → Users). With the
-portal, nobody creates one: the portal signs people in and Navidrome makes
-their account on the first visit (see "The portal and the gate"); admin
-rights follow the portal's `admin` group. Their music apps sign in with
-their Navidrome password, which each person sets once in Navidrome's own
-change-password form (Navidrome has no separate app password; the
-current-password field stays blank — nobody ever chose the first one). The
-portal never checks it — so every 15
-minutes (`people-sync`), and at once after an `access` command on Navidrome,
-the stack takes it back from anyone the portal no longer lets open Navidrome:
-their portal account deactivated or deleted, or Navidrome made admin-only
-(`access tier navidrome admin`) or their grant revoked. Their password is
-replaced (their music and history stay; allowed again, they set a new one),
-and a deleted person's account is renamed `removed-<name>-<date>`, so someone
-joining later under that name starts fresh. An account Navidrome had before the portal, or one
-made by hand, is never touched. Navidrome on an install from before this
-already has its first visitor as admin: `wire navidrome` says how to add the
-stack's.
+Navidrome plays the music Lidarr collects, in the browser and in any Subsonic
+app (phone, desktop, car stereo). With the portal, people's accounts are made
+on their first visit; their music apps use a password each sets once in
+Navidrome, which the stack takes back from anyone the portal no longer lets
+in: [services/navidrome/README.md](services/navidrome/README.md).
 
 ### Watch state (WatchState)
 
@@ -1198,6 +1152,7 @@ what would reopen it, in [docs/watchlist.md](docs/watchlist.md).
 
 ### Docs
 
+* `services/<name>/README.md` — each service's own page: what it is, how people sign in, what `wire` sets up and what stays yours, its commands, known gaps — so far [Jellyfin](services/jellyfin/README.md), [Seerr](services/seerr/README.md), [Navidrome](services/navidrome/README.md), [Kavita](services/kavita/README.md), [Dispatcharr](services/dispatcharr/README.md)
 * [docs/commands.md](docs/commands.md) — every command: what it does, its options and sub-commands, examples (`./mediastack.sh help <command>` prints the same)
 * [docs/edge.md](docs/edge.md) — HTTPS, hostnames, certificates, proxying non-stack hosts
 * [docs/email.md](docs/email.md) — adding email (SMTP): picking a sender, the settings, testing, troubleshooting
