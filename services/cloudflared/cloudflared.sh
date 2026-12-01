@@ -28,11 +28,12 @@ connector. One-time setup in their dashboard:" \
 "  2. Create a tunnel (type: cloudflared), name it, save" \
 "  3. From the install step, copy ONLY the long token string" \
 "     (the part after '--token' in the command they show)" \
-"AFTER the stack is up, routing also lives in that dashboard: add Public
-Hostnames pointing at http://traefik:80 if Traefik is enabled (one
-hostname per service, same names as your HTTPS routes) or directly at a
-service, e.g. http://jellyfin:8096. Service names resolve — cloudflared
-shares the stack's network."
+"AFTER the stack is up, routing also lives in that dashboard: one Public
+Hostname per service, the same names as your HTTPS routes, each pointing
+at https://traefik:443 with its TLS Origin Server Name set to that
+hostname. The tunnel reaches the edge alone (Traefik, NPM) — never an app
+directly — and Traefik's port 80 only redirects to HTTPS. Not yet proven
+live: services/cloudflared/README.md."
     local tok
     prompt_guard "Tunnel token"
     read -r -s -p "Tunnel token (input hidden; Enter = no tunnel): " tok; echo
