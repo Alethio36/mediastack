@@ -121,7 +121,7 @@
         "mediastack.cache": "true",
         "mediastack.config": "true",
         "mediastack.desc": "audiobook + podcast server with progress sync",
-        "mediastack.hostport": "local",
+        "mediastack.hostport": "people",
         "mediastack.managed": "true",
         "mediastack.people": "follow",
         "mediastack.port": "13378",

@@ -185,9 +185,19 @@ for z in backend:172.31.250 frontend:172.31.251; do
     jq -e --arg n "mediastack-$z" '.services.traefik.networks[$n].aliases | any(startswith("portal.")) and any(startswith("ldap."))' <<<"$RENDERED_JSON" >/dev/null \
         || t_fail "on mediastack-$z, the portal's and LDAP's names must lead to Traefik"
 done
-# the script reaches Audiobookshelf on 127.0.0.1 only (mediastack.hostport: local)
-[[ "$(jq -r '[.services.audiobookshelf.ports[]? | select(.target == 13378) | .host_ip][0] // "none"' <<<"$RENDERED_JSON")" == 127.0.0.1 ]] \
-    || t_fail "Audiobookshelf's port must be 127.0.0.1 only"
+# the apps people sign in to themselves: with a domain (MEDIASTACK_DOMAIN_BIND,
+# domain_bind_sync) this host only — people use its addresses; without one the
+# LAN, their only way in (Navidrome, Kavita and Audiobookshelf listened on
+# 127.0.0.1 always: unreachable without a domain, 30 Nov 2026)
+for want in any 127.0.0.1; do
+    if [[ "$want" == any ]]; then env_set MEDIASTACK_DOMAIN_BIND ""; else env_set MEDIASTACK_DOMAIN_BIND "127.0.0.1:"; fi
+    RENDERED_JSON=""; render
+    for a in seerr:5055 wizarr:5690 navidrome:4533 kavita:5000 audiobookshelf:13378; do
+        got=$(jq -r --arg s "${a%%:*}" --argjson t "${a#*:}" '[.services[$s].ports[]? | select(.target == $t) | (.host_ip // "any")][0] // "none"' <<<"$RENDERED_JSON")
+        [[ "$got" == "$want" ]] || t_fail "${a%%:*}: its host port listens on '$got' — with$([[ $want == any ]] && echo out) a domain it must be '$want'"
+    done
+done
+env_set MEDIASTACK_DOMAIN_BIND ""; RENDERED_JSON=""
 echo "OK every web interface declares mediastack.auth; the gate is on exactly the gated routes"
 
 echo ":: 7. no host search domain: own network -> dns_search [\".\"], shared network -> none"

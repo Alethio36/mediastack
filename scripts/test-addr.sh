@@ -150,9 +150,14 @@ db() { ( info() { echo "said: $*"; }; printf '%b' "$1" > "$ENV_FILE"; o=$(domain
 eq "a domain: this host only, said"   "$(db 'STACK_DOMAIN=media.example.com\n')" 'MEDIASTACK_DOMAIN_BIND=127.0.0.1:|said'; pass
 eq "set already: nothing said"        "$(db 'STACK_DOMAIN=media.example.com\nMEDIASTACK_DOMAIN_BIND=127.0.0.1:\n')" 'MEDIASTACK_DOMAIN_BIND=127.0.0.1:|'; pass
 eq "the domain gone: the LAN, said"   "$(db 'STACK_DOMAIN=\nMEDIASTACK_DOMAIN_BIND=127.0.0.1:\n')" 'MEDIASTACK_DOMAIN_BIND=|said'; pass
-for s in seerr wizarr; do
+# every app people sign in to themselves; without a domain they listen on the
+# LAN (Navidrome, Kavita and Audiobookshelf did not: unreachable, 30 Nov 2026)
+for s in seerr wizarr kavita; do
     grep -qF '"${MEDIASTACK_DOMAIN_BIND:-}${' "services/$s/compose.yml" || fail_ "$s's host port follows MEDIASTACK_DOMAIN_BIND"
 done; pass
+grep -qF '"${MEDIASTACK_GATE_BIND:-${MEDIASTACK_DOMAIN_BIND:-}}${NAVIDROME_PORT' services/navidrome/compose.yml || fail_ "navidrome's host port: behind the gate or with a domain, this host only"; pass
+grep -qF 'mediastack.hostport: "people"' services/audiobookshelf/compose.yml || fail_ "audiobookshelf's generated port follows MEDIASTACK_DOMAIN_BIND (mediastack.hostport: people)"; pass
+eq "hostport people binds where MEDIASTACK_DOMAIN_BIND says" "$(vpn_port_line AUDIOBOOKSHELF 13378 native people)" '      - "${MEDIASTACK_DOMAIN_BIND:-}${AUDIOBOOKSHELF_PORT:-13378}:13378"'; pass
 : > "$ENV_FILE"
 
 # static guard: an app API read whose failure is swallowed must say why that is

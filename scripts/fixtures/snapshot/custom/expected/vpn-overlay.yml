@@ -101,7 +101,7 @@ services:
     networks: [mediastack-frontend]
     dns_search: ["."]
     ports:
-      - "127.0.0.1:${AUDIOBOOKSHELF_PORT:-13378}:13378"
+      - "${MEDIASTACK_DOMAIN_BIND:-}${AUDIOBOOKSHELF_PORT:-13378}:13378"
     labels:
       mediastack.vpn: "false"
       traefik.enable: "true"

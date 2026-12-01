@@ -159,7 +159,7 @@ fresh; [[ "$(wired ND_HAS_ADMIN= ND_EMPTY=1)" == "timer sync " ]] || fail_ "a fr
 fresh; [[ -z "$(wired ND_HAS_ADMIN=)" ]] || fail_ "the admin does not sign in: no timer, no sync"; pass
 fresh; [[ "$(wired WIRE_DRY=1)" == "sync " ]] && ! people_followed navidrome || fail_ "a dry run follows nothing, installs no timer"; pass
 fresh; [[ -z "$(wired SIGNIN_X=wizarr)" ]] || fail_ "without the portal: no timer"; pass
-grep -q '"127.0.0.1:${NAVIDROME_PORT:-4533}:4533"' services/navidrome/compose.yml || fail_ "Navidrome is published on 127.0.0.1 only (the script's way in)"; pass
+grep -q '"${MEDIASTACK_GATE_BIND:-${MEDIASTACK_DOMAIN_BIND:-}}${NAVIDROME_PORT:-4533}:4533"' services/navidrome/compose.yml || fail_ "Navidrome's port: this host only behind the portal or with a domain, the LAN with neither"; pass
 r=" ${WIRE_ROLES[*]} "; [[ "$r" == *" authentik "*" navidrome "* ]] || fail_ "navidrome is wired after authentik"; pass
 
 # ---- set-credentials navidrome: its own password, the current one with the new ----

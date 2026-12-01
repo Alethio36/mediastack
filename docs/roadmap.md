@@ -829,6 +829,12 @@ agreed first:
       are set up with `http://<host>:8096`): `JELLYFIN_ADDRESS=127.0.0.1`
       closes it; empty keeps IPv4 and IPv6 (0.0.0.0 would drop IPv6).
       `test-addr`, the snapshots (open-edge, portal, wizarr).
+      *Completed 30 Nov 2026:* Kavita, Navidrome and Audiobookshelf were left
+      on 127.0.0.1 for the domain case only — without one (the standard
+      pick has no proxy) nobody could reach them. They follow the same
+      rule now (Audiobookshelf through `mediastack.hostport: "people"`;
+      Navidrome, behind the household gate, also 127.0.0.1 while the
+      portal guards it). `test-render` renders both ways.
       *G3, health without a check (done):* update passes a container with
       no healthcheck as soon as it runs (`wait_verdict`). Cloudflared and
       ErsatzTV had none, and nothing after the update either: Cloudflared

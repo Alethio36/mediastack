@@ -367,8 +367,9 @@ vpn_effective() {   # vpn_effective <svc> <default> -> true|false
     echo "$2"
 }
 
-vpn_port_line() {   # <stem> <cport> <auth> [local] -> one published port (a gated tool binds where MEDIASTACK_GATE_BIND says)
+vpn_port_line() {   # <stem> <cport> <auth> [local|people] -> one published port (a gated tool binds where MEDIASTACK_GATE_BIND says)
     local bind=""; [[ "$3" == gate ]] && bind='${MEDIASTACK_GATE_BIND:-}'
+    [[ "${4:-}" == people ]] && bind='${MEDIASTACK_DOMAIN_BIND:-}'   # mediastack.hostport: people — an app people sign in to themselves (domain_bind_sync)
     [[ "${4:-}" == local ]] && bind='127.0.0.1:'   # mediastack.hostport: local — the script only (addr-ok: host bind)
     echo "      - \"${bind}\${${1}_PORT:-${2}}:${2}\""
 }

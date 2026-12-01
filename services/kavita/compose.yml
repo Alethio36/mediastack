@@ -26,9 +26,8 @@ services:
     user: "${KAVITA_UID}:${MEDIA_GROUP_GID:-13000}"
     environment:
       - TZ=${TZ:-Etc/UTC}
-    # 127.0.0.1 only: the script's way in (wire kavita); people use the domain
     ports:
-      - "127.0.0.1:${KAVITA_PORT:-5000}:5000"
+      - "${MEDIASTACK_DOMAIN_BIND:-}${KAVITA_PORT:-5000}:5000"   # 127.0.0.1 while the stack has a domain (people use it); the LAN without one
     volumes:
       - ${CONFIG_ROOT}/kavita:/kavita/config
       # read-only: Kavita reads its libraries (covers, bookmarks and backups
