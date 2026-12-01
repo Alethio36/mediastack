@@ -1,0 +1,175 @@
+# Jellyfin — the media server
+
+Jellyfin is where the household watches: films, shows, music and Live TV, in
+the browser and in Jellyfin's TV and phone apps. The rest of the stack feeds
+it — the arrs file media into its libraries, Seerr takes requests against
+it, Wizarr and the portal make its accounts.
+
+mediastack runs the official image (`jellyfin/jellyfin`, not linuxserver's):
+it keeps its database where JellySearch reads it. Migrating from a linuxserver
+install: [docs/migration-existing.md](../../docs/migration-existing.md).
+
+## Turning it on
+
+It is in the **standard** pick; otherwise:
+
+```
+./mediastack.sh enable jellyfin
+```
+
+Its addresses:
+
+- `https://jellyfin.<your domain>` with Traefik (rename: `traefik-setup --hosts`).
+- `http://<host>:8096` on the LAN, plain HTTP, always — TV apps are set up with
+  it (Jellyfin's auto-discovery is not published). Docker's ports skip ufw: on
+  a host with a public address close it with `JELLYFIN_ADDRESS=127.0.0.1` in
+  `.env`, then `up`.
+
+Its first start takes up to two minutes; `wire` waits for Jellyfin's own
+"Startup complete" before it asks anything.
+
+## Signing in
+
+**The stack's admin** (`JELLYFIN_ADMIN_USER`, its password in `credentials`;
+`set-credentials jellyfin` changes it) is a local Jellyfin account: what the
+script signs in with, Seerr's owner, and your way in when nothing else works.
+Keep it.
+
+**With the portal (authentik)** people sign in to Jellyfin — the web, the TV
+and phone apps — with their portal username and password, through Jellyfin's
+LDAP plugin (`ldap.<domain>`, reachable from the stack only):
+
+- Who may: the `admin` group, anyone granted Jellyfin (`access grant <user>
+  jellyfin`), and the household (`frontend`) while Jellyfin's tier is
+  `frontend`, as it starts. `access tier jellyfin admin` makes it admins-only.
+- Their Jellyfin account is made on their first sign-in, with every library.
+  Jellyfin admin rights follow the portal's `admin` group.
+- Taking Jellyfin away — `access`, or their portal account turned off or
+  deleted, even by hand in authentik — disables their account and signs them
+  out of every device: at once from `access`, within 15 minutes otherwise
+  (`people-sync`). Their history stays; allowed again, they sign in as before.
+  A person deleted from the portal is also renamed `removed-<name>-<date>`, so
+  someone who later signs up under that name starts fresh. Someone you
+  disabled yourself in Jellyfin's dashboard stays disabled.
+- A sign-in takes several seconds (about eight): the portal checks the
+  password live every time. About five wrong passwords lock that person out
+  of Jellyfin's sign-in for a day; a reset clears it at once (**Forgot
+  password?** on the portal, or `reset-password <user>`).
+- A TV or phone can have a password of its own (`LDAP_APP_PASSWORDS=yes`):
+  the root README, "A device's own password".
+- Existing local accounts keep their history when tied to the portal's:
+  `link-account <user>`.
+
+**With Wizarr**, an invitation link makes the person's Jellyfin account, with
+its own password. Wizarr reaches Jellyfin with the stack's API key
+(`credentials`); after `rotate-secrets`, paste the new one into Wizarr's server
+entry (Settings → Servers) — its API cannot set it.
+
+**With neither**, make each person's account in Jellyfin's dashboard (Users).
+
+## What mediastack sets up
+
+`wire jellyfin` (part of every `wire`) does, in order:
+
+- **Its first run**, while Jellyfin is still unclaimed — an unclaimed Jellyfin
+  lets any visitor create its admin: the stack's admin, metadata in English
+  (US), remote access on, UPnP off.
+- **Its name** (`JELLYFIN_SERVER_NAME`, asked by `configure`), set once while
+  Jellyfin still shows its container's ID; a name you set in Jellyfin stays.
+- **Transcodes** to `TRANSCODE_ROOT/jellyfin` instead of its config folder,
+  which restore points archive. Segments are written at the source's bitrate
+  for the whole session: give it a few GB per concurrent stream on local disk
+  (a NAS share stutters, a tmpfs flies).
+- **Its trusted proxy**: with Traefik or NPM in front, the edge's fixed address
+  (`TRAEFIK_FRONTEND_ADDRESS`) in Known proxies, so sessions and logs show each
+  client's own address, not the edge's; taken out again when neither runs.
+  Your other entries stay.
+- **Plugins**, only what the stack needs: LDAP Authentication with the portal,
+  Webhook with WatchState.
+- **One restart** for everything above that Jellyfin reads only at start
+  (plugins, proxies), each read back after it. A restart tells the household
+  first (the `users` stream).
+- **The portal's sign-in** (above), and its accounts kept in step.
+- **Live TV**: Dispatcharr's or ErsatzTV's tuner and guide
+  ([services/dispatcharr/README.md](../dispatcharr/README.md)). Disabling the
+  source saves them and takes them out; enabling it puts them back as they were.
+- **Libraries**: one per arr root folder, with its default name (Movies,
+  Shows, Music…), made only when no library already covers that folder —
+  matched by the folder on disk, never by name, so renaming or merging
+  libraries in Jellyfin is safe. Jellyfin sees the media read-only.
+- **The stack's API key** (app `mediastack`, `JELLYFIN_API_KEY`): what `doctor`,
+  the update run's "is anyone watching" check, `people-sync` and Wizarr use.
+- **The household's look** (`brand`): the accent in its web client's custom
+  CSS, between two marker lines; your background behind its sign-in form; with
+  the portal, a line under the form saying the password is the portal's. Its
+  logo stays Jellyfin's.
+
+Around it: with JellySearch on, searches on Jellyfin's address go to it
+instead (instant, typo-tolerant; nothing to set). Updates and backups wait
+while someone is watching (`UPDATE_DEFER_IF_ACTIVE`), and an update that
+restarts Jellyfin pauses `NOTIFY_GRACE` seconds for a viewer first. The
+container runs as its own user with no new privileges and no raw sockets.
+
+## What stays yours
+
+- **Published server URL** — the address apps and casting are given:
+  `JELLYFIN_PUBLISHED_URL` in `.env` (then `up`), or Dashboard → Networking.
+- **Hardware transcoding** — pass the device in `custom/override.yml`
+  (`devices: ["/dev/dri:/dev/dri"]` under `jellyfin:`), then turn it on in
+  Dashboard → Playback → Transcoding.
+- **Metadata language and country**, if not English (US).
+- **Libraries** after they are made: names, settings, merges.
+- **Plugins of your own**: mediastack installs and checks only its two.
+- **CSS outside the marker lines**, a sign-in line you wrote, Live TV tuner
+  and guide settings other than their addresses, the LDAP plugin's settings
+  other than where it points and who may sign in.
+
+## What it stores where
+
+| What | Where | In a restore point |
+|---|---|---|
+| its database, users, settings, plugins, metadata and artwork | `config/jellyfin/` | yes (transcodes left out) |
+| its image cache | `cache/jellyfin/` | no — rebuilt |
+| transcode segments | `transcodes/jellyfin/` | no |
+| the media | `data/media/`, read-only to it | no — the data tree |
+| who the stack turned off (so only they are turned on again) | `local/jellyfin-people` | no |
+
+A large metadata tree can move off the config disk: `JELLYFIN_METADATA_DIR`,
+and its mount line in `custom/override.yml` — copy the folder there first, or
+the artwork downloads again.
+
+## Known gaps
+
+- **The LAN port is plain HTTP.** TV apps need it; passwords cross the LAN
+  unencrypted there. Close it on a host with a public address (above).
+- **A locked-out person is told "wrong password"**, even with the right one;
+  authentik's log names each refusal:
+  `./mediastack.sh logs authentik --no-follow | grep throttled`.
+- **Some of its colours stay blue** — sliders, toggles, the loading ring are
+  drawn in a fixed colour the accent cannot reach.
+- **Messages inside Jellyfin** were tried and dropped: its web client shows one
+  for about five seconds, too brief to read; notices go through the hub
+  instead ([watchlist](../../docs/watchlist.md), "Jellyfin in-app toast").
+- **Only Jellyfin is asked whether anyone is watching** before an update or a
+  backup: someone listening in Navidrome or Audiobookshelf, or reading in
+  Kavita, is interrupted ([watchlist](../../docs/watchlist.md), "Deferring for
+  other apps' sessions").
+- **Plugins you add are not watched yet** — their updates and whether they
+  still load after a Jellyfin update are yours for now
+  ([roadmap](../../docs/roadmap.md), "Jellyfin plugins").
+
+## Troubleshooting
+
+- `./mediastack.sh doctor` checks it's claimed, that the stack's key works,
+  its plugins are loaded and their repository reachable, its trusted proxy,
+  and transcodes left on the config disk — each with its fix.
+- `./mediastack.sh wire jellyfin` sets it all again; `wire --verify` shows what
+  drifted without changing anything.
+- `./mediastack.sh logs jellyfin` — its own log.
+- **Every session shows the same address**: it does not trust the edge —
+  `wire jellyfin`.
+- **"The stack API key is rejected (401)"**: the key was revoked — `wire
+  jellyfin` makes a new one.
+- **A plugin install fails with 404**: Jellyfin cannot reach its plugin
+  repository; `wire` says what blocked it.
+- **A TV app cannot find the server**: enter `http://<host>:8096` by hand.

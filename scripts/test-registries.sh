@@ -155,5 +155,15 @@ broken "an app behind the portal without its icon" \
 broken "an icon without its licence" \
     "python3 -I -c 'import sys; p=sys.argv[1]; d=open(p,\"rb\").read(); open(p,\"wb\").write(d.replace(b\"tEXtLicense\", b\"tEXtLicensX\"))' services/kavita/icon.png" \
     "services/kavita/icon.png carries no License text field"
+# pages: a service brings its README, with its known gaps; the to-do list only shrinks
+broken "a service folder without its page" \
+    "rm services/dispatcharr/README.md" \
+    "FAIL pages: services/dispatcharr has no README.md"
+broken "a page without its known gaps" \
+    "sed -i 's/^## Known gaps$/## Gaps/' services/jellyfin/README.md" \
+    "FAIL pages: services/jellyfin/README.md has no '## Known gaps' heading"
+broken "a page written but still on the to-do list" \
+    "printf '# Kavita\n\n## Known gaps\n\nNone known.\n' > services/kavita/README.md" \
+    "FAIL pages: services/kavita/README.md exists — take kavita off PAGES_TODO"
 
 echo "OK registries: $checks checks"
