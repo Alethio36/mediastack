@@ -278,7 +278,7 @@ done < <(health_rows)
 # "## Known gaps" heading (docs/contributing-a-service.md, step 7). PAGES_TODO
 # lists those still being written (docs/roadmap.md, step 12) and only shrinks:
 # a listed folder that has its page fails until it is taken off the list.
-PAGES_TODO=" apprise audiobookshelf authentik bazarr cleanuparr cloudflared deluge ersatztv flaresolverr gluetun jellysearch lazylibrarian lidarr meilisearch npm olivetin pihole prowlarr qbittorrent radarr-4k radarr recyclarr sonarr-anime sonarr traefik transmission watchstate wizarr "
+PAGES_TODO=" apprise authentik bazarr cleanuparr cloudflared deluge ersatztv flaresolverr gluetun jellysearch lazylibrarian meilisearch npm olivetin pihole qbittorrent recyclarr traefik transmission watchstate wizarr "
 pages=0
 for d in services/*/; do
     n=$(basename "$d"); [[ "$n" == _* ]] && continue
