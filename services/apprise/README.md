@@ -7,8 +7,8 @@ streams, by audience: **ops** (you — errors, updates, backups, doctor,
 requests) and **users** (the household — new media, invites, notices about
 restarts and updates).
 
-The full story — how messages look, your own colours, Seerr's events, what
-each stream carries — is in the README, "Notifications (Apprise)".
+How messages look, your own colours, Seerr's events and what each app sends:
+"In depth", below.
 
 ## Turning it on
 
@@ -52,7 +52,96 @@ The ones that touch the hub; every option is in
 - **On Discord**: cards in each type's colour, Seerr's with the title's poster;
   the webhook named after the household, with its icon.
 - **Outside the VPN** by default, so an alert that the tunnel is down still
-  gets out ([docs/vpn-membership.md](../../docs/vpn-membership.md)).
+  gets out, and your downloads' address is never tied to your notification
+  account ([docs/vpn-membership.md](../../docs/vpn-membership.md)).
+
+## In depth
+
+### How messages look
+
+Every message is a title, a short markdown text and
+a type — info, success, warning or failure — so any service Apprise reaches
+shows it its own way. On **Discord** each message is a card in its type's
+colour, with the host and stream at its foot; Seerr's events are cards with
+the title's poster, large below the text (a neutral placeholder when Seerr has none; a poster
+address that stopped working simply shows no picture). Every message comes
+from the webhook itself, named *Mediastack* with mediastack's icon:
+`notify set` and `wire apprise` set the webhook's name and avatar once
+(uploaded from this host — no public address needed). Change either in
+Discord afterwards and it stays as you set it.
+
+### What each app sends
+
+Each arr and Prowlarr sends through three hub entries, because an entry
+sends every event as its one type: its news (grabs, imports, updates) as
+info, a failing health check as failure, and a check that recovered as
+success. Only failing checks are sent, not warnings, as the apps default.
+`wire apprise` keeps the three named `mediastack-apprise`,
+`mediastack-apprise-health` and `mediastack-apprise-restored`; the other
+settings in them are yours.
+
+### Your own look
+
+The sender's name is the household's
+(`PORTAL_TITLE`), its icon `custom/branding/icon.png` when you put one
+there, and each message type's colour is yours to pick:
+`./mediastack.sh brand colour success '#2E8B57'` (quote the `#`: the shell
+reads the rest of the line as a comment otherwise; or leave it out). Every
+card follows — mediastack's own messages (the colour is the hub's start-up
+setting, so `brand` restarts it) and Seerr's events. `brand` alone shows the
+kit (on a terminal each colour is shown as itself, beside its code). A colour edited in `.env` by hand reaches the hub at the next `up`,
+and Seerr's cards at the next `wire apprise`.
+
+### Its configuration
+
+The hub's configuration is Apprise's YAML: mediastack's entries sit
+between two marker lines and are rewritten from the streams' URLs (on
+Discord one webhook becomes a few entries — the stream's own messages and
+Seerr's events by outcome, each through a template of mediastack's in the
+hub's folder). `set` and `clear` change only that stream's URLs —
+anything you added in Apprise's UI outside the markers (your own tags) is
+kept. A configuration in Apprise's older text format is converted the
+first time `wire apprise` runs, your own lines entry for entry. A Discord
+webhook's own options (`?avatar=...`) are mediastack's to set; keep your
+own on a URL outside the markers. A notification that fails is recorded: `notify` and `doctor` show
+the last failure and why. `doctor` also reads the hub's own log for the
+past week: any send it could not deliver — the apps' own (the arrs, Seerr,
+Prowlarr) included — is named with its sender and tag (an app behind the
+VPN sends as gluetun, so those show as the VPN group).
+
+### Seerr's events
+
+Seerr's events (requests, approvals, availability, failures, issues)
+reach the hub tagged with the event's own name, and each stream's URLs
+carry the events that stream receives, so the hub routes them: *media
+available* goes to **users**, everything else to **ops**. The card leads
+with Seerr's event and who asked, then the title (with its year) and its
+overview — Seerr's own words (Seerr's own test, which has neither, reads
+*Seerr · test*). The table is `NOTIFY_EVENTS` in `lib/notify.sh` (the
+card colour per event: `NOTIFY_EVENT_TYPE`); `wire apprise` keeps
+mediastack's entries current. Seerr only announces media that was *requested* through it — a
+title an arr adds on its own (an import list, a manual add) is not
+announced.
+
+### Upgrading from an older install
+
+`wire seerr` updates the message template
+of the agent it made in any earlier version (tag `activity`, then `ops`,
+then the plain one before the cards, then the first card) to the current one; the events you turned on in Seerr and its poster
+setting stay as they are, and a template you wrote yourself is never
+touched. A hub line tagged `activity` (the stream before `ops`) receives
+nothing any more — `wire apprise`, `notify` and `doctor` name it; remove
+it in Apprise's UI.
+
+### Getting an endpoint URL
+
+* **Discord** — channel -> gear (Edit Channel) -> Integrations ->
+  Webhooks -> New Webhook -> Copy Webhook URL. Paste the
+  `https://discord.com/api/webhooks/...` URL as-is.
+* **ntfy** (zero signup) — pick any unique topic name; the URL is
+  `ntfy://ntfy.sh/your-topic`. Subscribe to the topic in the ntfy app.
+* **Anything else** — email, Telegram, Slack, 100+ services:
+  [the Apprise wiki](https://github.com/caronc/apprise/wiki).
 
 ## What stays yours
 

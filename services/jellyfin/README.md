@@ -52,8 +52,10 @@ LDAP plugin (`ldap.<domain>`, reachable from the stack only):
   someone who later signs up under that name starts fresh. Someone you
   disabled yourself in Jellyfin's dashboard stays disabled.
 - A sign-in takes several seconds (about eight): the portal checks the
-  password live every time. About five wrong passwords lock that person out
-  of Jellyfin's sign-in for a day; a reset clears it at once (**Forgot
+  password live every time, so a changed password or a deactivated person
+  counts at once. Only signing in waits — the app keeps its session, so
+  playback is not slowed. About five wrong passwords in Jellyfin (not on the
+  portal's own page) lock that person out of Jellyfin's sign-in for a day; a reset clears it at once (**Forgot
   password?** on the portal, or `reset-password <user>`).
 - A TV or phone can have a password of its own (`LDAP_APP_PASSWORDS=yes`):
   the root README, "A device's own password".

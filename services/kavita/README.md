@@ -25,8 +25,9 @@ are yours to add** (Kavita → Settings → Libraries), pointing at `/books`,
 **The stack's admin** (`KAVITA_ADMIN_USER`, its password in `credentials`;
 `set-credentials kavita` changes it): `wire kavita` makes it on a fresh
 install — an unclaimed Kavita lets any visitor make its admin. Its email is
-one nobody can sign up with (Kavita matches a portal sign-in by email). Keep
-it: it is the way in when nothing else works.
+one nobody can sign up with (Kavita matches a portal sign-in by email); an
+admin made by hand with a real address gets a warning from `wire`. Keep it:
+it is the way in when nothing else works.
 
 **Without the portal**, that admin makes people's accounts in Kavita
 (Settings → Users).
@@ -43,8 +44,9 @@ it: it is the way in when nothing else works.
   exists then and the roles to read, download and bookmark. A library added
   later reaches existing people only when you grant it (Settings → Users) —
   `doctor` lists who lacks one; restrictions you set there stay.
-- Kavita's `Admin` role follows the portal's `admin` group. Its libraries are
-  mounted read-only, so nobody can change or delete a book from Kavita.
+- Kavita's `Admin` role — libraries, settings, people — follows the portal's
+  `admin` group; the household never gets it. Its libraries are mounted
+  read-only, so nobody can change or delete a book from Kavita.
 - **Who may**: the same rule as Jellyfin (`access tier kavita`, `access
   grant`). Losing it takes their `Login` role away — at once from `access`,
   within 15 minutes otherwise; getting it back gives it back (only if the
