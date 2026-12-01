@@ -275,18 +275,15 @@ done < <(health_rows)
 (( checked )) || { echo "FAIL health: no long-running service found — the compose files were not read"; rc=1; }
 
 # its page: every service folder (not _shared ones) has a README.md with a
-# "## Known gaps" heading (docs/contributing-a-service.md, step 7). PAGES_TODO
-# lists those still being written (docs/roadmap.md, step 12) and only shrinks:
-# a listed folder that has its page fails until it is taken off the list.
-PAGES_TODO=" apprise authentik cloudflared ersatztv flaresolverr gluetun jellysearch lazylibrarian meilisearch npm olivetin pihole recyclarr traefik watchstate wizarr "
+# "## Known gaps" heading (docs/contributing-a-service.md, step 7) — a new
+# service's folder brings its page
 pages=0
 for d in services/*/; do
     n=$(basename "$d"); [[ "$n" == _* ]] && continue
     if [[ -f "$d/README.md" ]]; then
         pages=$((pages+1))
-        [[ "$PAGES_TODO" != *" $n "* ]] || { echo "FAIL pages: services/$n/README.md exists — take $n off PAGES_TODO (scripts/check-registries.sh)"; rc=1; }
         grep -qx '## Known gaps' "$d/README.md" || { echo "FAIL pages: services/$n/README.md has no '## Known gaps' heading — none known: say so under it"; rc=1; }
-    elif [[ "$PAGES_TODO" != *" $n "* ]]; then
+    else
         echo "FAIL pages: services/$n has no README.md — a service brings its page (docs/contributing-a-service.md, step 7)"; rc=1
     fi
 done

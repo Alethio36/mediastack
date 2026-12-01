@@ -1,0 +1,94 @@
+# Traefik — the HTTPS edge
+
+Traefik is the stack's front door: every app gets a name under your domain —
+`jellyfin.example.com`, `requests.example.com` — with a real certificate, and
+nothing is exposed to the internet: the names point at your LAN, and no port
+is forwarded on your router.
+
+The full guide: [docs/edge.md](../../docs/edge.md) (setup, hostnames,
+proxying something outside the stack) and
+[docs/certificates.md](../../docs/certificates.md) (where the certificate
+comes from).
+
+## Turning it on
+
+Pick it in `configure` (**everything**, or **custom** with `traefik`). It needs:
+
+- **A domain**, and a wildcard DNS record `*.<domain>` → this host's LAN
+  address (on Cloudflare: proxy off, the grey cloud).
+- **A certificate**: Let's Encrypt through Cloudflare's DNS (an API token with
+  the single permission Zone / DNS / Edit, scoped to that zone), or a
+  certificate of your own from a public CA covering `<domain>` and
+  `*.<domain>`.
+- **Staging first**: Let's Encrypt allows 5 identical real certificates a
+  week. Switch to production with `traefik-setup --certs` once everything
+  works.
+
+The portal (authentik) needs it; it and Nginx Proxy Manager never run
+together.
+
+## Signing in
+
+**Its dashboard** (`https://dash.<domain>`): with the portal, behind the gate
+(admins only); without, its own login (`TRAEFIK_DASH_USER`, in `credentials`).
+
+## Commands
+
+The ones that touch Traefik; every option is in
+[docs/commands.md](../../docs/commands.md), or `./mediastack.sh help <command>`.
+
+```
+./mediastack.sh traefik-setup                 # the domain, the DNS token or your certificate
+./mediastack.sh traefik-setup --certs         # staging or production; Let's Encrypt or your own
+./mediastack.sh traefik-setup --hosts         # rename the services' addresses
+./mediastack.sh status                        # every service's address
+./mediastack.sh logs traefik                  # its log: certificates, routes
+./mediastack.sh doctor                        # the certificate, the routes, the gate
+```
+
+## What mediastack sets up
+
+- **Its config**, generated: HTTP redirected to HTTPS, no version check and no
+  usage report (the stack owns updates), its dashboard.
+- **Every route**, from each service's labels — a service declares its name and
+  who signs it in, and the route, the gate and its headers follow.
+- **The gate** on every admin tool while the portal runs; every route past a
+  gate strips the portal's identity headers, so nobody can send them
+  themselves.
+- **The Docker socket, never itself**: Traefik reads the stack's containers
+  through `traefik-socket`, a proxy that passes read calls only — the socket is
+  root on the host, and Traefik faces the internet.
+- **Fixed addresses** on the stack's networks, which the apps that trust it
+  (Jellyfin, Navidrome, qBittorrent, Dispatcharr, WatchState) check.
+- **Your own routes** in `custom/proxy.d/` — a NAS, a printer — kept, and in
+  every restore point.
+
+## What stays yours
+
+- `custom/proxy.d/`: routes to anything outside the stack.
+- The names, through `traefik-setup --hosts`.
+
+## What it stores where
+
+| What | Where | In a restore point |
+|---|---|---|
+| Let's Encrypt's certificates | `config/traefik/acme/` | yes |
+| a certificate of your own | `config/traefik/certs/` | yes |
+| its generated config and routes | `config/traefik/traefik.yml`, `dynamic/` | yes (regenerated anyway) |
+| your routes | `custom/proxy.d/` | yes (with `custom/`) |
+| its DNS token, dashboard login | `.env` | yes (with `.env`) |
+
+## Known gaps
+
+- **Automatic certificates through Cloudflare's DNS only**; another DNS
+  provider means a certificate of your own
+  ([docs/certificates.md](../../docs/certificates.md), "Other DNS providers").
+- **Staging certificates are refused** by the apps that check the portal
+  themselves: Kavita's portal sign-in waits, Audiobookshelf's fails.
+
+## Troubleshooting
+
+- [docs/edge.md](../../docs/edge.md), "Troubleshooting".
+- **A name does not resolve**: the wildcard record, and its proxy off.
+- **Browsers warn about the certificate**: still on staging —
+  `traefik-setup --certs`.

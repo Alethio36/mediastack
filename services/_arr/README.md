@@ -101,7 +101,7 @@ And around them:
 - **Prowlarr** registers each one (Full Sync): the indexers you add there
   reach every arr ([services/prowlarr/README.md](../prowlarr/README.md)).
 - **trash-sync** gives Sonarr and Radarr the TRaSH Guides quality profile
-  `configure` chose for each ([docs/trash-sync.md](../../docs/trash-sync.md)).
+  `configure` chose for each (Radarr (4K) and Sonarr (Anime) carry theirs) ([docs/trash-sync.md](../../docs/trash-sync.md)).
   Its profiles are marked `[synced]`: hand edits to them are undone nightly —
   yours go in `custom/trash-overrides.yml`.
 - **Seerr** gets a server entry for each Radarr and Sonarr
