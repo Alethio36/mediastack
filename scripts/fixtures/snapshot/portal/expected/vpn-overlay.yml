@@ -6,7 +6,6 @@ services:
   gluetun:
     ports:
       - "${MEDIASTACK_GATE_BIND:-}${BAZARR_PORT:-6767}:6767"
-      - "${MEDIASTACK_GATE_BIND:-}${DELUGE_PORT:-8112}:8112"
       - "${MEDIASTACK_GATE_BIND:-}${LAZYLIBRARIAN_PORT:-5299}:5299"
       - "${MEDIASTACK_GATE_BIND:-}${LIDARR_PORT:-8686}:8686"
       - "${MEDIASTACK_GATE_BIND:-}${PROWLARR_PORT:-9696}:9696"
@@ -15,7 +14,6 @@ services:
       - "${MEDIASTACK_GATE_BIND:-}${RADARR_4K_PORT:-7879}:7879"
       - "${MEDIASTACK_GATE_BIND:-}${SONARR_PORT:-8989}:8989"
       - "${MEDIASTACK_GATE_BIND:-}${SONARR_ANIME_PORT:-8990}:8990"
-      - "${MEDIASTACK_GATE_BIND:-}${TRANSMISSION_PORT:-9091}:9091"
     labels:
       traefik.http.routers.bazarr.rule: "Host(`${BAZARR_HOST:-bazarr}.${STACK_DOMAIN:-unset.invalid}`)"
       traefik.http.routers.bazarr.entrypoints: "websecure"
@@ -23,12 +21,6 @@ services:
       traefik.http.routers.bazarr.service: "bazarr"
       traefik.http.services.bazarr.loadbalancer.server.port: "6767"
       traefik.http.routers.bazarr.middlewares: "mediastack-gate@file"
-      traefik.http.routers.deluge.rule: "Host(`${DELUGE_HOST:-deluge}.${STACK_DOMAIN:-unset.invalid}`)"
-      traefik.http.routers.deluge.entrypoints: "websecure"
-      traefik.http.routers.deluge.tls: "true"
-      traefik.http.routers.deluge.service: "deluge"
-      traefik.http.services.deluge.loadbalancer.server.port: "8112"
-      traefik.http.routers.deluge.middlewares: "mediastack-gate@file"
       traefik.http.routers.lazylibrarian.rule: "Host(`${LAZYLIBRARIAN_HOST:-books-dl}.${STACK_DOMAIN:-unset.invalid}`)"
       traefik.http.routers.lazylibrarian.entrypoints: "websecure"
       traefik.http.routers.lazylibrarian.tls: "true"
@@ -77,12 +69,6 @@ services:
       traefik.http.routers.sonarranime.service: "sonarranime"
       traefik.http.services.sonarranime.loadbalancer.server.port: "8990"
       traefik.http.routers.sonarranime.middlewares: "mediastack-gate@file"
-      traefik.http.routers.transmission.rule: "Host(`${TRANSMISSION_HOST:-transmission}.${STACK_DOMAIN:-unset.invalid}`)"
-      traefik.http.routers.transmission.entrypoints: "websecure"
-      traefik.http.routers.transmission.tls: "true"
-      traefik.http.routers.transmission.service: "transmission"
-      traefik.http.services.transmission.loadbalancer.server.port: "9091"
-      traefik.http.routers.transmission.middlewares: "mediastack-gate@file,transmission-login@file"
   apprise:
     networks: [mediastack-backend]
     dns_search: ["."]

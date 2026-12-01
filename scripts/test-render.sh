@@ -114,6 +114,9 @@ rm custom/compose.d/oldnet.yml; vpn_gen
 echo "OK a drop-in on the old network: refused, with compose's words and the fix"
 
 echo ":: 6. every web interface declares who logs it in; gated routes carry the gate"
+# every app enabled, so each one's routes are here to check (gluetun carries
+# only the enabled ones': that rule is checked at the end of this section)
+RENDERED_JSON=""; render; vpn_gen "$(jq -r '.services | keys | join(",")' <<<"$RENDERED_JSON")"
 RENDERED_JSON=""; render
 bad=$(jq -r '.services | to_entries[] | select(.value.labels["mediastack.subdomain"] != null)
     | select((.value.labels["mediastack.auth"] // "") | IN("gate","native","open") | not) | .key' <<<"$RENDERED_JSON")
@@ -198,6 +201,18 @@ for want in any 127.0.0.1; do
     done
 done
 env_set MEDIASTACK_DOMAIN_BIND ""; RENDERED_JSON=""
+# only an enabled app behind the VPN is published on gluetun — .env.example
+# enables qBittorrent, not Bazarr. Every VPN-capable app's port used to be
+# there: a host program on a disabled app's port stopped gluetun and every
+# app behind it (the install matrix, 30 Nov 2026)
+vpn_gen; RENDERED_JSON=""; render
+gp=" $(jq -r '[.services.gluetun.ports[]?.target | tostring] | join(" ")' <<<"$RENDERED_JSON") "
+[[ "$gp" == *" 8085 "* ]] || t_fail "qbittorrent is enabled and behind the VPN: its port must be on gluetun (has:$gp)"
+[[ "$gp" != *" 6767 "* ]] || t_fail "bazarr is not enabled: its port must not be on gluetun (has:$gp)"
+jq -e '[.services.gluetun.labels | keys[] | select(startswith("traefik.http.routers.bazarr"))] | length == 0' <<<"$RENDERED_JSON" >/dev/null \
+    || t_fail "bazarr is not enabled: no route of its on gluetun"
+jq -e '.services.bazarr.network_mode == "service:gluetun"' <<<"$RENDERED_JSON" >/dev/null \
+    || t_fail "bazarr's own stanza is written either way: enabled later, it joins gluetun"
 echo "OK every web interface declares mediastack.auth; the gate is on exactly the gated routes"
 
 echo ":: 7. no host search domain: own network -> dns_search [\".\"], shared network -> none"

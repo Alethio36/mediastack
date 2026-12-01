@@ -74,7 +74,14 @@ Toggle-enabled services carry `mediastack.vpntoggle: "true"` and are wired by
   search domain). gluetun's namespace is on the backend: a frontend app moved
   inside shares it with the tools behind the portal (vpn_gen warns), and the
   apps that must reach a provider there (`mediastack.reached_by`) join the
-  backend while it is inside.
+  backend while it is inside. Only an **enabled** app's port and router are
+  on gluetun: a disabled app's port there would still have to be free on the
+  host, so a program of yours on it (a native Transmission on 9091, with the
+  stack's off) stopped gluetun and every app behind it (found by the install
+  matrix, Nov 2026). So enabling or disabling an app behind the VPN changes
+  gluetun's ports, and gluetun is recreated at the next `up` or update — the
+  apps behind it restart with it, as on a VPN toggle. `disable` writes the
+  overlay at once and says so; it does not restart the group itself.
 * **Outside:** its own networks — its zone and links, from its labels
   (`lib/networks.tsv`) — `dns_search: ["."]` (no host search domain), host
   port, and Traefik router on the service itself.
