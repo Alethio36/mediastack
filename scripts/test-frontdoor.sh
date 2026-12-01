@@ -8,7 +8,8 @@
 #   1. every button's command gets through, argv intact
 #   2. the CLI-only verbs (docs/frontdoor-safety.md: secrets + blast radius)
 #      are refused — adding one to PANEL fails here, not silently in prod
-#   3. shell metacharacters and extra arguments are refused
+#   3. shell metacharacters, extra arguments and a verb's other forms are
+#      refused: the wrapper pins each button's whole command, not its verb
 # plus the table's own integrity (verbs exist, entities exist, groups named),
 # and what a rebuild leaves behind: provision makes nothing of the panel, and
 # frontdoor-install refuses a wrong-shaped user or a file mount made a directory.
@@ -52,12 +53,25 @@ done; pass
 #    two verbs the old hand-kept whitelist allowed with no button (vpn, list)
 for cmd in credentials "set-credentials all" "restore --all" "uninstall --nuke" configure install \
            frontdoor-install "new-service x" "add-mount" upgrade "vpn radarr off" "list --json" \
-           "manifest --accept" "trash-sync" "invite"; do
+           "manifest --accept" down; do
     ssh_as "$cmd"
     [[ $RC == 4 && "$OUT" == *"not permitted"* ]] || fail_ "'$cmd' must be refused as not permitted: rc=$RC $OUT"
 done; pass
+# a button's verb in a form no button runs (Dec 2026: the whitelist held verbs,
+# so the Accounts button's `access` would have let `access grant` through):
+# changes to who may open what, notification streams changed or cleared, a
+# never-expiring or emailed invitation, a flag where a name goes
+for cmd in "access grant sam jellyfin" "access admin sam on" "access tier jellyfin frontend" "access list sam" \
+           "notify clear ops" "notify set users" "notify test" "notify send ops hi there" \
+           "invite" "invite --expires 7" "invite --expires 90 --link-only" "invite --link-only" \
+           "users --json" "backup --note x" "backup verify 20261130" "wire radarr --dry-run" "wire --dry-run" \
+           "trash-sync --dry-run --dry-run" "logs --yes --no-follow" "rollback radarr" "enable -x" \
+           "logs radarr --no-follow extra" "logs  radarr --no-follow" "status doctor"; do
+    ssh_as "$cmd"
+    [[ $RC == 4 && "$OUT" == *"not permitted"* ]] || fail_ "'$cmd' is no button's command and must be refused: rc=$RC $OUT"
+done; pass
 
-# 3. injection and shape: charset (3), empty (2), argument count (5)
+# 3. injection: charset (3), empty (2)
 for cmd in 'doctor; id' 'status $(id)' 'status `id`' 'status | cat' 'logs radarr && id' \
            'DOCTOR' 'doctor ' ' doctor' $'doctor\nid' 'logs ../../etc/passwd' 'logs radarr>x'; do
     ssh_as "$cmd"
@@ -65,8 +79,14 @@ for cmd in 'doctor; id' 'status $(id)' 'status `id`' 'status | cat' 'logs radarr
 done; pass
 ssh_as ""
 [[ $RC == 2 ]] || fail_ "an empty command must be refused (rc 2): rc=$RC"; pass
-ssh_as "logs radarr --no-follow extra"
-[[ $RC == 5 ]] || fail_ "more arguments than any button passes must be refused (rc 5): rc=$RC $OUT"; pass
+# the shapes the wrapper holds are exactly PANEL's, and the render refuses what it cannot pin
+n_sh=$(grep -c "^    '\^" "$T/wrapper"); n_cmd=$(for r in "${PANEL[@]}"; do IFS='~' read -r _ _ _ _ c _ _ <<<"$r"; echo "$c"; done | sort -u | wc -l)
+(( n_sh == n_cmd )) || fail_ "the wrapper holds $n_sh shapes for $n_cmd distinct button commands"; pass
+for bad in "status \$(id)" "logs {svc:choices=a b,c:Svc}" "logs {svc:choices=--yes:Svc}" "Doctor"; do
+    out=$( PANEL=("Diagnostics~Bad~x~60~$bad~~"); _fd_wrapper_render /x 2>&1 ) \
+        && fail_ "a command the wrapper cannot pin must stop the render: '$bad'"
+    [[ "$out" == *"cannot pin"* || "$out" == *"not a plain word"* ]] || fail_ "the render names why: $out"
+done; pass
 
 # table integrity
 ents=$(_fd_otcfg_tail | sed -n 's/^  - name: //p')

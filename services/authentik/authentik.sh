@@ -550,8 +550,8 @@ authentik_signin_issuer() { # authentik_signin_issuer SVC -> the issuer of a gat
     echo "$(authentik_portal)/application/o/mediastack-signin-$1/"
 }
 
-authentik_invite() { # authentik_invite DAYS [ADDRESS] -> a single-use sign-up link, printed (and emailed to ADDRESS)
-    local days="$1" to="${2:-}" flow name exp out pk
+authentik_invite() { # authentik_invite DAYS [ADDRESS] [LINK-ONLY] -> a single-use sign-up link, printed (and emailed to ADDRESS); LINK-ONLY: the link alone
+    local days="$1" to="${2:-}" only="${3:-}" flow name exp out pk
     [[ "$(c_health "$(svc_cname authentik)")" == healthy ]] || die "authentik is not healthy yet — ./mediastack.sh status authentik"
     out=$(ak_api GET "/flows/instances/?slug=$AUTHENTIK_JOIN_FLOW") \
         || die "authentik's API refused the sign-up flow lookup: $(head -c200 <<<"$out")"
@@ -563,7 +563,7 @@ authentik_invite() { # authentik_invite DAYS [ADDRESS] -> a single-use sign-up l
           "$(jq -cn --arg n "$name" --arg e "$exp" --arg f "$flow" '{name:$n, expires:$e, single_use:true, flow:$f}')") \
         || die "authentik refused the invitation: $(head -c200 <<<"$out")"
     pk=$(jq -r '.pk // empty' <<<"$out"); [[ -n "$pk" ]] || die "authentik answered without an invitation id: $(head -c200 <<<"$out")"
-    ok "Invitation created — single use, expires in $days day(s) ($(date -d "$exp" '+%Y-%m-%d %H:%M'))"
+    [[ -n "$only" ]] || ok "Invitation created — single use, expires in $days day(s) ($(date -d "$exp" '+%Y-%m-%d %H:%M'))"
     echo "$(authentik_portal)/if/flow/$AUTHENTIK_JOIN_FLOW/?itoken=$pk"
     [[ -z "$to" ]] || authentik_invite_email "$pk" "$to"
 }

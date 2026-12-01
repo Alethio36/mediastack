@@ -54,24 +54,30 @@ does not verify (3); do not read a green audit as "safe to expose any verb."
 Two independent lines decide whether a verb can go on the panel:
 
 1. **No free-text input reaches a verb (architectural, enforced).** The wrapper
-   guarantees it: charset allowlist, verb whitelist, a 2-arg cap, and argv is
-   never a shell string. Behind the wrapper, the verb registry (`VERBS`
+   guarantees it: charset allowlist, then the whole command must match one a
+   button runs (its pinned shape: the literal words, a name where a dropdown
+   goes, one of the fixed choices where a choice goes), and argv is never a
+   shell string. Behind the wrapper, the verb registry (`VERBS`
    in `mediastack.sh`) declares each verb's argument contract (`none` /
    `max=N` / `allow=<flags>`) and `main()` rejects anything outside it, so an argument the wrapper lets through still
    has to be one the verb accepts. In the panel this becomes one invariant — *every action
    argument is an entity/choice dropdown or a confirmation, never a bare
    `type: string` text box.* This is the big line and it's mechanical.
 2. **Blast radius (judgment).** A few verbs take no free text yet are too
-   destructive to sit one tap away on a LAN-open, no-SSO panel. That — not input
-   safety — is the only reason they stay off.
+   destructive to sit one tap away for whoever is signed in to the panel (an
+   admin, through the portal when it runs; the panel's own login otherwise).
+   That — not input safety — is the only reason they stay off.
 
 ## Verbs exposed through the front door
 
 **One table decides:** `PANEL` in `lib/frontdoor.sh`, one line per button. The
 panel's actions and dashboard are generated from it, and so is the wrapper's
-verb whitelist and argument limit (at `frontdoor-install`) — a verb is
-reachable through the panel's key exactly when a button runs it, never
-otherwise. Arguments come only from placeholders (a dropdown fed by a
+whitelist (at `frontdoor-install`): one pinned shape per button, so a command
+is reachable through the panel's key exactly when a button runs it, in that
+form, never otherwise. The whitelist used to hold verbs and an argument
+count; a button for `access` (the list) would then have let `access grant` or
+`access admin` through. Now a verb's other forms never pass, and an entity
+slot takes a name, never a flag (`logs --yes …` is refused). Arguments come only from placeholders (a dropdown fed by a
 host-refreshed list, or fixed choices); the format has no free-text input type,
 so rule 1 above holds by construction. Adding a line to `PANEL` is the security
 decision — review it as one. Existing installs pick up a changed whitelist on
@@ -87,27 +93,43 @@ command it renders still has to pass the wrapper's whitelist — and
 `scripts/test-frontdoor.sh` fails if the boundary's pieces move out of
 `lib/frontdoor.sh` or the provider's rendering moves into it.
 
-Today's buttons run: `update`, `enable`, `disable`, `vpn-apply`, `wire`,
-`backup` (+`backup verify`), `rollback`, `unpin`, `up`, `fix-perms`,
+Today's buttons run: `update`, `enable`, `disable`, `vpn-apply`, `wire <svc>`,
+`backup`, `rollback`, `unpin`, `up`, `fix-perms`, `trash-sync`,
+`notify test ops|users`, `invite --expires 1|7|30 --link-only`,
 `frontdoor-refresh`, plus the read-only reports `doctor`, `status`,
-`leak-test` and `logs`. (`vpn` and `list` were whitelisted with no button
-until the whitelist was generated; they are no longer reachable.)
+`leak-test`, `logs`, `wire --verify`, `backup verify`, `backup list`,
+`trash-sync --dry-run`, `access` (the list) and `users`. (`vpn` and `list`
+were whitelisted with no button until the whitelist was generated; they are
+no longer reachable.)
+
+`invite` prints a credential: a sign-up link. OliveTin shows a run's output
+to admins in its history, so the button always passes an expiry (never
+Wizarr's never-expiring link) and `--link-only` (the link alone, for the
+output's copy button); with the portal the link is single use too. mediastack's
+own run record keeps only that invite ran and how it ended. `--email` stays
+on the command line (an address is free text).
 
 `scripts/test-frontdoor.sh` (CI) runs the real generated wrapper: every button
-passes; every CLI-only verb below is refused; shell metacharacters and extra
-arguments are refused.
+passes; every CLI-only verb below is refused, and so is every other form of a
+button's verb (`access grant`, `notify clear`, a bare `invite`, …); shell
+metacharacters and extra arguments are refused; a PANEL line the wrapper
+cannot pin stops the render.
 
 `logs` is exposed via `logs <svc> --no-follow` — the bounded snapshot. The
 interactive default still follows (`-f`), which would hang a front-end action,
 so the panel always passes `--no-follow` (a literal in the action, not input).
 
 Held CLI-only:
-- **Secrets:** `credentials`, `set-credentials` — until real SSO fronts the panel.
+- **Secrets:** `credentials`, `set-credentials` — their output is lasting
+  passwords, and the panel keeps what a run printed.
 - **Blast radius:** `restore` (overwrites config + re-pins images across the
-  whole stack), `down`, `uninstall`. Note `rollback <svc>` — the single-service
-  half of `restore` — *is* exposed; the stack-wide forms are not.
+  whole stack), `down`, `uninstall`, and `access`'s changes (`tier`, `grant`,
+  `revoke`, `admin`, `portal`: who may open what, and who is an admin). Note
+  `rollback <svc>` — the single-service half of `restore` — *is* exposed; the
+  stack-wide forms are not.
 - **Free text (fails line 1):** `new-service`, `configure`, `add-mount`,
-  `invite`, `traefik-setup`, `install`, `upgrade`, `frontdoor-install`.
+  `invite --email`, `notify set|send`, `traefik-setup`, `install`, `upgrade`,
+  `frontdoor-install`.
 
 ## Control-plane services are disable-able from the panel — on purpose
 

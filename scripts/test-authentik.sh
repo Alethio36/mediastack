@@ -286,6 +286,9 @@ body=$(grep '^POST' "$T/calls" | cut -d' ' -f3-)
 [[ "$(jq -r '.single_use' <<<"$body")" == true && "$(jq -r '.flow' <<<"$body")" == flow-uuid ]] || fail_ "single use, bound to the sign-up flow: $body"; pass
 exp=$(jq -r '.expires' <<<"$body"); want=$(date -u -d '+7 days' +%s); got=$(date -u -d "$exp" +%s)
 (( got - want < 120 && want - got < 120 )) || fail_ "expires in 7 days: $exp"; pass
+# the panel's Invite button: the link and nothing else, so its copy button copies just that
+[[ "$(authentik_invite 7 "" 1)" == "https://portal.media.example.com/if/flow/mediastack-join/?itoken=inv-uuid" ]] \
+    || fail_ "link only: one line, the link: $(authentik_invite 7 "" 1)"; pass
 
 # ---- the base URL: set when unset or still ours, never over one set in the UI ----
 # (the worker's values: as applied, unless a section below says otherwise)
@@ -1714,8 +1717,9 @@ inv() { ( load_env() { :; }; render() { :; }; svc_enabled() { [[ " $SVCS " == *"
           cmd_invite "$@" ) 2>&1; }
 SVCS=authentik READY=no; out=$(inv --email milo@example.com) && fail_ "--email without tested email must stop"
 [[ "$out" == *"needs the portal's email working"* && "$out" != *MINT* ]] || fail_ "--email without tested email: refused before minting: $out"; pass
-READY=yes; [[ "$(inv --expires 30 --email milo@example.com)" == "MINT 30 milo@example.com" ]] || fail_ "--email with tested email: minted and sent"; pass
-[[ "$(inv)" == "MINT 7 " ]] || fail_ "no --email: the link only, as before"; pass
+READY=yes; [[ "$(inv --expires 30 --email milo@example.com)" == "MINT 30 milo@example.com " ]] || fail_ "--email with tested email: minted and sent"; pass
+[[ "$(inv)" == "MINT 7  " ]] || fail_ "no --email: the link only, as before"; pass
+[[ "$(inv --expires 1 --link-only)" == "MINT 1  1" ]] || fail_ "--link-only reaches the mint"; pass
 out=$(inv --email not-an-address) && fail_ "a bad address must stop"; [[ "$out" == *"is not an email address"* ]] || fail_ "a bad address says so: $out"; pass
 SVCS=wizarr; out=$(inv --email milo@example.com) && fail_ "Wizarr cannot send"; [[ "$out" == *"needs the portal (authentik)"* ]] || fail_ "Wizarr + --email says why: $out"; pass
 

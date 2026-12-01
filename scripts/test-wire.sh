@@ -472,6 +472,17 @@ for c in "172.31.250.2 172.31.250.2/32 0" "172.31.250.2 172.31.250.0/24 0" "172.
 done
 awk '/^wire_qbit\(\)/,/^}/' services/qbittorrent/qbittorrent.sh | grep -A1 '^    qb_bind_tun0$' | grep '^    qb_gate_trust$' >/dev/null || fail_ "wire qbit: the gate's bypass after the tunnel bind"; pass
 
+# ---- invite with Wizarr: --link-only prints the link alone (the panel's copy button copies all) ----
+wi() { # wi [EXPIRES] [LINK-ONLY] -> what wizarr_invite printed
+    ( env_get() { case "$1" in WIZARR_API_KEY) echo KEY ;; STACK_DOMAIN) echo media.example.com ;; esac; }
+      c_state() { echo running; }; svc_cname() { echo "c-$1"; }; wizarr_url() { echo http://w; }; svc_subdomain() { echo invites; }
+      scurl() { case " $* " in *" -d {} "*) printf '{"available_servers":[{"id":1}]}\n400' ;;
+                               *) printf '{"invitation":{"url":"/j/INV42"}}\n201' ;; esac; }
+      wizarr_invite "$@" 2>&1 )
+}
+[[ "$(wi 7 1)" == "https://invites.media.example.com/j/INV42" ]] || fail_ "wizarr invite --link-only: the link alone: $(wi 7 1)"; pass
+[[ "$(wi 7)" == *"Invitation ready"*"  https://invites.media.example.com/j/INV42"*"expires in 7 day(s)"* ]] || fail_ "wizarr invite: as before: $(wi 7)"; pass
+
 # ---- reset-password with Wizarr: Wizarr's own single-use link (decided 14 Nov 2026, proven live first) ----
 wr() { # wr USERS-JSON RESET-REPLY DISABLED(0|1) NAME -> "rc=N calls" (output in $T/wr)
     ( rm -f "$T/c"; UJ=$1 RJ=$2 DIS=$3

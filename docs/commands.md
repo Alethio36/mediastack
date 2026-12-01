@@ -390,7 +390,7 @@ a new install takes a restore point first.
 ```
 
 ### invite
-`invite [--expires 1|7|30] [--email ADDRESS]`
+`invite [--expires 1|7|30] [--email ADDRESS] [--link-only]`
 
 Makes an invitation link to share. With the portal: single-use, valid for 7
 days unless you say otherwise; the person signs up and gets the household's
@@ -400,6 +400,8 @@ wizarr` asks for it); with no `--expires` it never expires.
 **Options**
 - `--expires 1|7|30` — days until the link stops working.
 - `--email ADDRESS` — with the portal and working email: send it to them.
+- `--link-only` — print the link and nothing else (the panel's Invite button
+  uses it, so its copy button copies just the link).
 
 **Examples**
 ```

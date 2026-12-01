@@ -44,14 +44,20 @@ A single dashboard, grouped into sections:
 
 - **Live status tiles** — one per enabled service, coloured by state (up /
   unhealthy / down), refreshed on a timer and by the Refresh button.
-- **Diagnostics** (read-only) — Doctor, Status, VPN leak test, View logs.
+- **Diagnostics** — Doctor, Status, VPN leak test, View logs, Verify wiring
+  (read-only), and Test notifications (sends one to the stream you pick).
 - **Services** — Enable, Disable, Toggle VPN, Wire (pick a service from a
   dropdown; state-changers confirm first).
-- **Maintenance** — Update stack, Backup now, Verify backup, Rollback, Unpin,
-  Apply/reconcile, Fix perms, and Refresh panel.
+- **Maintenance** — Update stack, Backup now, Verify backup, Restore points,
+  Rollback, Unpin, Apply/reconcile, Fix perms, TRaSH preview, TRaSH sync, and
+  Refresh panel.
+- **People** — Invite someone (pick how many days the link lasts), Who has
+  access, Accounts. Invite opens its output with the link alone on it: press
+  the output's copy button and send the link; don't open it yourself. Who has
+  access and Accounts need the portal.
 
-Every button is exactly one whitelisted verb; the panel cannot run anything
-else.
+Every button is exactly one whitelisted command, in that form; the panel
+cannot run anything else.
 
 ## Keeping it fresh
 
