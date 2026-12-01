@@ -97,7 +97,9 @@ the rest to you (`ops`); on Discord, as cards with the title's poster.
   a person off or end their session ([watchlist](../../docs/watchlist.md),
   "Ending a person's Seerr session").
 - **Only requested media is announced**: a title an arr adds on its own (an
-  import list, a manual add) reaches the household with no notice.
+  import list, a manual add) reaches the household with no notice
+  ([watchlist](../../docs/watchlist.md), "Announcing media that arrives outside
+  Seerr").
 - **No Lidarr**: Seerr requests films and shows only.
 - **It takes no logo** from the household's look, only the name.
 

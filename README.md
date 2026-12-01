@@ -555,7 +555,8 @@ app's UI.
 
 * **Audiobookshelf** (`https://audiobooks.<your-domain>`) — audiobooks
   and podcasts, progress sync, official mobile apps. Reads
-  `${DATA_ROOT}/media/audiobooks` and `.../podcasts`.
+  `${DATA_ROOT}/media/audiobooks` and `.../podcasts`; its libraries are yours
+  to add: [services/audiobookshelf/README.md](services/audiobookshelf/README.md).
 * **Kavita** (`https://books.<your-domain>`) — ebooks, comics and manga
   in one modern reader with OPDS and Kobo/KOReader sync. Reads
   `.../media/books`, `.../comics`, `.../manga`; its libraries are yours to
@@ -1152,7 +1153,7 @@ what would reopen it, in [docs/watchlist.md](docs/watchlist.md).
 
 ### Docs
 
-* `services/<name>/README.md` — each service's own page: what it is, how people sign in, what `wire` sets up and what stays yours, its commands, known gaps — so far [Jellyfin](services/jellyfin/README.md), [Seerr](services/seerr/README.md), [Navidrome](services/navidrome/README.md), [Kavita](services/kavita/README.md), [Dispatcharr](services/dispatcharr/README.md)
+* `services/<name>/README.md` — each service's own page: what it is, how people sign in, what `wire` sets up and what stays yours, its commands, known gaps — so far [Jellyfin](services/jellyfin/README.md), [Seerr](services/seerr/README.md), [Navidrome](services/navidrome/README.md), [Kavita](services/kavita/README.md), [Audiobookshelf](services/audiobookshelf/README.md), [the arrs](services/_arr/README.md), [Prowlarr](services/prowlarr/README.md), [Dispatcharr](services/dispatcharr/README.md)
 * [docs/commands.md](docs/commands.md) — every command: what it does, its options and sub-commands, examples (`./mediastack.sh help <command>` prints the same)
 * [docs/edge.md](docs/edge.md) — HTTPS, hostnames, certificates, proxying non-stack hosts
 * [docs/email.md](docs/email.md) — adding email (SMTP): picking a sender, the settings, testing, troubleshooting

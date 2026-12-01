@@ -25,7 +25,7 @@ services:
     # depends on the host's ip_unprivileged_port_start (upstream #4144).
     user: "${AUDIOBOOKSHELF_UID}:${MEDIA_GROUP_GID:-13000}"
     # Network, host-port and route are generated into local/vpn-overlay.yml by
-    # vpn_gen. Traefik-only (mediastack.hostport=false — no host publish).
+    # vpn_gen; its host port follows the domain (mediastack.hostport: people).
     # Defaults OUT of the VPN; toggle with:
     #   ./mediastack.sh vpn audiobookshelf on
     environment:
