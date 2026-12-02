@@ -825,9 +825,13 @@ agreed first:
       they listen on 127.0.0.1 now; without one, on the LAN: their LAN
       address is people's only way in (Wizarr's links say it).
       `domain_bind_sync` keeps `MEDIASTACK_DOMAIN_BIND` in step with
-      `STACK_DOMAIN` at every provision. Jellyfin's LAN port stays (TV apps
-      are set up with `http://<host>:8096`): `JELLYFIN_ADDRESS=127.0.0.1`
-      closes it; empty keeps IPv4 and IPv6 (0.0.0.0 would drop IPv6).
+      `STACK_DOMAIN` at every provision. Jellyfin's LAN port stayed (TV apps
+      were set up with `http://<host>:8096`) — *closed with a domain too (1
+      Dec 2026, the live audit):* with the portal its password is everyone's
+      one password, and it crossed the LAN unencrypted; TVs use
+      `https://jellyfin.<domain>`. Schema 58: `JELLYFIN_BIND` (`0.0.0.0:`
+      reopens it for an old TV app, `127.0.0.1:` closes it always; a closed
+      `JELLYFIN_ADDRESS` stays closed).
       `test-addr`, the snapshots (open-edge, portal, wizarr).
       *Completed 30 Nov 2026:* Kavita, Navidrome and Audiobookshelf were left
       on 127.0.0.1 for the domain case only — without one (the standard

@@ -743,6 +743,12 @@ mig=$( ( printf 'MEDIASTACK_SUBNET=10.20.0.0/24\nTRAEFIK_ADDRESS=10.20.0.2\n' > 
 [[ "$mig" == "MEDIASTACK_BACKEND_SUBNET=10.20.0.0/24 MEDIASTACK_FRONTEND_IP_RANGE=172.31.251.128/25 MEDIASTACK_FRONTEND_SUBNET=172.31.251.0/24 TRAEFIK_BACKEND_ADDRESS=10.20.0.2 TRAEFIK_FRONTEND_ADDRESS=172.31.251.2 overlay=gone" ]] \
     || fail_ "schema 57: renamed with their values, the frontend added, the stale overlay gone: $mig"; pass
 [[ "$(ne no)" == "" ]] || fail_ "no old network: nothing done: $(ne no)"; pass
+# schema 58: Jellyfin's port follows the domain — an open one (the old default) follows, a closed one stays closed
+m58() { ( printf '%b' "$1" > "$ENV_FILE"; info() { echo "INFO"; }; warn() { echo "WARN"; }; o=$(migrate_env_57_to_58); echo "$(grep -E '^JELLYFIN_' "$ENV_FILE" | paste -sd' ' -)|$o" ) }
+[[ "$(m58 'STACK_DOMAIN=media.example.com\nJELLYFIN_ADDRESS=\n')" == "JELLYFIN_BIND=|WARN" ]] || fail_ "schema 58, a domain, open before: follows it, said loudly (TV apps to repoint): $(m58 'STACK_DOMAIN=media.example.com\nJELLYFIN_ADDRESS=\n')"; pass
+[[ "$(m58 'JELLYFIN_ADDRESS=127.0.0.1\n')" == "JELLYFIN_BIND=127.0.0.1:|INFO" ]] || fail_ "schema 58, closed before: stays closed: $(m58 'JELLYFIN_ADDRESS=127.0.0.1\n')"; pass
+[[ "$(m58 'STACK_DOMAIN=\n')" == "JELLYFIN_BIND=|INFO" ]] || fail_ "schema 58, no setting and no domain: follows (the LAN, as before): $(m58 'STACK_DOMAIN=\n')"; pass
+
 [[ "$(ne yes)" == "WARN|DC down --remove-orphans|RM mediastack" ]] || fail_ "the old network: said, the stack down once, then it goes: $(ne yes)"; pass
 
 # ---- who may name the user: Traefik's frontend address while the portal runs (Navidrome is on the frontend), nobody otherwise ----

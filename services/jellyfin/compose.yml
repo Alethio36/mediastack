@@ -20,10 +20,12 @@ services:
     profiles: ["jellyfin"]
     user: "${JELLYFIN_UID}:${MEDIA_GROUP_GID:-13000}"
     ports:
-      # its LAN port: TV apps on the LAN are set up with http://<host>:8096 (its
-      # auto-discovery is not published). Plain HTTP, and Docker's ports skip
-      # ufw: JELLYFIN_ADDRESS=127.0.0.1 closes it (empty keeps IPv4 and IPv6)
-      - "${JELLYFIN_ADDRESS:+${JELLYFIN_ADDRESS}:}${JELLYFIN_PORT:-8096}:8096"
+      # plain HTTP: with a domain this host's alone (MEDIASTACK_DOMAIN_BIND) —
+      # TVs and phones use https://jellyfin.<domain>, and the password typed
+      # is the portal's, for every app; without one, the LAN's way in.
+      # JELLYFIN_BIND ("<address>:") overrides both: "0.0.0.0:" reopens it
+      # for an old TV app without HTTPS (Docker's ports skip ufw)
+      - "${JELLYFIN_BIND:-${MEDIASTACK_DOMAIN_BIND:-}}${JELLYFIN_PORT:-8096}:8096"
     environment:
       - TZ=${TZ:-Etc/UTC}
       - JELLYFIN_PublishedServerUrl=${JELLYFIN_PUBLISHED_URL:-}
