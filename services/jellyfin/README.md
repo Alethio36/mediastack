@@ -20,10 +20,13 @@ It is in the **standard** pick; otherwise:
 Its addresses:
 
 - `https://jellyfin.<your domain>` with Traefik (rename: `traefik-setup --hosts`).
-- `http://<host>:8096` on the LAN, plain HTTP, always — TV apps are set up with
-  it (Jellyfin's auto-discovery is not published). Docker's ports skip ufw: on
-  a host with a public address close it with `JELLYFIN_ADDRESS=127.0.0.1` in
-  `.env`, then `up`.
+- `http://<host>:8096`, plain HTTP, on the LAN only while the stack has no
+  domain. With one it answers this host alone: TVs and phones use the `https`
+  address, so the password typed — with the portal, everyone's one password —
+  never crosses the LAN unencrypted (Jellyfin's auto-discovery is not
+  published either way). An old TV app without HTTPS: `JELLYFIN_BIND=0.0.0.0:`
+  in `.env`, then `up`; `127.0.0.1:` keeps it closed even without a domain
+  (a host with a public address: Docker's ports skip ufw).
 
 Its first start takes up to two minutes; `wire` waits for Jellyfin's own
 "Startup complete" before it asks anything.
@@ -177,8 +180,9 @@ the artwork downloads again.
 
 ## Known gaps
 
-- **The LAN port is plain HTTP.** TV apps need it; passwords cross the LAN
-  unencrypted there. Close it on a host with a public address (above).
+- **Without a domain its only address is plain HTTP**: passwords cross the
+  LAN unencrypted. Give the stack a domain (`traefik-setup`), or keep the
+  host's network trusted.
 - **A locked-out person is told "wrong password"**, even with the right one;
   authentik's log names each refusal:
   `./mediastack.sh logs authentik --no-follow | grep throttled`.
@@ -209,4 +213,7 @@ the artwork downloads again.
   jellyfin` makes a new one.
 - **A plugin install fails with 404**: Jellyfin cannot reach its plugin
   repository; `wire` says what blocked it.
-- **A TV app cannot find the server**: enter `http://<host>:8096` by hand.
+- **A TV app cannot find the server**: enter its address by hand —
+  `https://jellyfin.<domain>` with a domain, `http://<host>:8096` without.
+  An app set up with `:8096` before the stack had a domain stops connecting
+  once it has one: give it the `https` address.

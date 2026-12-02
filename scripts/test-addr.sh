@@ -152,6 +152,8 @@ eq "set already: nothing said"        "$(db 'STACK_DOMAIN=media.example.com\nMED
 eq "the domain gone: the LAN, said"   "$(db 'STACK_DOMAIN=\nMEDIASTACK_DOMAIN_BIND=127.0.0.1:\n')" 'MEDIASTACK_DOMAIN_BIND=|said'; pass
 # every app people sign in to themselves; without a domain they listen on the
 # LAN (Navidrome, Kavita and Audiobookshelf did not: unreachable, 30 Nov 2026)
+grep -qF '"${JELLYFIN_BIND:-${MEDIASTACK_DOMAIN_BIND:-}}${JELLYFIN_PORT' services/jellyfin/compose.yml \
+    || fail_ "jellyfin's plain-HTTP port follows the domain (JELLYFIN_BIND overrides): with the portal it carries everyone's one password"; pass
 for s in seerr wizarr kavita; do
     grep -qF '"${MEDIASTACK_DOMAIN_BIND:-}${' "services/$s/compose.yml" || fail_ "$s's host port follows MEDIASTACK_DOMAIN_BIND"
 done; pass

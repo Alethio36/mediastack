@@ -36,7 +36,7 @@ CGROUP_FILE=/proc/self/cgroup                     # scheduled_run reads it (a te
 STATE_DIR="$LOCAL_DIR/state"                      # pending work: one file per marker (state_get/state_set)
 ENV_BACKUP_DIR="$LOCAL_DIR/env-backups"           # .env before each schema migration
 ENV_BACKUP_KEEP=10                                # the oldest (your original) + the newest 9
-SCRIPT_SCHEMA=57
+SCRIPT_SCHEMA=58
 
 # Libraries — sourced, never executed (mode 644); every source line lives
 # here so the load order is visible in one place. Each lib says at its top
@@ -506,7 +506,7 @@ uid_handover() {
     state_del UID_HANDOVER
 }
 
-# The apps people sign in to themselves (Seerr, Wizarr, Navidrome, Kavita: their
+# The apps people sign in to themselves (Jellyfin, Seerr, Wizarr, Navidrome, Kavita: their
 # compose binds ${MEDIASTACK_DOMAIN_BIND:-}; Audiobookshelf: mediastack.hostport
 # "people"): with a domain people use its addresses, so their plain-HTTP port is
 # this host's alone (the script's way in); without one their LAN address is
