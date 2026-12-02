@@ -189,7 +189,13 @@ o=$(gate -- test ""); [[ "$o" == "0|ok: ClamAV "* ]] || fail_ "LazyLibrarian's t
 o=$(gate PATH="$T/nofp" -- --check video); [[ "$o" == "1|no ffprobe in this app's image"* ]] || fail_ "--check video without ffprobe: refused: $o"; pass
 o=$(gate PATH="$T/nofp" -- --check books); [[ "$o" == "0|ok: "* ]] || fail_ "--check books: no ffprobe needed: $o"; pass
 o=$(CLAMD=down gate -- --check audio); [[ "$o" == "1|ClamAV does not answer"* ]] || fail_ "--check, ClamAV down: $o"; pass
-chmod 555 "$T/share/log"; o=$(gate -- --check audio); chmod 755 "$T/share/log"
+: > "$T/share/log/refused.tsv"; chmod 444 "$T/share/log/refused.tsv"; o=$(gate -- --check audio); chmod 644 "$T/share/log/refused.tsv"
+[[ $EUID == 0 || "$o" == "1|$T/share/log/refused.tsv is not writable"* ]] || fail_ "--check: a log file it cannot append to (another app made it 644) is a failure: $o"; pass
+rm -f "$T/share/log/refused.tsv"
+o=$(gate Sonarr_SourcePath="$T/dl/tv/single.mkv" FFPROBE=bad -- x y); [[ "$(stat -c %a "$T/share/log/refused.tsv")" == 660 ]] || fail_ "a log the gate makes is the group's to append to (umask 007): $(stat -c %a "$T/share/log/refused.tsv")"; pass
+: > "$T/share/log/refused.tsv"; chmod 444 "$T/share/log/refused.tsv"; o=$(FFPROBE=bad gate Sonarr_SourcePath="$T/dl/tv/single.mkv" -- x y); chmod 644 "$T/share/log/refused.tsv"
+[[ "$o" == "1|mediastack import gate: refused"* && "$o" != *"Permission denied"* ]] || fail_ "a log it cannot write changes no verdict, and adds no shell error to the app's log: $o"; pass
+rm -f "$T/share/log/refused.tsv"; rm -f "$T/share/log/refused.tsv"; chmod 555 "$T/share/log"; o=$(gate -- --check audio); chmod 755 "$T/share/log"
 [[ $EUID == 0 || "$o" == "1|"*"is not writable"* ]] || fail_ "--check: a log it cannot write is a failure (refusals would go unrecorded): $o"; pass
 rm -f "$T/share/run/clamd.sock"; o=$(gate -- --check audio); [[ "$o" == "1|no ClamAV socket"* ]] || fail_ "--check, no socket: $o"; pass
 
@@ -329,7 +335,14 @@ grep -q '^DOCTOR_APPS=(.* clamav' lib/doctor.sh || fail_ "doctor runs clamav_doc
 
 # ---- provision ----
 o=$( sudo() { echo "$*"; }; clamav_provision )
-[[ "$o" == "install -d -o root -g mediacenter -m 0755 $T/cfg/clamav"$'\n'"install -d -o 100 -g mediacenter -m 0750 $T/cfg/clamav/run"$'\n'"install -d -o root -g mediacenter -m 2770 $T/cfg/clamav/log" ]] \
+[[ "$(sed -n 1,3p <<<"$o")" == "install -d -o root -g mediacenter -m 0755 $T/cfg/clamav"$'\n'"install -d -o 100 -g mediacenter -m 0750 $T/cfg/clamav/run"$'\n'"install -d -o root -g mediacenter -m 2770 $T/cfg/clamav/log" ]] \
     || fail_ "provision: its folder not the apps', run/ the image user's (the media group enters), log/ the media group's: $o"; pass
+# its log file made group-writable up front, and put right where an app made it 644 (found live 2 Dec 2026)
+mkdir -p "$T/pv/clamav/log"; printf 'x\n' > "$T/pv/clamav/log/refused.tsv"; chmod 644 "$T/pv/clamav/log/refused.tsv"
+mkdir -p "$T/fakechown"; printf '#!/bin/sh\nexit 0\n' > "$T/fakechown/chown"; chmod +x "$T/fakechown/chown"
+o=$( printf 'CONFIG_ROOT=%s\n' "$T/pv" > "$ENV_FILE"; sudo() { if [[ $1 == sh ]]; then shift; PATH="$T/fakechown:$PATH" sh "$@"; fi; }
+     clamav_provision; stat -c %a "$T/pv/clamav/log/refused.tsv"; cat "$T/pv/clamav/log/refused.tsv" )
+[[ "$o" == $'660\nx' ]] || fail_ "provision: the log 0660, its lines kept: $o"; pass
+grep -q '^      mediastack.errors.except: .File tree walk aborted.' services/clamav/compose.yml || fail_ "a scan stopping at its find is routine, not an error line"; pass
 
 echo "OK import gate: $checks checks"

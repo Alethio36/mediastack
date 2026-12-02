@@ -29,6 +29,7 @@
 #   4  not checked: ClamAV did not answer, or a check could not run — the
 #      download waits (never 2: Lidarr reads 2 as "copied, rename it")
 set -uo pipefail
+umask 007   # a log or stamp it makes stays the media group's: the next app (another user) appends to it
 
 # (each MEDIASTACK_GATE_* is for scripts/test-import-gate.sh alone)
 SHARE=${MEDIASTACK_GATE_SHARE:-/mediastack/clamav}
@@ -47,7 +48,7 @@ APP=""
 
 clean() { local s=${1//$'\t'/ }; printf '%s' "${s//$'\n'/ }"; }
 record() { # record VERDICT PATH WHY — a line in the gate's log; a log it cannot write changes no verdict
-    printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(clean "$APP")" "$1" "$(clean "$2")" "$(clean "$3")" >> "$LOG" 2>/dev/null || true
+    { printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(clean "$APP")" "$1" "$(clean "$2")" "$(clean "$3")" >> "$LOG"; } 2>/dev/null || true
 }
 refuse()    { record refused "$1" "$2"; echo "mediastack import gate: refused $1 — $2"; exit "$REFUSED"; }
 unchecked() { record unchecked "$1" "$2"; echo "mediastack import gate: NOT checked $1 — $2"; exit "$UNCHECKED"; }
@@ -157,7 +158,11 @@ check() { # check KIND — what the gate needs in this app, as this app's user; 
     local kind=${1:-} v
     [[ -S "$SOCK" ]] || { echo "no ClamAV socket at $SOCK — is ClamAV running?"; return 1; }
     v=$(clamd zVERSION) || { echo "ClamAV does not answer at $SOCK (as $(id -un 2>/dev/null || id -u))"; return 1; }
-    [[ -w "${LOG%/*}" ]] || { echo "${LOG%/*} is not writable by $(id -un 2>/dev/null || id -u): its refusals would go unrecorded"; return 1; }
+    if [[ -e "$LOG" ]]; then   # the file, once one app made it: every app appends to the same one
+        [[ -w "$LOG" ]] || { echo "$LOG is not writable by $(id -un 2>/dev/null || id -u): its refusals would go unrecorded"; return 1; }
+    else
+        [[ -w "${LOG%/*}" ]] || { echo "${LOG%/*} is not writable by $(id -un 2>/dev/null || id -u): its refusals would go unrecorded"; return 1; }
+    fi
     case $kind in
         video) ffprobe_bin >/dev/null || { echo "no ffprobe in this app's image: videos cannot be checked"; return 1; } ;;
         audio|books) command -v od >/dev/null || { echo "no od in this app's image: files cannot be checked"; return 1; } ;;
