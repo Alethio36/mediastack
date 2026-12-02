@@ -41,6 +41,10 @@ ENABLE_AUDIOBOOKSHELF=
 #   yes | no — recommended: no
 ENABLE_BAZARR=
 
+# virus scanner for the import gate: downloads checked before they enter the library
+#   yes | no — recommended: no
+ENABLE_CLAMAV=
+
 # strikes stalled downloads, cleans up the queue
 #   yes | no — recommended: no
 ENABLE_CLEANUPARR=
