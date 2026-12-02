@@ -207,6 +207,15 @@ grep -q 'cup_lazylibrarian "\$KH"' <(awk '/^wire_cleanuparr\(\)/,/^}/' services/
 o=$( ENV_FILE=$T/env-links; printf 'CLEANUPARR_API_KEY=K\n' > "$ENV_FILE"; cup_api() { CODE=200; echo '{"instances":[{"id":"i1","name":"lazylibrarian"},{"id":"i2","name":"other"}]}'; }; cleanuparr_links lazylibrarian )
 [[ "$o" == '{"kind":"lazylibrarian","entry":{"id":"i1","name":"lazylibrarian"}}' ]] || fail_ "disable lazylibrarian: its connection taken out (saved): $o"; pass
 
+# its log's level, not the word: a failure with its stack trace counts once (found live 2 Dec 2026: 5544 lines, 1340 failures)
+re=$(sed -n "s/^      mediastack.errors: '\(.*\)'$/\1/p" services/cleanuparr/compose.yml)
+sample='[2026-12-01 23:55:15.037 ERR]  [MalwareBlocker]        [Radarr] Error creating download service for qbittorrent
+   at System.Net.Sockets.Socket.AwaitableSocketAsyncEventArgs.ThrowException(SocketError error, CancellationToken cancellationToken)
+[2026-12-01 23:55:16.001 WRN] Arr instance e1 (radarr) is unhealthy: Error: Connection refused (gluetun:7878)
+[2026-12-01 23:55:17.001 INF] [QueueCleaner] no error here
+[2026-12-01 23:55:18.001 FTL] fatal'
+[[ -n "$re" && "$(grep -ciE -- "$re" <<<"$sample")" == 2 ]] || fail_ "cleanuparr's errors: its ERR and FTL lines, not stack lines or the word: ${re:-none} counted $(grep -ciE -- "$re" <<<"$sample")"; pass
+
 # ---- cleanuparr_gate_login ----
 o=$( WIRE_FAILS=0; GATE_UNTRUSTED=1 cleanuparr_gate_login 2>&1; echo "fails=$WIRE_FAILS" )
 [[ "$o" == *"no API key in .env"*"fails=1" ]] || fail_ "no API key: a failure, nothing guessed: $o"; pass

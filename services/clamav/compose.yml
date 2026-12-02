@@ -48,9 +48,13 @@ services:
       mediastack.errors.except: 'File tree walk aborted'
       mediastack.clamd-conf: "d3ffd7768b0646bb"   # clamd.conf's sha256, first 16: a changed file recreates it (scripts/test-import-gate.sh)
     healthcheck:
-      # clamd answers on its socket; it loads its signatures first (a minute
-      # or two, more on a slow host)
-      test: ["CMD", "clamdscan", "--ping", "1"]
+      # clamd answers on its socket (it loads its signatures first: a minute or
+      # two, more on a slow host) — and runs the signatures it holds: at start
+      # freshclam can swap in a newer daily.cld after clamd loaded the old one
+      # but before it noted the folder, and clamd's SelfCheck then never sees
+      # the change (clamd.c: cl_load, then statinidir; found live 2 Dec 2026).
+      # Loaded and on-disk versions differ: it is asked to reload, once a check
+      test: ["CMD-SHELL", "clamdscan --ping 1 >/dev/null || exit 1; d=$$(sigtool --info /var/lib/clamav/daily.c[lv]d 2>/dev/null | sed -n 's/^Version: //p' | head -1); l=$$(clamdscan --version | cut -d/ -f2); [ -z \"$$d\" ] || [ \"$$d\" = \"$$l\" ] || clamdscan --reload >/dev/null; exit 0"]
       interval: 30s
       timeout: 10s
       retries: 3

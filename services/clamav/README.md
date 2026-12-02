@@ -54,6 +54,9 @@ The ones that touch it; every option is in
   one copy of its signatures in memory (an update holds scans for under a
   minute instead of doubling its memory), files over 100 MB passed
   unscanned (a video, a long audiobook: the first check covers those).
+  Its health check also holds it to the signatures freshclam fetched: at a
+  start, freshclam can replace them just after clamd loaded the old ones in a
+  way clamd never notices, so the check asks it to reload when the two differ.
 - **The gate** (`services/clamav/gate/import-gate.sh`), mounted read-only into
   each app that imports downloads while ClamAV is enabled, with
   `config/clamav/` (its socket, its log).

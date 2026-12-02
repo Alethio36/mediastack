@@ -212,6 +212,20 @@ grep -q "mediastack.clamd-conf: \"$want\"" services/clamav/compose.yml || fail_ 
 grep -qx 'EnableShutdownCommand no' services/clamav/clamd.conf && ! grep -q '^TCPSocket' services/clamav/clamd.conf \
     && grep -qx 'LocalSocket /run/clamav/clamd.sock' services/clamav/clamd.conf || fail_ "clamd: its socket only, no TCP, no SHUTDOWN"; pass
 
+# its health check: clamd answers, and runs the signatures it holds (a reload asked when not)
+hc=$(sed -n 's/^      test: \["CMD-SHELL", "\(.*\)"\]$/\1/p' services/clamav/compose.yml | sed 's/\$\$/$/g; s/\\"/"/g')
+[[ -n "$hc" ]] || fail_ "ClamAV's health check is a shell line"; pass
+mkdir -p "$T/hc"
+printf '%s\n' '#!/bin/sh' 'case "$1" in' '    --ping) [ "$PING" = ok ] ;;' '    --version) echo "ClamAV 1.5.5/$LOADED/Sat Nov 28 22:25:42 2026" ;;' \
+    '    --reload) echo reload >> "$RELOADS"; echo RELOADING ;;' 'esac' > "$T/hc/clamdscan"
+printf '%s\n' '#!/bin/sh' '[ -n "$DISK" ] && printf "File: x\nVersion: %s\n" "$DISK"' 'exit 0' > "$T/hc/sigtool"
+chmod +x "$T/hc/clamdscan" "$T/hc/sigtool"
+hcrun() { ( export PING=$1 LOADED=$2 DISK=$3 RELOADS=$T/hc/reloads; : > "$RELOADS"; PATH="$T/hc:$PATH" sh -c "$hc"; echo "rc=$?|$(grep -c . "$RELOADS")" ); }
+[[ "$(hcrun ok 28199 28199)" == "rc=0|0" ]] || fail_ "health: current signatures, no reload: $(hcrun ok 28199 28199)"; pass
+[[ "$(hcrun ok 28196 28199)" == "rc=0|1" ]] || fail_ "health: older signatures loaded than on disk: healthy, a reload asked: $(hcrun ok 28196 28199)"; pass
+[[ "$(hcrun ok 28196 "")" == "rc=0|0" ]] || fail_ "health: the disk's version unreadable: no reload, still healthy: $(hcrun ok 28196 '')"; pass
+[[ "$(hcrun no 28196 28199)" == "rc=1|0" ]] || fail_ "health: no answer: unhealthy, nothing asked: $(hcrun no 28196 28199)"; pass
+
 # ---- the overlay ----
 o=$(clamav_overlay_volumes sonarr sonarr ",gluetun,sonarr,clamav,")
 [[ "$o" == $'    volumes:\n      - ./services/clamav/gate:/mediastack/gate:ro\n      - ${CONFIG_ROOT}/clamav:/mediastack/clamav' ]] || fail_ "an arr, ClamAV on: the gate's folder read-only, ClamAV's folder: $o"; pass
