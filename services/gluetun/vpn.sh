@@ -500,6 +500,7 @@ vpn_gen() {
             [[ -n "$glabels" ]] && { echo "    labels:"; printf '%s' "$glabels"; }
         fi
         printf '%s' "$stanzas"
+        unbound_overlay_stanza   # its config's hash: a changed config recreates it (services/unbound)
     } > "$tmp"
     if ! cmp -s "$tmp" "$OVERLAY_FILE" 2>/dev/null; then
         # -f: the panel runs this as root, the CLI as the operator — a file the

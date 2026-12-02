@@ -70,9 +70,10 @@ provider gains little it does not already see (every address the apps
 connect to). Over TLS, it asks servers you name, any you trust — not only
 gluetun's list. Either way it checks DNSSEC. gluetun's DNS server stays in
 front, its block list and cache with it, and asks Unbound on loopback: the
-one plain upstream `leak-test` allows. Some VPN providers answer plain DNS
-themselves; `leak-test` notices — bash.ws then sees your provider, not the
-tunnel's exit — and says so (UNPROVEN): DNS over TLS is the way round it.
+one plain upstream `leak-test` allows. Recursive needs plain DNS to get out
+of the VPN: some providers catch it and answer it themselves (NordVPN does),
+and Unbound then resolves nothing — `up` finds that out before anything
+VPN'd starts, and stops. DNS over TLS is the way round it.
 [services/unbound/README.md](../services/unbound/README.md).
 
 **IPv6 is off in the tunnel's namespace** (gluetun's `sysctls`): the tunnel

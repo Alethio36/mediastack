@@ -50,6 +50,8 @@ vpn_tunnel_ensure() { # each enabled part running, in the live gluetun's namespa
     done
     for s in "${parts[@]}"; do
         wait_verdict "$s" || { fail "$s (part of the tunnel) ${VERDICT_WHY[$s]} — the leak-test's DNS checks need it: ./mediastack.sh logs $s"; return 1; }
+        # healthy is only that it answers: its own proof that it does its job (<name>_tunnel_ready, its folder)
+        if declare -F "${s//-/_}_tunnel_ready" >/dev/null; then "${s//-/_}_tunnel_ready" || return 1; fi
     done
 }
 vpn_group() { # the VPN group: the enabled ones, one per line

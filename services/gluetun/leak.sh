@@ -261,6 +261,10 @@ lt_unbound_config() { # Unbound as it runs: listening on loopback alone, its con
     [[ "$src" == "$UNBOUND_CONF_FILE false" ]] \
         || { lt_fail "DNS: Unbound does not run mediastack's config read-only (its mount: ${src:-none}) — check custom/override.yml"; return 0; }
     conf=$(cat "$UNBOUND_CONF_FILE" 2>/dev/null) || { lt_unproven "DNS: Unbound's config ($UNBOUND_CONF_FILE) is unreadable"; return 0; }
+    # what it runs is what the file says: it reads the file once, at start
+    local run want; run=$(jq -r --arg l "$UNBOUND_CONF_LABEL" '.[0].Config.Labels[$l] // ""' <<<"$j"); want=$(unbound_conf_sum)
+    [[ -n "$run" && "$run" == "$want" ]] \
+        || { lt_fail "DNS: Unbound runs another config than local/unbound.conf (its label ${run:-none}, the file $want) — it reads it at start: ./mediastack.sh up recreates it"; return 0; }
     addrs=$(sed -n 's/^[[:space:]]*interface:[[:space:]]*//p' <<<"$conf" | paste -sd' ' -)
     if [[ "$addrs" == "$UNBOUND_LISTEN" ]]; then lt_pass "DNS: Unbound listens on loopback alone ($addrs)"   # addr-ok: a message
     else lt_fail "DNS: Unbound listens on '${addrs:-its default, every address}' — loopback alone, or another container could ask it"; fi

@@ -12,6 +12,9 @@
 #     mount, its address, its TLS checked; recursion proven by the exit
 #   * the gate: a part of the tunnel, never held by it — started, re-made in
 #     the live namespace, removed when gluetun is recreated
+#   * before anything VPN'd starts it resolves; why not, when a provider
+#     answers or blocks plain DNS (recursive); its config's hash on it, so a
+#     changed config recreates it, and leak-test holds the two equal
 #   * doctor: it resolves, refuses broken signatures, and gluetun asks it
 #   * the answers file: its mode and servers checked
 # Sources the real entrypoint (minus its last line, main "$@"); docker and
@@ -62,6 +65,7 @@ c=$(unbound_conf_render)
 grep -qx '    interface: 127.0.0.1@5335' <<<"$c" && grep -qx '    do-ip6: no' <<<"$c" && grep -qx '    trust-anchor-file: "/var/unbound/root.key"' <<<"$c" \
     && ! grep -q 'auto-trust-anchor' <<<"$c" \
     && grep -qx '    qname-minimisation: yes' <<<"$c" && grep -qx '    access-control: 127.0.0.0/8 allow' <<<"$c" \
+    && grep -qx '    log-servfail: yes' <<<"$c" && grep -qx '    val-log-level: 2' <<<"$c" \
     || fail_ "loopback alone, no IPv6, DNSSEC from a fixed key (nothing probed at start, before gluetun's firewall), each server told only its part: $c"; pass
 grep -A2 '^    depends_on:' services/unbound/compose.yml | grep 'condition: service_started' >/dev/null \
     || fail_ "started with gluetun, not once healthy: gluetun's DNS asks it as the tunnel comes up (its block lists)"; pass
@@ -72,7 +76,11 @@ grep -qx '    forward-tls-upstream: yes' <<<"$c" && grep -qx '    forward-addr: 
     || fail_ "tls: every name to the servers, over TLS, 853 unless said: $c"; pass
 unbound_conf_gen; [[ -f "$UNBOUND_CONF_FILE" && "$(stat -c %a "$UNBOUND_CONF_FILE")" == 644 ]] || fail_ "written 0644 while enabled"; pass
 t0=$(stat -c %Y "$UNBOUND_CONF_FILE"); sleep 1; unbound_conf_gen; [[ "$(stat -c %Y "$UNBOUND_CONF_FILE")" == "$t0" ]] || fail_ "byte-stable: unchanged, not rewritten"; pass
+sum=$(unbound_conf_sum); [[ "$sum" =~ ^[0-9a-f]{16}$ ]] || fail_ "its config's hash: $sum"; pass
+[[ "$(unbound_overlay_stanza)" == $'  unbound:\n    labels:\n      mediastack.unbound-conf: "'"$sum"'"' ]] || fail_ "the overlay labels it with its config's hash: a changed config recreates it — $(unbound_overlay_stanza)"; pass
+grep -q 'unbound_overlay_stanza   #' services/gluetun/vpn.sh || fail_ "vpn_gen writes the stanza into the overlay"; pass
 unbound_conf_gen gluetun,sonarr; [[ ! -e "$UNBOUND_CONF_FILE" ]] || fail_ "removed while it is not enabled (the profiles vpn_gen is given)"; pass
+[[ -z "$(unbound_overlay_stanza)" ]] || fail_ "off: no stanza"; pass
 grep -q '../../local/unbound.conf:/etc/unbound/unbound.conf:ro' services/unbound/compose.yml && grep -q 'network_mode: "service:gluetun"' services/unbound/compose.yml \
     && grep -q 'mediastack.tunnel: "true"' services/unbound/compose.yml || fail_ "its fragment: the config read-only, in gluetun's namespace, a part of the tunnel"; pass
 grep -q 'unbound_conf_gen "${1:-}"' services/gluetun/vpn.sh || fail_ "vpn_gen writes its config before anything renders it to start"; pass
@@ -94,7 +102,7 @@ UB_MOUNT="$UNBOUND_CONF_FILE false" UB_ENV=""
 sudo() {
     case "$*" in
         "docker inspect mediastack-gluetun") printf '[{"HostConfig":{"Dns":["127.0.0.1"]},"Config":{"Env":[%s]}}]' "$UB_ENV" ;;
-        "docker inspect mediastack-unbound") printf '[{"Mounts":[{"Destination":"/etc/unbound/unbound.conf","Source":"%s","RW":%s}]}]' "${UB_MOUNT% *}" "${UB_MOUNT#* }" ;;
+        "docker inspect mediastack-unbound") printf '[{"Mounts":[{"Destination":"/etc/unbound/unbound.conf","Source":"%s","RW":%s}],"Config":{"Labels":{"mediastack.unbound-conf":"%s"}}}]' "${UB_MOUNT% *}" "${UB_MOUNT#* }" "${UB_SUM-$(unbound_conf_sum)}" ;;
         *resolv.conf*) return 0 ;;
     esac
 }
@@ -111,7 +119,10 @@ UB_ENV='"DNS_UPSTREAM_RESOLVER_TYPE=plain","DNS_UPSTREAM_PLAIN_ADDRESSES=192.168
 dnscfg; [[ $(lt_exit_code) == 1 ]] && grep -q 'plaintext upstreams set' "$T/out" || fail_ "another plain upstream with Unbound on: FAIL"; pass
 UB_ENV='"DNS_UPSTREAM_RESOLVER_TYPE=plain","DNS_UPSTREAM_PLAIN_ADDRESSES=127.0.0.1:5335"' UB_MOUNT="$T/mine.conf true"
 dnscfg; [[ $(lt_exit_code) == 1 ]] && grep -q "does not run mediastack's config read-only" "$T/out" || fail_ "a config of someone else's, or writable: FAIL — $(cat "$T/out")"; pass
-UB_MOUNT="$UNBOUND_CONF_FILE false"
+UB_MOUNT="$UNBOUND_CONF_FILE false" UB_SUM=0123456789abcdef
+dnscfg; [[ $(lt_exit_code) == 1 ]] && grep -q 'Unbound runs another config than local/unbound.conf (its label 0123456789abcdef' "$T/out" \
+    || fail_ "running an older config than the file (it reads it at start): FAIL — $(cat "$T/out")"; pass
+unset UB_SUM
 sed -i 's/^    interface: .*/    interface: 0.0.0.0@5335/' "$UNBOUND_CONF_FILE"
 dnscfg; [[ $(lt_exit_code) == 1 ]] && grep -q "Unbound listens on '0.0.0.0@5335'" "$T/out" || fail_ "listening beyond loopback: FAIL — $(cat "$T/out")"; pass
 setenv COMPOSE_PROFILES=gluetun,unbound UNBOUND_MODE=tls UNBOUND_TLS_SERVERS=194.242.2.2#dns.mullvad.net; unbound_conf_gen
@@ -149,18 +160,40 @@ te() { # te STATE JOIN HEALTHY -> what vpn_tunnel_ensure did, and its status
       vpn_join() { echo "$UJ"; }; svc_cname() { echo "mediastack-$1"; }
       DC() { echo "DC $*" >> "$T/te"; }; wait_verdict() { (( UH )) || { VERDICT_WHY[$1]="is unhealthy"; return 1; }; }
       info() { :; }; fail() { echo "FAIL $*" >> "$T/te"; }
+      unbound_tunnel_ready() { echo READY >> "$T/te"; (( ${UR:-1} )); }
       : > "$T/te"; vpn_tunnel_ensure; echo "rc=$?" >> "$T/te" ) >/dev/null 2>&1
     sed 's/ —.*//' "$T/te" | paste -sd'|' -
 }
-[[ "$(te running ok 1)" == "rc=0" ]] || fail_ "running in the live namespace, healthy: nothing done: $(te running ok 1)"; pass
-[[ "$(te running stale 1)" == "DC up -d --force-recreate --no-deps unbound|rc=0" ]] || fail_ "in a namespace gluetun left: made again there: $(te running stale 1)"; pass
-[[ "$(te absent ok 1)" == "DC up -d --force-recreate --no-deps unbound|rc=0" ]] || fail_ "not running: started: $(te absent ok 1)"; pass
+[[ "$(te running ok 1)" == "READY|rc=0" ]] || fail_ "running in the live namespace, healthy, resolving: nothing done: $(te running ok 1)"; pass
+[[ "$(te running stale 1)" == "DC up -d --force-recreate --no-deps unbound|READY|rc=0" ]] || fail_ "in a namespace gluetun left: made again there: $(te running stale 1)"; pass
+[[ "$(te absent ok 1)" == "DC up -d --force-recreate --no-deps unbound|READY|rc=0" ]] || fail_ "not running: started: $(te absent ok 1)"; pass
+[[ "$(UR=0 te running ok 1)" == "READY|rc=1" ]] || fail_ "healthy but resolving nothing: a failure (its own words), nothing VPN'd started: $(UR=0 te running ok 1)"; pass
 [[ "$(te running ok 0)" == "FAIL unbound (part of the tunnel) is unhealthy|rc=1" ]] || fail_ "unhealthy: a failure, named: $(te running ok 0)"; pass
 grep -q 'vpn_tunnel_ensure || die' mediastack.sh && [[ "$(grep -c 'vpn_tunnel_ensure || return 1' services/gluetun/gate.sh)" == 2 ]] \
     || fail_ "up, a gated start and the supervisor make sure of it before any check"; pass
 grep -q 'DC rm -s -f "${run\[@\]}"' services/gluetun/gate.sh || fail_ "a recreated gluetun takes it with it (removed, made again)"; pass
 grep -q '.value.labels\["mediastack.tunnel"\] != "true"' services/gluetun/vpn.sh || fail_ "vpn_gen leaves its restart policy: Docker restarts it with gluetun"; pass
 unset -f render svc_enabled
+
+# ---- it resolves, and why not: a provider that answers or blocks plain DNS ----
+ROOT_OUT=""
+ui() { ( sudo() { [[ "$*" == *"drill @198.41.0.4 example.com A"* ]] && printf '%s\n' "$ROOT_OUT"; return 0; }; svc_cname() { echo "mediastack-$1"; }; unbound_intercepted ) }
+ROOT_OUT=$';; ->>HEADER<<- opcode: QUERY, rcode: NOERROR, id: 1\n;; flags: qr ; QUERY: 1, ANSWER: 0, AUTHORITY: 13, ADDITIONAL: 0'
+[[ -z "$(ui)" ]] || fail_ "a root server's own answer (no ra, the .com servers): nothing in the way"; pass
+ROOT_OUT=$';; ->>HEADER<<- opcode: QUERY, rcode: NOERROR, id: 2\n;; flags: qr rd ra ; QUERY: 1, ANSWER: 2, AUTHORITY: 0, ADDITIONAL: 0'
+[[ "$(ui)" == answers ]] || fail_ "answered, recursion available (NordVPN, live 2 Dec 2026): the provider answers it"; pass
+ROOT_OUT='Error: error sending query: Could not send or receive, because of network error'
+[[ "$(ui)" == blocked ]] || fail_ "no answer: plain DNS blocked"; pass
+ur() { # ur MODE RCODE INTERCEPTED -> unbound_tunnel_ready's status and what it said
+    ( setenv "UNBOUND_MODE=$1"; RC=$2 IC=$3
+      unbound_rcode() { echo "$RC"; }; unbound_intercepted() { echo "$IC"; }; sleep() { :; }; fail() { echo "FAIL $*"; }
+      unbound_tunnel_ready; echo "rc=$?" ) 2>&1
+}
+[[ "$(ur recursive NOERROR '')" == "rc=0" ]] || fail_ "it resolves: ready"; pass
+o=$(ur recursive SERVFAIL answers); [[ "$o" == *"unbound resolves nothing (nlnetlabs.nl: SERVFAIL) — your VPN provider answers plain DNS itself"*"UNBOUND_MODE=tls"*"rc=1" ]] || fail_ "recursive behind a provider that answers DNS: refused, the reason and the way round — $o"; pass
+o=$(ur recursive '' blocked); [[ "$o" == *"(nlnetlabs.nl: no answer) — your VPN provider lets no plain DNS out"*"rc=1" ]] || fail_ "recursive, plain DNS blocked: said — $o"; pass
+o=$(ur tls SERVFAIL answers); [[ "$o" == *"unbound resolves nothing (nlnetlabs.nl: SERVFAIL) — nothing VPN'd is started without DNS. its log says why"*"rc=1" && "$o" != *"plain DNS"* ]] \
+    || fail_ "tls: no interception story (it does not apply), its log — $o"; pass
 
 # ---- doctor ----
 dr() { # dr GOOD-RCODE BROKEN-RCODE GLUETUN-UPSTREAM -> fails, and the lines said
@@ -176,7 +209,8 @@ dr() { # dr GOOD-RCODE BROKEN-RCODE GLUETUN-UPSTREAM -> fails, and the lines sai
 }
 o=$(dr NOERROR SERVFAIL 127.0.0.1:5335); [[ "$o" == *"OK unbound: resolves"*"OK unbound: refuses a name whose DNSSEC"*"OK unbound: gluetun asks it"*"fails=0" ]] || fail_ "all well: three OKs — $o"; pass
 o=$(dr NOERROR NOERROR 127.0.0.1:5335); [[ "$o" == *"FAIL unbound: dnssec-failed.org answered NOERROR, not SERVFAIL"*"fails=1" ]] || fail_ "no DNSSEC check: a failure — $o"; pass
-o=$(dr SERVFAIL SERVFAIL 127.0.0.1:5335); [[ "$o" == *"FAIL unbound: nlnetlabs.nl did not resolve (SERVFAIL)"*"fails=1" ]] || fail_ "no resolution: one failure, not two — $o"; pass
+o=$(dr SERVFAIL SERVFAIL 127.0.0.1:5335); [[ "$o" == *"FAIL unbound: nlnetlabs.nl did not resolve (SERVFAIL)"*"fails=1" && "$o" != *"refuses a name whose DNSSEC"* ]] \
+    || fail_ "no resolution: one failure, and no DNSSEC pass from a resolver that refuses everything — $o"; pass
 o=$(dr NOERROR SERVFAIL ""); [[ "$o" == *"FAIL unbound: gluetun does not ask it"*"fails=1" ]] || fail_ "gluetun not pointed at it: a failure — $o"; pass
 grep -q '^DOCTOR_APPS=(.* unbound)' lib/doctor.sh || fail_ "doctor runs it"; pass
 

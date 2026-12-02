@@ -79,6 +79,9 @@ server:
     logfile: ""
     pidfile: ""
     verbosity: 1
+    # why a name failed, in its log (doctor and up point there)
+    log-servfail: yes
+    val-log-level: 2
     # gluetun's DNS server asks it on loopback, in their shared namespace; nothing else may
     interface: $UNBOUND_LISTEN
     access-control: 0.0.0.0/0 refuse
@@ -152,6 +155,19 @@ unbound_conf_gen() { # unbound_conf_gen [PROFILES] — local/unbound.conf while 
     fi
 }
 
+# Unbound reads its config once, at start, and compose cannot see into the
+# file: a changed mode or server list left it running the old one (found
+# live 2 Dec 2026 — the file said tls, Unbound still recursed, and leak-test
+# read the file). Its hash goes on the container as a label (vpn_gen's
+# overlay), so a changed config recreates it, and leak-test compares the two.
+UNBOUND_CONF_LABEL=mediastack.unbound-conf
+unbound_conf_sum() { [[ -f "$UNBOUND_CONF_FILE" ]] || return 0; sha256sum "$UNBOUND_CONF_FILE" | cut -c1-16; }   # -> the hash of local/unbound.conf ("" with none)
+unbound_overlay_stanza() { # -> its overlay stanza: the label carrying its config's hash (none while it is off: no config)
+    local sum; sum=$(unbound_conf_sum)
+    [[ -n "$sum" ]] || return 0
+    printf '  unbound:\n    labels:\n      %s: "%s"\n' "$UNBOUND_CONF_LABEL" "$sum"
+}
+
 unbound_words() { # -> how the VPN'd apps' names are looked up, for summaries
     if [[ "$(env_get UNBOUND_MODE)" == tls ]]; then echo "Unbound, DNS over TLS to $(env_get UNBOUND_TLS_SERVERS | sed 's/,/, /g')"
     else echo "Unbound, recursive"; fi
@@ -206,6 +222,44 @@ unbound_from_answers() { # UNBOUND_MODE and UNBOUND_TLS_SERVERS from the answers
     [[ "$m" != tls || -n "$(env_get UNBOUND_TLS_SERVERS)" ]] || answer_refused "UNBOUND_MODE=tls needs UNBOUND_TLS_SERVERS: address#tls-name, comma-separated"
 }
 
+# ---- before anything asks it: it resolves (up, a gated start, the supervisor) ----
+# Healthy is only "it answers": nothing VPN'd may start on a resolver that
+# resolves nothing (found live 2 Dec 2026: recursive behind NordVPN — every
+# name SERVFAIL, and the apps started without DNS). A failure here stops up.
+UNBOUND_ROOT_PROBE=198.41.0.4   # addr-ok: a.root-servers.net — a root server, asked as Unbound would, recursive
+unbound_intercepted() { # -> "answers" (something on the VPN's side answers plain DNS itself), "blocked" (no plain DNS gets out), "" (the root answers as a root)
+    local out
+    out=$(sudo docker exec "$(svc_cname unbound)" drill "@$UNBOUND_ROOT_PROBE" example.com A 2>&1 || true)   # soft read: no answer is "blocked"
+    if ! grep -q 'rcode:' <<<"$out"; then echo blocked; return 0; fi
+    # a root server never recurses: no "ra", and no answer for example.com — only the .com servers
+    if grep -E '^;; flags:' <<<"$out" | grep -w ra >/dev/null || grep -qE 'ANSWER: [1-9]' <<<"$out"; then echo answers; fi
+}
+unbound_why() { # -> " — <the reason>" for a resolver that resolves nothing: recursive behind a provider that answers or blocks plain DNS ("" when that is not it)
+    [[ "$(env_get UNBOUND_MODE)" == recursive ]] || return 0
+    case "$(unbound_intercepted)" in
+        answers) echo " — your VPN provider answers plain DNS itself (a root server's question came back answered), so Unbound cannot resolve from the root (NordVPN does this)" ;;
+        blocked) echo " — your VPN provider lets no plain DNS out (a root server did not answer), so Unbound cannot resolve from the root" ;;
+    esac
+}
+unbound_fix() { # -> what to do about a resolver that resolves nothing, by its mode
+    if [[ "$(env_get UNBOUND_MODE)" == recursive ]]; then
+        echo "DNS over TLS gets past it: UNBOUND_MODE=tls with UNBOUND_TLS_SERVERS (configure asks; docs/privacy.md), then up. Its log: ./mediastack.sh logs unbound"
+    else
+        echo "its log says why: ./mediastack.sh logs unbound — a server refusing TLS, or a wrong name: change UNBOUND_TLS_SERVERS (configure), then up"
+    fi
+}
+UNBOUND_READY_TRIES=3
+unbound_tunnel_ready() { # gate.sh, once Unbound is healthy: it resolves a signed name — else 1, said with its reason
+    local i rc=""
+    for (( i = 1; i <= UNBOUND_READY_TRIES; i++ )); do
+        rc=$(unbound_rcode "$UNBOUND_PROBE_NAME")
+        [[ "$rc" == NOERROR ]] && return 0
+        (( i == UNBOUND_READY_TRIES )) || sleep 3   # its first answer primes the root's key
+    done
+    fail "unbound resolves nothing ($UNBOUND_PROBE_NAME: ${rc:-no answer})$(unbound_why) — nothing VPN'd is started without DNS. $(unbound_fix)"
+    return 1
+}
+
 # ---- doctor: it resolves, and it checks DNSSEC ----
 UNBOUND_PROBE_NAME=nlnetlabs.nl            # signed: an answer proves resolution and validation
 UNBOUND_PROBE_BROKEN=dnssec-failed.org     # deliberately broken signatures: a validating resolver refuses it (SERVFAIL)
@@ -218,14 +272,16 @@ unbound_doctor() { # doctor: Unbound answers through the tunnel, refuses a name 
     local rc bad gl
     rc=$(unbound_rcode "$UNBOUND_PROBE_NAME")
     if [[ "$rc" == NOERROR ]]; then ok "unbound: resolves through the tunnel ($(unbound_words))"
-    else d_fail "unbound: $UNBOUND_PROBE_NAME did not resolve (${rc:-no answer})" \
-        "the VPN'd apps cannot look names up: gluetun asks Unbound, and Unbound got no answer$( [[ "$(env_get UNBOUND_MODE)" == tls ]] && echo " from $(env_get UNBOUND_TLS_SERVERS)" )" \
-        "its log says why: ./mediastack.sh logs unbound — a server refusing TLS or a wrong name: change UNBOUND_TLS_SERVERS (configure), then up"; fi
-    bad=$(unbound_rcode "$UNBOUND_PROBE_BROKEN")
-    if [[ "$bad" == SERVFAIL ]]; then ok "unbound: refuses a name whose DNSSEC signatures are broken ($UNBOUND_PROBE_BROKEN)"
-    elif [[ "$rc" == NOERROR ]]; then d_fail "unbound: $UNBOUND_PROBE_BROKEN answered ${bad:-nothing}, not SERVFAIL" \
-        "it is not checking DNSSEC: a forged answer would be taken" \
-        "its config is generated (local/unbound.conf): run ./mediastack.sh up, and if it persists, its log: ./mediastack.sh logs unbound"; fi
+    else d_fail "unbound: $UNBOUND_PROBE_NAME did not resolve (${rc:-no answer})$(unbound_why)" \
+        "the VPN'd apps cannot look names up: gluetun asks Unbound, and Unbound got no answer" \
+        "$(unbound_fix)"; fi
+    if [[ "$rc" == NOERROR ]]; then   # resolving nothing, it refuses everything: no proof of DNSSEC
+        bad=$(unbound_rcode "$UNBOUND_PROBE_BROKEN")
+        if [[ "$bad" == SERVFAIL ]]; then ok "unbound: refuses a name whose DNSSEC signatures are broken ($UNBOUND_PROBE_BROKEN)"
+        else d_fail "unbound: $UNBOUND_PROBE_BROKEN answered ${bad:-nothing}, not SERVFAIL" \
+            "it is not checking DNSSEC: a forged answer would be taken" \
+            "its config is generated (local/unbound.conf): run ./mediastack.sh up, and if it persists, its log: ./mediastack.sh logs unbound"; fi
+    fi
     gl=$(sudo docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(svc_cname gluetun)" 2>/dev/null | sed -n 's/^DNS_UPSTREAM_PLAIN_ADDRESSES=//p')
     if [[ "$gl" == "$UNBOUND_UPSTREAM" ]]; then ok "unbound: gluetun asks it ($UNBOUND_UPSTREAM)"
     else d_fail "unbound: gluetun does not ask it (its upstream: ${gl:-its own resolvers})" \
