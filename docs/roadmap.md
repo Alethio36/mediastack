@@ -1274,8 +1274,9 @@ agreed first:
       socket only the media group reaches), seeding untouched; LazyLibrarian
       connected to Cleanuparr, its downloads held to a books list. Lidarr
       reads an import script's exit code, not its output: the gate answers
-      it 3, never 2 ("copied"). Agreed next: an encrypted forwarder for the
-      apps outside the VPN, after the day-long census.
+      it 3, never 2 ("copied"). An encrypted forwarder for the apps
+      outside the VPN: parked past the MVP (2 Dec 2026, docs/watchlist.md —
+      the names it would hide still travel in each HTTPS connection's SNI).
 12. **The README as a chapter-style tutorial** and the built-in how-to page.
     *Agreed 18 Nov 2026:* documentation split by audience — each
     `services/<name>/README.md` the reference for that service (what it is,
