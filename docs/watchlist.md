@@ -129,6 +129,20 @@ tool that names the container is the answer then.
 
 ## Parked
 
+### Unpacking archived releases (Unpackerr) *(Dec 2026)*
+
+The arrs cannot import from a `.rar` or `.zip`, so a release that comes
+packed sat in the queue until Cleanuparr struck it as a failed import. Since
+the malware blocker's allow-lists (services/cleanuparr), a packed release is
+skipped and searched again at once. On public trackers that is right:
+archived "video" is a common disguise, and a password-protected archive
+almost always a scam. Unpackerr would extract them for the arrs (and delete
+the extracted copy after import, the archive seeding on) — one more
+service, and a way past the lists: the archive would have to be allowed.
+**Revisit when:** someone's trackers ship their releases packed (some
+private ones do) — then an opt-in Unpackerr, its arrs' archives allowed,
+the extracted files held to the same lists.
+
 ### gluetun's malware block list *(Dec 2026, watched)*
 
 gluetun blocks known malware domains itself (`BLOCK_MALICIOUS`, its default),

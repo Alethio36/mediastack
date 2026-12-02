@@ -1,8 +1,9 @@
 # Cleanuparr: unsticks the download pipeline — strikes stalled/failed
 # support: nothing yet — the stack part and doctor cover it (lib/support.sh)
-# downloads, cleans what the arrs gave up on, blocks known-malware names.
-# Wired conservatively: queue cleaning on, nothing deletes seeding torrents
-# unless you turn that on yourself in its UI.
+# downloads, cleans what the arrs gave up on, keeps from each download only
+# the files its arr imports (the malware blocker, mediastack's lists in
+# services/cleanuparr/blocklists). Wired conservatively: queue cleaning on,
+# nothing deletes seeding torrents unless you turn that on yourself in its UI.
 
 x-logging: &logging
   driver: json-file

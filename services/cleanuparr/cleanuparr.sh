@@ -192,6 +192,54 @@ cup_queue_cleaner() { # cup_queue_cleaner KEY-HEADER — its queue cleaner on, u
 
 }
 
+# ---- the malware blocker: each download keeps only the files its arr imports ----
+# Fake releases are the threat: an "episode" that is a Windows shortcut or a
+# program (.mkv.lnk, .exe). Cleanuparr checks each download in an arr's queue
+# (only those: a torrent added by hand is never touched) against a list per
+# arr type; mediastack's lists are allow-lists of the types each arr imports
+# (services/cleanuparr/blocklists: video and subtitles for Sonarr and Radarr,
+# audio for Lidarr) — every other file is skipped, an archive included. A
+# download with nothing left is removed from the client, blocklisted in the
+# arr and searched again. Ours, not Cleanuparr's official lists: those it
+# fetches from cleanuparr.pages.dev every 5 minutes, and its allow-list
+# lacks .ts, .webm and others. qBittorrent's own excluded file names stay
+# off: they apply to every torrent, the ones added by hand too.
+CUP_LISTS_DIR=mediastack-blocklists   # under its /config (CONFIG_ROOT/cleanuparr)
+cup_blocklists_sync() { # the lists in the repo, copied into its config folder when they differ (its user's, read-only to it) — before the blocker is pointed at them: it refuses a path with no file
+    local src="$SCRIPT_DIR/services/cleanuparr/blocklists" dst f uid gid
+    dst="$(env_get CONFIG_ROOT)/cleanuparr/$CUP_LISTS_DIR"; uid=$(env_get CLEANUPARR_UID); gid=$(env_get MEDIA_GROUP_GID)
+    for f in "$src"/*; do
+        sudo cmp -s "$f" "$dst/${f##*/}" 2>/dev/null && continue
+        w_would "cleanuparr: its list of the files ${f##*/} downloads keep ($dst)" || continue
+        sudo install -d -m 755 -o "$uid" -g "$gid" "$dst"
+        sudo install -m 644 -o "$uid" -g "$gid" "$f" "$dst/${f##*/}"
+    done
+}
+cup_malware_blocker() { # KEY-HEADER — its malware blocker on once, with mediastack's allow-lists; changed in its UI afterwards, it is yours
+    local KH="$1" cur body out
+    cup_blocklists_sync
+    cur=$(cup_api GET /configuration/malware_blocker "$KH") || { wfail "cleanuparr: its malware blocker settings are unreadable [HTTP $(cup_code)]: $(oneline "$cur")"; return 0; }
+    if [[ -n "$(state_get CUP_MALWARE_SET)" ]]; then ok "cleanuparr: malware blocker set up — yours to manage in its UI"; return 0; fi
+    case "$(jq -r '.enabled' <<<"$cur" 2>/dev/null)" in
+        true)  state_set CUP_MALWARE_SET 1; ok "cleanuparr: its malware blocker was already on — its lists left as you set them"; return 0 ;;
+        false) ;;
+        *)     wfail "cleanuparr: its malware blocker setting is unreadable: $(oneline "$cur")"; return 0 ;;
+    esac
+    w_would "cleanuparr: switch its malware blocker on — a download keeps only video and subtitles (Sonarr, Radarr) or audio (Lidarr); one with nothing left is removed, blocklisted and searched again" || return 0
+    # its settings go back whole (the PUT takes all); its schedule its own
+    body=$(jq -c --arg v "/config/$CUP_LISTS_DIR/video" --arg a "/config/$CUP_LISTS_DIR/audio" '
+        .enabled = true | .deleteIfAnyFileBlocked = false
+        | .sonarr = {enabled: true, blocklistType: "Whitelist", blocklistPath: $v}
+        | .radarr = {enabled: true, blocklistType: "Whitelist", blocklistPath: $v}
+        | .lidarr = {enabled: true, blocklistType: "Whitelist", blocklistPath: $a}' <<<"$cur")
+    out=$(cup_api PUT /configuration/malware_blocker "$KH" "$body") \
+        || { wfail "cleanuparr refused its malware blocker [HTTP $(cup_code)]: $(oneline "$out")"; return 0; }
+    cur=$(cup_api GET /configuration/malware_blocker "$KH") || { wfail "cleanuparr: its malware blocker settings are unreadable after the change [HTTP $(cup_code)]"; return 0; }
+    jq -e --arg v "/config/$CUP_LISTS_DIR/video" '.enabled and .sonarr.blocklistType == "Whitelist" and .sonarr.blocklistPath == $v' <<<"$cur" >/dev/null 2>&1 \
+        || { wfail "cleanuparr answered, but its malware blocker is not as sent: $(oneline "$cur")"; return 0; }
+    state_set CUP_MALWARE_SET 1; ok "cleanuparr: malware blocker on — downloads keep only the files their arr imports"
+}
+
 cup_status_off() { # KEY-HEADER — its update check off once (the stack owns updates): turned back on in its UI, it stays on
     # it asks cleanuparr-status.pages.dev every 10 minutes (StatusCheckEnabled,
     # on by default: AppStatusRefreshService) — found by the live audit's
@@ -258,6 +306,7 @@ wire_cleanuparr() {
     cup_download_client "$KH" || return 0
     cup_arrs "$KH"
     cup_queue_cleaner "$KH"
+    cup_malware_blocker "$KH"
     cup_status_off "$KH"
     cup_hub "$KH"
 }

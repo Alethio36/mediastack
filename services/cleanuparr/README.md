@@ -3,7 +3,8 @@
 Cleanuparr watches the download client and the arrs' queues, and removes what
 is stuck — stalled downloads, ones that never start, ones the arrs cannot
 import — after a few strikes, so the arrs search again instead of waiting
-forever.
+forever. It also keeps fake releases out: from each download the arrs grab,
+only the files that arr imports are downloaded.
 
 ## Turning it on
 
@@ -34,7 +35,7 @@ The ones that touch Cleanuparr; every option is in
 ```
 ./mediastack.sh status cleanuparr             # a deep view: state, health, version, address
 ./mediastack.sh logs cleanuparr               # its log, live (--no-follow: what is there now)
-./mediastack.sh wire cleanuparr               # its account, the download client, the arrs, the queue cleaner
+./mediastack.sh wire cleanuparr               # its account, the download client, the arrs, the queue cleaner, the malware blocker
 ./mediastack.sh credentials cleanuparr        # its login and API key
 ./mediastack.sh set-credentials arr           # a new shared login (its password follows)
 ./mediastack.sh rotate-secrets                # a new API key (Cleanuparr's among them)
@@ -50,6 +51,17 @@ The ones that touch Cleanuparr; every option is in
 - **Every arr** connected; an existing connection's address and key kept
   current.
 - **Its queue cleaner on**, with its makers' conservative defaults.
+- **Its malware blocker on**, once, with mediastack's lists
+  (`services/cleanuparr/blocklists`, copied into
+  `config/cleanuparr/mediastack-blocklists/` at every `wire`): Sonarr and
+  Radarr keep only video and subtitle files, Lidarr only audio. Everything
+  else in a download is skipped — a program, a shortcut, an archive. A
+  download with nothing left (a fake release: `Episode.mkv.lnk`) is removed
+  from the client, blocklisted in its arr, and searched again. Only downloads
+  in an arr's queue are checked: a torrent you add by hand is never touched,
+  so a Windows program you grab yourself downloads whole. qBittorrent's own
+  "excluded file names" stays off for the same reason — it applies to every
+  torrent.
 - **Its update check off** (it asked `cleanuparr-status.pages.dev` every ten
   minutes; the stack owns updates), once: turned back on in its settings, it
   stays on.
@@ -59,8 +71,11 @@ The ones that touch Cleanuparr; every option is in
 ## What stays yours
 
 - The queue cleaner's settings: strikes, what counts as stalled or slow.
+- The malware blocker, once on: its lists, schedule and other settings —
+  changed in its UI, mediastack leaves them (it keeps its own two lists'
+  files current, used or not).
 - Its other cleaners, as its makers ship them: mediastack turns on only the
-  queue cleaner.
+  queue cleaner and the malware blocker.
 - Connections you added yourself.
 
 ## What it stores where
@@ -68,9 +83,18 @@ The ones that touch Cleanuparr; every option is in
 | What | Where | In a restore point |
 |---|---|---|
 | its database, settings | `config/cleanuparr/` | yes |
+| the malware blocker's lists | `config/cleanuparr/mediastack-blocklists/` (from the repo) | yes |
 | its API key | `.env`, `CLEANUPARR_API_KEY` | yes (with `.env`) |
 
 ## Known gaps
+
+- **A release packed in an archive** (`.rar`, `.zip`) is removed and searched
+  again, never unpacked: the arrs cannot import from one, and archived
+  "video" is a common disguise on public trackers. A private tracker whose
+  releases come packed needs an unpacker (Unpackerr) — not in the stack
+  ([docs/watchlist.md](../../docs/watchlist.md)).
+- **A video type not on the list** (`.flv`, `.ogv`, a disc image) is skipped
+  like a program would be: the download goes back to the search.
 
 - **Its username cannot follow `set-credentials arr`**: its API changes the
   password only.
