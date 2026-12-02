@@ -32,6 +32,10 @@ services:
       <<: *no-foreign-watchtower
       mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
       mediastack.managed: "true"
+      # its level sits after the time: [2026-12-01 23:55:15.037 ERR]. Counted by
+      # it, not by the word: an exception's stack lines ("SocketError error")
+      # made one failure a dozen lines (found live 2 Dec 2026)
+      mediastack.errors: ' (ERR|FTL)\]'
       mediastack.logins: "arr"   # the one login the arrs share (arr_logins, services/_arr/arr.sh)
       mediastack.port: "11011"
       traefik.enable: "true"

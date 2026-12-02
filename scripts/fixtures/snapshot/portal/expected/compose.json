@@ -517,6 +517,7 @@
         "mediastack.auth": "gate",
         "mediastack.config": "true",
         "mediastack.desc": "strikes stalled downloads, cleans up the queue",
+        "mediastack.errors": " (ERR|FTL)\\]",
         "mediastack.logins": "arr",
         "mediastack.managed": "true",
         "mediastack.port": "11011",
