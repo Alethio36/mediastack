@@ -575,6 +575,9 @@ lt_ipv6() { # lt_ipv6 GLUETUN [LOCAL] — the namespace has no IPv6 at all; wher
         || { lt_unproven "IPv6: cannot read the namespace's settings ($(oneline "$off"))"; return 0; }
     off=${off% }
     if [[ "$off" == "all=1 default=1 tun0=1" ]]; then lt_pass "IPv6: off in the tunnel's namespace ($off)"
+    elif [[ "$off" == "all=1 default=1 tun0=none" ]]; then
+        # no tunnel interface (gluetun reconnecting): the interface check above fails it; the new one takes default's
+        lt_unproven "IPv6: off for all and default, the tunnel's interface not there to read ($off)"
     else lt_fail "IPv6: not off in the tunnel's namespace ($off) — an app there can reach the internet around the tunnel over IPv6 (services/gluetun/compose.yml, sysctls: check custom/override.yml)"; fi
     addrs=$(sudo docker exec "$gcn" cat /proc/net/if_inet6 2>/dev/null || true)
     if [[ -n "$addrs" ]]; then lt_fail "IPv6: the namespace has IPv6 addresses ($(awk '{ printf "%s ", $6 }' <<<"$addrs"| sed 's/ $//')) — it should have none"

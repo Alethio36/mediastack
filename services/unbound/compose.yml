@@ -27,14 +27,21 @@ services:
     # before the leak gate, whose DNS checks need it — gluetun's firewall is
     # what makes that safe, as it is for gluetun itself (services/gluetun/gate.sh)
     network_mode: "service:gluetun"
+    # started with gluetun, not once it is healthy: gluetun's DNS asks it from
+    # the moment the tunnel is up — its block lists are downloaded then, and
+    # skipped for a day when nothing answers (found live 2 Dec 2026, waiting
+    # on healthy). Safe: Unbound sends nothing until it is asked (its DNSSEC
+    # key is a fixed file, never probed for at start: unbound_conf_render),
+    # and gluetun asks only once its firewall and tunnel are up
     depends_on:
       gluetun:
-        condition: service_healthy
+        condition: service_started
     # The image starts as root and drops to its own user (unbound) once its
     # config is read: no folder of the host's is written, so no UID of the
-    # stack's. The trust anchor it keeps current lives in the image.
+    # stack's. The root's DNSSEC key comes with the image, renewed with it.
     volumes:
-      - ./local/unbound.conf:/etc/unbound/unbound.conf:ro
+      # ../../: compose resolves a fragment's relative path from its own folder
+      - ../../local/unbound.conf:/etc/unbound/unbound.conf:ro
     labels:
       <<: *no-foreign-watchtower
       mediastack.managed: "true"

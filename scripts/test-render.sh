@@ -25,6 +25,9 @@
 #      max-file) — Docker's default keeps it until the disk fills
 #   9. a data store with one consumer is on an internal network (no route
 #      out) with that consumer alone: nothing else reaches or resolves it
+#  10. every container on its zone's networks (lib/networks.tsv)
+#  11. no bind mount from a service's own folder: a fragment's relative path
+#      resolves there, never at the repo
 #
 # Runs on a throwaway copy of the repo; the working tree is never touched.
 # Needs `docker compose` (the standalone plugin renders without a daemon).
@@ -265,3 +268,18 @@ bad=$(jq -r '.services | to_entries[] | select(.value.labels["mediastack.zone"] 
     | select((.value.networks // {}) | has("mediastack-backend")) | select((.value.labels["mediastack.bridges"] // "") | test("backend") | not) | .key' <<<"$RENDERED_JSON")
 [[ -z "$bad" ]] || t_fail "a frontend app on the backend without a bridge: $bad"
 echo "OK every container on its zone and links; the frontend apart from the backend"
+
+echo ":: 11. no bind mount from a service's own folder: a fragment's relative path resolves there, not at the repo"
+# compose's include gives each fragment its own folder as its project
+# directory: ./local/x in services/<name>/compose.yml is services/<name>/local/x
+# — a path that does not exist, so Docker makes it a root-owned directory and
+# mounts that (found live 2 Dec 2026: Unbound's config). A repo file is
+# reached as ../../<path> from a fragment
+# (the roots are relative in .env.example and land in the service folders
+# here; an install stores them absolute — only the repo's own folders count)
+bad=$(jq -r --arg s "$work/services/" '.services | to_entries[] | .key as $k | (.value.volumes // [])[]
+    | select(.type == "bind" and (.source | startswith($s)) and (.source | test("/services/[^/]+/(local|custom|lib|scripts|docs)(/|$)"))) | "\($k): \(.source)"' <<<"$RENDERED_JSON")
+[[ -z "$bad" ]] || t_fail "a bind mount inside a service's folder (a relative path from its fragment):"$'\n'"$bad"
+got=$(jq -r '.services.unbound.volumes[]? | select(.target == "/etc/unbound/unbound.conf") | .source' <<<"$RENDERED_JSON")
+[[ "$got" == "$work/local/unbound.conf" ]] || t_fail "Unbound's config is mounted from local/unbound.conf at the repo (got: ${got:-none})"
+echo "OK every bind mount outside the service folders; Unbound's config from local/"
