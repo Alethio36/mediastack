@@ -21,8 +21,9 @@ WIRE_FAILS=0
 # wire_<role> function in its service's folder (services/<name>/<name>.sh);
 # CI checks every role has exactly one.
 # lazylibrarian before prowlarr: prowlarr registers it with the key wire switches on
+# clamav after the arrs and lazylibrarian: it switches the import gate on in each, with their keys
 # authentik before cleanuparr: its sign-in through the portal is proven against the portal's applied setup
-WIRE_ROLES=(qbit deluge transmission arr lazylibrarian prowlarr bazarr apprise authentik cleanuparr dispatcharr jellyfin seerr wizarr audiobookshelf kavita navidrome)
+WIRE_ROLES=(qbit deluge transmission arr lazylibrarian clamav prowlarr bazarr apprise authentik cleanuparr dispatcharr jellyfin seerr wizarr audiobookshelf kavita navidrome)
 # roles that write without observing (one big settings blob): their dry-run
 # always says "would", so --verify cannot read drift from them. LazyLibrarian
 # left the list (29 Nov 2026): its settings are read from config.ini, compared

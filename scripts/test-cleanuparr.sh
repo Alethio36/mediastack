@@ -12,7 +12,10 @@
 #   * cup_malware_blocker: on once with mediastack's allow-lists (copied into
 #     its config folder first), the rest of its settings sent back; on
 #     already, or set once, untouched; refused, a failure; the lists only
-#     extensions, no archive or program on them
+#     extensions, no archive or program on them; LazyLibrarian's books list
+#     with the rest at the first set-up, or on its own once (cup_malware_books)
+#   * cup_lazylibrarian: connected under its name, version 1; disable
+#     lazylibrarian takes its connection out
 #   * the blueprint, authentik's compose and secrets, wire's order
 # Sources the real entrypoint (minus its last line, main "$@"); Cleanuparr's
 # and authentik's APIs are stubs.
@@ -142,11 +145,11 @@ mb() { # mb ON [DONE] [REFUSE] -> "fails=N|its PUT|state|lists"
       echo "fails=$WIRE_FAILS|$(jq -c '[.enabled, .deleteIfAnyFileBlocked, .sonarr.blocklistType, .sonarr.blocklistPath, .radarr.blocklistPath, .lidarr.blocklistPath, .cronExpression, .ignoredDownloads[0]]' "$T/put" 2>/dev/null || echo none)|$(cat "$T/state-CUP_MALWARE_SET" 2>/dev/null || echo -)|$(grep -c '^install -m 644 -o 13007 -g 13000 ' "$T/sudo" 2>/dev/null || echo 0)" )
 }
 V=/config/mediastack-blocklists/video A=/config/mediastack-blocklists/audio
-[[ "$(mb false)" == "fails=0|[true,false,\"Whitelist\",\"$V\",\"$V\",\"$A\",\"0/5 * * * * ?\",\"keep\"]|1|2" ]] \
+[[ "$(mb false)" == "fails=0|[true,false,\"Whitelist\",\"$V\",\"$V\",\"$A\",\"0/5 * * * * ?\",\"keep\"]|1|3" ]] \
     || fail_ "off: on with our allow-lists (copied first, its user's), delete-if-any off, the rest sent back as it was, remembered: $(mb false)"; pass
-[[ "$(mb false 1)" == "fails=0|none|1|2" ]] || fail_ "set up once: turned off in its UI after ours, untouched (the lists still kept current): $(mb false 1)"; pass
-[[ "$(mb true)" == "fails=0|none|1|2" ]] || fail_ "already on (yours): untouched, remembered: $(mb true)"; pass
-[[ "$(mb false '' 1)" == "fails=1|none|-|2" ]] && grep -q 'refused its malware blocker .*: {"error":"Sonarr blocklist does not exist"}' "$T/out" \
+[[ "$(mb false 1)" == "fails=0|none|1|3" ]] || fail_ "set up once: turned off in its UI after ours, untouched (the lists still kept current): $(mb false 1)"; pass
+[[ "$(mb true)" == "fails=0|none|1|3" ]] || fail_ "already on (yours): untouched, remembered: $(mb true)"; pass
+[[ "$(mb false '' 1)" == "fails=1|none|-|3" ]] && grep -q 'refused its malware blocker .*: {"error":"Sonarr blocklist does not exist"}' "$T/out" \
     || fail_ "refused: a failure with its reason, nothing remembered: $(mb false '' 1) $(cat "$T/out")"; pass
 grep -q 'cup_malware_blocker "\$KH"' <(awk '/^wire_cleanuparr\(\)/,/^}/' services/cleanuparr/cleanuparr.sh) || fail_ "wire cleanuparr sets up its malware blocker"; pass
 # the lists: one pattern a line (Cleanuparr has no comments), every one an extension; no archive, no program
@@ -155,6 +158,54 @@ for f in services/cleanuparr/blocklists/*; do
     ! grep -qiE '^\*\.(zip|rar|7z|exe|lnk|scr|bat|cmd|msi|iso|img|bin)$' "$f" || fail_ "$f: no archive, disc image or program"; pass
 done
 grep -qx '\*\.mkv' services/cleanuparr/blocklists/video && grep -qx '\*\.srt' services/cleanuparr/blocklists/video && grep -qx '\*\.flac' services/cleanuparr/blocklists/audio || fail_ "video with subtitles, audio"; pass
+grep -qx '\*\.epub' services/cleanuparr/blocklists/books && grep -qx '\*\.m4b' services/cleanuparr/blocklists/books && grep -qx '\*\.cbz' services/cleanuparr/blocklists/books || fail_ "books: ebooks, audiobooks, comics"; pass
+# LazyLibrarian enabled at the blocker's first set-up: its list with the rest, remembered
+o=$( svc_enabled() { [[ $1 == cleanuparr || $1 == lazylibrarian ]]; }; mb false; jq -c '.lazyLibrarian' "$T/put"; cat "$T/state-CUP_MALWARE_BOOKS_SET" 2>/dev/null || echo - )
+[[ "$o" == *'|1|3'*$'\n''{"enabled":true,"blocklistType":"Whitelist","blocklistPath":"/config/mediastack-blocklists/books"}'$'\n''1' ]] \
+    || fail_ "LazyLibrarian on at the first set-up: books with the rest, remembered: $o"; pass
+
+# ---- cup_malware_books: a blocker set up before LazyLibrarian was (this patch on a running stack) ----
+mbb() { # mbb ON LLON [DONE] -> "fails=N|its PUT's lazyLibrarian|state"
+    ( WIRE_FAILS=0; rm -f "$T/put" "$T/state-CUP_MALWARE_BOOKS_SET"; echo 1 > "$T/state-CUP_MALWARE_SET"; [[ -z "${3:-}" ]] || echo 1 > "$T/state-CUP_MALWARE_BOOKS_SET"
+      svc_enabled() { [[ $1 == cleanuparr || $1 == lazylibrarian ]]; }
+      echo "{\"enabled\":$1,\"sonarr\":{\"enabled\":true,\"blocklistType\":\"Whitelist\",\"blocklistPath\":\"/config/mediastack-blocklists/video\"},\"lazyLibrarian\":{\"enabled\":$2,\"blocklistType\":\"Blacklist\",\"blocklistPath\":null}}" > "$T/mb"
+      cup_api() { case "$1 $2" in
+          "GET /configuration/malware_blocker") CODE=200; cat "$T/mb" ;;
+          "PUT /configuration/malware_blocker") CODE=200; echo "$4" > "$T/put"; echo "$4" > "$T/mb"; echo '{}' ;;
+          *) CODE=404; return 1 ;; esac; }
+      cup_malware_books "X-Api-Key: K" > "$T/out" 2>&1
+      echo "fails=$WIRE_FAILS|$(jq -c '[.lazyLibrarian.enabled, .lazyLibrarian.blocklistType, .lazyLibrarian.blocklistPath, .sonarr.blocklistPath]' "$T/put" 2>/dev/null || echo none)|$(cat "$T/state-CUP_MALWARE_BOOKS_SET" 2>/dev/null || echo -)" )
+}
+[[ "$(mbb true false)" == 'fails=0|[true,"Whitelist","/config/mediastack-blocklists/books","/config/mediastack-blocklists/video"]|1' ]] \
+    || fail_ "blocker on, LazyLibrarian's list off: books set, the rest sent back as it was, remembered: $(mbb true false)"; pass
+[[ "$(mbb true false 1)" == 'fails=0|none|1' ]] || fail_ "set once: turned off in its UI after ours, untouched: $(mbb true false 1)"; pass
+[[ "$(mbb true true)" == 'fails=0|none|1' ]] || fail_ "already on (yours): untouched, remembered: $(mbb true true)"; pass
+[[ "$(mbb false false)" == 'fails=0|none|-' ]] && grep -q 'blocker is off' "$T/out" || fail_ "the blocker turned off in its UI: LazyLibrarian's list not set, said: $(mbb false false)"; pass
+o=$( svc_enabled() { [[ $1 == cleanuparr ]]; }; rm -f "$T/state-CUP_MALWARE_BOOKS_SET"; cup_api() { echo "$1 $2" >> "$T/llcalls"; return 1; }; cup_malware_books K; echo "fails=${WIRE_FAILS:-0}"; cat "$T/llcalls" 2>/dev/null || true )
+[[ "$o" == "fails=0" ]] || fail_ "LazyLibrarian not enabled: nothing asked: $o"; pass
+
+# ---- cup_lazylibrarian: connected as an arr is, under its name ----
+cll() { # cll INSTANCES-JSON -> "fails=N|its POST"
+    ( WIRE_FAILS=0; rm -f "$T/post"; svc_enabled() { [[ $1 == cleanuparr || $1 == lazylibrarian ]]; }
+      ll_key() { echo LLKEY; }; svc_addr() { echo "gluetun:5299"; }; INST=$1
+      cup_api() { case "$1 $2" in
+          "GET /configuration/lazylibrarian") CODE=200; echo "{\"instances\":$INST}" ;;
+          "POST /configuration/lazylibrarian/instances") CODE=201; echo "$4" > "$T/post"; echo '{}' ;;
+          "POST /configuration/lazylibrarian/instances/test") CODE=200; echo '{}' ;;
+          *) CODE=404; return 1 ;; esac; }
+      cup_lazylibrarian "X-Api-Key: K" > "$T/out" 2>&1
+      echo "fails=$WIRE_FAILS|$(cat "$T/post" 2>/dev/null || echo none)" )
+}
+[[ "$(cll '[]')" == 'fails=0|{"enabled":true,"name":"lazylibrarian","url":"http://gluetun:5299","apiKey":"LLKEY","version":1}' ]] \
+    || fail_ "not connected: connected by name, at its address, its key, version 1 (Cleanuparr's 'latest'): $(cll '[]')"; pass
+[[ "$(cll '[{"id":"i1","name":"lazylibrarian","url":"http://gluetun:5299/","apiKey":"'"$MASK"'","version":1}]')" == 'fails=0|none' ]] && grep -q 'already connected' "$T/out" \
+    || fail_ "connected: untouched, its key tested: $(cat "$T/out")"; pass
+grep -q 'cup_lazylibrarian "\$KH"' <(awk '/^wire_cleanuparr\(\)/,/^}/' services/cleanuparr/cleanuparr.sh) \
+    && grep -q 'cup_malware_books "\$KH"' <(awk '/^wire_cleanuparr\(\)/,/^}/' services/cleanuparr/cleanuparr.sh) \
+    || fail_ "wire cleanuparr connects LazyLibrarian and sets its list"; pass
+# disable lazylibrarian: its connection is what Cleanuparr holds for it (lib/unwire.sh)
+o=$( ENV_FILE=$T/env-links; printf 'CLEANUPARR_API_KEY=K\n' > "$ENV_FILE"; cup_api() { CODE=200; echo '{"instances":[{"id":"i1","name":"lazylibrarian"},{"id":"i2","name":"other"}]}'; }; cleanuparr_links lazylibrarian )
+[[ "$o" == '{"kind":"lazylibrarian","entry":{"id":"i1","name":"lazylibrarian"}}' ]] || fail_ "disable lazylibrarian: its connection taken out (saved): $o"; pass
 
 # ---- cleanuparr_gate_login ----
 o=$( WIRE_FAILS=0; GATE_UNTRUSTED=1 cleanuparr_gate_login 2>&1; echo "fails=$WIRE_FAILS" )

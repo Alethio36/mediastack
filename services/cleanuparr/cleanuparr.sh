@@ -6,7 +6,7 @@
 
 # ---- cleanuparr (wave 5) ----
 # Bootstrap the account (reusing the stack's arr login), store the API key,
-# point it at qBittorrent and every arr, and switch the queue cleaner on
+# point it at qBittorrent, every arr and LazyLibrarian, and switch the queue cleaner on
 # with its conservative upstream defaults. Existing entries: untouched.
 cup_url() { svc_local_url cleanuparr; }
 CUP_CODE_F="${TMPDIR:-/tmp}/.mediastack-cup-code.$$"
@@ -140,37 +140,50 @@ cup_arrs() { # cup_arrs KEY-HEADER — each arr connected (create-if-missing by 
     local KH="$1"
     # arrs: create-if-missing by name, per type
     wire_arrs_ready || true
-    local s ty key cfg names out ist ibody aver
+    local s ty key
     for s in $(arr_instances); do
         ty=$(svc_label "$s" mediastack.arrtype)
         arr_known "$ty" || continue
         key=$(arr_key "$s")
         [[ -n "$key" ]] || { wfail "$s: no ApiKey readable — re-run wire in a minute"; continue; }
-        cfg=$(cup_api GET "/configuration/$ty" "$KH") \
-            || { wfail "cleanuparr: could not read its $ty connections — nothing created [HTTP $(cup_code)]"; continue; }
-        names=$(jq -r '[.instances[]?.name] | join(" ")' <<<"$cfg" 2>/dev/null)
-        if [[ " $names " == *" $s "* ]]; then
-            ok "$s already connected — yours to manage (its address and API key kept current)"
-            cup_instance_key "$s" "$ty" "$key" "$KH"
-            ist=$(addr_of "$(jq -r --arg n "$s" '.instances[]? | select(.name==$n) | .url' <<<"$cfg" 2>/dev/null | sed -n 1p)")
-            if addr_stale "cleanuparr -> $s" "$s" "$ist"; then
-                ibody=$(jq -c --arg n "$s" --arg u "http://$(svc_addr "$s")" '[.instances[]? | select(.name==$n)][0] | .url = $u' <<<"$cfg")
-                addr_repoint "cleanuparr -> $s" "$ist" "$(svc_addr "$s")" -- \
-                    cup_api PUT "/configuration/$ty/instances/$(jq -r '.id' <<<"$ibody")" "$KH" "$ibody"
-            fi
-            continue
-        fi
         # version = the arr application major, exactly the value cleanuparr's
         # own UI offers per type (ARR_META major)
-        w_would "cleanuparr: connect $s" || continue
-        aver=$(arr_meta "$ty" major)
-        out=$(cup_api POST "/configuration/$ty/instances" "$KH" \
-              "$(jq -cn --arg n "$s" --arg u "http://$(svc_addr "$s")" --arg k "$key" --argjson v "$aver" \
-                 '{enabled:true,name:$n,url:$u,apiKey:$k,version:$v}')") \
-            && ok "$s connected" \
-            || wfail "$s: cleanuparr rejected it [HTTP $(cup_code)]: $(head -c200 <<<"$out")"
+        cup_instance "$s" "$ty" "$key" "$(arr_meta "$ty" major)" "$KH"
     done
 
+}
+
+cup_lazylibrarian() { # cup_lazylibrarian KEY-HEADER — LazyLibrarian connected as an arr is: its downloads checked (its queue), its blocker list books
+    local KH="$1" key
+    svc_enabled lazylibrarian || return 0
+    key=$(ll_key)
+    [[ -n "$key" ]] || { wfail "lazylibrarian: no API key yet — run: ./mediastack.sh wire lazylibrarian"; return 0; }
+    # its one version is "latest" (1), what Cleanuparr's own UI offers
+    cup_instance lazylibrarian lazylibrarian "$key" 1 "$KH"
+}
+
+cup_instance() { # cup_instance SVC TYPE KEY VERSION KEY-HEADER — SVC connected under its name (create-if-missing); an existing one's address and key kept current
+    local s="$1" ty="$2" key="$3" ver="$4" KH="$5" cfg names out ist ibody
+    cfg=$(cup_api GET "/configuration/$ty" "$KH") \
+        || { wfail "cleanuparr: could not read its $ty connections — nothing created [HTTP $(cup_code)]"; return 0; }
+    names=$(jq -r '[.instances[]?.name] | join(" ")' <<<"$cfg" 2>/dev/null)
+    if [[ " $names " == *" $s "* ]]; then
+        ok "$s already connected — yours to manage (its address and API key kept current)"
+        cup_instance_key "$s" "$ty" "$key" "$KH"
+        ist=$(addr_of "$(jq -r --arg n "$s" '.instances[]? | select(.name==$n) | .url' <<<"$cfg" 2>/dev/null | sed -n 1p)")
+        if addr_stale "cleanuparr -> $s" "$s" "$ist"; then
+            ibody=$(jq -c --arg n "$s" --arg u "http://$(svc_addr "$s")" '[.instances[]? | select(.name==$n)][0] | .url = $u' <<<"$cfg")
+            addr_repoint "cleanuparr -> $s" "$ist" "$(svc_addr "$s")" -- \
+                cup_api PUT "/configuration/$ty/instances/$(jq -r '.id' <<<"$ibody")" "$KH" "$ibody"
+        fi
+        return 0
+    fi
+    w_would "cleanuparr: connect $s" || return 0
+    out=$(cup_api POST "/configuration/$ty/instances" "$KH" \
+          "$(jq -cn --arg n "$s" --arg u "http://$(svc_addr "$s")" --arg k "$key" --argjson v "$ver" \
+             '{enabled:true,name:$n,url:$u,apiKey:$k,version:$v}')") \
+        && ok "$s connected" \
+        || wfail "$s: cleanuparr rejected it [HTTP $(cup_code)]: $(head -c200 <<<"$out")"
 }
 
 cup_queue_cleaner() { # cup_queue_cleaner KEY-HEADER — its queue cleaner on, upstream's conservative defaults kept
@@ -198,7 +211,8 @@ cup_queue_cleaner() { # cup_queue_cleaner KEY-HEADER — its queue cleaner on, u
 # (only those: a torrent added by hand is never touched) against a list per
 # arr type; mediastack's lists are allow-lists of the types each arr imports
 # (services/cleanuparr/blocklists: video and subtitles for Sonarr and Radarr,
-# audio for Lidarr) — every other file is skipped, an archive included. A
+# audio for Lidarr, books and audiobooks for LazyLibrarian) — every other
+# file is skipped, an archive included. A
 # download with nothing left is removed from the client, blocklisted in the
 # arr and searched again. Ours, not Cleanuparr's official lists: those it
 # fetches from cleanuparr.pages.dev every 5 minutes, and its allow-list
@@ -216,7 +230,7 @@ cup_blocklists_sync() { # the lists in the repo, copied into its config folder w
     done
 }
 cup_malware_blocker() { # KEY-HEADER — its malware blocker on once, with mediastack's allow-lists; changed in its UI afterwards, it is yours
-    local KH="$1" cur body out
+    local KH="$1" cur body out ll=false
     cup_blocklists_sync
     cur=$(cup_api GET /configuration/malware_blocker "$KH") || { wfail "cleanuparr: its malware blocker settings are unreadable [HTTP $(cup_code)]: $(oneline "$cur")"; return 0; }
     if [[ -n "$(state_get CUP_MALWARE_SET)" ]]; then ok "cleanuparr: malware blocker set up — yours to manage in its UI"; return 0; fi
@@ -225,19 +239,44 @@ cup_malware_blocker() { # KEY-HEADER — its malware blocker on once, with media
         false) ;;
         *)     wfail "cleanuparr: its malware blocker setting is unreadable: $(oneline "$cur")"; return 0 ;;
     esac
-    w_would "cleanuparr: switch its malware blocker on — a download keeps only video and subtitles (Sonarr, Radarr) or audio (Lidarr); one with nothing left is removed, blocklisted and searched again" || return 0
+    if svc_enabled lazylibrarian; then ll=true; fi
+    w_would "cleanuparr: switch its malware blocker on — a download keeps only video and subtitles (Sonarr, Radarr), audio (Lidarr)$([[ $ll == true ]] && echo " or books and audiobooks (LazyLibrarian)"); one with nothing left is removed, blocklisted and searched again" || return 0
     # its settings go back whole (the PUT takes all); its schedule its own
-    body=$(jq -c --arg v "/config/$CUP_LISTS_DIR/video" --arg a "/config/$CUP_LISTS_DIR/audio" '
+    body=$(jq -c --arg v "/config/$CUP_LISTS_DIR/video" --arg a "/config/$CUP_LISTS_DIR/audio" --arg b "/config/$CUP_LISTS_DIR/books" --argjson ll "$ll" '
         .enabled = true | .deleteIfAnyFileBlocked = false
         | .sonarr = {enabled: true, blocklistType: "Whitelist", blocklistPath: $v}
         | .radarr = {enabled: true, blocklistType: "Whitelist", blocklistPath: $v}
-        | .lidarr = {enabled: true, blocklistType: "Whitelist", blocklistPath: $a}' <<<"$cur")
+        | .lidarr = {enabled: true, blocklistType: "Whitelist", blocklistPath: $a}
+        | if $ll then .lazyLibrarian = {enabled: true, blocklistType: "Whitelist", blocklistPath: $b} else . end' <<<"$cur")
     out=$(cup_api PUT /configuration/malware_blocker "$KH" "$body") \
         || { wfail "cleanuparr refused its malware blocker [HTTP $(cup_code)]: $(oneline "$out")"; return 0; }
     cur=$(cup_api GET /configuration/malware_blocker "$KH") || { wfail "cleanuparr: its malware blocker settings are unreadable after the change [HTTP $(cup_code)]"; return 0; }
     jq -e --arg v "/config/$CUP_LISTS_DIR/video" '.enabled and .sonarr.blocklistType == "Whitelist" and .sonarr.blocklistPath == $v' <<<"$cur" >/dev/null 2>&1 \
         || { wfail "cleanuparr answered, but its malware blocker is not as sent: $(oneline "$cur")"; return 0; }
-    state_set CUP_MALWARE_SET 1; ok "cleanuparr: malware blocker on — downloads keep only the files their arr imports"
+    state_set CUP_MALWARE_SET 1
+    if [[ $ll == true ]]; then state_set CUP_MALWARE_BOOKS_SET 1; fi
+    ok "cleanuparr: malware blocker on — downloads keep only the files their app imports"
+}
+
+cup_malware_books() { # KEY-HEADER — LazyLibrarian's downloads keep only books and audiobooks: its list on once, in a blocker set up before it was (patch-time stacks); yours afterwards
+    local KH="$1" cur out
+    svc_enabled lazylibrarian || return 0
+    [[ -n "$(state_get CUP_MALWARE_SET)" ]] || return 0   # the blocker not set up yet: cup_malware_blocker sets LazyLibrarian's list with the rest
+    if [[ -n "$(state_get CUP_MALWARE_BOOKS_SET)" ]]; then ok "cleanuparr: LazyLibrarian's downloads keep only books — yours to manage in its UI"; return 0; fi
+    cur=$(cup_api GET /configuration/malware_blocker "$KH") || { wfail "cleanuparr: its malware blocker settings are unreadable [HTTP $(cup_code)]: $(oneline "$cur")"; return 0; }
+    if [[ "$(jq -r '.lazyLibrarian.enabled' <<<"$cur" 2>/dev/null)" == true ]]; then
+        state_set CUP_MALWARE_BOOKS_SET 1; ok "cleanuparr: LazyLibrarian's list was already on — left as you set it"; return 0
+    fi
+    if [[ "$(jq -r '.enabled' <<<"$cur" 2>/dev/null)" != true ]]; then
+        info "cleanuparr: its malware blocker is off (turned off in its UI) — LazyLibrarian's list not set; switch the blocker on there to use it"; return 0
+    fi
+    w_would "cleanuparr: LazyLibrarian's downloads keep only books and audiobooks (its malware blocker list)" || return 0
+    out=$(cup_api PUT /configuration/malware_blocker "$KH" "$(jq -c --arg b "/config/$CUP_LISTS_DIR/books" '.lazyLibrarian = {enabled: true, blocklistType: "Whitelist", blocklistPath: $b}' <<<"$cur")") \
+        || { wfail "cleanuparr refused LazyLibrarian's list [HTTP $(cup_code)]: $(oneline "$out")"; return 0; }
+    cur=$(cup_api GET /configuration/malware_blocker "$KH") || { wfail "cleanuparr: its malware blocker settings are unreadable after the change [HTTP $(cup_code)]"; return 0; }
+    jq -e --arg b "/config/$CUP_LISTS_DIR/books" '.lazyLibrarian.enabled and .lazyLibrarian.blocklistType == "Whitelist" and .lazyLibrarian.blocklistPath == $b' <<<"$cur" >/dev/null 2>&1 \
+        || { wfail "cleanuparr answered, but LazyLibrarian's list is not as sent: $(oneline "$(jq -c '.lazyLibrarian' <<<"$cur")")"; return 0; }
+    state_set CUP_MALWARE_BOOKS_SET 1; ok "cleanuparr: LazyLibrarian's downloads keep only books and audiobooks"
 }
 
 cup_status_off() { # KEY-HEADER — its update check off once (the stack owns updates): turned back on in its UI, it stays on
@@ -305,8 +344,10 @@ wire_cleanuparr() {
     cup_oidc "$KH"
     cup_download_client "$KH" || return 0
     cup_arrs "$KH"
+    cup_lazylibrarian "$KH"
     cup_queue_cleaner "$KH"
     cup_malware_blocker "$KH"
+    cup_malware_books "$KH"
     cup_status_off "$KH"
     cup_hub "$KH"
 }
@@ -425,11 +466,11 @@ cleanuparr_secret_rotate() { # Cleanuparr makes its own (regenerate); .env takes
 
 # ---- what it holds for a service, taken out at disable (lib/unwire.sh) ----
 cup_khdr() { echo "X-Api-Key: $(env_get CLEANUPARR_API_KEY)"; }
-cleanuparr_links() { # PROVIDER -> its connection to that arr, by name; a download client's entry at --purge
+cleanuparr_links() { # PROVIDER -> its connection to that arr (or LazyLibrarian), by name; a download client's entry at --purge
     local p="$1" ty out name
     [[ -n "$(env_get CLEANUPARR_API_KEY)" ]] || { echo "no CLEANUPARR_API_KEY in .env yet"; return 1; }
-    ty=$(svc_label "$p" mediastack.arrtype)
-    if [[ -n "$ty" ]] && arr_known "$ty"; then
+    if [[ "$p" == lazylibrarian ]]; then ty=lazylibrarian; else ty=$(svc_label "$p" mediastack.arrtype); fi
+    if [[ "$ty" == lazylibrarian ]] || { [[ -n "$ty" ]] && arr_known "$ty"; }; then
         out=$(cup_api GET "/configuration/$ty" "$(cup_khdr)") || { echo "its $ty connections: HTTP $(cup_code)"; return 1; }
         jq -c --arg n "$p" --arg t "$ty" '.instances[]? | select(.name == $n) | {kind: $t, entry: .}' <<<"$out"
     elif [[ "${UNWIRE_MODE:-}" == purge && -f "services/$p/provides/download-client.cleanuparr.json" ]]; then
@@ -443,6 +484,7 @@ cleanuparr_link_drop() { # KIND ENTRY
     if [[ "$1" == download_client ]]; then cup_api DELETE "/configuration/download_client/$(jq -r '.id' <<<"$2")" "$(cup_khdr)" >/dev/null
     else cup_api DELETE "/configuration/$1/instances/$(jq -r '.id' <<<"$2")" "$(cup_khdr)" >/dev/null; fi
 }
-cleanuparr_link_restore() { # PROVIDER KIND ENTRY — as saved, with the arr's current key (Cleanuparr shows it masked)
-    cup_api POST "/configuration/$2/instances" "$(cup_khdr)" "$(jq -c --arg k "$(arr_key "$1")" 'del(.id) | .apiKey = $k' <<<"$3")" >/dev/null
+cleanuparr_link_restore() { # PROVIDER KIND ENTRY — as saved, with the app's current key (Cleanuparr shows it masked)
+    local key; if [[ "$1" == lazylibrarian ]]; then key=$(ll_key); else key=$(arr_key "$1"); fi
+    cup_api POST "/configuration/$2/instances" "$(cup_khdr)" "$(jq -c --arg k "$key" 'del(.id) | .apiKey = $k' <<<"$3")" >/dev/null
 }

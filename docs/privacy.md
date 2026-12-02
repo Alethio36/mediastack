@@ -102,6 +102,7 @@ by your VPN provider.
 | Your email provider | authentik (invitations, password resets) | your users' email addresses and your portal's name |
 | Let's Encrypt and Cloudflare (DNS API) | Traefik | your domain; your public DNS records name the stack's hostnames and their address |
 | Container registries (Docker Hub, GitHub, linuxserver.io) | `install`, `update` | which images you run |
+| ClamAV's signature mirrors (`database.clamav.net`, on Cloudflare's network; a DNS lookup of `current.cvd.clamav.net` through your host's resolver) | ClamAV (`enable clamav`), its freshclam once a day | that a ClamAV runs: its version, the host's system and processor type, a random ID it makes (new with each container) — never a file of yours: nothing is uploaded |
 | GitHub | `upgrade` | that a mediastack is updated |
 | RIPEstat (RIPE NCC) | `leak-test`, once a day | your home address, its network, that network's name (shown so you can tell it is yours) and its address blocks — so the tunnel can be compared against them locally |
 | Your host's own DNS resolver | `up`, the boot guard and the 5-minute check — only with your own WireGuard or OpenVPN config (`VPN_PROVIDER=custom`) whose server is given by name | the server's name: it is looked up before the tunnel exists, so outside it — the server your own config names |

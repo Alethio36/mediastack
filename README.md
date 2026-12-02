@@ -74,7 +74,8 @@ service needs is refused with an explanation.
 | [flaresolverr](services/flaresolverr/README.md) | past Cloudflare's challenge, for some indexers |
 | [unbound](services/unbound/README.md) | optional: the VPN'd apps' own DNS resolver, inside the tunnel — no resolver company sees every name |
 | [bazarr](services/bazarr/README.md) | subtitles |
-| [cleanuparr](services/cleanuparr/README.md) | stalled downloads struck and removed |
+| [cleanuparr](services/cleanuparr/README.md) | stalled downloads struck and removed; fake releases skipped |
+| [clamav](services/clamav/README.md) | optional: the import gate — each download checked (its type, a virus scan) before it enters the library |
 | [jellyfin](services/jellyfin/README.md) | the media server the household watches |
 | [jellysearch](services/jellysearch/README.md) + [meilisearch](services/meilisearch/README.md) | instant, typo-tolerant Jellyfin search |
 | [seerr](services/seerr/README.md) | the request site |

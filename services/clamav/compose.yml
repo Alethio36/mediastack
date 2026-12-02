@@ -1,0 +1,60 @@
+# ClamAV: the import gate's scanner (opt-in). The apps that import downloads
+# — the arrs, LazyLibrarian — run the gate (services/clamav/gate) before a
+# download enters the library; it asks ClamAV through a socket in
+# CONFIG_ROOT/clamav/run, and checks the file is what its name says.
+# support: nothing yet — the stack part and doctor cover it (lib/support.sh)
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: ${LOG_MAX_FILE:-3}
+
+x-armour: &no-foreign-watchtower
+  com.centurylinklabs.watchtower.enable: "false"
+
+services:
+  clamav:
+    # the feature release, patches within it; its signatures come in the
+    # image and are kept current by its own freshclam (not kept on disk: a
+    # new container starts from the image's and fetches what changed since)
+    image: clamav/clamav:1.5
+    container_name: ${CLAMAV_NAME:-mediastack-clamav}
+    profiles: ["clamav"]
+    # The image starts as root, makes its folders, and runs clamd and
+    # freshclam as its own user (clamav, UID 100): nothing of the host's is
+    # written but its socket, so no UID of the stack's
+    environment:
+      - TZ=${TZ:-Etc/UTC}
+    volumes:
+      # the downloads at the paths the apps see them, read-only: the gate
+      # names a file, ClamAV reads it
+      - ${DATA_ROOT}:/data:ro
+      # its socket: the folder is the image user's, the media group may enter
+      # it (clamav_provision); the apps mount CONFIG_ROOT/clamav (the overlay)
+      - ${CONFIG_ROOT}/clamav/run:/run/clamav
+      - ./clamd.conf:/etc/clamav/clamd.conf:ro
+    labels:
+      <<: *no-foreign-watchtower
+      # alone on a network with a way out: it reads what strangers made, so
+      # it reaches its signature mirrors and nothing of the stack's
+      mediastack.links: "scan"
+      mediastack.managed: "true"
+      mediastack.desc: "virus scanner for the import gate: downloads checked before they enter the library"
+      mediastack.vpn: "false"
+      mediastack.internal: "true"
+      mediastack.config: "false"
+      mediastack.clamd-conf: "d3ffd7768b0646bb"   # clamd.conf's sha256, first 16: a changed file recreates it (scripts/test-import-gate.sh)
+    healthcheck:
+      # clamd answers on its socket; it loads its signatures first (a minute
+      # or two, more on a slow host)
+      test: ["CMD", "clamdscan", "--ping", "1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 240s
+    logging: *logging
+    dns_search: ["."]   # no host search domain: docs/adding-a-service.md
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is
+    cap_drop: [NET_RAW]   # no raw sockets: a root process in it cannot fake another container's address on the bridge (H5)

@@ -143,6 +143,17 @@ service, and a way past the lists: the archive would have to be allowed.
 private ones do) — then an opt-in Unpackerr, its arrs' archives allowed,
 the extracted files held to the same lists.
 
+### ClamAV's feature release *(Dec 2026, watched)*
+
+The import gate's scanner is pinned to one feature release
+(`clamav/clamav:1.5`, its patches within it), as the fragments pin a version.
+ClamAV stops serving signatures to a release past its end of life — the gate
+would go on scanning with signatures that never change, and doctor says so
+once they are three days old ("its signatures are N days old").
+**Revisit when:** ClamAV announces 1.5's end of life, or a 1.6 — move the
+fragment's tag, prove `enable clamav`, `wire clamav` and a refused test
+download (the EICAR test file) on a test box.
+
 ### gluetun's malware block list *(Dec 2026, watched)*
 
 gluetun blocks known malware domains itself (`BLOCK_MALICIOUS`, its default),
