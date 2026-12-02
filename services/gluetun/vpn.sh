@@ -228,10 +228,10 @@ leak_test_run() { # leak_test_run KILLSWITCH LOCAL -> returns the verdict (0/1/2
     else lt_fail "unexpected interface set in the namespace: $(tr '\n' ' ' <<<"$links") — a second network is attached"; fi
     if grep -qE '^(tun|wg)' <<<"$links"; then lt_pass "tunnel interface present"
     else lt_fail "no tunnel interface in the namespace"; fi
+    lt_ipv6 "$gcn" "$lonly"
     if (( lonly )); then
-        info "--local: who the internet sees, IPv6, and the DNS a stranger answers are asked of outside parties — the hourly run does them"
+        info "--local: who the internet sees, IPv6 getting out, and the DNS a stranger answers are asked of outside parties — the hourly run does them"
     else
-        lt_ipv6 "$gcn"
         hr "leak-test: who the internet sees"
         local hok=0
         hostid_ensure && hok=1

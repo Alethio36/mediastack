@@ -227,7 +227,7 @@ grep -q 'Logins: admin, passwords generated (recommended)' "$T/out" || fail_ "qu
 before=$(cat "$T/w/.env"); run '2\n\n\n\n\n\n\n0\n0\n\nn\n\n\n\n\n\n\n\n\n\n\n'; (( RC == 0 )) || fail_ "full re-run, everything kept"
 [[ "$(cat "$T/w/.env")" == "$before" ]] && ! grep -q 'Username for all of them' "$T/out" || fail_ "every login made: no logins question, nothing changed"; pass
 # full, unified: one typed password for all; a short one and a mismatch refused first
-clean; run '2\n\n\n\n\n\n\n1\n1\n\n\nTOKEN\n\n\n\n\n\nab\nops\n2\nshort\nshort\nAbcdefghijkl1\nAbcdefghijkX\nAbcdefghijkl1\nAbcdefghijkl1\n\n\n\n\n\n\n' --fresh; (( RC == 0 )) || fail_ "full, unified"
+clean; run '2\n\n\n\n\n\n\n1\n1\n\n\nTOKEN\n\n\n\n\n\n\nab\nops\n2\nshort\nshort\nAbcdefghijkl1\nAbcdefghijkX\nAbcdefghijkl1\nAbcdefghijkl1\n\n\n\n\n\n\n' --fresh; (( RC == 0 )) || fail_ "full, unified"
 grep -q "'ab' won't do: qBittorrent's WebUI needs at least 3 characters" "$T/out" && grep -q "That password won't do: at least 12 characters" "$T/out" \
     && grep -q 'Passwords do not match' "$T/out" || fail_ "a name and a password the logins refuse are said, and asked again"; pass
 [[ "$(envv ARR_USER)/$(envv QBITTORRENT_USER)/$(envv JELLYFIN_ADMIN_USER)" == ops/ops/ops && "$(envv STACK_LOGINS)" == unified ]] \

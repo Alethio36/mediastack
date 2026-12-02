@@ -129,6 +129,19 @@ tool that names the container is the answer then.
 
 ## Parked
 
+### gluetun's malware block list *(Dec 2026, watched)*
+
+gluetun blocks known malware domains itself (`BLOCK_MALICIOUS`, its default),
+for every app in the tunnel. Kept on, and pinned in its compose fragment, on
+the user's call (1 Dec 2026): a cheap layer, with one risk — a list that
+wrongly holds an indexer's, a tracker's or a metadata site's domain makes
+that lookup fail as if the name did not exist. Nothing like it seen yet.
+The escape: `DNS_UNBLOCK_HOSTNAMES=<domain>` for gluetun in
+`custom/override.yml`, then `up`.
+**Revisit when:** an indexer, tracker or app inside the tunnel fails with
+"no such host" while the name resolves from the host — unblock it as above
+to confirm; if it recurs, decide whether the list stays on.
+
 ### `test-runs.sh` failing once in a while *(Nov 2026, watched)*
 
 It failed in CI on 15 Nov 2026 (lint #528, 31fed10) and once locally on 16

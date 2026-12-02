@@ -19,18 +19,50 @@ downloads to your home.
 | The arrs' metadata servers (Radarr's, Sonarr's, Lidarr's) | the arrs | the titles you follow |
 | Subtitle providers | Bazarr | the titles you have |
 | GitHub | recyclarr (TRaSH guides) | that a recyclarr runs |
-| Cloudflare's DNS (or the resolvers you name in `VPN_DNS_RESOLVERS`) | gluetun, for every app in the tunnel | every name those apps look up — encrypted on the way (DNS over TLS) |
+| The DNS resolvers you choose (`VPN_DNS_RESOLVERS`; Quad9 and CIRA unless you change it) | gluetun, for every app in the tunnel | every name those apps look up — encrypted on the way (DNS over TLS), spread across them |
 | Your VPN provider | gluetun | everything above, by its traffic (the provider sees your home address too: it is who you pay) |
 | GitHub (gluetun's server list) | gluetun, every 15 days (`UPDATER_PERIOD=360h`) | that a gluetun runs, for your provider — fetched from gluetun's own list (`UPDATER_PREFER_DIRECT_DOWNLOAD=yes`), never by asking your provider's servers |
 | gluetun's block lists | gluetun | that a gluetun runs |
 | Mullvad's address checker, Google's resolver, bash.ws | `leak-test` and `doctor` | the VPN's exit address and which resolvers answer for it |
 
-**Why Cloudflare and not your VPN provider's DNS:** many queries from the same
-VPN exit mix with other people's, so Cloudflare cannot build a profile of you;
-your provider already knows who you are. Spread them further by naming several
-resolvers: `VPN_DNS_RESOLVERS=cloudflare,quad9` (names from gluetun's DNS
-options). A plaintext DNS server is not offered: gluetun's own documentation
-warns that one on your network sends every query outside the tunnel.
+**Why public resolvers and not your VPN provider's DNS:** many queries from
+the same VPN exit mix with other people's, so a resolver cannot build a
+profile of you; your provider already knows who you are. Naming several
+spreads your queries, so no one of them sees them all. A plaintext DNS server
+is not offered: gluetun's own documentation warns that one on your network
+sends every query outside the tunnel.
+
+**The resolvers you can choose** are the ones gluetun can ask over TLS — it
+takes no address of your own (`services/gluetun/resolvers.tsv`, from gluetun's
+DNS library; configure lists them on `?`, and `up` refuses any other name).
+What each says it keeps comes from its own published policy; "not reviewed
+here" means mediastack has not read it.
+
+| Resolver | Blocks | Who runs it, and what they keep |
+|---|---|---|
+| `quad9 unsecured` *(default)* | nothing | Quad9, a Swiss non-profit: keeps no addresses; no DNSSEC checking |
+| `cira private` *(default)* | nothing | CIRA Canadian Shield, a Canadian non-profit: data kept in Canada, audited yearly |
+| `quadrant` | nothing | Quadrant Information Security, a research project: says it keeps no logs |
+| `libredns` | nothing | LibreDNS, a small operator: says it keeps no logs |
+| `cloudflare` | nothing | Cloudflare: addresses kept no longer than 25 hours, audited |
+| `google` | nothing | Google: addresses kept in temporary logs for 24 to 48 hours |
+| `quad9`, `quad9 secured` (the same service) | malware | Quad9: keeps no addresses; DNSSEC |
+| `cira protected` | malware | CIRA Canadian Shield |
+| `cloudflare security` | malware | Cloudflare |
+| `cleanbrowsing security` | malware | CleanBrowsing: not reviewed here |
+| `opendns` | malware | OpenDNS (Cisco): not reviewed here |
+| `cira family`, `cloudflare family`, `cleanbrowsing family` | malware, adult | as above |
+| `cleanbrowsing adult` | adult | CleanBrowsing: not reviewed here |
+
+**Unfiltered is recommended.** gluetun already blocks known malware domains
+itself (its `BLOCK_MALICIOUS`, kept on), and a filtering resolver can block an
+indexer or a tracker — with several named, only some lookups at a time, which
+is harder to spot. Installs from before December 2026 keep the resolver they
+had (Cloudflare, by then the default); `configure` offers the choice.
+
+**IPv6 is off in the tunnel's namespace** (gluetun's `sysctls`): the tunnel
+carries IPv4, and an IPv6 address there would be a way around it. `leak-test`
+proves it off every run; where the host has IPv6, it also proves none gets out.
 
 **Names the apps in the tunnel look up but do not exist** go back to gluetun,
 never to your home network's DNS (gluetun's `dns: 127.0.0.1`). A VPN'd app

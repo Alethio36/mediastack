@@ -205,6 +205,10 @@ gluetun_vpn_from_answers() { # the VPN from the answers file; a blank keeps what
         fi
     fi
     vpn_protocol_tidy "$prov" "$t"
+    if answer VPN_DNS_RESOLVERS; then
+        v=$(vpn_dns_tidy "$REPLY_VAL"); p=$(vpn_dns_problem "$v")
+        if [[ -n "$p" ]]; then answer_refused "VPN_DNS_RESOLVERS: $p"; else env_set VPN_DNS_RESOLVERS "$v"; fi
+    fi
     q_answered "VPN" "$prov ($t$( [[ "$t" == openvpn && -n "$protos" ]] && echo " over $(env_get OPENVPN_PROTOCOL)" )), its login set, $(vpn_servers_words "$prov")$(vpn_pf_words "$prov")"
 }
 
@@ -214,7 +218,7 @@ gluetun_vpn_questions() { # configure's VPN step — only when something runs in
     cur=$(env_get VPN_PROVIDER); curt=$(env_get VPN_TYPE)
     local -a keys; mapfile -t keys < <(vpn_all_keys)
     local f; for f in flags $VPN_FILTER_ORDER; do keys+=("${VPN_FILTER_KEY[$f]}"); done
-    if answers_any VPN_PROVIDER VPN_TYPE OPENVPN_PROTOCOL VPN_PORT_FORWARDING VPN_FORWARDED_PORT "${keys[@]}"; then gluetun_vpn_from_answers; return 0; fi
+    if answers_any VPN_PROVIDER VPN_TYPE OPENVPN_PROTOCOL VPN_PORT_FORWARDING VPN_FORWARDED_PORT VPN_DNS_RESOLVERS "${keys[@]}"; then gluetun_vpn_from_answers; return 0; fi
     if q_quick && vpnp_load "$cur" && [[ -z "$(vpn_provider_problems)" ]]; then vpn_protocol_tidy "$cur" "$curt"; q_took "VPN" "keep $cur ($curt) and its login"; return 0; fi
     if answers_checking; then q_unasked "VPN" "VPN_PROVIDER and its keys (answers.example, the gluetun lines)"; return 0; fi
     explain "VPN (gluetun)" \
@@ -232,4 +236,23 @@ or 'custom' to give your own WireGuard or OpenVPN config."
     vpn_protocol_tidy "$prov" "$t"   # nothing left that this provider and tunnel do not read
     vpn_ask_portforward "$prov" "$t"   # before the server choices: forwarding narrows them for some
     vpn_ask_server_choices "$prov"
+    vpn_ask_dns
+}
+vpn_ask_dns() { # the resolvers gluetun asks, over TLS through the tunnel — a choice of gluetun's (resolvers.tsv), recorded tidy
+    local v p f
+    if q_quick; then q_took "DNS resolvers" "$(env_get VPN_DNS_RESOLVERS)"; return 0; fi
+    info "gluetun looks up every name the apps in the tunnel ask for: encrypted, through the tunnel, at
+the resolvers you name. Several spread the lookups, so no one of them sees them all. Unfiltered
+is recommended: gluetun already blocks known malware domains, and a filtering resolver can block
+an indexer or a tracker (docs/privacy.md compares them)."
+    while true; do
+        ask VPN_DNS_RESOLVERS "DNS resolvers (? lists them; comma-separated)" "$(env_get VPN_DNS_RESOLVERS)"
+        if [[ "$REPLY_VAL" == "?" ]]; then vpn_dns_list; continue; fi
+        v=$(vpn_dns_tidy "$REPLY_VAL"); p=$(vpn_dns_problem "$v")
+        [[ -n "$p" ]] || break
+        fail "$p"
+    done
+    f=$(vpn_dns_filtered "$v")
+    [[ -z "$f" ]] || info "filtering: $f — an indexer or tracker they block fails to resolve"
+    env_set VPN_DNS_RESOLVERS "$v"
 }

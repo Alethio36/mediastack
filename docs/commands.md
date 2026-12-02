@@ -764,7 +764,7 @@ catch.
 `leak-test [--killswitch|--local]`
 
 Proves no VPN'd service can leak: the tunnel's exit address and network, DNS,
-the firewall, what the host sees leaving. A failure stops the VPN'd services
+IPv6 (off in the tunnel's namespace), the firewall, what the host sees leaving. A failure stops the VPN'd services
 (gluetun stays up to look at), and only `up` starts them again, after its own
 leak-test passes; ops hears each change of verdict once. Exit 0 every check
 proven, 1 a leak or a missing safeguard, 2 nothing failed but something could

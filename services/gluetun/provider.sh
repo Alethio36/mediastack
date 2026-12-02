@@ -253,6 +253,7 @@ vpn_provider_problems() { # -> one line per reason gluetun cannot start with the
         done
     fi
     vpn_pf_problems "$p"
+    vpn_dns_env_problem "$(env_get VPN_DNS_RESOLVERS)"
     if vpnp_has "$p" check; then vpnp_call "$p" check "$t" || true; fi
     return 0
 }
@@ -605,6 +606,48 @@ vpn_list_tidy() { # vpn_list_tidy TYPED -> a comma list as gluetun reads one: no
         [[ -z "$i" ]] || out+="${out:+,}$i"
     done
     echo "$out"
+}
+
+# ------------------------------------------------- DNS resolvers (gluetun's) --
+VPN_RESOLVERS_FILE="$SCRIPT_DIR/services/gluetun/resolvers.tsv"
+vpn_resolvers() { grep -vE '^(#|[[:space:]]*$)' "$VPN_RESOLVERS_FILE"; }   # vpn_resolvers -> "name<TAB>filters<TAB>who" per resolver gluetun can ask over TLS
+vpn_dns_tidy() { # vpn_dns_tidy TYPED -> the resolvers as VPN_DNS_RESOLVERS records them: lowercase, one space inside a name, none around a comma, each once
+    local out="" i; local -a items
+    IFS=, read -ra items <<<"${1,,}"
+    for i in "${items[@]}"; do
+        i=$(sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//' <<<"$i")
+        [[ -z "$i" || ",$out," == *",$i,"* ]] || out+="${out:+,}$i"
+    done
+    echo "$out"
+}
+vpn_dns_problem() { # vpn_dns_problem LIST -> why LIST cannot be gluetun's resolvers ("" when it can); LIST as vpn_dns_tidy leaves it
+    local i names; local -a items
+    [[ -n "$1" ]] || { echo "no resolver named — gluetun needs at least one (? lists them)"; return 0; }
+    names=$(vpn_resolvers | cut -f1)
+    IFS=, read -ra items <<<"$1"
+    for i in "${items[@]}"; do
+        grep -qxF "$i" <<<"$names" && continue
+        if [[ "$i" == "cloudflare mozilla" ]]; then echo "'$i' answers over DNS over HTTPS only — gluetun asks over TLS here (docs/privacy.md)"
+        else echo "'$i' is no resolver gluetun can ask — they are: $(paste -sd, <<<"$names" | sed 's/,/, /g') (gluetun takes no address of your own: docs/privacy.md)"; fi
+        return 0
+    done
+}
+vpn_dns_env_problem() { # vpn_dns_env_problem VALUE -> why gluetun cannot take VALUE as VPN_DNS_RESOLVERS ("" when it can): a name of its, written as it reads them (any case)
+    local p
+    if [[ "${1,,}" != "$(vpn_dns_tidy "$1")" ]]; then echo "VPN_DNS_RESOLVERS=$1: gluetun reads it as written — write it as $(vpn_dns_tidy "$1")"; return 0; fi
+    p=$(vpn_dns_problem "${1,,}"); [[ -z "$p" ]] || echo "VPN_DNS_RESOLVERS: $p"
+}
+vpn_dns_filtered() { # vpn_dns_filtered LIST -> "name (what it blocks)" for each filtering resolver in LIST, comma-separated ("" when none filters)
+    local i f out=""; local -a items
+    IFS=, read -ra items <<<"$1"
+    for i in "${items[@]}"; do
+        f=$(vpn_resolvers | awk -F'\t' -v n="$i" '$1 == n { print $2 }')
+        [[ -z "$f" || "$f" == none ]] || out+="${out:+, }$i (${f//,/, })"
+    done
+    echo "$out"
+}
+vpn_dns_list() { # the resolvers, for "?" at the question: unfiltered first, then what each blocks
+    vpn_resolvers | awk -F'\t' '{ f = ($2 == "none") ? "no filtering" : "blocks " $2; gsub(",", ", ", f); printf "  %-23s %-24s %s\n", $1, f, $3 }'
 }
 
 VPN_PROVIDER_CHANGED=0   # set by the questions: a key the old provider made is not offered as the current one

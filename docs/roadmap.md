@@ -1255,6 +1255,12 @@ agreed first:
       G5). gitleaks: every hit a fixture or a docs example (placeholder keys,
       gluetun's example WireGuard key) — fingerprinted in `.gitleaksignore`.
       Left by hand: a day-long census (`--census 1440`); the torrent IP check.
+      The torrent IP check passed (every exit the VPN's). From its DNS
+      review (1 Dec 2026): IPv6 off in the tunnel's namespace, proven by
+      `leak-test` every run (it was tested only on a host with IPv6); the
+      resolvers a choice of gluetun's sixteen over TLS, refused at `up` when
+      not one of them, Quad9 and CIRA (unfiltered) the default for new
+      installs; gluetun's malware block list kept on, watched.
 12. **The README as a chapter-style tutorial** and the built-in how-to page.
     *Agreed 18 Nov 2026:* documentation split by audience — each
     `services/<name>/README.md` the reference for that service (what it is,

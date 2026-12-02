@@ -16,8 +16,14 @@
 #     servers); refreshed, or on any other port, it is a FAIL
 #   * attachment: a VPN'd service in gluetun's current namespace (not just
 #     joined to its container ID — a restart keeps the ID, not the namespace)
-#   * migration 36 -> 37: VPN_DNS_ADDRESS retired (a value is named), the
-#     resolvers' setting added
+#   * migrations 36 -> 37: VPN_DNS_ADDRESS retired (a value is named), the
+#     resolvers' setting added; 58 -> 59: the install keeps its resolver
+#     (empty: Cloudflare), tidied
+#   * IPv6: off in the namespace (all, default, the tunnel's interface), no
+#     address there, egress tried only where the host has IPv6 and never
+#     with --local
+#   * the resolvers: gluetun's names only (resolvers.tsv), tidy, the
+#     filtering ones named; up refuses an unknown or untidy list
 # Sources the real entrypoint (minus its last line, main "$@"); docker, curl
 # and the clock are stubs — no network.
 #
@@ -378,6 +384,11 @@ grep -q "VPN_DNS_ADDRESS=10.64.0.1 removed" "$T/out" || fail_ "a value that was 
 printf 'VPN_DNS_ADDRESS=\nVPN_DNS_RESOLVERS=quad9\n' > "$ENV_FILE"
 migrate_env_36_to_37 > "$T/out" 2>&1
 [[ ! -s "$T/out" ]] && grep -qx 'VPN_DNS_RESOLVERS=quad9' "$ENV_FILE" || fail_ "empty: removed quietly; a choice already made is kept"; pass
+# 58 -> 59: the new default is for new installs — this one keeps its resolver
+m59() { printf '%b' "$1" > "$ENV_FILE"; migrate_env_58_to_59 > "$T/out" 2>&1; grep '^VPN_DNS_RESOLVERS=' "$ENV_FILE"; }
+[[ "$(m59 'X=1\n')" == VPN_DNS_RESOLVERS=cloudflare && "$(m59 'VPN_DNS_RESOLVERS=\n')" == VPN_DNS_RESOLVERS=cloudflare ]] || fail_ "absent or empty meant Cloudflare: written"; pass
+[[ "$(m59 'VPN_DNS_RESOLVERS=quad9,google\n')" == VPN_DNS_RESOLVERS=quad9,google && ! -s "$T/out" ]] || fail_ "a choice kept as it is, quietly"; pass
+[[ "$(m59 'VPN_DNS_RESOLVERS=Cloudflare, Quad9\n')" == VPN_DNS_RESOLVERS=cloudflare,quad9 ]] && grep -q "written as gluetun reads it" "$T/out" || fail_ "a hand-written list tidied, and said: $(cat "$ENV_FILE")"; pass
 
 # gluetun's control server is closed by the stack, not left to the image's
 # default (v3.41.3's left /v1/vpn/status open — found live Nov 2026)
@@ -417,5 +428,49 @@ ks() { # ks EGRESS-BEFORE EGRESS-AFTER DROP-RC -> what the proof said and did
     || fail_ "blocked after the drop: the switch works, then a clean tunnel: $(ks 0 1 0)"; pass
 [[ "$(ks 0 0 0)" == "DROP|FAIL egress SUCCEEDED with the tunnel down|DC restart gluetun" ]] \
     || fail_ "out after the drop: the switch is broken: $(ks 0 0 0)"; pass
+
+# ---- IPv6: off in the namespace (sysctls), no address there, egress only without --local ----
+V6OFF="all=1 default=1 tun0=1 " V6ADDR="" V6OUT=1 V6CALLS=""
+sudo() {
+    case "$*" in
+        *disable_ipv6*) printf '%s' "$V6OFF" ;;
+        *if_inet6*) printf '%s' "$V6ADDR" ;;
+        *ipv6.google.com*) V6CALLS+=w; return "$V6OUT" ;;
+    esac
+}
+ip() { [[ "$*" == "-6 route show default" ]] && echo "default via fe80::1 dev eth0"; }
+v6() { lt_reset; V6CALLS=""; lt_ipv6 mediastack-gluetun "${1:-0}" > "$T/out" 2>&1; }
+v6; [[ $(lt_exit_code) == 0 && "$V6CALLS" == w ]] && grep -q "IPv6: off in the tunnel's namespace (all=1 default=1 tun0=1)" "$T/out" \
+    || fail_ "IPv6 off, no address, nothing out: PASS, egress tried — $(cat "$T/out")"; pass
+v6 1; [[ $(lt_exit_code) == 0 && -z "$V6CALLS" ]] || fail_ "--local: the namespace checked, Google never asked"; pass
+V6OFF="all=1 default=0 tun0=0 "; v6
+[[ $(lt_exit_code) == 1 ]] && grep -q "not off in the tunnel's namespace (all=1 default=0 tun0=0)" "$T/out" || fail_ "the tunnel's interface with IPv6 on: FAIL, named — $(cat "$T/out")"; pass
+V6OFF="all=1 default=1 tun0=1 " V6ADDR="fe80000000000000000000000000abcd 02 40 20 80 eth0"; v6
+[[ $(lt_exit_code) == 1 ]] && grep -q "has IPv6 addresses (eth0)" "$T/out" || fail_ "an IPv6 address in the namespace: FAIL — $(cat "$T/out")"; pass
+V6ADDR="" V6OUT=0; v6; [[ $(lt_exit_code) == 1 ]] || fail_ "IPv6 out of the namespace: FAIL"; pass
+V6OUT=1; ip() { :; }; v6; [[ $(lt_exit_code) == 0 && -z "$V6CALLS" ]] || fail_ "a host with no IPv6: the namespace checked, egress not tried"; pass
+unset -f ip
+# the compose fragment keeps them: all and default (the tunnel's interface comes later), the resolvers over IPv4
+grep -q 'net.ipv6.conf.all.disable_ipv6=1' services/gluetun/compose.yml && grep -q 'net.ipv6.conf.default.disable_ipv6=1' services/gluetun/compose.yml \
+    && grep -q 'DNS_UPSTREAM_IPV6=off' services/gluetun/compose.yml || fail_ "gluetun's fragment turns IPv6 off (all, default) and asks its resolvers over IPv4"; pass
+
+# ---- the resolvers: gluetun's names only, tidy, every row a name gluetun has ----
+[[ "$(vpn_dns_tidy ' Quad9  Unsecured , cira private,quad9 unsecured,, ')" == "quad9 unsecured,cira private" ]] || fail_ "tidy: lowercase, one space inside, none around a comma, each once: $(vpn_dns_tidy ' Quad9  Unsecured , cira private,quad9 unsecured,, ')"; pass
+[[ -z "$(vpn_dns_problem 'quad9 unsecured,cira private')" ]] || fail_ "the default is gluetun's"; pass
+[[ "$(vpn_dns_problem 'quad9,mullvad')" == "'mullvad' is no resolver gluetun can ask"* ]] || fail_ "a name gluetun lacks: refused, named: $(vpn_dns_problem 'quad9,mullvad')"; pass
+[[ "$(vpn_dns_problem 'cloudflare mozilla')" == *"DNS over HTTPS only"* ]] || fail_ "Cloudflare Mozilla: refused, over HTTPS only"; pass
+[[ "$(vpn_dns_problem '')" == "no resolver named"* ]] || fail_ "none: refused"; pass
+[[ "$(vpn_dns_filtered 'quad9 unsecured,cloudflare family,quad9')" == "cloudflare family (malware, adult), quad9 (malware)" ]] || fail_ "the filtering ones named, with what they block: $(vpn_dns_filtered 'quad9 unsecured,cloudflare family,quad9')"; pass
+bad=$(vpn_resolvers | awk -F'\t' 'NF != 3 || $2 !~ /^(none|malware|adult|malware,adult)$/')
+[[ "$(vpn_resolvers | wc -l)" == 16 && -z "$bad" ]] \
+    || fail_ "resolvers.tsv: gluetun's sixteen over TLS, three columns, filters as documented"; pass
+grep -q 'DNS_UPSTREAM_RESOLVERS=${VPN_DNS_RESOLVERS:-quad9 unsecured,cira private}' services/gluetun/compose.yml || fail_ "compose's default is the schema's"; pass
+# up refuses what gluetun would not start with, and an untidy list gluetun would read as written
+chk() { vpn_dns_env_problem "$1"; }
+[[ -z "$(chk 'quad9 unsecured,cira private')" ]] || fail_ "up: the default passes: $(chk 'quad9 unsecured,cira private')"; pass
+[[ "$(chk 'Quad9,Cloudflare')" == "" ]] || fail_ "up: a name in another case passes (gluetun matches any case): $(chk 'Quad9,Cloudflare')"; pass
+[[ "$(chk 'quad9 , cloudflare')" == *"write it as quad9,cloudflare"* ]] || fail_ "up: an untidy list refused with the tidy one: $(chk 'quad9 , cloudflare')"; pass
+[[ "$(chk 'quad9,opennic')" == *"'opennic' is no resolver gluetun can ask"* ]] || fail_ "up: an unknown name refused: $(chk 'quad9,opennic')"; pass
+grep -q 'vpn_dns_env_problem "$(env_get VPN_DNS_RESOLVERS)"' services/gluetun/provider.sh || fail_ "up's provider check holds the resolvers to it"; pass
 
 echo "test-leak: $checks checks passed"
