@@ -111,7 +111,8 @@ network against what should (ssh and the edge only, with a domain); every
 Traefik route without a sign-in — behind the gate it must stay shut — and
 again with made-up identity headers (`X-Mediastack-User`, `Remote-User`, …),
 which must change no route's answer; who the containers talk to on the
-internet for MINUTES (15 by default), with the names asked, so every
+internet for MINUTES (15 by default; a day's run keeps its SSH session
+open — sudo's ticket is that terminal's), with the names asked, so every
 phone-home left is explained or switched off; gitleaks over every branch's
 history (redacted); and who may read `.env`, the config root, the backups
 and the certificate's key. `~/audit-<time>/summary.txt` marks each line

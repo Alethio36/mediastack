@@ -14,6 +14,9 @@
 # decides: listed, not judged) or OK. Two checks need another machine or a
 # person; summary.txt ends with them.
 # Usage: scripts/audit-live.sh [--census MINUTES]   (default 15; 0 skips it)
+# A long census (a day: --census 1440) keeps its SSH session open: sudo's
+# ticket is that terminal's, and every sample asks it (nohup alone survives
+# a logout, its sudo calls do not).
 # Evidence in ~/audit-<time>/ — no secret: no page body or cookie is kept,
 # and gitleaks reports redacted.
 # shellcheck disable=SC2024  # every redirect here writes the audit's own folder, as you, on purpose: sudo reads, you keep
@@ -115,7 +118,7 @@ hr "3. who the containers talk to (${MINUTES} min)"
 if (( MINUTES > 0 )); then
     # container addresses on the stack's networks -> names
     jq -r '.[] | (.Name | ltrimstr("/")) as $c | .NetworkSettings.Networks | to_entries[] | select(.value.IPAddress != "") | [.value.IPAddress, $c] | @tsv' "$D/inspect.json" | sort -u > "$D/ips.tsv"
-    sudo timeout "$((MINUTES * 60))" tcpdump -i any -nn -vv -l -s 0 'port 53' > "$D/dns.txt" 2>/dev/null &
+    sudo timeout "$((MINUTES * 60))" tcpdump -i any -nn -l -s 0 'port 53' > "$D/dns.txt" 2>/dev/null &
     dnspid=$!
     end=$(( $(date +%s) + MINUTES * 60 ))
     while (( $(date +%s) < end )); do
