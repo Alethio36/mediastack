@@ -39,7 +39,7 @@ Rules for a file in `custom/compose.d/`:
 * it adds services — a name already used by a shipped service or another of
   your files is refused, naming both. To change a shipped service, use
   `custom/override.yml`;
-* relative paths resolve from the repo folder, as in every compose file here;
+* relative paths resolve from the repo folder (the shipped fragments are different: `docker-compose.yml` includes them, so theirs resolve from their own folder — a repo file is `../../<path>` there);
 * a container without `mediastack.managed: "true"` runs, but gets no status
   row, backups, doctor checks or updates.
 * a container that is not a VPN toggle (a database, a cache — anything

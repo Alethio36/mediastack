@@ -62,8 +62,11 @@ The ones that touch Unbound; every option is in
   front — its malware block list, its cache) has Unbound as its upstream, on
   loopback. `VPN_DNS_RESOLVERS` is not used meanwhile.
 - **Part of the tunnel**: it starts with gluetun, before the leak gate — the
-  gate's DNS checks need it to answer. gluetun's firewall is what makes that
-  safe, as for gluetun itself, and the same checks prove it. A recreated
+  gate's DNS checks need it to answer, and gluetun's DNS asks it as soon as
+  the tunnel is up. It sends nothing until it is asked (its DNSSEC key is a
+  fixed file from its image, never fetched at start), and gluetun asks only
+  through its firewall and tunnel; the gate's checks prove it. gluetun's own
+  health check meanwhile dials its two sites by address, needing no DNS. A recreated
   gluetun takes it with it; one that crashed, or sits in a namespace gluetun
   left, is made again before any check asks it.
 - **leak-test's checks**: gluetun's plain upstream is allowed only as Unbound
@@ -85,7 +88,8 @@ The ones that touch Unbound; every option is in
 | What | Where | In a restore point |
 |---|---|---|
 | its config (generated) | `local/unbound.conf` | no — made again from `.env` |
-| its cache, the root's DNSSEC key | inside its container | no — rebuilt on start |
+| its cache | inside its container | no — rebuilt on start |
+| the root's DNSSEC key | in its image | no — renewed with every image update |
 
 ## Known gaps
 

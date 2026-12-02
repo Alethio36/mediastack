@@ -59,9 +59,12 @@ setenv UNBOUND_MODE=recursive 'UNBOUND_TLS_SERVERS=junk'; [[ -z "$(unbound_probl
 # ---- its config ----
 setenv COMPOSE_PROFILES=gluetun,unbound UNBOUND_MODE=recursive
 c=$(unbound_conf_render)
-grep -qx '    interface: 127.0.0.1@5335' <<<"$c" && grep -qx '    do-ip6: no' <<<"$c" && grep -qx '    auto-trust-anchor-file: "/var/unbound/root.key"' <<<"$c" \
+grep -qx '    interface: 127.0.0.1@5335' <<<"$c" && grep -qx '    do-ip6: no' <<<"$c" && grep -qx '    trust-anchor-file: "/var/unbound/root.key"' <<<"$c" \
+    && ! grep -q 'auto-trust-anchor' <<<"$c" \
     && grep -qx '    qname-minimisation: yes' <<<"$c" && grep -qx '    access-control: 127.0.0.0/8 allow' <<<"$c" \
-    || fail_ "loopback alone, no IPv6, DNSSEC, each server told only its part: $c"; pass
+    || fail_ "loopback alone, no IPv6, DNSSEC from a fixed key (nothing probed at start, before gluetun's firewall), each server told only its part: $c"; pass
+grep -A2 '^    depends_on:' services/unbound/compose.yml | grep 'condition: service_started' >/dev/null \
+    || fail_ "started with gluetun, not once healthy: gluetun's DNS asks it as the tunnel comes up (its block lists)"; pass
 [[ "$(grep -c '^ *interface:' <<<"$c")" == 1 ]] && ! grep -q 'forward-zone' <<<"$c" || fail_ "recursive: one interface, no forward zone"; pass
 setenv COMPOSE_PROFILES=gluetun,unbound UNBOUND_MODE=tls UNBOUND_TLS_SERVERS=194.242.2.2#dns.mullvad.net,9.9.9.9@8853#dns.quad9.net
 c=$(unbound_conf_render)
@@ -70,17 +73,19 @@ grep -qx '    forward-tls-upstream: yes' <<<"$c" && grep -qx '    forward-addr: 
 unbound_conf_gen; [[ -f "$UNBOUND_CONF_FILE" && "$(stat -c %a "$UNBOUND_CONF_FILE")" == 644 ]] || fail_ "written 0644 while enabled"; pass
 t0=$(stat -c %Y "$UNBOUND_CONF_FILE"); sleep 1; unbound_conf_gen; [[ "$(stat -c %Y "$UNBOUND_CONF_FILE")" == "$t0" ]] || fail_ "byte-stable: unchanged, not rewritten"; pass
 unbound_conf_gen gluetun,sonarr; [[ ! -e "$UNBOUND_CONF_FILE" ]] || fail_ "removed while it is not enabled (the profiles vpn_gen is given)"; pass
-grep -q './local/unbound.conf:/etc/unbound/unbound.conf:ro' services/unbound/compose.yml && grep -q 'network_mode: "service:gluetun"' services/unbound/compose.yml \
+grep -q '../../local/unbound.conf:/etc/unbound/unbound.conf:ro' services/unbound/compose.yml && grep -q 'network_mode: "service:gluetun"' services/unbound/compose.yml \
     && grep -q 'mediastack.tunnel: "true"' services/unbound/compose.yml || fail_ "its fragment: the config read-only, in gluetun's namespace, a part of the tunnel"; pass
 grep -q 'unbound_conf_gen "${1:-}"' services/gluetun/vpn.sh || fail_ "vpn_gen writes its config before anything renders it to start"; pass
 
 # ---- gluetun asks it ----
-[[ "$(unbound_gluetun_env gluetun,unbound)" == $'DNS_UPSTREAM_RESOLVER_TYPE\tplain\nDNS_UPSTREAM_PLAIN_ADDRESSES\t127.0.0.1:5335' ]] || fail_ "enabled: gluetun's upstream is Unbound on loopback"; pass
+[[ "$(unbound_gluetun_env gluetun,unbound)" == $'DNS_UPSTREAM_RESOLVER_TYPE\tplain\nDNS_UPSTREAM_PLAIN_ADDRESSES\t127.0.0.1:5335\nHEALTH_TARGET_ADDRESSES\t1.1.1.1:443,8.8.8.8:443' ]] \
+    || fail_ "enabled: gluetun's upstream is Unbound on loopback, its health check by address (it needs no DNS: Unbound starts once gluetun is healthy)"; pass
 [[ -z "$(unbound_gluetun_env gluetun,sonarr)" ]] || fail_ "not enabled: gluetun keeps its resolvers"; pass
 setenv VPN_PROVIDER=nordvpn WIREGUARD_PRIVATE_KEY=wOEI9rqqbDwnN8/Bpp22sVz48T71vJ4fYmFWujulwUU= COMPOSE_PROFILES=gluetun,unbound
 vpn_provider_gen gluetun,unbound
-grep -qx '      DNS_UPSTREAM_RESOLVER_TYPE: "plain"' "$PROVIDER_FILE" && grep -qx '      DNS_UPSTREAM_PLAIN_ADDRESSES: "127.0.0.1:5335"' "$PROVIDER_FILE" || fail_ "the provider file points gluetun at Unbound: $(cat "$PROVIDER_FILE")"; pass
-vpn_provider_gen gluetun; ! grep -q DNS_UPSTREAM "$PROVIDER_FILE" || fail_ "turned off: gluetun asks its resolvers again"; pass
+grep -qx '      DNS_UPSTREAM_RESOLVER_TYPE: "plain"' "$PROVIDER_FILE" && grep -qx '      DNS_UPSTREAM_PLAIN_ADDRESSES: "127.0.0.1:5335"' "$PROVIDER_FILE" \
+    && grep -qx '      HEALTH_TARGET_ADDRESSES: "1.1.1.1:443,8.8.8.8:443"' "$PROVIDER_FILE" || fail_ "the provider file points gluetun at Unbound: $(cat "$PROVIDER_FILE")"; pass
+vpn_provider_gen gluetun; ! grep -qE 'DNS_UPSTREAM|HEALTH_TARGET' "$PROVIDER_FILE" || fail_ "turned off: gluetun asks its resolvers again"; pass
 setenv VPN_PROVIDER=nordvpn WIREGUARD_PRIVATE_KEY=wOEI9rqqbDwnN8/Bpp22sVz48T71vJ4fYmFWujulwUU= COMPOSE_PROFILES=gluetun,unbound UNBOUND_MODE=tls VPN_DNS_RESOLVERS=opennic
 p=$(vpn_provider_problems); [[ "$p" == *"UNBOUND_TLS_SERVERS: no server named"* && "$p" != *opennic* ]] || fail_ "up: Unbound's servers checked, gluetun's unused resolvers not: $p"; pass
 

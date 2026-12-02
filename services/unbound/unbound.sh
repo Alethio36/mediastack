@@ -54,9 +54,16 @@ unbound_problems() { # -> one line per reason Unbound cannot run with .env as it
     p=$(unbound_tls_problem "$s"); [[ -z "$p" ]] || echo "UNBOUND_TLS_SERVERS: $p (configure asks)"
 }
 
-unbound_gluetun_env() { # unbound_gluetun_env [PROFILES] -> "NAME<TAB>VALUE" for gluetun while Unbound is enabled: its DNS asks Unbound
+# gluetun's health check dials cloudflare.com:443 and github.com:443 by name
+# (its defaults), so it needs DNS — with Unbound, a resolver that may still be
+# starting, or priming from the root, when the tunnel comes up; a failed
+# start-up check restarts the tunnel (found live 2 Dec 2026: gluetun cycled
+# through VPN servers). By address it needs none: the same two companies,
+# each certificate checked against the address (both carry it), nothing new learned.
+UNBOUND_HEALTH_TARGETS="1.1.1.1:443,8.8.8.8:443"   # addr-ok: Cloudflare's and Google's public addresses, gluetun's health check
+unbound_gluetun_env() { # unbound_gluetun_env [PROFILES] -> "NAME<TAB>VALUE" for gluetun while Unbound is enabled: its DNS asks Unbound, its health check needs none
     unbound_on "${1:-}" || return 0
-    printf '%s\t%s\n' DNS_UPSTREAM_RESOLVER_TYPE plain DNS_UPSTREAM_PLAIN_ADDRESSES "$UNBOUND_UPSTREAM"
+    printf '%s\t%s\n' DNS_UPSTREAM_RESOLVER_TYPE plain DNS_UPSTREAM_PLAIN_ADDRESSES "$UNBOUND_UPSTREAM" HEALTH_TARGET_ADDRESSES "$UNBOUND_HEALTH_TARGETS"
 }
 
 unbound_conf_render() { # -> Unbound's whole config, from UNBOUND_MODE and UNBOUND_TLS_SERVERS
@@ -107,9 +114,12 @@ server:
     serve-expired-ttl: 86400
     serve-expired-client-timeout: 1800
     so-sndbuf: 0
-    # DNSSEC: the root's key, kept current by Unbound itself (RFC 5011)
+    # DNSSEC: the root's key as the image ships it (fetched when the image is
+    # built, renewed with every image update). A fixed file, not the
+    # self-updating kind: that one is probed for at start, before anyone asks
+    # Unbound anything — and Unbound starts beside gluetun, before its firewall
     root-hints: "/var/unbound/root.hints"
-    auto-trust-anchor-file: "/var/unbound/root.key"
+    trust-anchor-file: "/var/unbound/root.key"
     tls-cert-bundle: /etc/ssl/certs/ca-certificates.crt
 EOF
     [[ "$m" == tls ]] || return 0

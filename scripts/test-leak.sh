@@ -445,6 +445,8 @@ v6; [[ $(lt_exit_code) == 0 && "$V6CALLS" == w ]] && grep -q "IPv6: off in the t
 v6 1; [[ $(lt_exit_code) == 0 && -z "$V6CALLS" ]] || fail_ "--local: the namespace checked, Google never asked"; pass
 V6OFF="all=1 default=0 tun0=0 "; v6
 [[ $(lt_exit_code) == 1 ]] && grep -q "not off in the tunnel's namespace (all=1 default=0 tun0=0)" "$T/out" || fail_ "the tunnel's interface with IPv6 on: FAIL, named — $(cat "$T/out")"; pass
+V6OFF="all=1 default=1 tun0=none "; v6
+[[ $(lt_exit_code) == 2 ]] && grep -q "the tunnel's interface not there to read" "$T/out" || fail_ "no tunnel interface (reconnecting): UNPROVEN, not a FAIL — $(cat "$T/out")"; pass
 V6OFF="all=1 default=1 tun0=1 " V6ADDR="fe80000000000000000000000000abcd 02 40 20 80 eth0"; v6
 [[ $(lt_exit_code) == 1 ]] && grep -q "has IPv6 addresses (eth0)" "$T/out" || fail_ "an IPv6 address in the namespace: FAIL — $(cat "$T/out")"; pass
 V6ADDR="" V6OUT=0; v6; [[ $(lt_exit_code) == 1 ]] || fail_ "IPv6 out of the namespace: FAIL"; pass
