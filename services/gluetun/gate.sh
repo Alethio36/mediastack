@@ -13,9 +13,44 @@
 LEAK_GATE=leak-gate         # local/state: why and when a proven leak closed the gate; absent = open
 LEAK_VERDICT=leak-verdict   # local/state: the last verdict (0 pass, 1 fail, 2 unproven) — ops hears changes only
 
-vpn_namespace_services() { # every service in gluetun's namespace, enabled or not (recyclarr runs without its profile enabled)
+vpn_namespace_services() { # every service in gluetun's namespace the gate holds, enabled or not (recyclarr runs without its profile enabled) — the tunnel's own parts apart
     render
-    jq -r '.services | to_entries[] | select((.value.network_mode // "") == "service:gluetun") | .key' <<<"$RENDERED_JSON" | sort
+    jq -r '.services | to_entries[] | select((.value.network_mode // "") == "service:gluetun" and .value.labels["mediastack.tunnel"] != "true") | .key' <<<"$RENDERED_JSON" | sort
+}
+# ---- the tunnel's own parts (mediastack.tunnel: Unbound) ----
+# In gluetun's namespace, but part of the tunnel rather than behind it: the
+# leak gate's own checks need them (its DNS checks need Unbound to answer), so
+# they start with gluetun and are never held by the gate. Safe for the same
+# reason gluetun is: its firewall lets nothing out but the tunnel — and the
+# gate's checks are what prove that, Unbound's queries included. A recreated
+# gluetun takes them with it (they hold nothing: removed, made again).
+vpn_tunnel_parts() { # the enabled ones, one per line
+    local s
+    render
+    for s in $(jq -r '.services | to_entries[] | select((.value.network_mode // "") == "service:gluetun" and .value.labels["mediastack.tunnel"] == "true") | .key' <<<"$RENDERED_JSON" | sort); do
+        if svc_enabled "$s"; then echo "$s"; fi
+    done
+}
+vpn_tunnel_ensure() { # each enabled part running, in the live gluetun's namespace, and healthy — before any leak-test asks it; 1 when one is not
+    local -a parts; local s cn gid gns j
+    mapfile -t parts < <(vpn_tunnel_parts)
+    (( ${#parts[@]} )) || return 0
+    # shellcheck disable=SC2034  # the inspect cache lives in the entrypoint (CACHE RULE at c_inspect)
+    INSPECT_JSON=""
+    gid=$(c_id "$(svc_cname gluetun)"); gns=$(c_netns "$(svc_cname gluetun)")
+    for s in "${parts[@]}"; do
+        cn=$(svc_cname "$s")
+        if [[ "$(c_state "$cn")" == running ]]; then
+            j=$(vpn_join "$cn" "$gid" "$gns")
+            [[ "$j" == ok ]] && continue
+            info "$s: not in the live gluetun's namespace ($j) — made again there"
+        fi
+        DC up -d --force-recreate --no-deps "$s" >/dev/null || { fail "$s (part of the tunnel) could not be started — see compose's message above"; return 1; }
+        INSPECT_JSON=""
+    done
+    for s in "${parts[@]}"; do
+        wait_verdict "$s" || { fail "$s (part of the tunnel) ${VERDICT_WHY[$s]} — the leak-test's DNS checks need it: ./mediastack.sh logs $s"; return 1; }
+    done
 }
 vpn_group() { # the VPN group: the enabled ones, one per line
     local s
@@ -131,6 +166,9 @@ gluetun_recreate_prepare() { # the running VPN group stopped, then gluetun; glue
         info "stopping the VPN'd services while gluetun is recreated (their network goes with it): ${run[*]}"
         DC stop "${run[@]}" >/dev/null || return 1
     fi
+    # the tunnel's parts hold nothing: removed, so the next up makes them in the new namespace
+    mapfile -t run < <(vpn_tunnel_parts)
+    if (( ${#run[@]} )); then DC rm -s -f "${run[@]}" >/dev/null || return 1; fi
     gip=$(gluetun_addr)
     DC stop gluetun >/dev/null || return 1
     lt_flows_forget "$gip"
@@ -164,6 +202,7 @@ vpn_start_group() { # vpn_start_group [--no-recreate] SVC... — start these VPN
         warn "leak gate closed ($(state_get "$LEAK_GATE")) — not starting: $*"
         return 3
     fi
+    vpn_tunnel_ensure || return 1
     if gluetun_proven; then lonly=1; fi
     hr "Leak gate: $( (( lonly )) && echo "local checks (gluetun proven since it started)" || echo "full checks (gluetun started since it was last proven)") before starting $*"
     leak_test_run 0 "$lonly" || rc=$?
@@ -197,6 +236,8 @@ vpn_supervise() { # vpn_supervise [full] — local or full checks (as gluetun's 
     # held it 400s of every run and refused up's fix (found live Nov 2026)
     START_WAIT=$VPN_WATCH_WAIT wait_verdict --recover gluetun \
         || { warn "vpn-watch: gluetun ${VERDICT_WHY[gluetun]} — checked again in 5 minutes"; return 0; }
+    # its own parts (Unbound) before any check asks them: one that crashed, or sits in a namespace gluetun left
+    vpn_tunnel_ensure || return 1
     # a VPN server given by name that now answers elsewhere: the tunnel moves (services/gluetun/provider.sh)
     local erc=0; vpn_endpoint_refresh || erc=$?
     if (( erc == 10 )); then vpn_endpoint_move; return $?; fi

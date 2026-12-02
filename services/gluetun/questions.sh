@@ -209,6 +209,9 @@ gluetun_vpn_from_answers() { # the VPN from the answers file; a blank keeps what
         v=$(vpn_dns_tidy "$REPLY_VAL"); p=$(vpn_dns_problem "$v")
         if [[ -n "$p" ]]; then answer_refused "VPN_DNS_RESOLVERS: $p"; else env_set VPN_DNS_RESOLVERS "$v"; fi
     fi
+    # Unbound in the tunnel: switched on by ENABLE_UNBOUND (the services), how it resolves here
+    if unbound_on; then unbound_from_answers
+    elif answers_any UNBOUND_MODE UNBOUND_TLS_SERVERS; then answer_refused "UNBOUND_MODE, UNBOUND_TLS_SERVERS: only with Unbound on — ENABLE_UNBOUND=y"; fi
     q_answered "VPN" "$prov ($t$( [[ "$t" == openvpn && -n "$protos" ]] && echo " over $(env_get OPENVPN_PROTOCOL)" )), its login set, $(vpn_servers_words "$prov")$(vpn_pf_words "$prov")"
 }
 
@@ -218,7 +221,7 @@ gluetun_vpn_questions() { # configure's VPN step — only when something runs in
     cur=$(env_get VPN_PROVIDER); curt=$(env_get VPN_TYPE)
     local -a keys; mapfile -t keys < <(vpn_all_keys)
     local f; for f in flags $VPN_FILTER_ORDER; do keys+=("${VPN_FILTER_KEY[$f]}"); done
-    if answers_any VPN_PROVIDER VPN_TYPE OPENVPN_PROTOCOL VPN_PORT_FORWARDING VPN_FORWARDED_PORT VPN_DNS_RESOLVERS "${keys[@]}"; then gluetun_vpn_from_answers; return 0; fi
+    if answers_any VPN_PROVIDER VPN_TYPE OPENVPN_PROTOCOL VPN_PORT_FORWARDING VPN_FORWARDED_PORT VPN_DNS_RESOLVERS UNBOUND_MODE UNBOUND_TLS_SERVERS "${keys[@]}"; then gluetun_vpn_from_answers; return 0; fi
     if q_quick && vpnp_load "$cur" && [[ -z "$(vpn_provider_problems)" ]]; then vpn_protocol_tidy "$cur" "$curt"; q_took "VPN" "keep $cur ($curt) and its login"; return 0; fi
     if answers_checking; then q_unasked "VPN" "VPN_PROVIDER and its keys (answers.example, the gluetun lines)"; return 0; fi
     explain "VPN (gluetun)" \
@@ -238,9 +241,36 @@ or 'custom' to give your own WireGuard or OpenVPN config."
     vpn_ask_server_choices "$prov"
     vpn_ask_dns
 }
-vpn_ask_dns() { # the resolvers gluetun asks, over TLS through the tunnel — a choice of gluetun's (resolvers.tsv), recorded tidy
+vpn_ask_dns() { # who answers the tunnel's DNS: gluetun's resolvers (asked next), or Unbound in the tunnel (enabled here), recursive or over TLS
+    local cur c
+    if q_quick; then q_took "DNS" "$(vpn_dns_words)"; return 0; fi
+    cur=1; if unbound_on; then if [[ "$(env_get UNBOUND_MODE)" == tls ]]; then cur=3; else cur=2; fi; fi
+    info "Every name the apps in the tunnel look up is answered through the tunnel. Who answers it:
+  1) resolvers from gluetun's list — encrypted to them; the ones you pick see every name
+  2) Unbound, recursive — it resolves by itself, from the root down: no resolver company
+     sees every name; past the tunnel's exit the questions travel unencrypted
+  3) Unbound over DNS over TLS — to servers you name (any, not only gluetun's list)
+docs/privacy.md compares them."
+    while true; do
+        ask VPN_DNS "DNS (1/2/3)" "$cur"
+        [[ "$REPLY_VAL" =~ ^[123]$ ]] && break
+        fail "'$REPLY_VAL': 1, 2 or 3"
+    done
+    c=$REPLY_VAL
+    if [[ "$c" == 1 ]]; then
+        if unbound_on; then env_set COMPOSE_PROFILES "$(env_get COMPOSE_PROFILES | tr ',' '\n' | grep -vx unbound | paste -sd, -)"; info "Unbound off: gluetun asks its resolvers again"; fi
+        vpn_ask_resolvers; return 0
+    fi
+    unbound_on || env_set COMPOSE_PROFILES "$( { env_get COMPOSE_PROFILES | tr ',' '\n'; echo unbound; } | awk 'NF && !seen[$0]++' | paste -sd, -)"
+    if [[ "$c" == 2 ]]; then env_set UNBOUND_MODE recursive; return 0; fi
+    env_set UNBOUND_MODE tls
+    unbound_ask_servers
+}
+vpn_dns_words() { # -> who answers the tunnel's DNS, for summaries
+    if unbound_on; then unbound_words; else echo "resolvers: $(env_get VPN_DNS_RESOLVERS | sed 's/,/, /g')"; fi
+}
+vpn_ask_resolvers() { # the resolvers gluetun asks, over TLS through the tunnel — a choice of gluetun's (resolvers.tsv), recorded tidy
     local v p f
-    if q_quick; then q_took "DNS resolvers" "$(env_get VPN_DNS_RESOLVERS)"; return 0; fi
     info "gluetun looks up every name the apps in the tunnel ask for: encrypted, through the tunnel, at
 the resolvers you name. Several spread the lookups, so no one of them sees them all. Unfiltered
 is recommended: gluetun already blocks known malware domains, and a filtering resolver can block

@@ -1263,12 +1263,14 @@ agreed first:
       installs; gluetun's malware block list kept on, watched. Fake
       releases: Cleanuparr's malware blocker on, with mediastack's
       allow-lists (video and subtitles, audio) — the arrs' downloads only,
-      never one added by hand. Agreed next, in order: Unbound as an opt-in
-      resolver inside the tunnel (recursive, or DNS over TLS to any server —
-      gluetun takes only its own list); an opt-in check at import (the arrs'
-      "Import Using Script": video proven a real container by ffprobe, the
-      rest scanned by ClamAV, seeding untouched); an encrypted forwarder for
-      the apps outside the VPN, after the day-long census.
+      never one added by hand. Unbound, opt-in, the tunnel's own resolver
+      (services/unbound): recursive by default, or DNS over TLS to any
+      server; a part of the tunnel (`mediastack.tunnel`), started before the
+      leak gate whose checks prove it. Agreed next, in order: an opt-in check
+      at import (the arrs' "Import Using Script": video proven a real
+      container by ffprobe, the rest scanned by ClamAV, seeding untouched);
+      an encrypted forwarder for the apps outside the VPN, after the
+      day-long census.
 12. **The README as a chapter-style tutorial** and the built-in how-to page.
     *Agreed 18 Nov 2026:* documentation split by audience — each
     `services/<name>/README.md` the reference for that service (what it is,

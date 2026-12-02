@@ -141,6 +141,10 @@ ENABLE_TRAEFIK=
 #   yes | no — recommended: no
 ENABLE_TRANSMISSION=
 
+# the VPN'd apps' own DNS resolver, inside the tunnel (recursive, or DNS over TLS to servers you name)
+#   yes | no — recommended: no
+ENABLE_UNBOUND=
+
 # syncs + backs up per-user watch state across media servers
 #   yes | no — recommended: no
 ENABLE_WATCHSTATE=
@@ -482,3 +486,13 @@ TLS_KEY_FILE=
 # Transmission's password (configure records it; set-credentials transmission; its container carries it)
 #   a secret on one line, with no control characters (a newline or a tab) — only with STACK_LOGINS=each, where blank asks it (generated otherwise, or STACK_PASSWORD's) — a secret: keep this file yours alone (chmod 600)
 TRANSMISSION_PASSWORD=
+
+# ------------------------------------------------------------ unbound --
+
+# how Unbound resolves: recursive (by itself, from the root down: no resolver company sees every name) or tls (DNS over TLS to the servers in UNBOUND_TLS_SERVERS) — docs/privacy.md
+#   recursive | tls — recommended: recursive
+UNBOUND_MODE=
+
+# with UNBOUND_MODE=tls: the servers Unbound asks, comma-separated, each address#its-TLS-name (an @port after the address for one not on 853), e.g. 194.242.2.2#dns.mullvad.net
+#   any single-line text — optional: blank leaves it unset
+UNBOUND_TLS_SERVERS=

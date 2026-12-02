@@ -72,6 +72,7 @@ service needs is refused with an explanation.
 | [radarr-4k](services/radarr-4k/README.md) / [sonarr-anime](services/sonarr-anime/README.md) | separate 4K-film and anime instances |
 | [prowlarr](services/prowlarr/README.md) | the indexers, for every arr |
 | [flaresolverr](services/flaresolverr/README.md) | past Cloudflare's challenge, for some indexers |
+| [unbound](services/unbound/README.md) | optional: the VPN'd apps' own DNS resolver, inside the tunnel — no resolver company sees every name |
 | [bazarr](services/bazarr/README.md) | subtitles |
 | [cleanuparr](services/cleanuparr/README.md) | stalled downloads struck and removed |
 | [jellyfin](services/jellyfin/README.md) | the media server the household watches |

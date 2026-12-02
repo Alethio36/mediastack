@@ -58,6 +58,7 @@ backups and the update pipeline like any shipped service.
 |---|---|
 | `mediastack.managed: "true"` | required on every service |
 | `mediastack.vpn: "true"` | default VPN membership. On a **toggle-enabled** service this is only the default (override per deployment via `<SVC>_VPN` in `.env` / the `vpn` command); on a **static** service the fragment itself must set `network_mode: "service:gluetun"` with no own `ports:`. `leak-test` audits the live result either way |
+| `mediastack.tunnel: "true"` | (in gluetun's namespace only) part of the tunnel itself, not behind it: starts with gluetun, before the leak gate, and is never held by it — for what the gate's own checks need (Unbound, the tunnel's resolver). Removed when gluetun is recreated, so it must keep nothing |
 | `mediastack.torrent: "true"` | a torrent client: out of the VPN its traffic leaks on the host IP, so `vpn_gen` warns and `vpn <svc> off` refuses without `--i-know` |
 | `mediastack.vpntoggle: "true"` | opt into operator-selectable VPN membership: `vpn_gen` generates this service's network, host port and Traefik route from its metadata, so the fragment carries none of those directly. See docs/vpn-membership.md |
 | `mediastack.hostport: "false"` | (toggle services only) Traefik-only — publish no host port in either VPN state, for serving apps whose container port would collide on the host (e.g. `:80`). Default `"true"` |

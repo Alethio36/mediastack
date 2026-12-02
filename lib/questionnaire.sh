@@ -911,6 +911,7 @@ questionnaire_summary() { # configure's last screen: every answer, the defaulted
     [[ -n "$(env_get DOWNLOAD_CLIENT)" ]] && q_row "download client" "$(env_get DOWNLOAD_CLIENT)"
     if svc_enabled gluetun; then
         q_row VPN "$(vpn_summary)"   # services/gluetun/provider.sh
+        q_row "VPN DNS" "$(vpn_dns_words)"
     fi
     svc_enabled cloudflared && q_row tunnel "token set"
     [[ -z "$(logins_list)" ]] || q_row logins "$(env_get STACK_USER), passwords $(env_get STACK_LOGINS) (see: credentials)"
