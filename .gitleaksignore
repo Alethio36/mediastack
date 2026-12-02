@@ -1,0 +1,29 @@
+# gitleaks: findings judged harmless — every one a test fixture or a docs example,
+# no value any service accepts (the live audit, 1 Dec 2026: scripts/audit-live.sh).
+# Fingerprints (commit:file:rule:line) are history's, fixed: a new hit is judged anew.
+# legacy branch's guide: the placeholder token 0123456789ab…
+c0fd7bf60e4b6b9c5a3e0500c3320671987c4019:appconfig.md:cloudflare-api-key:86
+# an answers fixture: gluetun's docs example WireGuard key
+1c2c218259100bab27091e9913a9c0da0e8ca6d0:scripts/test-answers.sh:generic-api-key:179
+# the same fixture
+6986d7ba53e8454fd4830f4258e370003371e2a1:scripts/test-answers.sh:generic-api-key:179
+# the same fixture
+6986d7ba53e8454fd4830f4258e370003371e2a1:scripts/test-answers.sh:generic-api-key:183
+# the same fixture
+bbd928628f438311dc46b17a3dbce6f2396dcf78:scripts/test-answers.sh:generic-api-key:184
+# the same fixture
+f779a40fc94780a1ddefae3e368e2d3c64f27dba:scripts/test-answers.sh:generic-api-key:187
+# a fixture password (Pw0123456789ab)
+fc90b533eb848eb4cf6c4c44822085c88fdbf45a:scripts/test-authentik.sh:generic-api-key:650
+# the same fixture password
+fc90b533eb848eb4cf6c4c44822085c88fdbf45a:scripts/test-authentik.sh:generic-api-key:661
+# the same fixture password
+fc90b533eb848eb4cf6c4c44822085c88fdbf45a:scripts/test-authentik.sh:generic-api-key:808
+# the same fixture password
+fc90b533eb848eb4cf6c4c44822085c88fdbf45a:scripts/test-authentik.sh:generic-api-key:810
+# a placeholder key (0123456789…) the support bundle must scrub
+ca8fbb2b4b30facc2ee66fcc298da3255bb01216:scripts/test-support.sh:generic-api-key:47
+# a stub PEM (no key inside: "MIIE")
+6986d7ba53e8454fd4830f4258e370003371e2a1:scripts/test-configure.sh:private-key:185
+# a stub OpenVPN key block (a few bytes, no key)
+6986d7ba53e8454fd4830f4258e370003371e2a1:scripts/test-vpn-providers.sh:private-key:213

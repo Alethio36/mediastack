@@ -192,6 +192,25 @@ cup_queue_cleaner() { # cup_queue_cleaner KEY-HEADER — its queue cleaner on, u
 
 }
 
+cup_status_off() { # KEY-HEADER — its update check off once (the stack owns updates): turned back on in its UI, it stays on
+    # it asks cleanuparr-status.pages.dev every 10 minutes (StatusCheckEnabled,
+    # on by default: AppStatusRefreshService) — found by the live audit's
+    # outbound census, 1 Dec 2026. Its settings go back whole: the PUT takes all
+    local KH="$1" cur out
+    cur=$(cup_api GET /configuration/general "$KH") || { wfail "cleanuparr: its general settings are unreadable [HTTP $(cup_code)]: $(oneline "$cur")"; return 0; }
+    case "$(jq -r '.statusCheckEnabled' <<<"$cur" 2>/dev/null)" in
+        false) [[ -n "$(state_get CUP_STATUS_OFF)" ]] || state_set CUP_STATUS_OFF 1; ok "cleanuparr: no update check (the stack owns updates)"; return 0 ;;
+        true)  [[ -z "$(state_get CUP_STATUS_OFF)" ]] || { ok "cleanuparr: its update check was turned on in its UI — untouched"; return 0; } ;;
+        *)     wfail "cleanuparr: its update-check setting is unreadable: $(oneline "$cur")"; return 0 ;;
+    esac
+    w_would "cleanuparr: stop its update check (cleanuparr-status.pages.dev, every 10 minutes)" || return 0
+    out=$(cup_api PUT /configuration/general "$KH" "$(jq -c '.statusCheckEnabled = false' <<<"$cur")") \
+        || { wfail "cleanuparr refused to stop its update check [HTTP $(cup_code)]: $(oneline "$out")"; return 0; }
+    cur=$(cup_api GET /configuration/general "$KH") || { wfail "cleanuparr: its general settings are unreadable after the change [HTTP $(cup_code)]"; return 0; }
+    [[ "$(jq -r '.statusCheckEnabled' <<<"$cur")" == false ]] || { wfail "cleanuparr answered but still checks for updates"; return 0; }
+    state_set CUP_STATUS_OFF 1; ok "cleanuparr: update check stopped (the stack owns updates)"
+}
+
 cup_hub() { # cup_hub KEY-HEADER — ops notifications via the hub, when the hub is wired
     local KH="$1"
     # ops notifications via the hub, when the hub is wired
@@ -239,6 +258,7 @@ wire_cleanuparr() {
     cup_download_client "$KH" || return 0
     cup_arrs "$KH"
     cup_queue_cleaner "$KH"
+    cup_status_off "$KH"
     cup_hub "$KH"
 }
 

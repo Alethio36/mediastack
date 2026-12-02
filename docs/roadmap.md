@@ -856,7 +856,12 @@ agreed first:
       *G5, CONFIG_ROOT's modes (done):* every app's keys sit in it (an
       arr's config.xml is 644), and it was 755 — on anzac4 only a 700 home
       folder above it kept another account out. Provision makes it the
-      repo owner's, mode 700; doctor fails it open. Not root's 700: about
+      repo owner's, mode 700; doctor fails it open. *Then BACKUP_ROOT (1 Dec
+      2026, the live audit):* root's 755 — every restore point's listing and
+      the media manifest readable (its tarballs and .env are 600); closed the
+      same way at provision, a refusal (a share) said, not failed; doctor
+      warns. And `local/state` files are 600 (a pending notification URL is a
+      secret). Not root's 700: about
       20 host-side checks read it as the operator without sudo (provision's
       `! -f config.xml`, backup's `-d` per app — closed to the operator,
       backup would have skipped every app and provision rewritten configs;
@@ -1237,6 +1242,19 @@ agreed first:
     - **The leak gate closed once on `up` right after gluetun was
       recreated** — *moved to the watchlist (26 Nov 2026)*: nothing to do
       until it recurs.
+    - **The stack from outside (1 Dec 2026, `scripts/audit-live.sh`, anzac4)**
+      — what listens, every route without a sign-in and with made-up identity
+      headers, a census of who the containers talk to, gitleaks over every
+      branch, who may read the secrets. Held: only ssh and the edge answer
+      the LAN (nmap from another machine; UDP: the host's DHCP client); every
+      gated route shut, no route moved by a made-up identity; LDAP refused
+      from the LAN. Fixed: Jellyfin's plain-HTTP port open with a domain
+      (schema 58, `JELLYFIN_BIND`); authentik asking Gravatar for every
+      person (avatars from initials, once); Cleanuparr's update check every
+      ten minutes (off, once); BACKUP_ROOT 755 and state files 644 (above,
+      G5). gitleaks: every hit a fixture or a docs example (placeholder keys,
+      gluetun's example WireGuard key) — fingerprinted in `.gitleaksignore`.
+      Left by hand: a day-long census (`--census 1440`); the torrent IP check.
 12. **The README as a chapter-style tutorial** and the built-in how-to page.
     *Agreed 18 Nov 2026:* documentation split by audience — each
     `services/<name>/README.md` the reference for that service (what it is,

@@ -60,4 +60,21 @@ grep -q "^FAIL could not close $T/cfg" <<<"$o" || fail_ "a refused chmod: said, 
 grep -q '^    config_root_close ' <(sed -n '/^provision() {/,/^}/p' mediastack.sh) || fail_ "provision (up, enable) closes it"; pass
 chmod 700 "$T/cfg"
 
+# ---- BACKUP_ROOT: closed too, but a share may refuse — said, not failed (the live audit, 1 Dec 2026) ----
+mkdir -p "$T/bk"; chmod 755 "$T/bk"
+env_get() { case "$1" in CONFIG_ROOT) echo "$T/cfg" ;; BACKUP_ROOT) echo "$T/bk" ;; esac; return 0; }
+warn() { echo "WARN $*"; }
+o=$(backup_root_close 2>&1)
+[[ "$(stat -c '%u:%g %a' "$T/bk")" == "$want 700" && "$o" == *"$T/bk closed to this host's other accounts"* ]] \
+    || fail_ "an open BACKUP_ROOT: the repo owner's, mode 700, said: $(stat -c '%u:%g %a' "$T/bk") / $o"; pass
+chmod 755 "$T/bk"; o=$( sudo() { [[ "$1" != chmod ]] && "$@"; }; backup_root_close 2>&1 >/dev/null )
+grep -q "^WARN could not close $T/bk" <<<"$o" || fail_ "a share that refuses: a warning, never a failure: $o"; pass
+rmdir "$T/bk"; o=$(backup_root_close 2>&1); [[ -z "$o" ]] || fail_ "no BACKUP_ROOT yet: nothing done: $o"; pass
+grep -q '^    backup_root_close$' <(sed -n '/^provision() {/,/^}/p' mediastack.sh) || fail_ "provision closes it once it exists"; pass
+
+# ---- local/state: its owner's alone (a pending Discord URL is a secret) ----
+( STATE_DIR=$T/state; export LOCAL_DIR=$T; mkdir -p "$STATE_DIR"; printf 'x\n' > "$STATE_DIR/old"; chmod 644 "$STATE_DIR/old"
+  state_set fresh v; state_set old v; stat -c '%a' "$STATE_DIR/fresh" "$STATE_DIR/old" | paste -sd' ' ) > "$T/modes"
+[[ "$(cat "$T/modes")" == "600 600" ]] || fail_ "state files: 600, an old 644 one closed when written: $(cat "$T/modes")"; pass
+
 echo "OK ownership: $checks checks"

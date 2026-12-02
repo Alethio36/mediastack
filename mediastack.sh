@@ -527,13 +527,19 @@ domain_bind_sync() {
 # API key is 644 inside): this host's other accounts keep out of it. Its apps
 # reach their own folder through Docker's bind mounts, made as root; the script
 # as the repo's owner (its checks) and through sudo — nobody else passes through.
-config_root_close() {
-    local c own; c=$(env_get CONFIG_ROOT); own=$(stat -c '%u:%g' "$SCRIPT_DIR")
+config_root_close() { root_close CONFIG_ROOT fail "every app's keys stay readable to them"; }
+# BACKUP_ROOT: a restore point's tarballs and .env are 600, but the folder was
+# root's 755 — every point's listing, notes and the media manifest readable to
+# any account, and on a share to whoever mounts it (the live audit, 1 Dec
+# 2026). A share's own modes may refuse: said, not failed — its mount decides
+backup_root_close() { [[ -d "$(env_get BACKUP_ROOT)" ]] || return 0; root_close BACKUP_ROOT warn "restore points' listings and the media manifest stay readable to them (on a share, its mount options decide)"; }
+root_close() { # root_close KEY fail|warn WHY — that root the repo owner's, mode 700
+    local c own; c=$(env_get "$1"); own=$(stat -c '%u:%g' "$SCRIPT_DIR")
     [[ "$(sudo stat -c '%u:%g %a' "$c")" == "$own 700" ]] && return 0
     if sudo chown "$own" "$c" && sudo chmod 700 "$c"; then
         info "$c closed to this host's other accounts (owner $(stat -c %U "$SCRIPT_DIR"), mode 700)" >&2   # stderr: up silences provision
     else
-        fail "could not close $c to this host's other accounts (chown $own, chmod 700) — every app's keys stay readable to them; doctor says why" >&2
+        "$2" "could not close $c to this host's other accounts (chown $own, chmod 700) — $3; doctor says why" >&2
     fi
 }
 
@@ -658,6 +664,7 @@ provision() {
     fi
     ok "data tree ready (group mediacenter, setgid)"
     sudo mkdir -p "$(env_get BACKUP_ROOT)"
+    backup_root_close
 }
 
 reconcile_disabled() {

@@ -70,6 +70,9 @@ The ones that touch the portal; every option is in
   minutes (`people-sync`).
 - **The gate**: every admin tool's address asks the portal first; their ports
   answer this host alone while it runs.
+- **Avatars from people's initials**, not Gravatar (authentik's default
+  sends each person's email, hashed, to Gravatar), once: Gravatar chosen in
+  its settings stays.
 - **Safety on its sign-in**: a show-password button; app passwords refused on
   its website (`doctor` fails if an upgrade turns that back on); usernames the
   apps would confuse refused at sign-up.

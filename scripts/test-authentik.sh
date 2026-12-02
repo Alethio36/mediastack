@@ -446,7 +446,7 @@ by_wire() { # by_wire DRY BY-RC -> "applied|none fails=N ok-lines why"
       authentik_applied_by_this_worker() { return "$BYRC"; }
       authentik_blueprint_apply() { echo applied > "$T/app"; echo successful; }
       c_state() { echo exited; }; ok() { echo "OK $*"; }
-      wire_authentik_identity() { :; }; wire_authentik_recovery() { :; }; wire_authentik_show_password() { :; }; wire_authentik_web_tokens() { :; }; wire_authentik_app_password_lifetime() { :; }; wire_authentik_lockout_alerts() { :; }
+      wire_authentik_identity() { :; }; wire_authentik_avatars() { :; }; wire_authentik_recovery() { :; }; wire_authentik_show_password() { :; }; wire_authentik_web_tokens() { :; }; wire_authentik_app_password_lifetime() { :; }; wire_authentik_lockout_alerts() { :; }
       wire_authentik_gate() { :; }; panel_signin_check() { :; }
       rm -f "$T/app"; WIRE_DRY=$1 BYRC=$2 WIRE_FAILS=0
       wire_authentik > "$T/wout" 2>&1   # not in $( ): WIRE_FAILS is counted in this shell
@@ -497,7 +497,7 @@ first_start() { # first_start DRY DISCOVERED -> what wire_authentik did: "gate|n
     ( ak_api() { [[ "$1 $2" == "GET /admin/settings/" ]] && echo '{"base_url":"https://portal.media.example.com"}' || echo '{}'; }
       authentik_blueprint_status() { echo ""; }
       authentik_blueprint_discovered() { echo waited > "$T/waited"; echo "$DISC"; }
-      wire_authentik_gate() { echo gate > "$T/gated"; }; wire_authentik_recovery() { :; }; wire_authentik_show_password() { :; }; wire_authentik_web_tokens() { :; }; wire_authentik_app_password_lifetime() { :; }; wire_authentik_lockout_alerts() { :; }   # their own sections below
+      wire_authentik_gate() { echo gate > "$T/gated"; }; wire_authentik_avatars() { :; }; wire_authentik_recovery() { :; }; wire_authentik_show_password() { :; }; wire_authentik_web_tokens() { :; }; wire_authentik_app_password_lifetime() { :; }; wire_authentik_lockout_alerts() { :; }   # their own sections below
       rm -f "$T/waited" "$T/gated"; WIRE_DRY=$1 DISC=$2 WIRE_FAILS=0
       wire_authentik >/dev/null 2>&1
       echo "$(cat "$T/gated" 2>/dev/null || echo nogate) fails=$WIRE_FAILS $(cat "$T/waited" 2>/dev/null || echo nowait)" )
@@ -521,7 +521,7 @@ first_pass() { # first_pass STATUS-AFTER-THE-WAIT -> "forced|waited-only fails=N
       authentik_blueprint_instance() { echo '{"last_applied_hash":""}'; }
       authentik_first_pass_wait() { echo "$AFTER"; }
       authentik_blueprint_apply() { echo forced > "$T/forced"; echo successful; }
-      wire_authentik_identity() { :; }; wire_authentik_recovery() { :; }; wire_authentik_show_password() { :; }; wire_authentik_web_tokens() { :; }; wire_authentik_app_password_lifetime() { :; }; wire_authentik_lockout_alerts() { :; }
+      wire_authentik_identity() { :; }; wire_authentik_avatars() { :; }; wire_authentik_recovery() { :; }; wire_authentik_show_password() { :; }; wire_authentik_web_tokens() { :; }; wire_authentik_app_password_lifetime() { :; }; wire_authentik_lockout_alerts() { :; }
       wire_authentik_gate() { echo gate > "$T/gated"; }; panel_signin_check() { :; }
       rm -f "$T/forced" "$T/gated"; WIRE_DRY=0 AFTER=$1 WIRE_FAILS=0
       wire_authentik >/dev/null 2>&1
@@ -1564,6 +1564,13 @@ idw() { SET=$1; rm -f "$T/calls"; ak_api() { echo "$1 $2 ${3:-}" >> "$T/calls"; 
 [[ "$(idw '{"default_user_change_email":true,"default_user_change_username":false}')" == '{"default_user_change_email":false,"default_user_change_username":false}' ]] \
     || fail_ "self-service email change on: wire turns both off"; pass
 [[ "$(idw '{"default_user_change_email":false,"default_user_change_username":false}')" == none ]] || fail_ "already off: no write"; pass
+# avatars: initials, not Gravatar (each person's email, hashed, went to it) — once: Gravatar chosen later stays
+avw() { SET=$1; rm -f "$T/calls"; ak_api() { echo "$1 $2 ${3:-}" >> "$T/calls"; [[ "$1" == GET ]] && echo "$SET"; return 0; }
+        state_get() { [[ "$1" == AK_AVATARS_SET ]] && echo "${DONE:-}"; return 0; }; state_set() { echo "STATE $1" >> "$T/calls"; }
+        WIRE_DRY=0; wire_authentik_avatars >/dev/null; o=$(grep -E '^(PATCH|STATE)' "$T/calls" | paste -sd'|'); echo "${o:-none}"; }
+[[ "$(avw '{"avatars":"gravatar,initials"}')" == 'PATCH /admin/settings/ {"avatars":"initials"}|STATE AK_AVATARS_SET' ]] || fail_ "authentik's default asks Gravatar: initials, remembered: $(avw '{"avatars":"gravatar,initials"}')"; pass
+[[ "$(DONE=1 avw '{"avatars":"gravatar"}')" == none ]] || fail_ "Gravatar chosen after ours: untouched"; pass
+[[ "$(DONE=1 avw '{"avatars":"initials"}')" == none ]] || fail_ "initials already: no write"; pass
 # duplicates among people (service accounts and empty emails are not people's)
 ak_api() { echo '{"results":[{"username":"ana","type":"internal","email":"Ana@Home.lan"},{"username":"tom","type":"internal","email":"ana@home.lan"},
   {"username":"bo","type":"internal","email":"bo@home.lan"},{"username":"x","type":"internal","email":""},{"username":"y","type":"internal","email":""},
