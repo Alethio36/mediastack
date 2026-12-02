@@ -16,7 +16,8 @@
 # Usage: scripts/audit-live.sh [--census MINUTES]   (default 15; 0 skips it)
 # A long census (a day: --census 1440) keeps its SSH session open: sudo's
 # ticket is that terminal's, and every sample asks it (nohup alone survives
-# a logout, its sudo calls do not).
+# a logout, its sudo calls do not) — tmux keeps it. Work on the stack goes
+# on meanwhile: restarts and the nightly jobs are part of the day it sees.
 # Evidence in ~/audit-<time>/ — no secret: no page body or cookie is kept,
 # and gitleaks reports redacted.
 # shellcheck disable=SC2024  # every redirect here writes the audit's own folder, as you, on purpose: sudo reads, you keep
@@ -116,13 +117,19 @@ while read -r line; do say REVIEW "a route from Traefik's own files: $line"; don
 # ---- 3. census ------------------------------------------------------------------
 hr "3. who the containers talk to (${MINUTES} min)"
 if (( MINUTES > 0 )); then
-    # container addresses on the stack's networks -> names
-    jq -r '.[] | (.Name | ltrimstr("/")) as $c | .NetworkSettings.Networks | to_entries[] | select(.value.IPAddress != "") | [.value.IPAddress, $c] | @tsv' "$D/inspect.json" | sort -u > "$D/ips.tsv"
+    # container addresses -> names, read again with every sample: a container
+    # recreated meanwhile (an up, the nightly jobs) takes a new address, and a
+    # flow from an address read once would be nobody's (an address that changed
+    # hands lists both)
+    ips() { sudo docker ps -q | xargs -r sudo docker inspect \
+        | jq -r '.[] | (.Name | ltrimstr("/")) as $c | .NetworkSettings.Networks | to_entries[] | select(.value.IPAddress != "") | [.value.IPAddress, $c] | @tsv'; }
+    ips > "$D/ips.tsv"
     sudo timeout "$((MINUTES * 60))" tcpdump -i any -nn -l -s 0 'port 53' > "$D/dns.txt" 2>/dev/null &
     dnspid=$!
     end=$(( $(date +%s) + MINUTES * 60 ))
     while (( $(date +%s) < end )); do
         sudo conntrack -L 2>/dev/null >> "$D/conntrack.raw"
+        ips >> "$D/ips.tsv"; sort -u -o "$D/ips.tsv" "$D/ips.tsv"
         sleep 20
     done
     wait "$dnspid" 2>/dev/null
@@ -137,7 +144,11 @@ if (( MINUTES > 0 )); then
     while read -r n src dst port proto; do
         who=$(awk -v ip="$src" '$1 == ip { print $2 }' "$D/ips.tsv" | paste -sd,)
         name=$(awk -v ip="$dst" '$1 == ip { print $2 }' "$D/names.txt" | paste -sd,)
-        if [[ -z "$who" ]]; then continue; fi   # the host's own flows: not the stack's
+        if [[ -z "$who" ]]; then
+            # the host's own flows are not the stack's; one from the stack's networks that no container held is
+            [[ "$src" =~ ^172\.(1[6-9]|2[0-9]|3[01])\. ]] && say REVIEW "$src (no container held it while sampled) → $dst:$port/$proto ${name:+($name) }— $n samples"
+            continue
+        fi
         if [[ "$who" == *mediastack-gluetun* ]]; then say OK "gluetun → $dst:$port/$proto (${name:-the VPN server}) — the tunnel itself ($n samples)"; continue; fi
         say REVIEW "$who → $dst:$port/$proto ${name:+($name) }— $n samples: explain it, or switch it off"
     done < "$D/flows.txt"
