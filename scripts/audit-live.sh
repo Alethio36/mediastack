@@ -51,6 +51,7 @@ while read -r net _ _ _ local _ proc; do
     port=${local##*:}; who=$(grep -o '"[^"]*"' <<<"$proc" | tr -d '"' | sort -u | paste -sd,)
     case "$net:$port:$who" in
         tcp:22:*sshd*) say OK "$net $local — sshd" ;;
+        udp:68:*|udp:546:*) say OK "$net $local — ${who:-?}: the host's own DHCP client (it answers no one)" ;;
         tcp:80:*|tcp:443:*) if [[ "$who" == *docker-proxy* || "$who" == *traefik* || -z "$who" ]]; then say OK "$net $local — the edge (${who:-docker})"; else say REVIEW "$net $local — $who (the edge's port, another program)"; fi ;;
         *) say REVIEW "$net $local — ${who:-?}: the host's own, or the stack's? (nothing but ssh and the edge is expected)" ;;
     esac
@@ -91,9 +92,12 @@ while IFS=$'\t' read -r c r rule mw; do
     printf '%s\t%s\t%s%s\tplain=%s\tagain=%s\tspoofed=%s\t%s\n' "$r" "$c" "$host" "$path" "$a" "$b" "$s" "$mw" >> "$D/gate.tsv"
     read -r ac ah as <<<"$a"; read -r bc bh _ <<<"$b"; read -r sc sh ss <<<"$s"
     where="$r ($host$path)"
-    if [[ "$mw" == *mediastack-gate* ]]; then
+    portal="portal.$DOMAIN"
+    if [[ "$mw" == *mediastack-gate* || "$mw" == *mediastack-portal-only* ]]; then
         if [[ "$ac" =~ ^(30[1278]|401|403)$ ]]; then say OK "$where shut without a sign-in ($ac → $ah)"
         else say FINDING "$where is behind the gate, yet answered $ac without a sign-in"; fi
+    elif [[ "$ac" =~ ^30[1278]$ && "$ah" == "$portal" && "$host" != "$portal" ]]; then
+        say OK "$where sends a stranger to the portal ($ac → $ah)"
     else
         say REVIEW "$where skips the gate: $ac → $ah (fine for the portal, a household app, or a path whose clients sign in themselves)"
     fi
@@ -135,6 +139,7 @@ if (( MINUTES > 0 )); then
         say REVIEW "$who → $dst:$port/$proto ${name:+($name) }— $n samples: explain it, or switch it off"
     done < "$D/flows.txt"
     say REVIEW "names asked through the host's resolver (every container outside the VPN, and the host): $D/asked.txt — $(wc -l < "$D/asked.txt") distinct"
+    say TODO "a daily check is missed by $MINUTES minutes: --census 1440 once, left running (nohup), sees a whole day"
 else
     say REVIEW "census skipped (--census 0)"
 fi
@@ -145,13 +150,14 @@ git -C "$REPO" fetch -q origin '+refs/heads/*:refs/remotes/origin/*' 2>/dev/null
 sudo docker run --rm -v "$REPO:/repo:ro" -v "$D:/out" \
     -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
     ghcr.io/gitleaks/gitleaks:latest git /repo --log-opts=--all --redact --no-banner \
+    --gitleaks-ignore-path /repo/.gitleaksignore \
     --report-format json --report-path /out/gitleaks.json > "$D/gitleaks.log" 2>&1
 case $? in
     0) say OK "gitleaks: nothing found in $(git -C "$REPO" rev-list --all --count) commits" ;;
     1) if ! jq -e 'type == "array"' "$D/gitleaks.json" >/dev/null 2>&1; then say REVIEW "gitleaks stopped without a report — $D/gitleaks.log"
        else jq -r '.[] | "\(.RuleID)\t\(.File):\(.StartLine)\t\(.Commit[0:8])"' "$D/gitleaks.json" | sort -u > "$D/gitleaks.tsv"
            while IFS=$'\t' read -r rule at commit; do
-               say FINDING "gitleaks: $rule at $at (commit $commit) — a real secret, or a fixture to mark (.gitleaksignore)"
+               say FINDING "gitleaks: $rule at $at (commit $commit) — a real secret, or a fixture: judged, then its fingerprint in .gitleaksignore (gitleaks.json)"
            done < "$D/gitleaks.tsv"
        fi ;;
     *) say REVIEW "gitleaks did not run — $D/gitleaks.log" ;;
@@ -159,10 +165,13 @@ esac
 
 # ---- 5. files that hold secrets ---------------------------------------------------
 hr "5. who may read the files that hold secrets"
+# judged as another account would meet it (nobody): a 755 folder under a 700
+# home is shut all the same, the same folder on a share is not
 mode() { sudo stat -c '%a %U:%G' "$1" 2>/dev/null; }
 check_private() { # PATH WHAT — nobody but its owner (and its group, where noted) may read it
     local m; m=$(mode "$1") || { say REVIEW "$2: $1 is missing"; return; }
-    if (( (8#${m%% *} & 8#007) != 0 )); then say FINDING "$2: $1 is $m — readable by every account on this host"
+    if sudo -u nobody test -r "$1" 2>/dev/null; then say FINDING "$2: $1 is $m — another account on this host can read it"
+    elif (( (8#${m%% *} & 8#007) != 0 )); then say REVIEW "$2: $1 is $m, but a folder above it shuts others out — fine while that folder stays closed"
     elif (( (8#${m%% *} & 8#070) != 0 )); then say REVIEW "$2: $1 is $m — its group may read it"
     else say OK "$2: $1 is $m"; fi
 }
@@ -171,9 +180,9 @@ check_private "$CROOT" "the config root"
 check_private "$BROOT" "the backup root (restore points hold .env and the databases)"
 key=$(envv TLS_KEY_FILE); [[ -z "$key" ]] || check_private "$key" "your certificate's key"
 [[ ! -e "$CROOT/traefik/acme/acme.json" ]] || check_private "$CROOT/traefik/acme/acme.json" "Let's Encrypt's store (its keys)"
-n=$(sudo find "$BROOT" "$REPO/local" -perm -o=r -type f 2>/dev/null | tee "$D/world-readable.txt" | wc -l)
-if (( n > 0 )); then say FINDING "$n file(s) under the backups or local/ readable by every account — $D/world-readable.txt (the folder above them may still shut them)"
-else say OK "no file under the backups or local/ is readable by every account"; fi
+n=$(sudo -u nobody find "$BROOT" "$REPO/local" -type f -readable 2>/dev/null | tee "$D/world-readable.txt" | wc -l)
+if (( n > 0 )); then say FINDING "$n file(s) under the backups or local/ another account on this host can read — $D/world-readable.txt"
+else say OK "no file under the backups or local/ can be read by another account on this host"; fi
 
 # ---- what needs another machine or a person -----------------------------------------
 hr "by hand"

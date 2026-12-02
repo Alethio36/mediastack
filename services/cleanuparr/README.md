@@ -50,6 +50,9 @@ The ones that touch Cleanuparr; every option is in
 - **Every arr** connected; an existing connection's address and key kept
   current.
 - **Its queue cleaner on**, with its makers' conservative defaults.
+- **Its update check off** (it asked `cleanuparr-status.pages.dev` every ten
+  minutes; the stack owns updates), once: turned back on in its settings, it
+  stays on.
 - **Notifications** to you (`ops`) through the hub, when the hub is on.
 - **The portal's button** (above), while the portal runs.
 

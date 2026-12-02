@@ -834,6 +834,7 @@ wire_authentik() {
            return 0 ;;
     esac
     wire_authentik_identity
+    wire_authentik_avatars
     wire_authentik_recovery
     wire_authentik_show_password
     wire_authentik_web_tokens
@@ -856,6 +857,21 @@ wire_authentik_identity() { # people cannot change their own email or username: 
     ak_api PATCH /admin/settings/ '{"default_user_change_email":false,"default_user_change_username":false}' >/dev/null \
         && ok "authentik: people can no longer change their own email or username" \
         || wfail "authentik rejected the change to its self-service settings"
+}
+
+wire_authentik_avatars() { # people's avatars from their initials, not Gravatar — set once: Gravatar chosen in its settings later stays
+    # authentik's default (gravatar,initials) asks Gravatar for every person:
+    # their email, hashed, sent from this host (the live audit's census, 1 Dec 2026)
+    local cur
+    cur=$(ak_api GET /admin/settings/) || { wfail "authentik: its settings are unreadable"; return 0; }
+    case "$(jq -r '.avatars // ""' <<<"$cur" 2>/dev/null)" in
+        "")         wfail "authentik: its avatar setting is unreadable: $(oneline "$cur")"; return 0 ;;
+        *gravatar*) [[ -z "$(state_get AK_AVATARS_SET)" ]] || { ok "authentik: avatars from Gravatar were chosen in its settings — untouched"; return 0; } ;;
+        *)          [[ -n "$(state_get AK_AVATARS_SET)" ]] || state_set AK_AVATARS_SET 1; ok "authentik: avatars from people's initials (nothing asked of Gravatar)"; return 0 ;;
+    esac
+    w_would "authentik: draw people's avatars from their initials, not Gravatar (it is sent each person's email, hashed)" || return 0
+    ak_api PATCH /admin/settings/ '{"avatars":"initials"}' >/dev/null || { wfail "authentik refused the avatar setting"; return 0; }
+    state_set AK_AVATARS_SET 1; ok "authentik: avatars from people's initials now (nothing asked of Gravatar)"
 }
 
 AUTHENTIK_RECOVERY_FLOW=mediastack-recovery

@@ -265,7 +265,9 @@ env_del() { sed -i "/^$1=/d" "$ENV_FILE"; } # remove a variable entirely
 state_get() { cat "$STATE_DIR/$1" 2>/dev/null || true; }   # nothing pending reads as empty
 state_set() {
     mkdir -p "$STATE_DIR"; repo_owned "$LOCAL_DIR" "$STATE_DIR"
-    printf '%s\n' "$2" > "$STATE_DIR/$1"; repo_owned "$STATE_DIR/$1"
+    # its owner's alone: some hold secrets (configure's notification URLs) —
+    # one made before this keeps 644 until written again, so chmod too
+    ( umask 077; printf '%s\n' "$2" > "$STATE_DIR/$1" ); chmod 600 "$STATE_DIR/$1"; repo_owned "$STATE_DIR/$1"
 }
 state_del() { rm -f "$STATE_DIR/$1"; }
 

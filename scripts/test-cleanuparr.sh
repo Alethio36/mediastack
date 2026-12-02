@@ -106,6 +106,22 @@ jq -c '.clientId = "my-keycloak"' "$T/oidc" > "$T/o2"; jq -c '.enabled = true' "
 ours_on
 [[ "$(run AK=no KEEP=no)" == fails=1 ]] && grep -q 'still shows its portal button' "$T/out" || fail_ "off not kept: a failure: $(cat "$T/out")"; pass
 
+# ---- cup_status_off: its update check (cleanuparr-status.pages.dev, every 10 minutes) off once ----
+sco() { # sco ON [DONE] -> "fails=N|its PUT's statusCheckEnabled|state"
+    ( WIRE_FAILS=0; rm -f "$T/put" "$T/state-CUP_STATUS_OFF"; [[ -z "${2:-}" ]] || echo 1 > "$T/state-CUP_STATUS_OFF"
+      echo "{\"statusCheckEnabled\":$1,\"dryRun\":false,\"log\":{\"level\":\"Information\"}}" > "$T/general"
+      cup_api() { case "$1 $2" in
+          "GET /configuration/general") CODE=200; cat "$T/general" ;;
+          "PUT /configuration/general") CODE=200; echo "$4" > "$T/put"; echo "$4" > "$T/general"; echo '{}' ;;
+          *) CODE=404; return 1 ;; esac; }
+      cup_status_off "X-Api-Key: K" > "$T/out" 2>&1
+      echo "fails=$WIRE_FAILS|$(jq -c '[.statusCheckEnabled, .log.level]' "$T/put" 2>/dev/null || echo none)|$(cat "$T/state-CUP_STATUS_OFF" 2>/dev/null || echo -)" )
+}
+[[ "$(sco true)" == 'fails=0|[false,"Information"]|1' ]] || fail_ "its update check on: off, the rest of its settings sent back as they were, remembered: $(sco true)"; pass
+[[ "$(sco true 1)" == 'fails=0|none|1' ]] || fail_ "turned back on in its UI after ours: untouched: $(sco true 1)"; pass
+[[ "$(sco false)" == 'fails=0|none|1' ]] || fail_ "already off: no write, remembered: $(sco false)"; pass
+grep -q 'cup_status_off "\$KH"' <(awk '/^wire_cleanuparr\(\)/,/^}/' services/cleanuparr/cleanuparr.sh) || fail_ "wire cleanuparr stops its update check"; pass
+
 # ---- cleanuparr_gate_login ----
 o=$( WIRE_FAILS=0; GATE_UNTRUSTED=1 cleanuparr_gate_login 2>&1; echo "fails=$WIRE_FAILS" )
 [[ "$o" == *"no API key in .env"*"fails=1" ]] || fail_ "no API key: a failure, nothing guessed: $o"; pass
