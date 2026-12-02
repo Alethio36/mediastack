@@ -235,7 +235,9 @@ cmd_notify() {
     (( $# )) && shift
     case "$action" in
         status) (( $# == 0 )) || die "'notify status' takes no arguments"; notify_status ;;
-        test)   (( $# <= 1 )) || die "usage: notify test [ops|users]"; notify_test "$@" ;;
+        test)   (( $# <= 1 )) || die "usage: notify test [ops|users|all]"
+                [[ "${1:-}" == all ]] && set --   # all: what no stream means (the panel's choice can't be empty)
+                notify_test "$@" ;;
         set)    (( $# == 1 )) || die "usage: notify set ops|users"; notify_set "$1" ;;
         clear)  (( $# == 1 )) || die "usage: notify clear ops|users"; notify_clear "$1" ;;
         send)   notify_send_cmd "$@" ;;

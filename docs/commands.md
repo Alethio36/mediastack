@@ -587,7 +587,7 @@ needs them to sign in once, within 10 minutes).
 ```
 
 ### notify
-`notify [status|test [stream]|set <stream>|clear <stream>|send <stream> <title> <message> [--type T]]`
+`notify [status|test [stream|all]|set <stream>|clear <stream>|send <stream> <title> <message> [--type T]]`
 
 The notification hub's two streams: **ops** (you: errors, updates, backups,
 requests) and **users** (the household: new media, restarts, invites).
@@ -595,7 +595,7 @@ requests) and **users** (the household: new media, restarts, invites).
 **Sub-commands**
 - `notify` / `notify status` — each stream's destinations (shown masked) and
   its last delivery or failure.
-- `notify test [stream]` — send a test to one stream, or both.
+- `notify test [stream|all]` — send a test to one stream, or every stream (`all`, or no stream).
 - `notify set <stream>` — change a stream's destination (a Discord webhook,
   pasted as-is, or any Apprise URL).
 - `notify clear <stream>` — remove a stream's destinations.

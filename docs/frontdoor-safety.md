@@ -95,7 +95,7 @@ command it renders still has to pass the wrapper's whitelist — and
 
 Today's buttons run: `update`, `enable`, `disable`, `vpn-apply`, `wire <svc>`,
 `backup`, `rollback`, `unpin`, `up`, `fix-perms`, `trash-sync`,
-`notify test ops|users`, `invite --expires 1|7|30 --link-only`,
+`notify test ops|users|all`, `invite --expires 1|7|30 --link-only`,
 `frontdoor-refresh`, plus the read-only reports `doctor`, `status`,
 `leak-test`, `logs`, `wire --verify`, `backup verify`, `backup list`,
 `trash-sync --dry-run`, `access` (the list) and `users`. (`vpn` and `list`

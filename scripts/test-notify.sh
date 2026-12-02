@@ -516,6 +516,9 @@ grep -q 'apply_timer mediastack-doctor "Mediastack scheduled doctor" "doctor --s
     && grep -q 'doctor_tell_ops' <(awk '/^cmd_doctor\(\)/,/^}/' lib/doctor.sh) \
     || fail_ "doctor --scheduled from its timer exits 0 with problems; by hand, 1"; pass
 
+# ---- notify test all: every stream, as no stream does (the panel's choice can't be empty) ----
+[[ "$( notify_test() { echo "ARGS[$*]"; }; cmd_notify test all )" == "ARGS[]" && "$( notify_test() { echo "ARGS[$*]"; }; cmd_notify test users )" == "ARGS[users]" ]] \
+    || fail_ "notify test all tests every stream; a named one stays itself"; pass
 # ---- notify test: every app that sends to the hub itself is asked for its own test, found by its name ----
 ( svc_enabled_managed() { printf '%s\n' sonarr seerr; }
   seerr_notify_test() { echo SEERR >> "$T/apptests"; }

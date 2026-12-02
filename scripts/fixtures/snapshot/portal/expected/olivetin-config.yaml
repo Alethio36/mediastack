@@ -102,9 +102,10 @@ actions:
         choices:
           - value: "ops"
           - value: "users"
+          - value: "all"
       - title: Confirm
         type: confirmation
-        description: "Sends a test message to everyone on that stream — users reaches the household."
+        description: "Sends a test message to everyone on that stream (all: every stream) — users and all reach the household."
 
   # -- services (pick one from the dropdown; confirm to run) --
   - title: Enable service
