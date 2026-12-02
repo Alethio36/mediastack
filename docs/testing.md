@@ -103,6 +103,22 @@ counts as a write is pinned in CI by `scripts/test-dryrun-live.sh`; a write
 by any other route is not seen. Run it at the end of a batch, beside
 `scripts/safety-live.sh`.
 
+## The stack from outside (live, read only)
+
+`scripts/audit-live.sh [--census MINUTES]` looks at a running install as an
+outsider would, and changes nothing in it: what answers on the host's
+network against what should (ssh and the edge only, with a domain); every
+Traefik route without a sign-in — behind the gate it must stay shut — and
+again with made-up identity headers (`X-Mediastack-User`, `Remote-User`, …),
+which must change no route's answer; who the containers talk to on the
+internet for MINUTES (15 by default), with the names asked, so every
+phone-home left is explained or switched off; gitleaks over every branch's
+history (redacted); and who may read `.env`, the config root, the backups
+and the certificate's key. `~/audit-<time>/summary.txt` marks each line
+FINDING (fix or file it), REVIEW (a person decides) or OK, and ends with
+what needs another machine: a port scan from the LAN, the LDAP route refused
+from the LAN, and a torrent IP check in qBittorrent.
+
 ## The soak harness (test box only)
 
 `scripts/soak.sh` simulates days of use. Each simulated day runs the stack's
