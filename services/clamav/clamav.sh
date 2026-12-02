@@ -19,13 +19,16 @@ clamav_dir() { echo "$(env_get CONFIG_ROOT)/clamav"; }
 # ---- before its first start (provision runs <service>_provision) ----
 # run/ is where clamd makes its socket, as the image's user; the media group
 # may enter it, no one else — the socket itself is open to whoever reaches it
-# (clamd.conf). log/ the apps append to, as the media group. The folder itself
-# is not the apps': they could not replace run/.
+# (clamd.conf). log/ the apps append to, as the media group: its file made
+# here, group-writable — made by the first app to refuse something, it took
+# that app's umask (644) and the others, other users, could not append (found
+# live 2 Dec 2026). The folder itself is not the apps': they could not replace run/.
 clamav_provision() {
     local d; d=$(clamav_dir)
     sudo install -d -o root -g mediacenter -m 0755 "$d"
     sudo install -d -o "$CLAMAV_IMAGE_UID" -g mediacenter -m 0750 "$d/run"
     sudo install -d -o root -g mediacenter -m 2770 "$d/log"
+    sudo sh -c 'test -e "$1" || : > "$1"; chown root:mediacenter "$1" && chmod 0660 "$1"' _ "$d/$CLAMAV_LOG" </dev/null
 }
 
 # ---- configure / enable: what it costs ----

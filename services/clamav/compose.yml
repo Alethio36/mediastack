@@ -44,6 +44,8 @@ services:
       mediastack.vpn: "false"
       mediastack.internal: "true"
       mediastack.config: "false"
+      # a scan stops at its first find, and says so as an error: routine
+      mediastack.errors.except: 'File tree walk aborted'
       mediastack.clamd-conf: "d3ffd7768b0646bb"   # clamd.conf's sha256, first 16: a changed file recreates it (scripts/test-import-gate.sh)
     healthcheck:
       # clamd answers on its socket; it loads its signatures first (a minute
