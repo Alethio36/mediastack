@@ -27,7 +27,7 @@ case "${1:-}" in
     *) echo "usage: $0 [--census MINUTES]" >&2; exit 2 ;;
 esac
 [[ -f "$REPO/.env" ]] || { echo "no .env in $REPO: run this on an installed stack" >&2; exit 2; }
-for t in jq curl conntrack tcpdump ss; do command -v "$t" >/dev/null || { echo "needs $t" >&2; exit 2; }; done
+for t in jq curl ss; do command -v "$t" >/dev/null || { echo "needs $t" >&2; exit 2; }; done
 
 D=~/audit-$(date +%Y%m%d-%H%M%S); mkdir -p "$D"; chmod 700 "$D"
 SUM=$D/summary.txt
@@ -35,6 +35,8 @@ say() { printf '%-8s %s\n' "$1" "$2" | tee -a "$SUM"; }
 hr() { printf '\n── %s\n' "$1" | tee -a "$SUM"; }
 envv() { sed -n "s/^$1=//p" "$REPO/.env" | tail -n 1 | sed "s/^[\"']//; s/[\"']\$//"; }   # a plain value; never a secret's
 sudo -v || exit 2
+# root's tools live in /usr/sbin, off a user's PATH: looked for as they are run, through sudo
+for t in conntrack tcpdump; do sudo sh -c "command -v $t" >/dev/null || { echo "needs $t (leak-test installs it: ./mediastack.sh leak-test)" >&2; exit 2; }; done
 
 DOMAIN=$(envv STACK_DOMAIN)
 CROOT=$(envv CONFIG_ROOT); CROOT=${CROOT:-$REPO/config}
