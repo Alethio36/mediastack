@@ -51,9 +51,17 @@ services:
       - UPDATER_PREFER_DIRECT_DOWNLOAD=yes
       # Encrypted upstream DNS (DNS over TLS), asked through the tunnel; a
       # comma-separated list spreads queries across resolvers (gluetun's wiki:
-      # harder to profile). No plaintext upstream: gluetun's wiki warns a
+      # harder to profile). Names only (services/gluetun/resolvers.tsv; up
+      # refuses any other). No plaintext upstream: gluetun's wiki warns a
       # private address there sends every query outside the tunnel.
-      - DNS_UPSTREAM_RESOLVERS=${VPN_DNS_RESOLVERS:-cloudflare}
+      - DNS_UPSTREAM_RESOLVERS=${VPN_DNS_RESOLVERS:-quad9 unsecured,cira private}
+      # pinned, whatever the image's default becomes: the resolvers are asked
+      # over IPv4 only — the namespace has no IPv6 (sysctls below)
+      - DNS_UPSTREAM_IPV6=off
+      # gluetun's own block list of known malware domains, kept on (its
+      # default, pinned). A name it wrongly blocks: DNS_UNBLOCK_HOSTNAMES in
+      # custom/override.yml (docs/watchlist.md, "gluetun's malware block list")
+      - BLOCK_MALICIOUS=on
       # gluetun's HTTP control server: off its :8000 default (it collided with
       # apprise-api in the shared namespace) and bound to gluetun's own
       # localhost — nothing in the stack uses it, and on every address it
@@ -103,6 +111,13 @@ services:
     # the host, outside the tunnel (found live Oct 2026: a short name the
     # arrs looked up left the host to the LAN router). Back to gluetun instead.
     dns: [127.0.0.1]
+    # No IPv6 in the namespace every VPN'd app shares: the tunnel carries
+    # IPv4, and an IPv6 address here is a way around it. default as well as
+    # all: the tunnel's interface is made after the container starts, and a
+    # new interface takes default's. leak-test proves it off (lt_ipv6).
+    sysctls:
+      - net.ipv6.conf.all.disable_ipv6=1
+      - net.ipv6.conf.default.disable_ipv6=1
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is
     # NET_RAW kept: its own health check pings through the tunnel (ICMP needs a raw socket); NET_ADMIN is its firewall

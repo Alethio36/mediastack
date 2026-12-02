@@ -529,10 +529,21 @@ lt_control_server() { # lt_control_server GLUETUN — gluetun's control API: ref
     else lt_unproven "control server: no readable answer from inside the namespace ($(oneline "$out"))"; fi
 }
 
-lt_ipv6() { # lt_ipv6 GLUETUN — only meaningful where the host has IPv6 to leak
-    local gcn=$1
+lt_ipv6() { # lt_ipv6 GLUETUN [LOCAL] — the namespace has no IPv6 at all; where the host has IPv6, none of it gets out either (not tried with LOCAL=1: it asks Google)
+    local gcn=$1 off addrs
+    # its sysctls (services/gluetun/compose.yml): all, default and the tunnel's
+    # own, which is made after the container starts and takes default's
+    off=$(sudo docker exec "$gcn" sh -c 'for i in all default tun0; do printf "%s=%s " "$i" "$(cat /proc/sys/net/ipv6/conf/$i/disable_ipv6 2>/dev/null || echo none)"; done' 2>&1) \
+        || { lt_unproven "IPv6: cannot read the namespace's settings ($(oneline "$off"))"; return 0; }
+    off=${off% }
+    if [[ "$off" == "all=1 default=1 tun0=1" ]]; then lt_pass "IPv6: off in the tunnel's namespace ($off)"
+    else lt_fail "IPv6: not off in the tunnel's namespace ($off) — an app there can reach the internet around the tunnel over IPv6 (services/gluetun/compose.yml, sysctls: check custom/override.yml)"; fi
+    addrs=$(sudo docker exec "$gcn" cat /proc/net/if_inet6 2>/dev/null || true)
+    if [[ -n "$addrs" ]]; then lt_fail "IPv6: the namespace has IPv6 addresses ($(awk '{ printf "%s ", $6 }' <<<"$addrs"| sed 's/ $//')) — it should have none"
+    else lt_pass "IPv6: no IPv6 address in the namespace"; fi
+    [[ "${2:-0}" != 1 ]] || return 0
     if ! ip -6 route show default 2>/dev/null | grep . >/dev/null; then
-        info "IPv6: this host has no IPv6 route — nothing to leak (not tested)"; return 0
+        info "IPv6: this host has no IPv6 route — no IPv6 to leak out of it (egress not tried)"; return 0
     fi
     # ipv6.google.com has only an IPv6 address: reaching it from the namespace means IPv6 gets out
     if sudo docker exec "$gcn" wget -q -T 8 -O /dev/null https://ipv6.google.com >/dev/null 2>&1; then

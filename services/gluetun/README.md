@@ -27,8 +27,13 @@ tested live so far.
   UNPROVEN, never a pass.
 - **The reattach guard**: an app left in an old gluetun's network after a
   restart is put back into the live one, or the command stops and says why.
-- **Its DNS** goes encrypted through the tunnel (`VPN_DNS_RESOLVERS`); what
-  leaves your box, and to whom: [docs/privacy.md](../../docs/privacy.md).
+- **Its DNS** goes encrypted through the tunnel, to the resolvers you choose
+  (`VPN_DNS_RESOLVERS`: configure asks, `?` lists them; up refuses a name
+  gluetun lacks). Its own block list of known malware domains stays on. What
+  leaves your box, and to whom — and the resolvers compared:
+  [docs/privacy.md](../../docs/privacy.md).
+- **No IPv6** in the tunnel's namespace, so nothing there can go around the
+  tunnel over it; `leak-test` proves it off every run.
 - **Its control server** listens inside it only, behind a key the stack holds.
 
 ## Commands

@@ -357,6 +357,10 @@ VPN_PORT_FORWARDING=
 #   a port number (1-65535) — optional: blank leaves it unset
 VPN_FORWARDED_PORT=
 
+# gluetun's DNS resolvers, asked over TLS through the tunnel: names from services/gluetun/resolvers.tsv, comma-separated (docs/privacy.md compares them)
+#   any single-line text — recommended: quad9 unsecured,cira private
+VPN_DNS_RESOLVERS=
+
 # your WireGuard server's public key ([Peer] PublicKey; VPN_PROVIDER=custom)
 #   any single-line text — optional: blank leaves it unset
 WIREGUARD_PUBLIC_KEY=

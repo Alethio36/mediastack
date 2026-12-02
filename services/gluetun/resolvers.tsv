@@ -1,0 +1,28 @@
+# services/gluetun/resolvers.tsv — the DNS resolvers gluetun can ask over DNS
+# over TLS: the names VPN_DNS_RESOLVERS takes (gluetun's DNS_UPSTREAM_RESOLVERS),
+# from gluetun's DNS library (github.com/qdm12/dns, pkg/provider) as its image
+# pins it. gluetun takes no other resolver: no address, no server name of
+# your own (its wiki, DNS options). Its one plaintext choice is not offered
+# (docs/privacy.md). gluetun matches a name in any case; mediastack records
+# the lowercase one written here. Cloudflare Mozilla is in that library too,
+# over DNS over HTTPS only — never over TLS, so not here.
+# Columns (TAB-separated), in the order configure lists them:
+#   name     as VPN_DNS_RESOLVERS takes it
+#   filters  none, or what it blocks: malware, adult (comma-separated)
+#   who      who runs it, and what they say they keep (docs/privacy.md)
+quad9 unsecured	none	Quad9, a Swiss non-profit: keeps no addresses; no DNSSEC checking
+cira private	none	CIRA Canadian Shield, a Canadian non-profit: data kept in Canada, audited yearly
+quadrant	none	Quadrant Information Security, a research project: says it keeps no logs
+libredns	none	LibreDNS, a small operator: says it keeps no logs
+cloudflare	none	Cloudflare: addresses kept no longer than 25 hours, audited
+google	none	Google: addresses kept in temporary logs for 24 to 48 hours
+quad9	malware	Quad9, a Swiss non-profit: keeps no addresses; DNSSEC
+quad9 secured	malware	the same service as quad9
+cira protected	malware	CIRA Canadian Shield, a Canadian non-profit: data kept in Canada, audited yearly
+cloudflare security	malware	Cloudflare: addresses kept no longer than 25 hours, audited
+cleanbrowsing security	malware	CleanBrowsing: not reviewed here
+opendns	malware	OpenDNS (Cisco): not reviewed here
+cira family	malware,adult	CIRA Canadian Shield, a Canadian non-profit: data kept in Canada, audited yearly
+cloudflare family	malware,adult	Cloudflare: addresses kept no longer than 25 hours, audited
+cleanbrowsing family	malware,adult	CleanBrowsing: not reviewed here
+cleanbrowsing adult	adult	CleanBrowsing: not reviewed here

@@ -186,6 +186,10 @@ refused 'SIGNIN=none\nENABLE_SONARR=y\nVPN_PROVIDER=protonvpn\nWIREGUARD_PRIVATE
 refused 'SIGNIN=none\nENABLE_SONARR=y\nNORDVPN_TOKEN=TOKEN\nVPN_PORT_FORWARDING=on\n' "VPN_PORT_FORWARDING=on: mediastack forwards no port with nordvpn"; pass
 refused 'SIGNIN=none\nENABLE_SONARR=y\nVPN_PROVIDER=airvpn\nWIREGUARD_PRIVATE_KEY=wOEI9rqqbDwnN8/Bpp22sVz48T71vJ4fYmFWujulwUU=\nWIREGUARD_ADDRESSES=10.1.0.2/32\nWIREGUARD_PRESHARED_KEY=wOEI9rqqbDwnN8/Bpp22sVz48T71vJ4fYmFWujulwUU=\nVPN_PORT_FORWARDING=on\n' \
     "airvpn forwards the port you set on its site — write it as VPN_FORWARDED_PORT"; pass
+# the resolvers: gluetun's names, recorded tidy; one it lacks refused
+fresh; answers 'ENABLE_SONARR=y\nSIGNIN=none\nNORDVPN_TOKEN=TOKEN\nVPN_DNS_RESOLVERS=Quad9 Unsecured , cira private\n'
+filed "$T/a.env" '' --fresh; (( RC == 0 )) && [[ "$(envv VPN_DNS_RESOLVERS)" == "quad9 unsecured,cira private" ]] || fail_ "the resolvers recorded tidy: $(grep '^VPN_DNS' "$T/w/.env") $(cat "$T/out")"; pass
+refused 'SIGNIN=none\nENABLE_SONARR=y\nNORDVPN_TOKEN=TOKEN\nVPN_DNS_RESOLVERS=quad9,mullvad\n' "VPN_DNS_RESOLVERS: 'mullvad' is no resolver gluetun can ask"; pass
 # server choices as gluetun reads them; checked against its server list when its image is here
 fresh; answers 'ENABLE_SONARR=y\nSIGNIN=none\nNORDVPN_TOKEN=TOKEN\nVPN_SERVER_CATEGORIES=P2P\nVPN_SERVER_COUNTRIES=Switzerland , Netherlands\nVPN_SERVER_CITIES=any\n'
 filed "$T/a.env" '' --fresh; (( RC == 0 )) || fail_ "server choices run: $(cat "$T/out")"

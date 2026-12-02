@@ -15,7 +15,8 @@
 #   * the VPN is asked about only when something runs in it; secrets are read
 #     hidden; the NordVPN token reaches curl on stdin, never on its command line;
 #     a provider is a folder, chosen by name or number; a new provider is not
-#     offered the old one's key; a WireGuard key is checked
+#     offered the old one's key; a WireGuard key is checked; the DNS
+#     resolvers are gluetun's names, listed on "?", recorded tidy
 #   * a blank tunnel token turns the tunnel off; enable refuses it without one
 #   * the Traefik dashboard's login asks nothing at up (it is a stack login)
 #   * the panel is asked for, not installed: configure installs it after
@@ -147,7 +148,7 @@ scurl() { printf '%s\n' "$*" > "$T/curl.args"; echo '{"nordlynx_private_key":"KE
 printf 'COMPOSE_PROFILES=sonarr\n' > "$ENV_FILE"
 gluetun_vpn_questions </dev/null > "$T/out" 2>&1 && [[ ! -s "$T/out" ]] || fail_ "nothing in the VPN: no VPN question"; pass
 printf 'COMPOSE_PROFILES=gluetun\n' > "$ENV_FILE"
-printf 'nordvpn\n\nTOKEN123\n\n\n\n\n' | gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "nord step runs: $(cat "$T/out")"
+printf 'nordvpn\n\nTOKEN123\n\n\n\n\n\n' | gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "nord step runs: $(cat "$T/out")"
 [[ "$(env_get WIREGUARD_PRIVATE_KEY)" == KEY ]] || fail_ "the key is fetched: $(cat "$ENV_FILE")"; pass
 [[ "$(cat "$T/curl.args")" == *"-u token:TOKEN123 "* ]] \
     || fail_ "the token goes to scurl as the login (scurl keeps it off curl's command line: test-secrets): $(cat "$T/curl.args")"; pass
@@ -156,43 +157,43 @@ printf 'nordvpn\n\nTOKEN123\n\n\n\n\n' | gluetun_vpn_questions > "$T/out" 2>&1 |
 WGK=wOEI9rqqbDwnN8/Bpp22sVz48T71vJ4fYmFWujulwUU=
 printf 'COMPOSE_PROFILES=gluetun\nVPN_PROVIDER=nordvpn\nWIREGUARD_PRIVATE_KEY=OLDNORDKEY\n' > "$ENV_FILE"
 n=$(vpnp_list | grep -nx mullvad | cut -d: -f1)
-printf '%s\n\nnot-a-key\n%s\n10.64.0.2/32\n\n\n\n\n' "$n" "$WGK" | Q_TERMINAL=1 gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "mullvad step runs: $(cat "$T/out")"
+printf '%s\n\nnot-a-key\n%s\n10.64.0.2/32\n\n\n\n\n\n' "$n" "$WGK" | Q_TERMINAL=1 gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "mullvad step runs: $(cat "$T/out")"
 [[ "$(env_get VPN_PROVIDER)" == mullvad && "$(env_get WIREGUARD_PRIVATE_KEY)" == "$WGK" && "$(env_get WIREGUARD_ADDRESSES)" == 10.64.0.2/32 ]] \
     || fail_ "by number, the old provider's key not kept, its address asked: $(cat "$ENV_FILE")"; pass
 grep -q 'this value is required' "$T/out" && grep -q 'not a WireGuard key' "$T/out" || fail_ "Enter and a bad key refused, saying why: $(cat "$T/out")"; pass
-printf 'mullvad\n\n\n\n\n\n\n' | Q_TERMINAL=1 gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "mullvad again runs"
+printf 'mullvad\n\n\n\n\n\n\n\n' | Q_TERMINAL=1 gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "mullvad again runs"
 [[ "$(env_get WIREGUARD_PRIVATE_KEY)" == "$WGK" && "$(env_get WIREGUARD_ADDRESSES)" == 10.64.0.2/32 ]] || fail_ "the same provider: Enter keeps its key and address"; pass
 # your own config, by its path: a broken one refused naming its line, then a good one read in
 printf '[Interface]\nPrivateKey = %s\nAddress = 10.7.0.2/32\n[Peer]\nPublicKey = %s\nEndpoint = home.example.net\n' "$WGK" "$WGK" > "$T/bad.conf"
 printf '[Interface]\nPrivateKey = %s\nAddress = 10.7.0.2/32\n[Peer]\nPublicKey = %s\nEndpoint = home.example.net:51820\n' "$WGK" "$WGK" > "$T/good.conf"
-printf 'custom\n\n%s\n%s\n' "$T/bad.conf" "$T/good.conf" | Q_TERMINAL=1 gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "custom step runs: $(cat "$T/out")"
+printf 'custom\n\n%s\n%s\n\n' "$T/bad.conf" "$T/good.conf" | Q_TERMINAL=1 gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "custom step runs: $(cat "$T/out")"
 [[ "$(env_get VPN_PROVIDER)" == custom && "$(env_get WIREGUARD_ENDPOINT_HOST)" == home.example.net && "$(env_get WIREGUARD_ENDPOINT_PORT)" == 51820 ]] \
     && grep -q "line 6: Endpoint 'home.example.net' is not host:port" "$T/out" && grep -q 'looks it up from this host' "$T/out" \
     || fail_ "custom: a bad config named by its line, a good one read in, a name said to be looked up: $(cat "$T/out")"; pass
 # back to nordvpn: custom's server, its key and its address go with it
-printf 'nordvpn\n\nTOKEN123\n\n\n\n\n' | Q_TERMINAL=1 gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "custom -> nordvpn runs: $(cat "$T/out")"
+printf 'nordvpn\n\nTOKEN123\n\n\n\n\n\n' | Q_TERMINAL=1 gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "custom -> nordvpn runs: $(cat "$T/out")"
 [[ "$(env_get VPN_PROVIDER)" == nordvpn && "$(env_get WIREGUARD_PRIVATE_KEY)" == KEY ]] \
     && ! grep -qE '^WIREGUARD_(ADDRESSES|PUBLIC_KEY|ENDPOINT_HOST|ENDPOINT_PORT)=.' "$ENV_FILE" \
     || fail_ "a switch empties what only the old provider read: $(cat "$ENV_FILE")"; pass
 # OpenVPN (slice 2): nordvpn's tunnel asked, the token gives the login; a switch of tunnel drops the WireGuard key
-printf 'nordvpn\nopenvpn\nTOKEN123\n\n\n\n\n' | Q_TERMINAL=1 gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "nord over OpenVPN runs: $(cat "$T/out")"
+printf 'nordvpn\nopenvpn\nTOKEN123\n\n\n\n\n\n' | Q_TERMINAL=1 gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "nord over OpenVPN runs: $(cat "$T/out")"
 [[ "$(env_get VPN_TYPE)" == openvpn && "$(env_get OPENVPN_USER)" == NORDUSER && "$(env_get OPENVPN_PASSWORD)" == NORDPASS && "$(env_get OPENVPN_PROTOCOL)" == udp && -z "$(env_get WIREGUARD_PRIVATE_KEY)" ]] \
     && ! grep -q 'OpenVPN protocol' "$T/out" \
     || fail_ "nordvpn over OpenVPN: its login fetched, UDP without asking (its only one), the WireGuard key gone: $(grep -E '^(VPN_|OPENVPN_|WIREGUARD_PRIVATE)' "$ENV_FILE")"; pass
 grep -q 'Tunnel (wireguard/openvpn) \[wireguard\]' "$T/out" || grep -q 'WireGuard is faster' "$T/out" || fail_ "the tunnel asked where the provider has both: $(cat "$T/out")"; pass
-printf 'expressvpn\nEXPUSER\nEXPPASS\n\n\n' | Q_TERMINAL=1 gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "an OpenVPN-only provider runs: $(cat "$T/out")"
+printf 'expressvpn\nEXPUSER\nEXPPASS\n\n\n\n' | Q_TERMINAL=1 gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "an OpenVPN-only provider runs: $(cat "$T/out")"
 [[ "$(env_get VPN_TYPE)" == openvpn && "$(env_get OPENVPN_USER)" == EXPUSER && "$(env_get OPENVPN_PROTOCOL)" == udp ]] && ! grep -q 'OpenVPN protocol' "$T/out" \
     || fail_ "expressvpn: no tunnel or protocol asked (one of each), its login asked anew: $(grep -E '^(VPN_TYPE|OPENVPN_)' "$ENV_FILE")"; pass
 # a client certificate and key, from the .ovpn the provider gives (an old RSA key refused first)
 printf '%s\n' '-----BEGIN RSA PRIVATE KEY-----' 'MIIE' '-----END RSA PRIVATE KEY-----' > "$T/old.key"
 printf '%s\n' 'client' 'remote 1.2.3.4 1194' '<cert>' '-----BEGIN CERTIFICATE-----' 'Q0VSVA==' '-----END CERTIFICATE-----' '</cert>' '<key>' '-----BEGIN PRIVATE KEY-----' 'S0VZ' '-----END PRIVATE KEY-----' '</key>' > "$T/cg.ovpn"
-printf 'cyberghost\nu\np\n%s\n%s\n%s\n\n\n' "$T/cg.ovpn" "$T/old.key" "$T/cg.ovpn" | Q_TERMINAL=1 gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "cyberghost runs: $(cat "$T/out")"
+printf 'cyberghost\nu\np\n%s\n%s\n%s\n\n\n\n' "$T/cg.ovpn" "$T/old.key" "$T/cg.ovpn" | Q_TERMINAL=1 gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "cyberghost runs: $(cat "$T/out")"
 [[ "$(env_get OPENVPN_CERT)" == Q0VSVA== && "$(env_get OPENVPN_KEY)" == S0VZ ]] && grep -q 'openssl pkcs8' "$T/out" \
     || fail_ "its certificate and key read from the file, an RSA key refused with the conversion: $(cat "$T/out")"; pass
 # your own .ovpn: kept under custom/vpn/, its login asked because it has auth-user-pass
 CUSTOM_DIR=$T/custom
 printf '%s\n' 'client' 'remote vpn.example.net 1194 udp' 'auth-user-pass' > "$T/mine.ovpn"
-printf 'custom\nopenvpn\n%s\nMYUSER\nMYPASS\n' "$T/mine.ovpn" | Q_TERMINAL=1 gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "custom OpenVPN runs: $(cat "$T/out")"
+printf 'custom\nopenvpn\n%s\nMYUSER\nMYPASS\n\n' "$T/mine.ovpn" | Q_TERMINAL=1 gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "custom OpenVPN runs: $(cat "$T/out")"
 cmp -s "$T/mine.ovpn" "$CUSTOM_DIR/vpn/openvpn.ovpn" && [[ "$(env_get OPENVPN_USER)" == MYUSER && -z "$(env_get OPENVPN_CERT)" ]] && grep -q 'server vpn.example.net:1194 over udp, a login' "$T/out" \
     || fail_ "custom OpenVPN: the file kept as yours, its login asked, cyberghost's certificate gone: $(cat "$T/out")"; pass
 grep -qx 'OPENVPN_PROTOCOL=' "$ENV_FILE" || fail_ "custom OpenVPN: no protocol left behind — its file says it ($(grep OPENVPN_PROTOCOL "$ENV_FILE"))"; pass
@@ -205,14 +206,24 @@ real_load=$(declare -f vpn_servers_load)
 # shellcheck disable=SC2034  # read by the questions
 vpn_servers_load() { VPN_SERVERS=$T/servers.json; }
 printf 'COMPOSE_PROFILES=gluetun\nVPN_PROVIDER=nordvpn\nWIREGUARD_PRIVATE_KEY=KEY\n' > "$ENV_FILE"
-printf 'nordvpn\n\nTOKEN123\np2p\n\n?\nswitzerland\nzurik\nzurich\n' | Q_TERMINAL=1 gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "nord with its server list runs: $(cat "$T/out")"
+printf 'nordvpn\n\nTOKEN123\np2p\n\n?\nswitzerland\nzurik\nzurich\n\n' | Q_TERMINAL=1 gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "nord with its server list runs: $(cat "$T/out")"
 [[ "$(env_get VPN_SERVER_CATEGORIES)" == P2P && -z "$(env_get VPN_SERVER_REGIONS)" && "$(env_get VPN_SERVER_COUNTRIES)" == Switzerland && "$(env_get VPN_SERVER_CITIES)" == Zurich ]] \
     || fail_ "each answer as the list spells it, Enter on an empty one is any: $(grep '^VPN_SERVER' "$ENV_FILE")"; pass
 grep -q '  Netherlands, Switzerland$' "$T/out" && grep -q "no city 'zurik' among nordvpn's WireGuard servers with VPN_SERVER_CATEGORIES=P2P, VPN_SERVER_COUNTRIES=Switzerland — close: Zurich" "$T/out" \
     || fail_ "? lists the P2P countries, a typo names the close one: $(cat "$T/out")"; pass
-printf 'nordvpn\n\nTOKEN123\n\n\n\nany\n' | Q_TERMINAL=1 gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "nord again runs: $(cat "$T/out")"
+printf 'nordvpn\n\nTOKEN123\n\n\n\nany\n\n' | Q_TERMINAL=1 gluetun_vpn_questions > "$T/out" 2>&1 || fail_ "nord again runs: $(cat "$T/out")"
 [[ "$(env_get VPN_SERVER_CATEGORIES)" == P2P && "$(env_get VPN_SERVER_COUNTRIES)" == Switzerland && -z "$(env_get VPN_SERVER_CITIES)" ]] || fail_ "Enter keeps a choice, any clears it: $(grep '^VPN_SERVER' "$ENV_FILE")"; pass
 eval "$real_load"
+# the resolvers (VPN_DNS_RESOLVERS): "?" lists gluetun's with what each blocks,
+# a name it lacks refused, the answer recorded tidy, the filtering ones named
+printf 'COMPOSE_PROFILES=gluetun\n' > "$ENV_FILE"
+printf '?\nquad9,mullvad\n Cloudflare  Family , quad9 unsecured\n' | Q_TERMINAL=1 vpn_ask_dns > "$T/out" 2>&1 || fail_ "the resolvers question runs: $(cat "$T/out")"
+[[ "$(env_get VPN_DNS_RESOLVERS)" == "cloudflare family,quad9 unsecured" ]] || fail_ "recorded tidy: $(grep VPN_DNS "$ENV_FILE")"; pass
+grep -qE '^  quad9 unsecured +no filtering +Quad9' "$T/out" && grep -qE '^  cloudflare family +blocks malware, adult' "$T/out" \
+    || fail_ "? lists each with what it blocks and who runs it: $(cat "$T/out")"; pass
+grep -q "'mullvad' is no resolver gluetun can ask" "$T/out" && grep -q 'filtering: cloudflare family (malware, adult)' "$T/out" \
+    || fail_ "an unknown name refused, the filtering one named: $(cat "$T/out")"; pass
+Q_MODE=quick vpn_ask_dns > "$T/out" 2>&1 && grep -q 'DNS resolvers: cloudflare family,quad9 unsecured' "$T/out" || fail_ "quick keeps what is set, and says it: $(cat "$T/out")"; pass
 # a prompt is printed only to a terminal, so the echo is checked at the source:
 # no secret is read by a prompt that echoes, or offered as a visible default
 ! grep -nE 'ask WIREGUARD_(PRIVATE|PRESHARED)_KEY|read -r -p "(NordVPN|Tunnel)' lib/questionnaire.sh services/gluetun/*.sh services/gluetun/providers/*/provider.sh services/cloudflared/cloudflared.sh \
