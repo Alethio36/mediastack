@@ -1424,7 +1424,7 @@ VERBS=(
     "users~users~none~Connect~The portal's people: username, name, email, groups, and whether they can sign in.~read"
     "email~email [status|test <address>]~free~Connect~The portal's outgoing email: status, or send a real test message (docs/email.md).~read"
     "link-account~link-account <portal-user>~max=1~Connect~A person's existing Jellyfin/Kavita/Audiobookshelf accounts become their portal account (history kept).~read"
-    "notify~notify [status|test [stream]|set <stream>|clear <stream>|send <stream> <title> <message> [--type T]]~free~Connect~Notification streams (ops, users): status, test, change or clear a stream's URLs, send your own message.~lock"
+    "notify~notify [status|test [stream|all]|set <stream>|clear <stream>|send <stream> <title> <message> [--type T]]~free~Connect~Notification streams (ops, users): status, test, change or clear a stream's URLs, send your own message.~lock"
     "brand~brand [status|colour <type> <#hex>|default|accent <#hex>|default|icon|logo|background <file>|default|app-icon <svc> <file.png>|default]~free~Connect~The household's kit: the name, icon, logo, background, app icons and colours — show them, or change one (checked, then applied at once to the messages and the portal).~lock"
     "set-user-facing~set-user-facing [<svc> true|false]~max=2~Connect~Show or change which services notify the household on update (the 'users' stream).~lock"
     "traefik-setup~traefik-setup [--hosts|--certs]~allow=--hosts,--certs max=1~Connect~Configure the HTTPS edge (domain, token, staging/production, dashboard login).~lock"

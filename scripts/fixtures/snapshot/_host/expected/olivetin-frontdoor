@@ -27,7 +27,7 @@ SHAPES=(
     '^invite --expires (7|1|30) --link-only$'
     '^leak-test$'
     '^logs [a-z0-9][a-z0-9-]* --no-follow$'
-    '^notify test (ops|users)$'
+    '^notify test (ops|users|all)$'
     '^rollback [a-z0-9][a-z0-9-]* --yes$'
     '^status$'
     '^trash-sync --dry-run$'

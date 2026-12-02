@@ -45,7 +45,7 @@ A single dashboard, grouped into sections:
 - **Live status tiles** — one per enabled service, coloured by state (up /
   unhealthy / down), refreshed on a timer and by the Refresh button.
 - **Diagnostics** — Doctor, Status, VPN leak test, View logs, Verify wiring
-  (read-only), and Test notifications (sends one to the stream you pick).
+  (read-only), and Test notifications (sends one to the stream you pick, or all).
 - **Services** — Enable, Disable, Toggle VPN, Wire (pick a service from a
   dropdown; state-changers confirm first).
 - **Maintenance** — Update stack, Backup now, Verify backup, Restore points,
