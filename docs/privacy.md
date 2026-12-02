@@ -23,6 +23,9 @@ downloads to your home.
 | Your VPN provider | gluetun | everything above, by its traffic (the provider sees your home address too: it is who you pay) |
 | GitHub (gluetun's server list) | gluetun, every 15 days (`UPDATER_PERIOD=360h`) | that a gluetun runs, for your provider — fetched from gluetun's own list (`UPDATER_PREFER_DIRECT_DOWNLOAD=yes`), never by asking your provider's servers |
 | gluetun's block lists | gluetun | that a gluetun runs |
+| Cloudflare and Google (a ping to 1.1.1.1 or 8.8.8.8 every minute), cloudflare.com and github.com (a TLS handshake every 5 minutes) | gluetun's own health check | that a gluetun runs |
+| With Unbound recursive: the root servers, each top-level domain's (`.com`, `.org`, ...) and each site's own name servers | Unbound, for every app in the tunnel | each only its part of every name (Unbound tells each server only as much as it answers for) — unencrypted past the VPN's exit, as DNS between servers always is, so your VPN provider could read them too |
+| With Unbound over TLS: the servers you name (`UNBOUND_TLS_SERVERS`) | Unbound, for every app in the tunnel | every name those apps look up — encrypted on the way |
 | Mullvad's address checker, Google's resolver, bash.ws | `leak-test` and `doctor` | the VPN's exit address and which resolvers answer for it |
 
 **Why public resolvers and not your VPN provider's DNS:** many queries from
@@ -59,6 +62,18 @@ itself (its `BLOCK_MALICIOUS`, kept on), and a filtering resolver can block an
 indexer or a tracker — with several named, only some lookups at a time, which
 is harder to spot. Installs from before December 2026 keep the resolver they
 had (Cloudflare, by then the default); `configure` offers the choice.
+
+**Unbound instead of a resolver company** (`enable unbound`, or `configure`'s
+DNS question, 2 or 3): the stack's own resolver, inside the tunnel. Recursive,
+it resolves by itself — no resolver company sees every name, and your VPN
+provider gains little it does not already see (every address the apps
+connect to). Over TLS, it asks servers you name, any you trust — not only
+gluetun's list. Either way it checks DNSSEC. gluetun's DNS server stays in
+front, its block list and cache with it, and asks Unbound on loopback: the
+one plain upstream `leak-test` allows. Some VPN providers answer plain DNS
+themselves; `leak-test` notices — bash.ws then sees your provider, not the
+tunnel's exit — and says so (UNPROVEN): DNS over TLS is the way round it.
+[services/unbound/README.md](../services/unbound/README.md).
 
 **IPv6 is off in the tunnel's namespace** (gluetun's `sysctls`): the tunnel
 carries IPv4, and an IPv6 address there would be a way around it. `leak-test`

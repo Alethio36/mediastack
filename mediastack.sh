@@ -794,6 +794,7 @@ cmd_up()   {
         wait_verdict --recover gluetun \
             || die "gluetun ${VERDICT_WHY[gluetun]} — nothing VPN'd was started.
   Inspect: ./mediastack.sh logs gluetun (bad credentials? provider outage?)"
+        vpn_tunnel_ensure || die "A part of the tunnel did not come up (above) — nothing VPN'd was started. Fix it, then: ./mediastack.sh up"
         apprise_up_store   # before the gate's first message
         leak_gate_up
         vpn_rejoin_stopped "${group[@]}" || die "Recreating the VPN'd services onto the live gluetun failed — compose's error is above. Fix it, then: ./mediastack.sh up"

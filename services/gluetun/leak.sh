@@ -26,7 +26,7 @@ LT_FAIL=0
 LT_UNPROVEN=0
 # shellcheck disable=SC2034  # LT_FIRST is read by gate.sh (leak_verdict)
 LT_FIRST=""   # the first FAIL (else the first UNPROVEN): what a notification names
-lt_reset()     { LT_FAIL=0; LT_UNPROVEN=0; LT_FIRST=""; }
+lt_reset()     { LT_FAIL=0; LT_UNPROVEN=0; LT_FIRST=""; LT_EXIT_IP=""; }
 lt_pass()      { ok "$*"; }
 lt_fail()      { fail "$*"; (( LT_FAIL )) || LT_FIRST="$*"; LT_FAIL=$((LT_FAIL + 1)); }
 # shellcheck disable=SC2034  # LT_FIRST: read by gate.sh
@@ -189,6 +189,7 @@ lt_tunnel_ip() { # lt_tunnel_ip GLUETUN HOSTID_OK — the exit address (Mullvad'
         || { lt_unproven "tunnel address: Mullvad's checker did not answer through the tunnel ($(oneline "$out"))"; return 0; }
     ip=$(jq -r '.ip // empty' <<<"$out" 2>/dev/null || true); org=$(jq -r '.organization // "?"' <<<"$out" 2>/dev/null || true)
     ip4_valid "$ip" || { lt_unproven "tunnel address: unreadable answer from Mullvad's checker ($(oneline "$out"))"; return 0; }
+    LT_EXIT_IP=$ip   # Unbound, recursive, asks from here: the resolver bash.ws sees (lt_dns_resolvers)
     (( hok )) || { lt_unproven "tunnel address $ip ($org) not compared: $HOSTID_WHY"; return 0; }
     if hostid_get ip | grep -xF "$ip" >/dev/null; then
         lt_fail "tunnel address $ip is THIS HOST'S OWN address — traffic is leaving outside the VPN"
@@ -227,11 +228,17 @@ lt_dns_config() { # lt_dns_config GLUETUN — gluetun's DNS as configured
     # (found live, Oct 2026: a short name left the host to the LAN router)
     if [[ "$dns" == 127.0.0.1 ]]; then lt_pass "DNS: names Docker does not know go back to gluetun, never to the host's DNS"   # addr-ok: a message, no address
     else lt_fail "DNS: gluetun's dns setting is '${dns:-unset}', not 127.0.0.1 — Docker forwards names it does not know to the host's DNS, outside the tunnel (services/gluetun/compose.yml sets it: check custom/override.yml)"; fi   # addr-ok: a message, no address
-    case "$kind" in
-        dot|doh) lt_pass "DNS: gluetun asks its upstream resolvers encrypted ($kind)" ;;
-        *) lt_fail "DNS: gluetun's upstream is '$kind' — plaintext DNS can be read and changed on the VPN's path (remove DNS_UPSTREAM_RESOLVER_TYPE from your override)" ;;
-    esac
-    [[ -z "$plain" ]] || lt_fail "DNS: plaintext upstreams set (DNS_UPSTREAM_PLAIN_ADDRESSES=$plain) — a private address there sends every query outside the tunnel (gluetun's wiki)"
+    if [[ "$kind" == plain && "$plain" == "$UNBOUND_UPSTREAM" ]] && svc_enabled unbound; then
+        # the one plain upstream allowed: Unbound, on loopback in this namespace (services/unbound)
+        lt_pass "DNS: gluetun asks Unbound on loopback ($plain), inside the namespace"
+        lt_unbound_config
+    else
+        case "$kind" in
+            dot|doh) lt_pass "DNS: gluetun asks its upstream resolvers encrypted ($kind)" ;;
+            *) lt_fail "DNS: gluetun's upstream is '$kind' — plaintext DNS can be read and changed on the VPN's path (remove DNS_UPSTREAM_RESOLVER_TYPE from your override)" ;;
+        esac
+        [[ -z "$plain" ]] || lt_fail "DNS: plaintext upstreams set (DNS_UPSTREAM_PLAIN_ADDRESSES=$plain) — a private address there sends every query outside the tunnel (gluetun's wiki)"
+    fi
     if sudo docker exec "$gcn" sh -c 'grep -q "^nameserver 127.0.0.1" /etc/resolv.conf' 2>/dev/null; then   # addr-ok: gluetun's own resolver, read for the leak-test
         lt_pass "DNS: the namespace asks gluetun's own resolver"
     else
@@ -244,6 +251,27 @@ host_lan_resolvers() { # this host's DNS servers on a private network — where 
     [[ -r /run/systemd/resolve/resolv.conf ]] && f=/run/systemd/resolve/resolv.conf   # systemd-resolved: its real upstreams
     awk '$1 == "nameserver" { print $2 }' "$f" 2>/dev/null \
         | grep -E '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' || true
+}
+
+lt_unbound_config() { # Unbound as it runs: listening on loopback alone, its config the generated one, and with tls every server over TLS with a name to check
+    local ucn j src conf addrs
+    ucn=$(svc_cname unbound)
+    j=$(sudo docker inspect "$ucn" 2>&1) || { lt_unproven "DNS: cannot inspect Unbound ($(oneline "$j"))"; return 0; }
+    src=$(jq -r '.[0].Mounts[]? | select(.Destination == "/etc/unbound/unbound.conf") | "\(.Source) \(.RW)"' <<<"$j")
+    [[ "$src" == "$UNBOUND_CONF_FILE false" ]] \
+        || { lt_fail "DNS: Unbound does not run mediastack's config read-only (its mount: ${src:-none}) — check custom/override.yml"; return 0; }
+    conf=$(cat "$UNBOUND_CONF_FILE" 2>/dev/null) || { lt_unproven "DNS: Unbound's config ($UNBOUND_CONF_FILE) is unreadable"; return 0; }
+    addrs=$(sed -n 's/^[[:space:]]*interface:[[:space:]]*//p' <<<"$conf" | paste -sd' ' -)
+    if [[ "$addrs" == "$UNBOUND_LISTEN" ]]; then lt_pass "DNS: Unbound listens on loopback alone ($addrs)"   # addr-ok: a message
+    else lt_fail "DNS: Unbound listens on '${addrs:-its default, every address}' — loopback alone, or another container could ask it"; fi
+    grep -q '^[[:space:]]*forward-zone:' <<<"$conf" || return 0   # recursive: no server of anyone's in between
+    if ! grep -q '^[[:space:]]*forward-tls-upstream:[[:space:]]*yes' <<<"$conf"; then
+        lt_fail "DNS: Unbound forwards without TLS — the servers would read and could change every query"
+    elif grep -E '^[[:space:]]*forward-addr:' <<<"$conf" | grep -v '#' >/dev/null; then
+        lt_fail "DNS: Unbound forwards to a server without a name to check its certificate against — anyone on the way could answer"
+    else
+        lt_pass "DNS: Unbound asks its servers over TLS, each certificate checked against its name"
+    fi
 }
 
 lt_dns_lan_path() { # lt_dns_lan_path GLUETUN — the namespace must route the host's LAN resolvers into the tunnel, never onto the LAN
@@ -279,8 +307,18 @@ lt_dns_resolvers() { # lt_dns_resolvers GLUETUN HOSTID_OK — bash.ws's extended
     # bash.ws's own verdict line is not used: it flags any resolver outside the
     # exit's network, which encrypted DNS to a public resolver always is
     bad=$(jq -r --arg a "AS$(hostid_get asn)" '.[] | select((.asn | split(" ")[0]) == $a) | "\(.ip) (\(.asn))"' <<<"$json" | paste -sd, - || true)
-    if [[ -n "$bad" ]]; then lt_fail "DNS: resolvers in your own network answered — $bad: queries leave outside the VPN"
-    else lt_pass "DNS: $n resolver(s) answered ten never-seen names, none in your network ($who)"; fi
+    if [[ -n "$bad" ]]; then lt_fail "DNS: resolvers in your own network answered — $bad: queries leave outside the VPN"; return 0; fi
+    lt_pass "DNS: $n resolver(s) answered ten never-seen names, none in your network ($who)"
+    lt_dns_recursion "$json"
+}
+lt_dns_recursion() { # lt_dns_recursion BASHWS-JSON — Unbound recursive: every resolver bash.ws saw is the tunnel's exit itself
+    svc_enabled unbound && [[ "$(env_get UNBOUND_MODE)" == recursive ]] || return 0
+    [[ -n "${LT_EXIT_IP:-}" ]] || { lt_unproven "DNS: Unbound's recursion not compared — the tunnel's exit address is unknown (Mullvad's checker, above)"; return 0; }
+    local net others
+    net=${LT_EXIT_IP%.*}.   # its /24: a VPN server may send UDP from a neighbour of its TCP address
+    others=$(jq -r --arg n "$net" '.[] | select((.ip | startswith($n)) | not) | "\(.ip) (\(.asn))"' <<<"$1" | paste -sd, - || true)
+    if [[ -z "$others" ]]; then lt_pass "DNS: Unbound resolves by itself — every name asked from the tunnel's exit (${net}0/24)"
+    else lt_unproven "DNS: Unbound's recursion not proven — $others answered, not the tunnel's exit: your VPN provider may answer DNS itself (UNBOUND_MODE=tls avoids it: docs/privacy.md)"; fi
 }
 
 # ------------------------------------------------- the firewall, the traffic --

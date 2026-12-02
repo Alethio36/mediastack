@@ -396,7 +396,8 @@ net_route_label() { # net_route_label ZONE INDENT -> the label telling Traefik w
 vpn_gen() {
     local on=",${1:-$(env_get COMPOSE_PROFILES)},"
     gluetun_control_key   # a fresh install: before its first up renders gluetun
-    vpn_provider_gen      # the provider's settings (services/gluetun/provider.sh), wherever membership is rendered
+    vpn_provider_gen "${1:-}"   # the provider's settings (services/gluetun/provider.sh), wherever membership is rendered
+    unbound_conf_gen "${1:-}"   # Unbound's config, before anything renders it to start (services/unbound)
     install -d -m 755 "$LOCAL_DIR"; repo_owned "$LOCAL_DIR"
     local bj berr; berr=$(mktemp)
     if ! bj=$(VPN_BASE_STDERR=$berr vpn_base_json); then
@@ -476,9 +477,11 @@ vpn_gen() {
         c=$(net_route_label "$zone" "      ")
         [[ -z "$c" ]] || stanzas+="    labels:"$'\n'"$c"$'\n'
     done
-    # in gluetun's namespace by their own fragment (no toggle): the gate starts them too
+    # in gluetun's namespace by their own fragment (no toggle): the gate starts
+    # them too — but a part of the tunnel (Unbound) restarts with gluetun
     for s in $(jq -r '.services | to_entries[]
-            | select(.value.labels["mediastack.vpntoggle"] != "true" and (.value.network_mode // "") == "service:gluetun")
+            | select(.value.labels["mediastack.vpntoggle"] != "true" and (.value.network_mode // "") == "service:gluetun"
+                     and .value.labels["mediastack.tunnel"] != "true")
             | .key' <<<"$bj" | sort); do
         stanzas+="  ${s}:"$'\n'"    restart: \"no\""$'\n'
     done
@@ -661,7 +664,7 @@ support_gluetun() { # support: the provider and servers asked for, the last leak
     if vpnp_load "$p"; then w+=", $( [[ -n "$(vpnp_call "$p" proven)" ]] && echo "proven $(vpnp_call "$p" proven)" || echo "not tested live by mediastack")"; else w+=", no such provider folder"; fi
     w+=")"
     for k in CATEGORIES REGIONS COUNTRIES CITIES ISPS FLAGS HOSTNAMES; do v=$(env_get "VPN_SERVER_$k"); w+="; ${k,,} ${v:-any}"; done
-    echo "$w; DNS $(env_get VPN_DNS_RESOLVERS)"
+    echo "$w; DNS $(vpn_dns_words)"
     vpn_pf_support
     v=$(state_get "$LEAK_VERDICT")
     case "$v" in 0) echo "last leak-test: passed" ;; 1) echo "last leak-test: FAILED" ;; 2) echo "last leak-test: unproven" ;; *) echo "last leak-test: none recorded" ;; esac

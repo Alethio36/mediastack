@@ -32,7 +32,10 @@ at an endpoint you host yourself. `vpn apprise on` moves it back in.
 * **Pinned inside, not toggleable:** FlareSolverr and Recyclarr. Both are
   reached by their consumers *inside* the namespace (Prowlarr → FlareSolverr;
   Recyclarr → the arrs on `localhost`), so moving them out would break those
-  references. They are deliberately excluded from the toggle.
+  references. They are deliberately excluded from the toggle. Unbound too,
+  for another reason: it is part of the tunnel (gluetun asks it on
+  loopback), and starts with gluetun, before the leak gate
+  (services/unbound/README.md).
 
 ## The command
 
