@@ -459,6 +459,9 @@ vpn_gen() {
             c=$(net_route_label "$zone" "      "); [[ -z "$c" ]] || stanzas+="$c"$'\n'
             stanzas+="$(edge_route_labels "      " "$rname" "$sub" "$cport" "$stem" "$auth" "$bypass" "$ownlogin" "$inject")"$'\n'
         fi
+        # an app that imports downloads, while ClamAV is on: the import gate and ClamAV's folder (services/clamav)
+        c=$(clamav_overlay_volumes "$s" "$(jq -r --arg s "$s" '.services[$s].labels["mediastack.arrtype"] // ""' <<<"$bj")" "$on")
+        [[ -z "$c" ]] || stanzas+="$c"$'\n'
     done
     # every other service's networks, from its labels (lib/networks.tsv): not
     # a toggle (written above), not in gluetun's namespace by its fragment,

@@ -26,7 +26,7 @@ broken() { # broken "WHAT" "SHELL EDIT" "EXPECTED FAIL TEXT" — the check, run 
 
 # hooks found by their service's name: each one runs
 broken "a doctor check doctor never runs" \
-    "sed -i 's/^DOCTOR_APPS=(jellyfin seerr kavita wizarr olivetin pihole unbound)/DOCTOR_APPS=(jellyfin seerr wizarr olivetin pihole unbound)/' lib/doctor.sh" \
+    "sed -i 's/^DOCTOR_APPS=(jellyfin seerr kavita wizarr olivetin pihole unbound clamav)/DOCTOR_APPS=(jellyfin seerr wizarr olivetin pihole unbound clamav)/' lib/doctor.sh" \
     "FAIL kavita_doctor() is kavita's doctor check, but DOCTOR_APPS (lib/doctor.sh) does not list it"
 # the Getting started page: a household app says what it is for, and how to sign in
 broken "a household app the Getting started page cannot describe" \

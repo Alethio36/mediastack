@@ -212,7 +212,7 @@ o=$(dr NOERROR NOERROR 127.0.0.1:5335); [[ "$o" == *"FAIL unbound: dnssec-failed
 o=$(dr SERVFAIL SERVFAIL 127.0.0.1:5335); [[ "$o" == *"FAIL unbound: nlnetlabs.nl did not resolve (SERVFAIL)"*"fails=1" && "$o" != *"refuses a name whose DNSSEC"* ]] \
     || fail_ "no resolution: one failure, and no DNSSEC pass from a resolver that refuses everything — $o"; pass
 o=$(dr NOERROR SERVFAIL ""); [[ "$o" == *"FAIL unbound: gluetun does not ask it"*"fails=1" ]] || fail_ "gluetun not pointed at it: a failure — $o"; pass
-grep -q '^DOCTOR_APPS=(.* unbound)' lib/doctor.sh || fail_ "doctor runs it"; pass
+grep -q '^DOCTOR_APPS=(.* unbound[ )]' lib/doctor.sh || fail_ "doctor runs it"; pass
 
 # ---- the answers file ----
 ua() { # ua "KEY=VALUE..." -> its refusals, then UNBOUND_ lines

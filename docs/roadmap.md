@@ -1266,11 +1266,16 @@ agreed first:
       never one added by hand. Unbound, opt-in, the tunnel's own resolver
       (services/unbound): recursive by default, or DNS over TLS to any
       server; a part of the tunnel (`mediastack.tunnel`), started before the
-      leak gate whose checks prove it. Agreed next, in order: an opt-in check
-      at import (the arrs' "Import Using Script": video proven a real
-      container by ffprobe, the rest scanned by ClamAV, seeding untouched);
-      an encrypted forwarder for the apps outside the VPN, after the
-      day-long census.
+      leak gate whose checks prove it. The import gate, opt-in
+      (services/clamav, 2 Dec 2026): Sonarr, Radarr, Lidarr and
+      LazyLibrarian run it before each import — a video proven a real
+      container by ffprobe, audio and books by their first bytes, the
+      download scanned by ClamAV (alone on its own network, asked through a
+      socket only the media group reaches), seeding untouched; LazyLibrarian
+      connected to Cleanuparr, its downloads held to a books list. Lidarr
+      reads an import script's exit code, not its output: the gate answers
+      it 3, never 2 ("copied"). Agreed next: an encrypted forwarder for the
+      apps outside the VPN, after the day-long census.
 12. **The README as a chapter-style tutorial** and the built-in how-to page.
     *Agreed 18 Nov 2026:* documentation split by audience — each
     `services/<name>/README.md` the reference for that service (what it is,

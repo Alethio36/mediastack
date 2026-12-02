@@ -28,6 +28,8 @@
 #  10. every container on its zone's networks (lib/networks.tsv)
 #  11. no bind mount from a service's own folder: a fragment's relative path
 #      resolves there, never at the repo
+#  12. the import gate: with ClamAV on, each app that imports downloads
+#      mounts the gate and ClamAV's folder; nothing else does, nor any off
 #
 # Runs on a throwaway copy of the repo; the working tree is never touched.
 # Needs `docker compose` (the standalone plugin renders without a daemon).
@@ -283,3 +285,24 @@ bad=$(jq -r --arg s "$work/services/" '.services | to_entries[] | .key as $k | (
 got=$(jq -r '.services.unbound.volumes[]? | select(.target == "/etc/unbound/unbound.conf") | .source' <<<"$RENDERED_JSON")
 [[ "$got" == "$work/local/unbound.conf" ]] || t_fail "Unbound's config is mounted from local/unbound.conf at the repo (got: ${got:-none})"
 echo "OK every bind mount outside the service folders; Unbound's config from local/"
+
+echo ":: 12. the import gate: with ClamAV on, each app that imports downloads mounts it; nothing else does"
+# the overlay's paths resolve at the repo (-f files: the project directory),
+# the gate's folder mounted whole (a single-file mount keeps the old file
+# after a pull) and read-only; ClamAV's config from its own folder
+prof=$(env_get COMPOSE_PROFILES)
+env_set COMPOSE_PROFILES "$prof,lazylibrarian,clamav"
+vpn_gen; renders "" || t_fail "ClamAV on: the config does not render"
+gj=$(sudo docker compose --project-directory "$work" -f docker-compose.yml -f "$OVERLAY_FILE" --profile "*" config --format json 2>/dev/null)
+for s in sonarr radarr lazylibrarian; do
+    got=$(jq -c --arg s "$s" '[.services[$s].volumes[]? | select(.target | startswith("/mediastack/")) | [.source, .target, (.read_only // false)]]' <<<"$gj")
+    [[ "$got" == "[[\"$work/services/clamav/gate\",\"/mediastack/gate\",true],[\"$work/config/clamav\",\"/mediastack/clamav\",false]]" ]] \
+        || t_fail "$s, ClamAV on: the gate's folder (read-only) and ClamAV's (got: $got)"
+done
+[[ "$(jq -c '[.services.jellyfin.volumes[]? | select(.target | startswith("/mediastack/"))]' <<<"$gj")" == "[]" ]] || t_fail "jellyfin imports nothing: no gate"
+got=$(jq -r '.services.clamav.volumes[]? | select(.target == "/etc/clamav/clamd.conf") | .source' <<<"$gj")
+[[ "$got" == "$work/services/clamav/clamd.conf" ]] || t_fail "ClamAV's config from its own folder (got: ${got:-none})"
+[[ "$(jq -c '.services.clamav.networks | keys' <<<"$gj")" == '["mediastack-scan"]' ]] || t_fail "ClamAV alone on its own network: $(jq -c '.services.clamav.networks' <<<"$gj")"
+env_set COMPOSE_PROFILES "$prof"; vpn_gen
+[[ -z "$(grep -n '/mediastack/' "$OVERLAY_FILE" || true)" ]] || t_fail "ClamAV off again: no gate in the overlay"
+echo "OK the gate in Sonarr, Radarr and LazyLibrarian with ClamAV on, nowhere off; ClamAV alone on its network"

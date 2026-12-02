@@ -179,6 +179,8 @@ services:
     networks: [mediastack-backend]
   authentik-worker:
     networks: [mediastack-backend, mediastack-authentik-db]
+  clamav:
+    networks: [mediastack-scan]
   cleanuparr:
     networks: [mediastack-backend]
   cloudflared:

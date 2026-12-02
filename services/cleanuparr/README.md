@@ -48,13 +48,16 @@ The ones that touch Cleanuparr; every option is in
   into `.env` (`CLEANUPARR_API_KEY`).
 - **The download client** — the one `DOWNLOAD_CLIENT` names — connected; the
   others' entries switched off once it is.
-- **Every arr** connected; an existing connection's address and key kept
-  current.
+- **Every arr, and LazyLibrarian**, connected; an existing connection's
+  address and key kept current. LazyLibrarian's is what its makers call
+  experimental: its queue is read like an arr's.
 - **Its queue cleaner on**, with its makers' conservative defaults.
 - **Its malware blocker on**, once, with mediastack's lists
   (`services/cleanuparr/blocklists`, copied into
   `config/cleanuparr/mediastack-blocklists/` at every `wire`): Sonarr and
-  Radarr keep only video and subtitle files, Lidarr only audio. Everything
+  Radarr keep only video and subtitle files, Lidarr only audio, LazyLibrarian
+  only books, comics and audiobooks (its list is set once on its own where
+  the blocker was set up before it was). Everything
   else in a download is skipped — a program, a shortcut, an archive. A
   download with nothing left (a fake release: `Episode.mkv.lnk`) is removed
   from the client, blocklisted in its arr, and searched again. Only downloads
@@ -72,8 +75,8 @@ The ones that touch Cleanuparr; every option is in
 
 - The queue cleaner's settings: strikes, what counts as stalled or slow.
 - The malware blocker, once on: its lists, schedule and other settings —
-  changed in its UI, mediastack leaves them (it keeps its own two lists'
-  files current, used or not).
+  changed in its UI, mediastack leaves them (it keeps its own lists' files
+  current, used or not).
 - Its other cleaners, as its makers ship them: mediastack turns on only the
   queue cleaner and the malware blocker.
 - Connections you added yourself.

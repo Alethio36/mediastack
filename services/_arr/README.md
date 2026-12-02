@@ -108,6 +108,10 @@ And around them:
   ([services/seerr/README.md](../seerr/README.md)); **Bazarr** pairs with the
   base Sonarr and Radarr; **Cleanuparr** with every one.
 - **Jellyfin** gets a library per root folder.
+- **The import gate** (with `enable clamav`): *Import Using Script* runs it
+  before each import — a video must hold a real video stream, a music file
+  start as its type does, and ClamAV scans the download; a refused one stays
+  in the queue, *Import failed* ([services/clamav/README.md](../clamav/README.md)).
 - **The hub** (Apprise, when it is on) gets three entries in each: its news (grabs, imports, updates)
   as info, a failing health check as failure, a recovered one as success.
 - **No telemetry**: their analytics are off.

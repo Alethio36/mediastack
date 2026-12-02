@@ -67,7 +67,7 @@ declare -A WIRE_CALLERS=(
     [apprise]="apprise authentik cleanuparr seerr"
     [arr]="prowlarr cleanuparr seerr bazarr"
     [prowlarr]="prowlarr"
-    [lazylibrarian]="prowlarr"
+    [lazylibrarian]="prowlarr cleanuparr"
     [flaresolverr]="prowlarr"
     [jellyfin]="seerr"
 )

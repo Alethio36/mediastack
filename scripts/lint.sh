@@ -20,7 +20,7 @@ if [[ "$have" != "$SHELLCHECK_CI" ]]; then
     fi
     echo "lint: your shellcheck is $have; CI runs $SHELLCHECK_CI — a pass here can fail there, and the reverse" >&2
 fi
-files=(mediastack.sh lib/*.sh services/*/*.sh services/*/providers/*/*.sh scripts/*.sh)
+files=(mediastack.sh lib/*.sh services/*/*.sh services/*/providers/*/*.sh services/clamav/gate/*.sh scripts/*.sh)
 shellcheck -S warning -x "${files[@]}"
 # a bare & in a ${var//pattern/replacement} replacement is the matched text
 # under bash 5.2 (patsub_replacement, on by default) and a literal & under 5.1:

@@ -42,6 +42,7 @@ include:
   - services/olivetin/compose.yml
   - services/authentik/compose.yml
   - services/unbound/compose.yml
+  - services/clamav/compose.yml
 
 # Every network the stack makes: lib/networks.tsv says what each is for and
 # who is on it (check-registries holds this block to it). Services join them
@@ -82,3 +83,7 @@ networks:
     internal: true
   mediastack-panel:
     name: mediastack-panel
+  # ClamAV alone, with a way out: it reads what strangers made, so it reaches
+  # its signature mirrors and nothing of the stack's
+  mediastack-scan:
+    name: mediastack-scan

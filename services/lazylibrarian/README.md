@@ -52,6 +52,13 @@ The ones that touch LazyLibrarian; every option is in
 - **Its login** (above).
 - **No telemetry and no update check** (the stack owns updates), each turned
   off once; turned back on in its UI, they stay on.
+- **Connected to Cleanuparr** (when it runs): a download keeps only books,
+  comics and audiobooks — a program or a shortcut in it is skipped, and one
+  with nothing left is removed and searched again
+  ([services/cleanuparr](../cleanuparr/README.md)).
+- **The import gate** (with `enable clamav`): its preprocessor runs the gate
+  before each import — every book and audiobook must start as its type does,
+  and ClamAV scans the download ([services/clamav](../clamav/README.md)).
 
 ## What stays yours
 
