@@ -143,6 +143,29 @@ service, and a way past the lists: the archive would have to be allowed.
 private ones do) — then an opt-in Unpackerr, its arrs' archives allowed,
 the extracted files held to the same lists.
 
+### Encrypted DNS for the apps outside the VPN *(Dec 2026, past the MVP)*
+
+The apps outside the VPN (Jellyfin, Seerr, Apprise, ClamAV, authentik, ...)
+look names up through Docker, which asks the host's own resolvers — in the
+clear, to your router and on to its upstream. Read in Docker's source (2 Dec
+2026, `resolvconf.go`): servers from the host's config are asked from the
+host's network (every such lookup leaves as the host — the census saw only
+`ens18 Out <host>`), servers set per container (`dns:`) from inside the
+container's own networks. So an encrypted forwarder is either a resolver
+with a fixed address on every zone (edge and `scan` would need fixed
+ranges: one restart of every container, and one service on every zone kept
+apart), or one on the host's loopback that systemd-resolved points at
+(Docker follows it) — the host's own DNS then depends on it, `apt` and image
+pulls included, and only on hosts with systemd-resolved. Parked on the
+user's call: the gain is small. The same names travel in the clear in each
+HTTPS connection's opening (TLS SNI), and none of these apps' HTTP clients
+hide it (ECH), so the ISP learns them either way; what it would add is the
+router's and the ISP resolver's query logs, and DNSSEC. The VPN'd apps —
+whose names say what is searched and downloaded — already resolve inside
+the tunnel (Unbound).
+**Revisit when:** after the MVP; sooner if the apps' clients send ECH (the
+names would then be in DNS alone), or someone needs DNSSEC for them.
+
 ### ClamAV's feature release *(Dec 2026, watched)*
 
 The import gate's scanner is pinned to one feature release
