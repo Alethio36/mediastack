@@ -9,6 +9,10 @@
 #     mode off, the masked secret sent back as it came; another's untouched
 #   * cleanuparr_gate_login: needs its API key
 #   * ak_signin_rule: its sign-in admits whoever its card does
+#   * cup_malware_blocker: on once with mediastack's allow-lists (copied into
+#     its config folder first), the rest of its settings sent back; on
+#     already, or set once, untouched; refused, a failure; the lists only
+#     extensions, no archive or program on them
 #   * the blueprint, authentik's compose and secrets, wire's order
 # Sources the real entrypoint (minus its last line, main "$@"); Cleanuparr's
 # and authentik's APIs are stubs.
@@ -121,6 +125,36 @@ sco() { # sco ON [DONE] -> "fails=N|its PUT's statusCheckEnabled|state"
 [[ "$(sco true 1)" == 'fails=0|none|1' ]] || fail_ "turned back on in its UI after ours: untouched: $(sco true 1)"; pass
 [[ "$(sco false)" == 'fails=0|none|1' ]] || fail_ "already off: no write, remembered: $(sco false)"; pass
 grep -q 'cup_status_off "\$KH"' <(awk '/^wire_cleanuparr\(\)/,/^}/' services/cleanuparr/cleanuparr.sh) || fail_ "wire cleanuparr stops its update check"; pass
+
+# ---- cup_malware_blocker: on once, our allow-lists in its config folder first ----
+mb() { # mb ON [DONE] [REFUSE] -> "fails=N|its PUT|state|lists"
+    ( WIRE_FAILS=0; rm -f "$T/put" "$T/state-CUP_MALWARE_SET" "$T/sudo"; [[ -z "${2:-}" ]] || echo 1 > "$T/state-CUP_MALWARE_SET"
+      printf 'CONFIG_ROOT=%s\nCLEANUPARR_UID=13007\nMEDIA_GROUP_GID=13000\n' "$T/cfg" > "$ENV_FILE"
+      echo "{\"enabled\":$1,\"cronExpression\":\"0/5 * * * * ?\",\"deleteIfAnyFileBlocked\":true,\"sonarr\":{\"enabled\":false,\"blocklistType\":\"Blacklist\",\"blocklistPath\":null},\"radarr\":{\"enabled\":false,\"blocklistType\":\"Blacklist\",\"blocklistPath\":null},\"lidarr\":{\"enabled\":false,\"blocklistType\":\"Blacklist\",\"blocklistPath\":null},\"ignoredDownloads\":[\"keep\"]}" > "$T/mb"
+      sudo() { echo "$*" >> "$T/sudo"; case "$1" in cmp) return 1 ;; *) return 0 ;; esac; }
+      cup_api() { case "$1 $2" in
+          "GET /configuration/malware_blocker") CODE=200; cat "$T/mb" ;;
+          "PUT /configuration/malware_blocker") [[ -z "$REFUSE" ]] || { CODE=400; echo '{"error":"Sonarr blocklist does not exist"}'; return 1; }
+              CODE=200; echo "$4" > "$T/put"; echo "$4" > "$T/mb"; echo '{}' ;;
+          *) CODE=404; return 1 ;; esac; }
+      REFUSE=${3:-}
+      cup_malware_blocker "X-Api-Key: K" > "$T/out" 2>&1
+      echo "fails=$WIRE_FAILS|$(jq -c '[.enabled, .deleteIfAnyFileBlocked, .sonarr.blocklistType, .sonarr.blocklistPath, .radarr.blocklistPath, .lidarr.blocklistPath, .cronExpression, .ignoredDownloads[0]]' "$T/put" 2>/dev/null || echo none)|$(cat "$T/state-CUP_MALWARE_SET" 2>/dev/null || echo -)|$(grep -c '^install -m 644 -o 13007 -g 13000 ' "$T/sudo" 2>/dev/null || echo 0)" )
+}
+V=/config/mediastack-blocklists/video A=/config/mediastack-blocklists/audio
+[[ "$(mb false)" == "fails=0|[true,false,\"Whitelist\",\"$V\",\"$V\",\"$A\",\"0/5 * * * * ?\",\"keep\"]|1|2" ]] \
+    || fail_ "off: on with our allow-lists (copied first, its user's), delete-if-any off, the rest sent back as it was, remembered: $(mb false)"; pass
+[[ "$(mb false 1)" == "fails=0|none|1|2" ]] || fail_ "set up once: turned off in its UI after ours, untouched (the lists still kept current): $(mb false 1)"; pass
+[[ "$(mb true)" == "fails=0|none|1|2" ]] || fail_ "already on (yours): untouched, remembered: $(mb true)"; pass
+[[ "$(mb false '' 1)" == "fails=1|none|-|2" ]] && grep -q 'refused its malware blocker .*: {"error":"Sonarr blocklist does not exist"}' "$T/out" \
+    || fail_ "refused: a failure with its reason, nothing remembered: $(mb false '' 1) $(cat "$T/out")"; pass
+grep -q 'cup_malware_blocker "\$KH"' <(awk '/^wire_cleanuparr\(\)/,/^}/' services/cleanuparr/cleanuparr.sh) || fail_ "wire cleanuparr sets up its malware blocker"; pass
+# the lists: one pattern a line (Cleanuparr has no comments), every one an extension; no archive, no program
+for f in services/cleanuparr/blocklists/*; do
+    ! grep -vqE '^\*\.[a-z0-9]+$' "$f" || fail_ "$f: only *.ext lines"; pass
+    ! grep -qiE '^\*\.(zip|rar|7z|exe|lnk|scr|bat|cmd|msi|iso|img|bin)$' "$f" || fail_ "$f: no archive, disc image or program"; pass
+done
+grep -qx '\*\.mkv' services/cleanuparr/blocklists/video && grep -qx '\*\.srt' services/cleanuparr/blocklists/video && grep -qx '\*\.flac' services/cleanuparr/blocklists/audio || fail_ "video with subtitles, audio"; pass
 
 # ---- cleanuparr_gate_login ----
 o=$( WIRE_FAILS=0; GATE_UNTRUSTED=1 cleanuparr_gate_login 2>&1; echo "fails=$WIRE_FAILS" )

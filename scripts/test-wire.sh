@@ -344,6 +344,7 @@ cv() { # cv STORED-KEY-STATE(ok|refused|none) -> the writes a dry run sent, then
       svc_enabled() { [[ "$1" == cleanuparr || "$1" == sonarr ]]; }; wire_gate() { :; }; http_ready() { :; }; hr() { :; }
       wire_arrs_ready() { :; }; arr_instances() { echo sonarr; }; arr_known() { :; }; arr_key() { echo K; }; arr_meta() { echo 4; }
       svc_label() { echo sonarr; }; hub_configured() { :; }; cup_code() { echo 200; }
+      sudo() { return 1; }; state_get() { :; }   # the malware blocker's lists not there yet, nothing set up
       role_pick() { echo qbittorrent; }; role_env_missing() { :; }
       role_entry() { echo '{"name":"qBittorrent","typeName":"qBittorrent","host":"http://gluetun:8080"}'; }
       env_get() { case "$1" in ARR_USER) echo admin ;; ARR_PASSWORD) echo pw ;; CLEANUPARR_API_KEY) [[ "$KS" == none ]] || echo CK ;; esac; }
@@ -354,6 +355,7 @@ cv() { # cv STORED-KEY-STATE(ok|refused|none) -> the writes a dry run sent, then
               "GET /configuration/download_client") echo '{"clients":[]}' ;;
               "GET /configuration/sonarr") echo '{"instances":[]}' ;;
               "GET /configuration/queue_cleaner") echo '{"enabled":false}' ;;
+              "GET /configuration/malware_blocker") echo '{"enabled":false}' ;;
               "GET /configuration/notification_providers") echo '{"providers":[]}' ;;
               *) echo '{}' ;;
           esac; }
@@ -362,7 +364,7 @@ cv() { # cv STORED-KEY-STATE(ok|refused|none) -> the writes a dry run sent, then
 }
 r=$(cv ok)
 [[ "$(sed -n 1p <<<"$r")" == "" ]] || fail_ "a dry run writes nothing (no sign-in, no create, no switch): $(sed -n 1p <<<"$r")"; pass
-[[ "$(sed -n 2p <<<"$r")" == "would: cleanuparr: connect qBittorrent |would: cleanuparr: connect sonarr|would: cleanuparr: switch its queue cleaner on |would: cleanuparr: notify the hub " ]] \
+[[ "$(sed -n 2p <<<"$r")" == "would: cleanuparr: connect qBittorrent |would: cleanuparr: connect sonarr|would: cleanuparr: switch its queue cleaner on |would: cleanuparr: its list of the files audio downloads keep |would: cleanuparr: its list of the files video downloads keep |would: cleanuparr: switch its malware blocker on |would: cleanuparr: notify the hub " ]] \
     || fail_ "--verify reads on with the stored key and reports each missing piece: $(sed -n 2p <<<"$r")"; pass
 [[ "$(cv refused)" == $'\nwould: cleanuparr: sign in and store its API key ' ]] || fail_ "the stored key refused: drift, not a quiet stop: $(cv refused)"; pass
 [[ "$(cv none)" == $'\nwould: cleanuparr: sign in and store its API key ' ]] || fail_ "no stored key: drift, not a quiet stop: $(cv none)"; pass
