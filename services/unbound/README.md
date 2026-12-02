@@ -6,15 +6,16 @@ public resolvers from its own list (`VPN_DNS_RESOLVERS`): encrypted to them,
 but the ones you pick see every name. With Unbound, the stack runs its own
 resolver inside the tunnel, in one of two ways:
 
-- **Recursive** (`UNBOUND_MODE=recursive`, the default): Unbound resolves by
-  itself, asking the root, then the `.com` servers, then the site's own — no
+- **Recursive** (`UNBOUND_MODE=recursive`, the default): needs a VPN
+  provider that lets plain DNS through — NordVPN does not (below). Unbound
+  resolves by itself, asking the root, then the `.com` servers, then the site's own — no
   resolver company sees every name, and each server is told only as much of
   the name as it answers for. Past the tunnel's exit those questions travel
   unencrypted, as all DNS between servers does: your VPN provider and the
   networks after it could read the names (your provider already sees every
   address the apps connect to).
 - **DNS over TLS** (`UNBOUND_MODE=tls`): Unbound asks servers you name —
-  any, not only gluetun's list (Mullvad's, dns0.eu, NextDNS, your own) —
+  any, not only gluetun's list (Mullvad's, Quad9's, NextDNS, your own) —
   encrypted, each certificate checked against its name. One company sees
   every name again, the one you chose.
 
@@ -36,7 +37,7 @@ an address, never a name, since Unbound would need DNS to look the name up:
 
 ```
 UNBOUND_MODE=tls
-UNBOUND_TLS_SERVERS=194.242.2.2#dns.mullvad.net,193.110.81.0#zero.dns0.eu
+UNBOUND_TLS_SERVERS=194.242.2.2#dns.mullvad.net,9.9.9.10#dns10.quad9.net
 ```
 
 ## Commands
@@ -69,9 +70,15 @@ The ones that touch Unbound; every option is in
   health check meanwhile dials its two sites by address, needing no DNS. A recreated
   gluetun takes it with it; one that crashed, or sits in a namespace gluetun
   left, is made again before any check asks it.
+- **Proof that it resolves**, before anything VPN'd starts (`up`, a gated
+  start, the 5-minute supervisor): a signed name, through it. Healthy is only
+  that it answers; resolving nothing — recursive behind a provider that
+  intercepts plain DNS, a TLS server down — stops `up` with the reason.
+- **A changed config recreates it**: it reads its config once, at start, so
+  the config's hash rides on the container as a label (`vpn_gen`'s overlay).
 - **leak-test's checks**: gluetun's plain upstream is allowed only as Unbound
-  on loopback; Unbound runs mediastack's config, read-only, on loopback
-  alone; with tls, every server over TLS with a name; recursive, every
+  on loopback; Unbound runs mediastack's config — the one on disk, read-only
+  — on loopback alone; with tls, every server over TLS with a name; recursive, every
   resolver bash.ws sees is the tunnel's exit itself.
 - **doctor's**: it resolves a signed name, refuses one whose signatures are
   broken, and gluetun asks it.
@@ -93,17 +100,20 @@ The ones that touch Unbound; every option is in
 
 ## Known gaps
 
-- **Some VPN providers answer DNS themselves**: they catch plain DNS leaving
-  their servers and answer it, so a recursive Unbound would be asking them
-  without knowing. leak-test notices — bash.ws sees your provider's resolver,
-  not the tunnel's exit — and reports it UNPROVEN, to ops. DNS over TLS
-  (`UNBOUND_MODE=tls`) is the way round it.
+- **Recursive needs plain DNS to get out — some VPN providers do not let
+  it**: they catch every plain DNS question leaving their servers and answer
+  it themselves, whoever it was addressed to, or drop it. NordVPN answers it
+  (found live 2 Dec 2026: a root server, asked for example.com, came back
+  with the address — a root never does), and Unbound, rightly taking such an
+  answer for a forged one, resolves nothing. `up` finds out before anything
+  VPN'd starts: it asks a root server as Unbound would, stops, and says so.
+  DNS over TLS (`UNBOUND_MODE=tls`) goes round it: port 853 is not caught.
 - **The first lookup of a name is slower** recursive: three or more servers
   asked instead of one. The cache makes the next ones instant.
 
 ## Troubleshooting
 
 - `./mediastack.sh doctor` — whether it resolves, checks DNSSEC, and is asked.
-- `./mediastack.sh logs unbound` — a server refusing TLS, a certificate name
-  that does not match, a DNSSEC failure.
+- `./mediastack.sh logs unbound` — why a name failed: it logs every
+  SERVFAIL and every DNSSEC failure with its reason.
 - `./mediastack.sh leak-test` — the path end to end.
