@@ -37,7 +37,7 @@ watchstate_gate_login() { # `disable authentik` (GATE_UNTRUSTED=1): its login ba
     DC up -d watchstate >/dev/null 2>&1 || { wfail "watchstate: could not recreate it with its own login — inspect: ./mediastack.sh logs watchstate"; return 0; }
     until out=$(watchstate_from_traefik); do
         (( t >= WATCHSTATE_TRUST_WAIT )) && { wfail "watchstate: did not answer Traefik within ${WATCHSTATE_TRUST_WAIT}s of its recreate ($(oneline "$out")) — inspect: ./mediastack.sh logs watchstate"; return 0; }
-        sleep 5; t=$((t + 5))
+        sleep 2; t=$((t + 2))   # one request through Traefik: cheap to ask, a 5-second step lost ~2.5 s
     done
     if [[ -z "$out" ]]; then
         warn "watchstate: it has no account yet — once the portal is gone, whoever opens it first makes one: open $(svc_url watchstate) now and make yours"
