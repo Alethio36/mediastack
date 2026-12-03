@@ -13,6 +13,13 @@ the version CI runs, which reads the code differently), then each
 proves; run one locally from the repo root (`scripts/test-wire.sh`). A test
 stubs Docker and the apps' APIs, so nothing in it needs a running stack.
 
+Before a push, `scripts/ci-local.sh` runs every step of the workflow the way
+CI does — read from `lint.yml`, so a step added there runs here too — and
+lists every failure at the end instead of stopping at the first
+(`--fail-fast` stops, as CI does; `--only REGEX` reruns some). A
+hand-picked list of tests missed a step that is not a test
+(`gen-answers.sh --check`), and CI stayed red for three pushes (2 Dec 2026).
+
 A few render the compose config and need `docker compose` — the standalone
 plugin renders without a daemon: `test-render`, `test-snapshot`,
 `test-matrix`. `test-snapshot` compares generated files with reviewed
