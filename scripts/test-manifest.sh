@@ -11,12 +11,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # a copy of the entrypoint without its last line (main "$@") so it can be
 # sourced for its definitions; it lives beside the real one because the
 # script locates lib/ relative to itself
-lib=$(mktemp .test-manifest.XXXXXX)
-T=$(mktemp -d)
-trap 'rm -rf "$lib" "$T"' EXIT
-sed '$d' mediastack.sh > "$lib"
-# shellcheck disable=SC1090
-source "$lib"
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
 
 sudo() { "$@"; }                        # everything here is ours already
 disk_watch() { :; }                     # the host's real disks are not this test's (scripts/test-disk.sh judges them)
@@ -27,9 +23,6 @@ printf 'DATA_ROOT=%s/data\nBACKUP_ROOT=%s/bk\nMANIFEST_ALERT_PCT=5\nMANIFEST_SCH
 load_env() { :; }                       # no schema migration against the stub .env
 M=$T/data/media
 
-checks=0
-pass()  { checks=$((checks+1)); }
-fail_() { echo "FAIL: $*" >&2; exit 1; }
 mk()    { mkdir -p "$(dirname "$M/$1")"; head -c "$2" /dev/zero > "$M/$1"; }
 # snap [--accept] — one manifest run with errexit live; sets RC, OUT, NOTES
 snap() {

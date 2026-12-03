@@ -17,19 +17,12 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-lib=$(mktemp .test-wire-late.XXXXXX)
-T=$(mktemp -d)
-trap 'rm -rf "$lib" "$T"' EXIT
-sed '$d' mediastack.sh > "$lib"
-# shellcheck disable=SC1090
-source "$lib"
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
 set +e +E; trap - ERR
 # shellcheck source=scripts/testlib.sh
 source scripts/testlib.sh   # as_run: the code under test as a run runs it
 
-checks=0
-pass()  { checks=$((checks+1)); }
-fail_() { echo "FAIL: $*" >&2; exit 1; }
 fresh() { WIRE_FAILS=0; WIRE_FAIL_LIST=(); WIRE_FAIL_UNANSWERED=(); WIRE_UNANSWERED_F=$T/unanswered; : > "$WIRE_UNANSWERED_F"; }
 
 # ---- the helpers mark a timeout, and only a timeout ----

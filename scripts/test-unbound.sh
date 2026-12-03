@@ -24,17 +24,10 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-lib=$(mktemp .test-unbound.XXXXXX)
-T=$(mktemp -d)
-trap 'rm -rf "$lib" "$T"' EXIT
-sed '$d' mediastack.sh > "$lib"
-# shellcheck disable=SC1090
-source "$lib"
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
 set +e +E; trap - ERR   # each check reads its own status
 
-checks=0
-pass()  { checks=$((checks+1)); }
-fail_() { echo "FAIL: $*" >&2; exit 1; }
 
 LOCAL_DIR=$T/local; STATE_DIR=$LOCAL_DIR/state; PROVIDER_FILE=$LOCAL_DIR/vpn-provider.yml; ENV_FILE=$T/.env; CUSTOM_DIR=$T/custom
 UNBOUND_CONF_FILE=$LOCAL_DIR/unbound.conf

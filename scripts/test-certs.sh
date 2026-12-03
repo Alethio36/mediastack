@@ -17,16 +17,10 @@
 #   scripts/test-certs.sh     run (exit 1 on the first failed check)
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-lib=$(mktemp .test-certs.XXXXXX)
-T=$(mktemp -d)
-trap 'rm -rf "$lib" "$T"' EXIT
-sed '$d' mediastack.sh > "$lib"
-# shellcheck disable=SC1090
-source "$lib"
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
 set +e +E; trap - ERR
 
-checks=0
-pass()  { checks=$((checks+1)); }
 fail_() { echo "FAIL: $*" >&2; [[ -f "$T/out" ]] && { echo "--- output:" >&2; cat "$T/out" >&2; }; exit 1; }
 
 # ---- a root, an intermediate, and leaves under them ----

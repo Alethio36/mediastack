@@ -11,12 +11,8 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-lib=$(mktemp .test-repoint.XXXXXX)
-T=$(mktemp -d)
-trap 'rm -rf "$lib" "$T"' EXIT
-sed '$d' mediastack.sh > "$lib"
-# shellcheck disable=SC1090
-source "$lib"
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
 
 # ENV_FILE, RENDERED_JSON and SCRIPT_DIR are read by the sourced code
 # shellcheck disable=SC2034
@@ -36,9 +32,6 @@ RENDERED_JSON='{"services":{
   "kavita":{"labels":{}}}}'
 echo "ENV_SCHEMA=$SCRIPT_SCHEMA" > "$ENV_FILE"   # current: cmd_vpn's load_env must not migrate
 
-checks=0
-pass()  { checks=$((checks+1)); }
-fail_() { echo "FAIL: $*" >&2; exit 1; }
 eq()    { [[ "$2" == "$3" ]] || fail_ "$1: got '$2' want '$3'"; }
 callers() { wire_callers "$1" | tr '\n' ' '; }
 

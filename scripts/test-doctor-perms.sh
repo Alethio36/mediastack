@@ -11,17 +11,10 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-lib=$(mktemp .test-doctor-perms.XXXXXX)
-T=$(mktemp -d)
-trap 'rm -rf "$lib" "$T"' EXIT
-sed '$d' mediastack.sh > "$lib"
-# shellcheck disable=SC1090
-source "$lib"
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
 set +e +E; trap - ERR
 
-checks=0
-pass()  { checks=$((checks+1)); }
-fail_() { echo "FAIL: $*" >&2; exit 1; }
 
 CROOT="$T/config"; mkdir -p "$CROOT/lazylibrarian"
 env_get() { case "$1" in CONFIG_ROOT) echo "$CROOT" ;; MEDIA_GROUP_GID) echo 13000 ;; LAZYLIBRARIAN_UID) echo 13028 ;; esac; }

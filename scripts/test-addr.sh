@@ -14,12 +14,8 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-lib=$(mktemp .test-addr.XXXXXX)
-T=$(mktemp -d)
-trap 'rm -rf "$lib" "$T"' EXIT
-sed '$d' mediastack.sh > "$lib"
-# shellcheck disable=SC1090
-source "$lib"
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
 
 # ENV_FILE and RENDERED_JSON are read by the sourced entrypoint
 # shellcheck disable=SC2034
@@ -35,9 +31,6 @@ RENDERED_JSON='{"services":{
   "prowlarr":{"labels":{"mediastack.vpn":"true","mediastack.port":"9696"}}}}'
 : > "$ENV_FILE"
 
-checks=0
-pass()  { checks=$((checks+1)); }
-fail_() { echo "FAIL: $*" >&2; exit 1; }
 eq()    { [[ "$2" == "$3" ]] || fail_ "$1: got '$2' want '$3'"; }
 
 # the rule: the target's effective VPN membership alone decides

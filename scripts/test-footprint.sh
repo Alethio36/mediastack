@@ -19,18 +19,11 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-lib=$(mktemp .test-footprint.XXXXXX)
-T=$(mktemp -d)
-trap 'rm -rf "$lib" "$T"' EXIT
-sed '$d' mediastack.sh > "$lib"
-# shellcheck disable=SC1090
-source "$lib"
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
 # the units uninstall removes, read before any check stubs the providers
 UNITS_LISTED=$( { fp_timers; fp_panel; } | awk -F'\t' '$2 == "unit" { n = split($3, p, "/"); print p[n] }'; for u in "${AUDIT_FOOTPRINT[@]}"; do basename "$u"; done)
 
-checks=0
-pass()  { checks=$((checks+1)); }
-fail_() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "OK $*" >> "$T/out"; }; info() { echo "INFO $*" >> "$T/out"; }; warn() { echo "WARN $*" >> "$T/out"; }
 under_prefix() { local p; for p in "${FOOTPRINT_PREFIXES[@]}"; do [[ "$1" == "$p"* ]] && return 0; done; return 1; }
 

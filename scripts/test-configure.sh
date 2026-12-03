@@ -27,19 +27,13 @@
 #   scripts/test-configure.sh     run (exit 1 on the first failed check)
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-lib=$(mktemp .test-configure.XXXXXX)
-T=$(mktemp -d)
-trap 'rm -rf "$lib" "$T"' EXIT
-sed '$d' mediastack.sh > "$lib"
-# shellcheck disable=SC1090
-source "$lib"
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
 set +e +E; trap - ERR   # each check reads its own status
 ENV_FILE=$T/.env
 # shellcheck disable=SC2034  # read by state_set (the panel's answer)
 STATE_DIR=$T/state
 
-checks=0
-pass()  { checks=$((checks+1)); }
 fail_() { echo "FAIL: $*" >&2; [[ -f "$T/out" ]] && { echo "--- output:" >&2; cat "$T/out" >&2; }; exit 1; }
 explain() { printf '%s\n' "$@"; }; hr() { :; }
 render() { :; }; repo_owned() { :; }

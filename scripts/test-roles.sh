@@ -17,16 +17,8 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-lib=$(mktemp .test-roles.XXXXXX)
-T=$(mktemp -d)
-trap 'rm -rf "$lib" "$T"' EXIT
-sed '$d' mediastack.sh > "$lib"
-# shellcheck disable=SC1090
-source "$lib"
-
-checks=0
-pass()  { checks=$((checks+1)); }
-fail_() { echo "FAIL: $*" >&2; exit 1; }
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
 
 ENV_FILE=$T/env
 printf '%s\n' 'COMPOSE_PROFILES=gluetun,qbittorrent,radarr' 'QBITTORRENT_USER=admin' 'QBITTORRENT_PASSWORD=p{a}ss\1&x' > "$ENV_FILE"

@@ -16,16 +16,8 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 REPO=$PWD
 
-lib=$(mktemp .test-script-updates.XXXXXX)
-T=$(mktemp -d)
-trap 'rm -rf "$lib" "$T"' EXIT
-sed '$d' mediastack.sh > "$lib"
-# shellcheck disable=SC1090
-source "$lib"
-
-checks=0
-pass()  { checks=$((checks+1)); }
-fail_() { echo "FAIL: $*" >&2; exit 1; }
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
 
 g() { git -c user.name=t -c user.email=t@t -c init.defaultBranch=stable -c advice.detachedHead=false -c push.negotiate=false "$@"; }
 commit() { # commit DIR SUBJECT

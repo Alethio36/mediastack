@@ -7,19 +7,12 @@
 #   scripts/test-email.sh     run (exit 1 on the first failed check)
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-lib=$(mktemp .test-email.XXXXXX)
-T=$(mktemp -d)
-trap 'rm -rf "$lib" "$T"' EXIT
-sed '$d' mediastack.sh > "$lib"
-# shellcheck disable=SC1090
-source "$lib"
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
 # shellcheck source=scripts/testlib.sh
 source scripts/testlib.sh   # as_run: the code under test as a run runs it
 ENV_FILE=$T/.env; STATE_DIR=$T/state; mkdir -p "$STATE_DIR"
 
-checks=0
-pass()  { checks=$((checks+1)); }
-fail_() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "OK $*"; }; warn() { echo "WARN $*"; }; fail() { echo "FAIL $*"; }; info() { echo ":: $*"; }
 load_env() { :; }; render() { :; }; repo_owned() { :; }; svc_cname() { echo "c-$1"; }
 svc_enabled() { [[ "$1" == authentik ]]; }
