@@ -138,19 +138,23 @@ user_compose_files() { # -f args for what you wrote: each drop-in service (sorte
     return 0
 }
 
-yaml_services() { # yaml_services FILE -> the service names under its top-level services: (block YAML)
-    awk '/^services:[[:space:]]*(#.*)?$/ { ins = 1; ind = 0; next }
+yaml_services() { # yaml_services FILE... -> the service names under each one's top-level services: (block YAML)
+    awk 'FNR == 1 { ins = 0; ind = 0 }
+         /^services:[[:space:]]*(#.*)?$/ { ins = 1; ind = 0; next }
          ins && /^[^[:space:]#]/ { ins = 0 }
          ins && /^[[:space:]]+[A-Za-z0-9_.-]+:[[:space:]]*(#.*)?$/ {
              match($0, /^[[:space:]]+/)
              if (!ind) ind = RLENGTH
              if (RLENGTH == ind) { k = $0; sub(/^[[:space:]]+/, "", k); sub(/:.*/, "", k); print k }
-         }' "$1"
+         }' "$@"
 }
 
 dropins_check() { # a drop-in adds services — it never redefines a shipped one or another drop-in's
-    local f s owner
+    local f s owner any=0
     local -A seen=()
+    # no drop-in: nothing to compare (it ran in every render, ~125 ms over every shipped file)
+    for f in "$DROPIN_DIR"/*.yml; do [[ -e "$f" ]] && any=1; done
+    (( any )) || return 0
     for f in services/*/compose.yml; do
         for s in $(yaml_services "$f"); do seen[$s]="shipped ($f)"; done
     done
@@ -350,7 +354,8 @@ svc_local_url() { # svc_local_url SVC -> where the script reaches it: its host p
     local p; p=$(svc_hostport "$1") || return 1
     echo "http://127.0.0.1:$p"
 }
-uvar()         { echo "${1^^}" | tr '-' '_' | tr -cd 'A-Z0-9_'; } # service -> env var stem (radarr-4k -> RADARR_4K)
+uvar()         { local u; uvar_to u "$1"; printf '%s' "$u"; } # service -> env var stem (radarr-4k -> RADARR_4K)
+uvar_to()      { local _u=${2^^}; _u=${_u//-/_}; printf -v "$1" '%s' "${_u//[^A-Z0-9_]/}"; }   # uvar_to VAR SERVICE — uvar into VAR, no processes
 svc_enabled()  { [[ ",$(env_get COMPOSE_PROFILES)," == *",$1,"* ]]; }
 svc_subdomain() { # svc_subdomain SVC -> its HTTPS name's first label: <SVC>_HOST in .env, else its mediastack.subdomain (the per-service default, which its compose fallback repeats)
     local h; h=$(env_get "$(uvar "$1")_HOST"); [[ -n "$h" ]] || h=$(svc_label "$1" mediastack.subdomain)
@@ -440,14 +445,15 @@ cmd_help() { # rendered from VERBS: one line per verb, grouped; with a verb, its
         return 0
     fi
     echo "${C_BLD}Mediastack${C_RST} — usage: ./mediastack.sh <command> [args]"
-    local g e usage desc w=0
-    for e in "${VERBS[@]}"; do usage=$(cut -d'~' -f2 <<<"$e"); (( ${#usage} > w )) && w=${#usage}; done
+    local g e usage desc grp w=0
+    # the registry's fields read in bash (verb~usage~args~group~description~lock): a cut per field was ~550 processes
+    for e in "${VERBS[@]}"; do IFS='~' read -r _ usage _ <<<"$e"; (( ${#usage} > w )) && w=${#usage}; done
     for g in Setup Run Maintain Connect Check Other Internal; do
         echo
         [[ "$g" == Internal ]] && echo "Internal (used by the panel, timers and units — not meant for hand use)" || echo "$g"
         for e in "${VERBS[@]}"; do
-            [[ "$(cut -d'~' -f4 <<<"$e")" == "$g" ]] || continue
-            usage=$(cut -d'~' -f2 <<<"$e"); desc=$(cut -d'~' -f5 <<<"$e")
+            IFS='~' read -r _ usage _ grp desc _ <<<"$e"
+            [[ "$grp" == "$g" ]] || continue
             printf '  %-*s  %s\n' "$w" "$usage" "$desc"
         done
     done
@@ -1494,7 +1500,7 @@ main() {
     CMD="$cmd"
     local entry
     entry=$(verb_entry "$cmd") || { fail "Unknown command '$cmd'"; echo; cmd_help; exit 1; }
-    local spec; spec=$(cut -d'~' -f3 <<<"$entry")
+    local spec; IFS='~' read -r _ _ spec _ <<<"$entry"
     args_check "$spec" "$@"
     # install brings jq and checks it itself; every other verb trusts jq -e
     if [[ "$cmd" != help && "$cmd" != install ]]; then
