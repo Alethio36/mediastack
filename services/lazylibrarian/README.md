@@ -80,6 +80,10 @@ The ones that touch LazyLibrarian; every option is in
   and its page's login — and so does every restore point that holds it.
 - **No portal sign-in of its own**: past the portal it is open to whoever the
   gate admits.
+- **What it does after the import gate refuses a download** — tries again at
+  its next processing run, or marks it failed — is not yet seen live: its
+  code stops that import ([services/clamav](../clamav/README.md)), and the
+  first real refusal will show the rest.
 
 ## Troubleshooting
 

@@ -98,6 +98,11 @@ The ones that touch Cleanuparr; every option is in
   ([docs/watchlist.md](../../docs/watchlist.md)).
 - **A video type not on the list** (`.flv`, `.ogv`, a disc image) is skipped
   like a program would be: the download goes back to the search.
+- **Its malware blocker runs every 5 seconds** (its makers' schedule), so
+  while the download client cannot be reached — the tunnel restarting, an
+  update — it logs a failure for every arr at each run: about 2,000 lines
+  an hour. `doctor`'s log check then warns for a day after the outage (found
+  live 2 Dec 2026: 1,340 failures, all inside the night's tunnel restarts).
 
 - **Its username cannot follow `set-credentials arr`**: its API changes the
   password only.

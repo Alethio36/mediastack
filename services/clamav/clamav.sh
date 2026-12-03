@@ -12,7 +12,7 @@ CLAMAV_GATE=/mediastack/gate/import-gate.sh     # the gate, inside each app that
 CLAMAV_SHARE=/mediastack/clamav                 # CONFIG_ROOT/clamav inside each of them: run/ (the socket), log/ (what the gate refused)
 CLAMAV_LOG=log/refused.tsv                      # the gate's log, under CONFIG_ROOT/clamav: time, app, verdict, path, why
 CLAMAV_SIGS_MAX_DAYS=3                          # signatures older than this: doctor says freshclam is not reaching its mirrors
-CLAMAV_MEM_MIB=1536                             # about what clamd holds with its signatures loaded (one engine: clamd.conf)
+CLAMAV_MEM_MIB=1024                             # about what clamd holds with its signatures loaded (958 MiB measured, Dec 2026; one engine: clamd.conf)
 
 clamav_dir() { echo "$(env_get CONFIG_ROOT)/clamav"; }
 
@@ -37,9 +37,9 @@ clamav_questions() { # nothing to ask; its memory said before it is on
     avail=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo 2>/dev/null)
     [[ "$avail" =~ ^[0-9]+$ ]] || return 0
     if (( avail < CLAMAV_MEM_MIB + 512 )); then
-        warn "ClamAV keeps its signatures in memory: about $(( CLAMAV_MEM_MIB / 1024 )).5 GiB, and this host has $(( avail / 1024 )) GiB free — it may push other apps into swap"
+        warn "ClamAV keeps its signatures in memory: about $CLAMAV_MEM_MIB MiB, and this host has $avail MiB free — it may push other apps into swap"
     else
-        info "ClamAV keeps its signatures in memory: about $(( CLAMAV_MEM_MIB / 1024 )).5 GiB ($(( avail / 1024 )) GiB free here)"
+        info "ClamAV keeps its signatures in memory: about $CLAMAV_MEM_MIB MiB ($avail MiB free here)"
     fi
 }
 

@@ -102,8 +102,9 @@ by your VPN provider.
 | Your email provider | authentik (invitations, password resets) | your users' email addresses and your portal's name |
 | Let's Encrypt and Cloudflare (DNS API) | Traefik | your domain; your public DNS records name the stack's hostnames and their address |
 | Container registries (Docker Hub, GitHub, linuxserver.io) | `install`, `update` | which images you run |
-| ClamAV's signature mirrors (`database.clamav.net`, on Cloudflare's network; a DNS lookup of `current.cvd.clamav.net` through your host's resolver) | ClamAV (`enable clamav`), its freshclam once a day | that a ClamAV runs: its version, the host's system and processor type, a random ID it makes (new with each container) — never a file of yours: nothing is uploaded |
+| ClamAV's signature mirrors (`database.clamav.net`, on Cloudflare's network; a DNS lookup of `current.cvd.clamav.net` through your host's resolver) | ClamAV (`enable clamav`), its freshclam once a day | that a ClamAV runs: its version, its build's system and processor (linux, x86_64), and a random ID it makes, new with each container (its User-Agent: libfreshclam) — never a file of yours: nothing is uploaded |
 | GitHub | `upgrade` | that a mediastack is updated |
+| Jellyfin's plugin repository (`repo.jellyfin.org` and its mirrors) | Jellyfin | that a Jellyfin runs, and the plugins it installs (`wire jellyfin` installs Webhook and LDAP from it) |
 | RIPEstat (RIPE NCC) | `leak-test`, once a day | your home address, its network, that network's name (shown so you can tell it is yours) and its address blocks — so the tunnel can be compared against them locally |
 | Your host's own DNS resolver | `up`, the boot guard and the 5-minute check — only with your own WireGuard or OpenVPN config (`VPN_PROVIDER=custom`) whose server is given by name | the server's name: it is looked up before the tunnel exists, so outside it — the server your own config names |
 
@@ -118,6 +119,14 @@ self-hosted service instead (`notify set ops`).
 **Metadata from your home address** reveals what is in your library, not how
 it got there — the same as any media server. Sending Jellyfin's and Seerr's
 lookups through the VPN is on the roadmap (Security & access).
+
+**The names these apps look up go to your own network's DNS, unencrypted**:
+Docker asks your host's resolvers for them, from the host's address (seen
+with the day-long census, Dec 2026) — your router, and your ISP's or
+whichever resolver it forwards to. The same names travel in the clear in
+each HTTPS connection's opening (SNI), so encrypting only the lookups would
+hide little; it is parked until after the MVP
+([docs/watchlist.md](watchlist.md)).
 
 ## Telemetry — off by default
 
@@ -139,7 +148,8 @@ Version checks — asking the maker's server whether a newer version exists,
 which tells it a copy runs and from where — are off where the app has a
 switch, because the stack owns updates: authentik (`AUTHENTIK_DISABLE_UPDATE_CHECK`),
 Traefik (`checkNewVersion: false`), gluetun (`VERSION_INFORMATION=off`),
-LazyLibrarian (its daily GitLab check: `wire lazylibrarian`, once).
+LazyLibrarian (its daily GitLab check: `wire lazylibrarian`, once),
+Cleanuparr (its check every 10 minutes: `wire cleanuparr`, once).
 gluetun's other two lookups are off too, pinned whatever its own default
 becomes: its check of which resolvers answer, through ipleak.net
 (`DNS_RESOLVERS_CHECK=off`), and its lookup of the tunnel's exit address,
@@ -148,9 +158,12 @@ through ipinfo.io and others (`PUBLICIP_ENABLED=off`) —
 OliveTin's is off by its own default. **These have no switch, and still ask**,
 from whichever address the app uses (an app inside the VPN asks through it):
 the arrs and Prowlarr (their update server; without analytics it learns only
-the version and platform), Seerr (GitHub), Wizarr (update.wizarr.dev, its
-version in the request), Kavita (GitHub), Pi-hole (GitHub, daily) — and
+the version and platform), Wizarr (update.wizarr.dev, its
+version in the request), Kavita (GitHub, every 4 to 5 hours and at each
+start), Dispatcharr (GitHub, daily), Pi-hole (GitHub, daily) — and
 Audiobookshelf's web page, which asks GitHub from each visitor's own browser.
+Seerr's (GitHub, when an admin's page loads) has a switch in its settings
+that the stack does not set yet.
 
 Bazarr's, Kavita's and LazyLibrarian's switches live in their own settings, not in a file the
 stack writes, so `wire` sets them once and remembers it: turn one back on in
