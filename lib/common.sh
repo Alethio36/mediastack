@@ -182,28 +182,30 @@ env_encode() { # env_encode VALUE -> the .env form both readers read as VALUE
     v=${v//\\/\\\\}; v=${v//\"/\\\"}; v=${v//\$/\\\$}
     printf '"%s"\n' "$v"
 }
-env_decode() { # env_decode RAW -> the value a well-formed .env form stands for (env_raw_problem says whether it is)
-    local r=$1 out="" i c
-    if [[ ${#r} -lt 2 || "$r" != \"*\" ]]; then printf '%s\n' "$r"; return 0; fi
-    r=${r:1:${#r}-2}
-    for (( i = 0; i < ${#r}; i++ )); do
-        c=${r:i:1}
-        if [[ "$c" == \\ ]]; then i=$((i + 1)); c=${r:i:1}; fi   # \\ \" \$: the character itself
-        out+=$c
+env_decode() { local v; env_decode_to v "$1"; printf '%s\n' "$v"; }   # env_decode RAW -> the value a well-formed .env form stands for (env_raw_problem says whether it is)
+env_decode_to() { # env_decode_to VAR RAW — env_decode into VAR, no subshell (a loop over .env pays one per key otherwise)
+    local _r=$2 _out="" _i _c
+    if [[ ${#_r} -lt 2 || "$_r" != \"*\" ]]; then printf -v "$1" '%s' "$_r"; return 0; fi
+    _r=${_r:1:${#_r}-2}
+    for (( _i = 0; _i < ${#_r}; _i++ )); do
+        _c=${_r:_i:1}
+        if [[ "$_c" == \\ ]]; then _i=$((_i + 1)); _c=${_r:_i:1}; fi   # \\ \" \$: the character itself
+        _out+=$_c
     done
-    printf '%s\n' "$out"
+    printf -v "$1" '%s' "$_out"
 }
-env_raw_problem() { # env_raw_problem KEY RAW [hidden] -> why RAW is no .env form both readers read alike ("" when it is); hidden: a secret, never shown
+env_raw_problem() { local RAW_PROBLEM=""; env_raw_check "$1" "$2" "${3:-}"; [[ -z "$RAW_PROBLEM" ]] || printf '%s\n' "$RAW_PROBLEM"; }   # env_raw_problem KEY RAW [hidden] -> why RAW is no .env form both readers read alike ("" when it is); hidden: a secret, never shown
+env_raw_check() { # env_raw_check KEY RAW [hidden] — env_raw_problem into RAW_PROBLEM (the caller's local), no subshell
     local k=$1 r=$2 shown="'$2'" inner i c
     [[ "$r" == [\"\']* ]] && shown=$r   # a quoted value shows as written
     [[ "${3:-}" == hidden ]] && shown="(hidden)"
     case "$r" in
-        \'*) echo "$k=$shown is in single quotes, which compose and the script read differently — write it bare, or in double quotes with \\ \" and \$ escaped"; return ;;
+        \'*) RAW_PROBLEM="$k=$shown is in single quotes, which compose and the script read differently — write it bare, or in double quotes with \\ \" and \$ escaped"; return ;;
         \"*)
             if [[ ${#r} -lt 2 || "$r" != *\" ]]; then
                 # a closing quote with text after it (a comment), or none at all
-                if [[ "${r:1}" =~ (^|[^\\])(\\\\)*\" ]]; then echo "$k=$shown has text after its closing quote — a comment goes on its own line above"
-                else echo "$k=$shown opens a double quote it never closes"; fi
+                if [[ "${r:1}" =~ (^|[^\\])(\\\\)*\" ]]; then RAW_PROBLEM="$k=$shown has text after its closing quote — a comment goes on its own line above"
+                else RAW_PROBLEM="$k=$shown opens a double quote it never closes"; fi
                 return
             fi
             inner=${r:1:${#r}-2}
@@ -212,17 +214,17 @@ env_raw_problem() { # env_raw_problem KEY RAW [hidden] -> why RAW is no .env for
                 if [[ "$c" == \\ ]]; then
                     i=$((i + 1)); c=${inner:i:1}
                     [[ "$c" == \\ || "$c" == \" || "$c" == \$ ]] && continue
-                    [[ -z "$c" ]] && { echo "$k=$shown opens a double quote it never closes (its last quote is escaped)"; return; }
-                    echo "$k=$shown holds \\$c in double quotes, which compose reads as an escape — write a backslash as \\\\"; return
-                elif [[ "$c" == \" ]]; then echo "$k=$shown has a \" inside its quotes — write it as \\\" (or a comment after it goes on its own line above)"; return
-                elif [[ "$c" == \$ ]]; then echo "$k=$shown has a \$ inside its quotes, which compose reads as a variable — write it as \\\$"; return
+                    [[ -z "$c" ]] && { RAW_PROBLEM="$k=$shown opens a double quote it never closes (its last quote is escaped)"; return; }
+                    RAW_PROBLEM="$k=$shown holds \\$c in double quotes, which compose reads as an escape — write a backslash as \\\\"; return
+                elif [[ "$c" == \" ]]; then RAW_PROBLEM="$k=$shown has a \" inside its quotes — write it as \\\" (or a comment after it goes on its own line above)"; return
+                elif [[ "$c" == \$ ]]; then RAW_PROBLEM="$k=$shown has a \$ inside its quotes, which compose reads as a variable — write it as \\\$"; return
                 fi
             done
             return ;;
     esac
-    if [[ "$r" == *'$'* ]]; then echo "$k=$shown holds a \$, which compose reads as a variable — write the value in double quotes with \$ escaped: $k=\"…\\\$…\""; return; fi
-    if [[ "$r" =~ [[:space:]]# ]]; then echo "$k=$shown has a comment after the value: the script reads it as part of the value. Move the comment to its own line above."; return; fi
-    if [[ "$r" =~ ^[[:space:]] || "$r" =~ [[:space:]]$ ]]; then echo "$k=$shown starts or ends with a space, which compose drops and the script keeps — put the value in double quotes"; return; fi
+    if [[ "$r" == *'$'* ]]; then RAW_PROBLEM="$k=$shown holds a \$, which compose reads as a variable — write the value in double quotes with \$ escaped: $k=\"…\\\$…\""; return; fi
+    if [[ "$r" =~ [[:space:]]# ]]; then RAW_PROBLEM="$k=$shown has a comment after the value: the script reads it as part of the value. Move the comment to its own line above."; return; fi
+    if [[ "$r" =~ ^[[:space:]] || "$r" =~ [[:space:]]$ ]]; then RAW_PROBLEM="$k=$shown starts or ends with a space, which compose drops and the script keeps — put the value in double quotes"; return; fi
 }
 
 # One rule for every secret — a password, key or token, typed, pasted or
@@ -252,7 +254,7 @@ env_get() { # env_get <key> -> its .env value; empty or absent: the schema's def
     (( $# == 1 )) || die "env_get $1: a default is written in the .env schema (lib/env.schema.tsv, services/*/env.tsv), never at the call"
     local line v
     line=$(grep -E "^$1=" "$ENV_FILE" 2>/dev/null | tail -n1 || true)
-    v=$(env_decode "${line#*=}")   # the value, as compose reads it too (env_encode)
+    env_decode_to v "${line#*=}"   # the value, as compose reads it too (env_encode)
     # printf, not echo: a value such as -n or -e is a value, never an option
     if [[ -n "$line" && -n "$v" ]]; then printf '%s\n' "$v"; else printf '%s\n' "${ENV_DEFAULT[$1]-}"; fi
 }

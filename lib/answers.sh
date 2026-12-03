@@ -100,7 +100,7 @@ answers_flags() { # answers_flags --domain D | --signin X | --services a,b ... �
 }
 
 answers_load() { # answers_load FILE — ANSWER from it; every problem with the file itself through answer_refused
-    local f=$1 n=0 line k v t e r
+    local f=$1 n=0 line k v t e r RAW_PROBLEM hide
     local -A rec=() typ=() emp=()
     [[ -f "$f" && -r "$f" ]] || { answer_refused "$f is not a readable file"; return 0; }
     [[ "$(stat -c %u "$f")" == "$(id -u)" ]] || answer_refused "$f is not yours — it holds secrets: make it yours (chown) and readable by you alone (chmod 600)"
@@ -129,9 +129,10 @@ answers_load() { # answers_load FILE — ANSWER from it; every problem with the 
             answer_refused "$k is no question configure asks (a typo, or a setting for .env itself)"; continue
         fi
         # written as in .env (env_encode): its form checked, then read as the value it stands for
-        r=$(env_raw_problem "$k" "$v" "$( [[ "${typ[$k]}" == secret ]] && echo hidden )")
-        [[ -z "$r" ]] || { answer_refused "$r"; continue; }
-        v=$(env_decode "$v")
+        RAW_PROBLEM="" hide=""; [[ "${typ[$k]}" == secret ]] && hide=hidden
+        env_raw_check "$k" "$v" "$hide"
+        [[ -z "$RAW_PROBLEM" ]] || { answer_refused "$RAW_PROBLEM"; continue; }
+        env_decode_to v "$v"
         [[ -n "$v" ]] || continue   # blank: not answered
         [[ "$ANSWER_LOWER" != *" $k "* ]] || v=${v,,}
         [[ "$ANSWER_NOSPACE" != *" $k "* ]] || v=${v//[[:space:]]/}

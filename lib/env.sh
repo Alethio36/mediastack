@@ -62,10 +62,14 @@ ENV_LOOKUP_AWK='
     }'
 
 env_stems() { # every service's variable stem, from the compose files themselves (no docker needed)
-    local f
-    for f in services/*/compose.yml "$DROPIN_DIR"/*.yml "$OVERRIDE_FILE"; do
-        [[ -e "$f" ]] && yaml_services "$f"
-    done | sort -u | while read -r f; do printf '%s ' "$(uvar "$f")"; done   # uvar prints no newline
+    # one awk over every file, the stems in bash: an awk per file and a uvar
+    # pipeline per service were ~250 ms, paid by every env_schema_known
+    local f s u out=""
+    local -a files=()
+    for f in services/*/compose.yml "$DROPIN_DIR"/*.yml "$OVERRIDE_FILE"; do [[ -e "$f" ]] && files+=("$f"); done
+    (( ${#files[@]} )) || return 0
+    while read -r s; do uvar_to u "$s"; out+="$u "; done < <(yaml_services "${files[@]}" | sort -u)
+    printf '%s' "$out"
 }
 
 env_schema_known() { # env_schema_known FILE [env|answers|all] [COL] -> key <TAB> type <TAB> empty <TAB> value, for every schema-known key in FILE
@@ -147,10 +151,14 @@ env_type_ok() { # env_type_ok TYPE VALUE — rc 0 when VALUE is a TYPE
 }
 
 env_value_problem() { # env_value_problem KEY RAW TYPE EMPTY -> what is wrong with RAW, as written in .env (nothing when fine)
-    local k="$1" t="$3" e="$4" p
+    # no subshell of its own: env_validate calls it once per key (188 on a
+    # full install: ~5 forks each made every command's load_env take ~1 s)
+    local k="$1" t="$3" e="$4" RAW_PROBLEM="" hide="" v
+    [[ "$t" == secret ]] && hide=hidden
     # its form first: one both readers read alike (env_encode, lib/common.sh)
-    p=$(env_raw_problem "$k" "$2" "$( [[ "$t" == secret ]] && echo hidden )"); [[ -z "$p" ]] || { echo "$p"; return; }
-    env_decoded_problem "$k" "$(env_decode "$2")" "$t" "$e"
+    env_raw_check "$k" "$2" "$hide"; [[ -z "$RAW_PROBLEM" ]] || { printf '%s\n' "$RAW_PROBLEM"; return; }
+    env_decode_to v "$2"
+    env_decoded_problem "$k" "$v" "$t" "$e"
 }
 
 env_decoded_problem() { # env_decoded_problem KEY VALUE TYPE EMPTY -> what is wrong with the value itself (nothing when fine)
@@ -165,12 +173,13 @@ env_decoded_problem() { # env_decoded_problem KEY VALUE TYPE EMPTY -> what is wr
 }
 
 env_validate() { # every value in .env that the schema knows — all problems at once, then stop
-    local problems="" k t e v p
-    while IFS=$'\t' read -r k t e v; do
-        p=$(env_value_problem "$k" "$v" "$t" "$e")
-        [[ -z "$p" ]] || problems+="  $p"$'\n'
-    done < <(env_schema_known "$ENV_FILE")   # unknown keys are doctor's to report
+    local problems k t e v
+    # one subshell for the whole pass, not one per key
+    problems=$(while IFS=$'\t' read -r k t e v; do
+        env_value_problem "$k" "$v" "$t" "$e"
+    done < <(env_schema_known "$ENV_FILE"))   # unknown keys are doctor's to report
     [[ -z "$problems" ]] && return 0
+    problems="  ${problems//$'\n'/$'\n'  }"$'\n'
     die ".env has values mediastack cannot use:
 $problems  Fix them in $ENV_FILE (what each setting means: lib/env.schema.tsv and services/*/env.tsv), then retry."
 }
