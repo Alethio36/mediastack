@@ -212,6 +212,12 @@ r=$(by); [[ "$r" == "by:       systemd mediastack-people" ]] || fail_ "a timer's
 reset; SUDO_USER=olivetin run fx > /dev/null 2>&1 < /dev/null
 r=$(by); [[ "$r" == "by:       panel" ]] || fail_ "the panel's: $(seen "$r")"; pass
 
+# ---- run_gone: read in bash, quiet when the run is gone between its two looks ----
+# (2>/dev/null after the < came too late: the failed open spoke, into dispatch's output — found by coverage.sh's timing, Dec 2026)
+bash -c "source lib/runs.sh; sleep 0.2 & p=\$!; ! run_gone \$p && wait && run_gone \$p && run_gone 999999" || fail_ "run_gone: live, then reaped, then none"; pass
+late=$(grep -rnE '\bread -r[^#]*[^<]<[[:space:]]*"[^"]*"[[:space:]]*2>/dev/null' lib services mediastack.sh || true)
+[[ -z "$late" ]] || fail_ "a read whose 2>/dev/null comes after its < (a file gone in between still speaks): $late"; pass
+
 # ---- one EXIT trap; the keepalive lets go ----
 traps=$(grep -rnE '^[[:space:]]*\(?[[:space:]]*trap .*EXIT' mediastack.sh lib services | grep -vE '^lib/common\.sh:.*trap run_exit_hooks EXIT' || true)
 [[ "$(wc -l <<<"$traps")" == 2 && "$traps" == *"lib/backup.sh"*"stopped_restart EXIT"* && "$traps" == *"audiobookshelf.sh"*"link_abs_close"* ]] \
