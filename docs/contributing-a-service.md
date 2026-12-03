@@ -172,7 +172,9 @@ examples.
 - `scripts/lint.sh` before anything else: shellcheck as CI runs it, and it
   says when yours is another version.
 - `scripts/test-<name>.sh`: the entrypoint sourced minus its last line, the
-  app's API as stubs. CI runs it by itself (`scripts/ci-unlisted.sh`) — no
+  app's API as stubs. Start it with `set -euo pipefail`, a `cd` to the repo
+  root and `source scripts/testhead.sh` (the entrypoint, a scratch `$T`,
+  `pass` and `fail_`). CI runs it by itself (`scripts/ci-unlisted.sh`) — no
   workflow line.
 - **Run the code the way a run does.** A call in a condition (`|| fail_`,
   `if`, `!`) runs without `set -e`, and a `$( )` does not inherit it: a

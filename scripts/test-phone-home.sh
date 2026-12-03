@@ -16,17 +16,10 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-lib=$(mktemp .test-phone-home.XXXXXX)
-T=$(mktemp -d)
-trap 'rm -rf "$lib" "$T"' EXIT
-sed '$d' mediastack.sh > "$lib"
-# shellcheck disable=SC1090
-source "$lib"
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
 set +e +E; trap - ERR
 
-checks=0
-pass()  { checks=$((checks+1)); }
-fail_() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "OK $*"; }; info() { echo ":: $*"; }; wfail() { WIRE_FAILS=$((WIRE_FAILS + 1)); echo "FAIL $*"; }
 state_get() { cat "$T/state-$1" 2>/dev/null || true; }; state_set() { printf '%s\n' "$2" > "$T/state-$1"; }
 

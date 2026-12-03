@@ -19,17 +19,10 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-lib=$(mktemp .test-jf-plugins.XXXXXX)
-T=$(mktemp -d)
-trap 'rm -rf "$lib" "$T"' EXIT
-sed '$d' mediastack.sh > "$lib"
-# shellcheck disable=SC1090
-source "$lib"
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
 set +e +E; trap - ERR
 
-checks=0
-pass()  { checks=$((checks+1)); }
-fail_() { echo "FAIL: $*" >&2; exit 1; }
 
 REPO=https://repo.jellyfin.org/files/plugin/manifest.json
 PACKAGES='[]' PLUGINS='[]' REACH="curl: (7) Failed to connect to repo.jellyfin.org port 443 after 6 ms: Could not connect to server"

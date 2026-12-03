@@ -11,12 +11,8 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-lib=$(mktemp .test-http-ready.XXXXXX)
-T=$(mktemp -d)
-trap 'rm -rf "$lib" "$T"' EXIT
-sed '$d' mediastack.sh > "$lib"
-# shellcheck disable=SC1090
-source "$lib"
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
 
 NOW=0
 date()  { if [[ "${1:-}" == +%s ]]; then echo "$NOW"; else command date "$@"; fi; }
@@ -33,9 +29,6 @@ plan() { printf '%s\n' "$@" > "$T/plan"; }
 # run [args] — http_ready with errexit live; sets RC, OUT; NOW advanced in-shell
 run() { WIRE_FAILS=0; set +e; http_ready "$@" > "$T/out" 2>&1; RC=$?; set -e; OUT=$(cat "$T/out"); }
 
-checks=0
-pass()  { checks=$((checks+1)); }
-fail_() { echo "FAIL: $*" >&2; exit 1; }
 
 # answers at 10s -> ready early: asked every second at first, so within a second of it
 NOW=0; plan "0 000" "10 200"

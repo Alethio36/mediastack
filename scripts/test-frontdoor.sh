@@ -21,12 +21,8 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-lib=$(mktemp .test-frontdoor.XXXXXX)
-T=$(mktemp -d)
-trap 'rm -rf "$lib" "$T"' EXIT
-sed '$d' mediastack.sh > "$lib"
-# shellcheck disable=SC1090
-source "$lib"
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
 
 mkdir -p "$T/bin"
 printf '#!/usr/bin/env bash\necho "RAN $*"\n' > "$T/mediastack.sh"
@@ -37,9 +33,6 @@ _fd_wrapper_render "$T/mediastack.sh" > "$T/wrapper"
 # ssh_as CMD — run the wrapper as the panel's key would; sets RC and OUT
 ssh_as() { set +e; OUT=$(SSH_ORIGINAL_COMMAND="$1" PATH="$T/bin:$PATH" bash "$T/wrapper" 2>&1); RC=$?; set -e; }
 
-checks=0
-pass()  { checks=$((checks+1)); }
-fail_() { echo "FAIL: $*" >&2; exit 1; }
 
 # 1. every button gets through, placeholders filled the way OliveTin would
 for row in "${PANEL[@]}"; do

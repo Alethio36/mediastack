@@ -26,20 +26,13 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-lib=$(mktemp .test-restore-point.XXXXXX)
-T=$(mktemp -d)
-trap 'rm -rf "$lib" "$T"' EXIT
-sed '$d' mediastack.sh > "$lib"
-# shellcheck disable=SC1090
-source "$lib"
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
 # shellcheck source=scripts/testlib.sh
 source scripts/testlib.sh   # as_run: the code under test as a run runs it
 ENV_FILE=$T/.env
 printf 'BACKUP_ROOT=%s/bk\n' "$T" > "$ENV_FILE"
 
-checks=0
-pass()  { checks=$((checks+1)); }
-fail_() { echo "FAIL: $*" >&2; exit 1; }
 
 mkdir -p "$T/bk"
 [[ -z "$(latest_restore_point)" ]] || fail_ "empty BACKUP_ROOT must give none"; pass

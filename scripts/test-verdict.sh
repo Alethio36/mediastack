@@ -14,12 +14,8 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-lib=$(mktemp .test-verdict.XXXXXX)
-T=$(mktemp -d)
-trap 'rm -rf "$lib" "$T"' EXIT
-sed '$d' mediastack.sh > "$lib"
-# shellcheck disable=SC1090
-source "$lib"
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
 # ENV_FILE / RENDERED_JSON / INSPECT_JSON below are read by the sourced entrypoint
 # shellcheck disable=SC2034
 ENV_FILE=/dev/null

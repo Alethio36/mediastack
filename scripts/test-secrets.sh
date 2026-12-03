@@ -23,17 +23,10 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-lib=$(mktemp .test-secrets.XXXXXX)
-T=$(mktemp -d)
-trap 'rm -rf "$lib" "$T"' EXIT
-sed '$d' mediastack.sh > "$lib"
-# shellcheck disable=SC1090
-source "$lib"
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
 logins_list() { printf 'a login\tU\tP\tpw_max=128\n'; }   # no render here: the stack's logins are a fixture (a die inside $( ) would pass a check unseen)
 
-checks=0
-pass()  { checks=$((checks+1)); }
-fail_() { echo "FAIL: $*" >&2; exit 1; }
 
 PRINTABLE=$(printf "$(printf '\\%03o' $(seq 32 126))")   # every printable ASCII character, the space first
 VALUES=("$PRINTABLE" ' lead and trail ' 'a\' '\n' '\\"$x' "it's" 'ab #c' '${V}' 'ü€ñ' '"' "'" '$' '\' '-n' '-e' 'plain' 'Tue 04:00')
