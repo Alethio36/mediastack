@@ -81,6 +81,22 @@ Rules these taught, Nov 2026:
 on exactly the commit it fast-forwards to. If the push of `stable` fails, it
 puts you back on `unstable` and GitHub's `stable` is unchanged: run it again.
 
+## The speed budget and the coverage map
+
+`scripts/check-forks.sh` (CI) counts the forks and execs of `help` and of one
+answers-file configure run with strace, the fewest of three runs, each against
+a budget written in the script. A `jq`, a `grep` or a `$( )` more per call
+fails it. Work bash does without a process is not counted: time that on the
+box. Over budget: find what forks in the strace log it names; a real need
+raises the budget in the same commit, with the reason. Well under: it says
+so — lower the budget, so it keeps the gain.
+
+`scripts/coverage.sh` (by hand, ~15 min) runs every test and lists the
+functions none of them ran: every bash the tests start records each function
+it returns from. Function level: one run of a function counts it. Read its
+list before writing tests for an area — that is where a bug no test sees
+lives.
+
 ## The config matrix
 
 Testing on an "everything" install hides a service that needs another one it
