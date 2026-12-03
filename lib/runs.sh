@@ -190,7 +190,11 @@ int_trap_default() { # after a temporary INT trap: back to what this run has (it
 }
 
 run_gone() { # run_gone PID — the process has ended (exited, or a zombie nobody reaped)
-    [[ ! -e "/proc/$1/status" ]] || [[ "$(grep '^State:' "/proc/$1/status" 2>/dev/null)" == *Z* ]]
+    # read in bash: the run's last step polls it every 50 ms, and a grep was a process a poll
+    local s=""
+    [[ -e "/proc/$1/status" ]] || return 0
+    IFS= read -r -d '' s 2>/dev/null < "/proc/$1/status" || true   # 2> first: a run gone between the two lines is no error
+    [[ "$s" == *$'\nState:\tZ'* ]]
 }
 
 # ---- reading records (unit-failed, doctor) ----
