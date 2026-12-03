@@ -85,4 +85,33 @@ for v in jq-1.7 jq-1.7.1 jq-1.8.1; do [[ -z "$(jq_unsupported "$v")" ]] || fail_
 [[ "$(echo | jq -e . >/dev/null 2>&1; echo $?)" != 0 ]] || fail_ "this jq passes an empty answer: the floor is wrong"; pass
 declare -f main | grep -F 'why=$(jq_unsupported)' >/dev/null && declare -f cmd_install | grep -F 'jqwhy=$(jq_unsupported)' >/dev/null \
     || fail_ "every verb and install check the jq floor"; pass
+# ---- the label table (S4) and the fact table (S5): the same answers as jq ----
+# render() rebuilds the label table with every render; c_inspect_all the fact
+# table with every inspect. One set by hand is caught by its length: the top
+# shell rebuilds, a $( ) asks jq — never a stale answer
+lab() { jq -r --arg s "$1" --arg l "$2" '.services[$s].labels[$l] // ""' <<<"$RENDERED_JSON"; }
+RENDERED_JSON='{"services":{"a":{"image":"img/a:1","container_name":"ms-a","labels":{"x":"1","multi":"one\ntwo","empty":""}},"b":{"labels":{"x":"2"}}}}'
+render >/dev/null
+[[ "$(svc_label a x)" == 1 && "$(svc_label b x)" == 2 && "$(svc_label a nope)" == "" && "$(svc_label nosuch x)" == "" ]] \
+    || fail_ "labels from the table, an absent one empty"; pass
+[[ "$(svc_label a multi)" == "$(lab a multi)" && "$(svc_label a empty)" == "" ]] || fail_ "a value across lines, and an empty one, as jq reads them"; pass
+[[ "$(svc_cname a)" == ms-a && "$(svc_cname b)" == b && "$(svc_cname nosuch)" == nosuch ]] || fail_ "container names: its own, else the service's"; pass
+[[ "$(svc_image a)" == img/a:1 && "$(svc_image b)" == null && "$(svc_image nosuch)" == null ]] || fail_ "images, as jq printed them (null when none)"; pass
+svc_label a x >/dev/null   # in this shell, not a $( ): a render set by hand gets its table here
+(( ${#SVC_TAB[@]} > 0 && SVC_TAB_LEN == ${#RENDERED_JSON} )) || fail_ "the table is built in this shell, for this render"; pass
+RENDERED_JSON='{"services":{"a":{"labels":{"x":"changed"}}}}'
+[[ "$(svc_label a x)" == changed ]] || fail_ "a render set by hand: its labels, not the old table's (jq in a \$( ))"; pass
+svc_label a x >/dev/null; [[ "$SVC_TAB_LEN" == "${#RENDERED_JSON}" ]] || fail_ "the top shell rebuilds a stale table"; pass
+grep -q '^    svc_tab_build$' <(awk '/^render\(\) \{/,/^}/' mediastack.sh) || fail_ "render() rebuilds the table with every render"; pass
+INSPECT_JSON='[{"Name":"/ms-a","Id":"i1","RestartCount":0,"State":{"Status":"running","Pid":7,"Health":null},"Config":{"Labels":{"org.opencontainers.image.version":"1.2"}},"Mounts":[{"Source":"/s","Destination":"/d"}]}]'
+[[ "$(c_get ms-a .State.Status)" == running && "$(c_get ms-a .RestartCount)" == 0 && "$(c_get ms-a .State.Health.Status)" == "" ]] \
+    || fail_ "facts as jq read them (0 is 0, a null is empty)"; pass
+[[ "$(c_get ms-a '.Config.Labels["org.opencontainers.image.version"]')" == 1.2 && "$(c_get gone .State.Status)" == "" ]] \
+    || fail_ "a quoted path, and an absent container"; pass
+c_get ms-a .Id >/dev/null; (( ${#C_TAB[@]} > 0 )) || fail_ "the fact table built in this shell"; pass
+[[ "$(c_get ms-a '(.Mounts[] | "\(.Source) -> \(.Destination)")')" == "/s -> /d" ]] || fail_ "a path not in the table: jq, as before"; pass
+INSPECT_JSON='[{"Name":"/ms-a","State":{"Status":"exited"}}]'
+[[ "$(c_get ms-a .State.Status)" == exited ]] || fail_ "an inspect set by hand: its facts, not the old table's"; pass
+grep -q '^    c_tab_build$' <(awk '/^c_inspect_all\(\)/,/^}/' mediastack.sh) || fail_ "c_inspect_all rebuilds the fact table"; pass
+
 echo "test-render-cache: $checks checks passed"
