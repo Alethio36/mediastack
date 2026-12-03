@@ -221,7 +221,7 @@ render() { # cache rendered config as json for discovery
     # reads $RENDERED_JSON directly, or loops service helpers, must call
     # `render` in its own (parent) scope first — both for correctness and to
     # avoid one `docker compose config` per helper call.
-    [[ -n "$RENDERED_JSON" ]] && return 0
+    (( ${#RENDERED_JSON} )) && return 0   # its length: testing the 70 KB text itself copies it (~0.4 ms, on every svc_* call)
     user_compose_files   # here, not inside DC's $( ): a misplaced file must stop the caller
     # --profile "*": discovery sees the whole catalogue, not just enabled
     # services — otherwise disabled services vanish from backups and audits.
@@ -238,10 +238,40 @@ render() { # cache rendered config as json for discovery
   generated stanza is stale: ./mediastack.sh up regenerates local/vpn-overlay.yml."
     fi
     rm -f "$rerr"
+    svc_tab_build
+}
+
+# Every service's name, image and labels from the render, as a table: a
+# lookup in it is no process, where a jq over the whole render per call was
+# ~5 ms (status: ~135 calls). render() rebuilds it with every render, in the
+# shell that renders (a $( ) inherits it) — and only render() writes
+# RENDERED_JSON in the stack. One set by hand (a test) is caught by its length
+# (comparing the whole text was ~0.6 ms a lookup): a top shell rebuilds, a
+# $( ) asks jq as before.
+declare -gA SVC_TAB=(); SVC_TAB_LEN=-1
+svc_tab_build() {
+    local k v
+    SVC_TAB=()
+    while IFS= read -r -d '' k && IFS= read -r -d '' v; do SVC_TAB[$k]=$v; done < <(jq --raw-output0 '
+        .services | to_entries[] | .key as $s
+        | ("\($s)|cname", (.value.container_name // $s)),
+          ("\($s)|image", (.value.image | tostring)),
+          ((.value.labels // {}) | to_entries[] | ("\($s)|l|\(.key)", (.value // "" | tostring)))' <<<"$RENDERED_JSON")
+    SVC_TAB_LEN=${#RENDERED_JSON}
+}
+svc_tab_ok() { # the table is the render's; in the top shell a stale one is rebuilt here (a $( ) cannot keep it)
+    local n=${#RENDERED_JSON}
+    (( n && n == SVC_TAB_LEN )) && return 0
+    (( n && BASH_SUBSHELL == 0 )) && { svc_tab_build; return 0; }
+    return 1
 }
 
 svc_all()      { render; jq -r '.services | keys[]' <<<"$RENDERED_JSON"; }
-svc_label()    { render; jq -r --arg s "$1" --arg l "$2" '.services[$s].labels[$l] // ""' <<<"$RENDERED_JSON"; }
+svc_label()    {
+    render
+    if svc_tab_ok; then printf '%s\n' "${SVC_TAB["$1|l|$2"]-}"; return; fi
+    jq -r --arg s "$1" --arg l "$2" '.services[$s].labels[$l] // ""' <<<"$RENDERED_JSON"
+}
 svc_managed()  { svc_managed_where mediastack.managed true; }
 svc_managed_where() { # svc_managed_where LABEL VALUE — managed services whose LABEL == VALUE, one jq
     render
@@ -329,8 +359,16 @@ shard_problems() { # every shard rule the rendered config breaks, one line each 
           elif ((($all[$p].depends_on // {}) | has($m)) | not) then "\($m): its primary \($p) must depend_on it (starting the primary starts the shard)"
           else empty end' <<<"$RENDERED_JSON"
 }
-svc_image()    { render; jq -r --arg s "$1" '.services[$s].image' <<<"$RENDERED_JSON"; }
-svc_cname()    { render; jq -r --arg s "$1" '.services[$s].container_name // $s' <<<"$RENDERED_JSON"; }
+svc_image()    {
+    render
+    if svc_tab_ok; then printf '%s\n' "${SVC_TAB["$1|image"]-null}"; return; fi
+    jq -r --arg s "$1" '.services[$s].image' <<<"$RENDERED_JSON"
+}
+svc_cname()    {
+    render
+    if svc_tab_ok; then printf '%s\n' "${SVC_TAB["$1|cname"]-$1}"; return; fi
+    jq -r --arg s "$1" '.services[$s].container_name // $s' <<<"$RENDERED_JSON"
+}
 svc_port() { # host port a service is published on for its mediastack.port
     # (the CONTAINER port). Read from the rendered config, so it honours every
     # `${<SVC>_PORT:-…}` override — on the service itself, or on gluetun when
@@ -1095,12 +1133,33 @@ c_inspect_all() { # fill the cache for every managed container and its shard's m
         Config: {User: .Config.User, Labels: {"org.opencontainers.image.version": .Config.Labels["org.opencontainers.image.version"],
                                               "com.docker.compose.image": .Config.Labels["com.docker.compose.image"]}},
         Mounts: [ .Mounts[] | {Source, Destination, RW} ] } ]')
+    c_tab_build
 }
 # ADDING A FIELD TO c_get's READS = ADDING IT TO THE PROJECTION ABOVE, or the
 # cached path silently returns "" where the uncached one returns the value.
+# The facts c_get is asked for, read from the cache in one jq as a table (a
+# jq per fact was ~4 ms; status asks ~100): rebuilt by c_inspect_all, checked
+# by INSPECT_JSON's length (one set by hand: status_one, a test), and only for
+# these paths — any other asks jq
+C_TAB_PATHS=('.State.Status' '.State.Health.Status' '.State.StartedAt' '.State.Pid' '.RestartCount'
+             '.HostConfig.NetworkMode' '.Id' '.Image' '.Config.User'
+             '.Config.Labels["org.opencontainers.image.version"]' '.Config.Labels["com.docker.compose.image"]')
+declare -gA C_TAB=(); C_TAB_LEN=-1
+c_tab_build() {
+    local k v p prog=""
+    for p in "${C_TAB_PATHS[@]}"; do prog+="${prog:+, }(\"\(.Name)|${p//\"/\\\"}\", ($p // \"\" | tostring))"; done   # the path quoted inside the key
+    C_TAB=()
+    while IFS= read -r -d '' k && IFS= read -r -d '' v; do C_TAB[$k]=$v; done < <(jq --raw-output0 ".[] | $prog" <<<"$INSPECT_JSON")
+    C_TAB_LEN=${#INSPECT_JSON}
+}
 c_get() { # c_get <cname> <jq path> -> the value, "" when the container is absent
     local j
-    if [[ -n "$INSPECT_JSON" ]]; then j=$INSPECT_JSON; else j=$(c_inspect "$1"); fi
+    if (( ${#INSPECT_JSON} )) && [[ " ${C_TAB_PATHS[*]} " == *" $2 "* ]]; then
+        if (( ${#INSPECT_JSON} == C_TAB_LEN )) || { (( BASH_SUBSHELL == 0 )) && c_tab_build; }; then
+            printf '%s\n' "${C_TAB["/$1|$2"]-}"; return
+        fi
+    fi
+    if (( ${#INSPECT_JSON} )); then j=$INSPECT_JSON; else j=$(c_inspect "$1"); fi
     jq -r --arg n "/$1" ".[] | select(.Name == \$n) | $2 // \"\"" <<<"$j"
 }
 c_state()  { local o; o=$(c_get "$1" '.State.Status'); echo "${o:-absent}"; }
@@ -1138,7 +1197,7 @@ c_host_path() { # c_host_path <cname> <container-path> -> the host path behind i
     # longest-prefix match over the container's bind mounts; "/x" is not a
     # prefix of "/xy", so the boundary is the mount itself or a "/" after it
     local j
-    if [[ -n "$INSPECT_JSON" ]]; then j=$INSPECT_JSON; else j=$(c_inspect "$1"); fi
+    if (( ${#INSPECT_JSON} )); then j=$INSPECT_JSON; else j=$(c_inspect "$1"); fi
     jq -r --arg n "/$1" --arg p "$2" '
         [ .[] | select(.Name == $n) | .Mounts[] | . as $m
           | select($m.Destination == $p or ($p | startswith($m.Destination + "/"))) ]
