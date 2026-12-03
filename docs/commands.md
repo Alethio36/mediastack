@@ -347,23 +347,26 @@ again.
 `upgrade`
 
 Updates mediastack itself: pulls the new version of the script from its
-branch, takes a restore point, and migrates `.env` to it (run by the freshly
-pulled code), then says whether `up` has anything to apply, naming the
-services it would change. Images don't move — that is `update`. `doctor` and
-the update run's message tell you when there is one to run.
+branch and migrates `.env` to it (run by the freshly pulled code), takes a
+restore point, and starts the stack again with `up` on the new version —
+naming the services it changed. Images don't move — that is `update`.
+`doctor` and the update run's message tell you when there is one to run.
 
-The restore point (kind `upgrade`) stops the stack for 20–40 seconds, and
-holds `.env` as the old version left it (`env.pre-upgrade`) beside the app
-configs. Its last lines are the way back — the commands that return the code,
-`.env`, the configs and the pins to the old version, before or after `up`
+The restore point (kind `upgrade`) stops the stack, and holds `.env` as the
+old version left it (`env.pre-upgrade`) beside the app configs; `up` then
+starts everything, recreating what the new version changed — gluetun proven
+by the leak gate first. When the new version changed the apps' setup, it
+says `wire` is next. Its last lines are the way back — the commands that
+return the code, `.env`, the configs and the pins to the old version
 ([disaster-recovery.md](disaster-recovery.md#undoing-an-upgrade)). With no
 room for the point it stops before applying anything, and says how to go
-back or carry on.
+back or carry on. A stack stopped with `down` stays stopped: it says what
+`up` would change.
 
 **Examples**
 ```
 ./mediastack.sh upgrade
-./mediastack.sh up          # if it says there is something to apply
+./mediastack.sh wire        # if it says wire is next
 ```
 
 ## Connect

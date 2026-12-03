@@ -187,20 +187,24 @@ upgrade_finish() { # upgrade_finish <commit before the pull> — run by the pull
     load_env                 # schema migrations: this code knows the new ones
     provision >/dev/null || true
     vpn_gen >/dev/null       # the overlay from the pulled fragments — a stale one breaks every render (see cmd_up)
-    upgrade_restore_point "$before"
     changed=$(git diff --name-only "$before..HEAD") || die "upgrade: cannot compare $before with HEAD"
-    # say what (if anything) the pull requires — images are never part of an
-    # upgrade, so they are never mentioned here (that's: update, nightly)
+    # what the pull changes in the running stack — images are never part of
+    # an upgrade, so they are never mentioned here (that's: update, nightly)
     pending=$(compose_pending)
     # the portal's setup files reach authentik at `up` (authentik_prepare), its flows at `wire authentik`
-    local portal=0
+    local portal=0 tooling=0
     svc_enabled authentik && grep -qE '^services/authentik/(blueprints|templates)/' <<<"$changed" && portal=1
-    if [[ -n "$pending" ]]; then
+    grep -qE '^(mediastack\.sh|lib/|services/[^/]+/[^/]+\.sh$)' <<<"$changed" && tooling=1
+    upgrade_restore_point "$before"
+    if upgrade_apply "$before"; then
+        ok "Upgrade applied: a restore point, then up ($( [[ -n "$pending" ]] && echo "it changed: $(paste -sd' ' <<<"$pending")" || echo "nothing to recreate" ))."
+        if (( portal || tooling )); then info "Next: ./mediastack.sh wire — sets up what this version changed in the apps (it changes only what differs)"; fi
+    elif [[ -n "$pending" ]]; then
         ok "Upgrade complete. Apply with ./mediastack.sh up — it changes: $(paste -sd' ' <<<"$pending")"
         if (( portal )); then info "The portal's setup changed too: after up, ./mediastack.sh wire authentik"; fi
     elif (( portal )); then
         ok "Upgrade complete. The portal's setup changed — apply: ./mediastack.sh up && ./mediastack.sh wire authentik"
-    elif grep -qE '^(mediastack\.sh|lib/|services/[^/]+/[^/]+\.sh$)' <<<"$changed"; then
+    elif (( tooling )); then
         ok "Upgrade complete. New tooling is live — nothing to apply."
     else
         ok "Upgrade complete. Docs/templates only — nothing to apply."
@@ -215,8 +219,10 @@ upgrade_finish() { # upgrade_finish <commit before the pull> — run by the pull
 # .env migrated past it, and restore never writes .env), then a full point
 # with the app configs as they were (up and wire have not run). The copy
 # travels in the point as env.pre-upgrade; the undo puts both back by hand.
+# What the point stopped is started by up, on this version (upgrade_apply).
 UPGRADE_KEEP="$LOCAL_DIR/env.pre-upgrade"   # the old .env until the point holds it
 UPGRADE_POINT=""                            # the point's folder, once taken
+UPGRADE_OLD_ENV=""                          # where the old .env is kept: in the point, or still in local/
 upgrade_keep_env() {
     [[ -f "$ENV_FILE" ]] || return 0
     mkdir -p "$LOCAL_DIR"; repo_owned "$LOCAL_DIR"
@@ -228,25 +234,38 @@ upgrade_restore_point() { # upgrade_restore_point <commit before the pull> -> UP
     local before=$1 dest
     [[ -f "$UPGRADE_KEEP" ]] || { info "No .env yet — nothing to keep before this upgrade."; return 0; }
     info "A restore point before this version is applied (the way back is printed at the end)"
-    # its own process: backup_take dies on a full disk, and this run must say the way back
-    ( backup_take upgrade "before the upgrade from ${before:0:7}" ) || die "upgrade: no restore point — this version's code is in place, nothing of it is applied yet.
+    # its own process: backup_take dies on a full disk, and this run must say
+    # the way back; what it stops stays stopped for upgrade_apply's up
+    ( export STOPPED_LEAVE_DOWN="the upgrade's up"; backup_take upgrade "before the upgrade from ${before:0:7}" ) || die "upgrade: no restore point — this version's code is in place, nothing of it is applied yet.
   Back to ${before:0:7}: git -C $SCRIPT_DIR reset --hard $before && cp $UPGRADE_KEEP $ENV_FILE
   Or keep this version: free space, ./mediastack.sh backup --note \"before applying the upgrade\", then ./mediastack.sh up"
     dest="$(env_get BACKUP_ROOT)/$(latest_restore_point)"
-    sudo install -m 600 "$UPGRADE_KEEP" "$dest/env.pre-upgrade" \
-        && sudo sh -c 'cd "$1" && sha256sum env.pre-upgrade >> SHA256SUMS' sh "$dest" \
-        || die "upgrade: the restore point $dest was taken, but the old .env could not join it — it is still at $UPGRADE_KEEP: keep it"
-    rm -f "$UPGRADE_KEEP"
     UPGRADE_POINT=$dest
+    # the stack may be stopped now (for the up below): a failure here warns, never stops the upgrade
+    if sudo install -m 600 "$UPGRADE_KEEP" "$dest/env.pre-upgrade" \
+        && sudo sh -c 'cd "$1" && sha256sum env.pre-upgrade >> SHA256SUMS' sh "$dest"; then
+        rm -f "$UPGRADE_KEEP"; UPGRADE_OLD_ENV="$dest/env.pre-upgrade"
+    else
+        warn "upgrade: the old .env could not join the restore point — it stays at $UPGRADE_KEEP: keep it, the way back needs it"
+        UPGRADE_OLD_ENV=$UPGRADE_KEEP
+    fi
+}
+
+upgrade_apply() { # upgrade_apply <commit before the pull> -> 0: up ran on this version; 1: the point stopped nothing (nothing running, or down) — nothing to apply
+    [[ -n "$UPGRADE_POINT" && -f "$STOP_MARKER" ]] || return 1
+    info "Starting the stack on this version (up): what changed is recreated, gluetun proven by the leak gate before the VPN group"
+    bash "$SCRIPT_DIR/mediastack.sh" up && return 0
+    upgrade_undo_say "$1"
+    die "upgrade: up failed on this version (above) — the restore point is kept. Fix it and run ./mediastack.sh up, or take the way back above"
 }
 
 upgrade_undo_say() { # upgrade_undo_say <commit before the pull> — the way back, as the commands to run
     [[ -n "$UPGRADE_POINT" ]] || return 0
     local pins="rm -f $PINS_FILE"
     sudo test -f "$UPGRADE_POINT/pins.yml" && pins="sudo cat $UPGRADE_POINT/pins.yml > $PINS_FILE"
-    info "The way back to ${1:0:7}, should this version misbehave (before or after up):
+    info "The way back to ${1:0:7}, should this version misbehave:
   git -C $SCRIPT_DIR reset --hard $1
-  sudo cat $UPGRADE_POINT/env.pre-upgrade > $ENV_FILE
+  sudo cat $UPGRADE_OLD_ENV > $ENV_FILE
   ./mediastack.sh restore --all --from $(basename "$UPGRADE_POINT")
   $pins     # restore pins every service to its image in the point: the pins as they were"
 }
