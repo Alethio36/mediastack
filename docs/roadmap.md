@@ -1263,8 +1263,8 @@ agreed first:
       apps' own work or listed there as kept. Its gitleaks hits, gluetun's
       example key again in a new test: allowed by value in `.gitleaks.toml`
       instead of one more fingerprint. **A second census once people use
-      the stack** — it sees only what the apps do by themselves, never what
-      watching, requesting or signing in sends.
+      the stack** — step 15, after the move: it sees only what the apps do
+      by themselves, never what watching, requesting or signing in sends.
       The torrent IP check passed (every exit the VPN's). From its DNS
       review (1 Dec 2026): IPv6 off in the tunnel's namespace, proven by
       `leak-test` every run (it was tested only on a host with IPv6); the
@@ -1366,7 +1366,11 @@ agreed first:
     it `SCRIPT_UPDATES=auto` (moved from step 7, 19 Nov 2026): the switch on
     the nightly walk, which already carries the restore point, the health
     gate and the hand-over to each release's script.
-15. **`migrate`** — the first household.
+15. **`migrate`** — the first household. Then, with the household on it, a
+    day-long census (`scripts/audit-live.sh --census 1440`, left running):
+    the first one (1–2 Dec 2026) saw an idle stack only, never what
+    watching, requesting or signing in sends — compared with it
+    (docs/privacy.md), every new flow explained or switched off.
 
 Until step 14, updates stay "update, then fix": a broken install beats one
 with a known hole. Hidden costs on record: step 5 changes every gated route
