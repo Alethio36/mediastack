@@ -140,7 +140,8 @@ gluetun_vpn_from_answers() { # the VPN from the answers file; a blank keeps what
     env_set VPN_PROVIDER "$prov"; env_set VPN_TYPE "$t"
     # a key another provider reads, or this one over the other tunnel, is refused: it would do nothing here
     mine=" $(vpnp_type_keys "$prov" "$t" | tr '\n' ' ') "; all=" $(vpnp_keys "$prov" | tr '\n' ' ') "
-    for k in $(vpn_all_keys); do
+    vpn_all_keys_load
+    for k in $VPN_ALL_KEYS; do
         if [[ "$mine" == *" $k "* ]] || ! answers_any "$k"; then continue; fi
         if [[ "$all" == *" $k "* ]]; then answer_refused "$k is for $prov over the other tunnel — VPN_TYPE is $t"
         else answer_refused "$k is for another VPN provider — VPN_PROVIDER is $prov"; fi
@@ -219,7 +220,8 @@ gluetun_vpn_questions() { # configure's VPN step — only when something runs in
     svc_enabled gluetun || return 0
     local cur curt prov t
     cur=$(env_get VPN_PROVIDER); curt=$(env_get VPN_TYPE)
-    local -a keys; mapfile -t keys < <(vpn_all_keys)
+    vpn_all_keys_load
+    local -a keys=(); [[ -z "$VPN_ALL_KEYS" ]] || mapfile -t keys <<<"$VPN_ALL_KEYS"   # none: no blank key for ANSWER[]
     local f; for f in flags $VPN_FILTER_ORDER; do keys+=("${VPN_FILTER_KEY[$f]}"); done
     if answers_any VPN_PROVIDER VPN_TYPE OPENVPN_PROTOCOL VPN_PORT_FORWARDING VPN_FORWARDED_PORT VPN_DNS_RESOLVERS UNBOUND_MODE UNBOUND_TLS_SERVERS "${keys[@]}"; then gluetun_vpn_from_answers; return 0; fi
     if q_quick && vpnp_load "$cur" && [[ -z "$(vpn_provider_problems)" ]]; then vpn_protocol_tidy "$cur" "$curt"; q_took "VPN" "keep $cur ($curt) and its login"; return 0; fi
