@@ -210,8 +210,11 @@ It failed in CI on 15 Nov 2026 (lint #528, 31fed10) and once locally on 16
 Nov in a full run, on "the panel's" check (the record's `by:` line), while
 the record it dumped said `by: panel`. Not reproduced in 22 runs before
 that (10 under full CPU load), nor in 40 after it (all under full load). Its checks now print what they read and the
-records folder. A lead, not a cause (26 Nov 2026): it reads its stdin, and
-once ate the rest of a local CI loop's list that way.
+records folder. A lead, not a cause (26 Nov 2026): it read its stdin, and
+once ate the rest of a local CI loop's list that way — found (2 Dec 2026):
+three of its checks run `script(1)`, which copies its stdin into the
+terminal it makes; they now read `/dev/null`. The flake itself is not
+explained by it and stays watched.
 **Revisit when:** it fails again — save the step's log before re-running.
 
 ### The leak gate closing on an `up` right after gluetun is recreated *(Nov 2026, watched)*

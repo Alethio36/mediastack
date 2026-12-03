@@ -17,6 +17,8 @@
 #   * who started it: terminal, panel, systemd <unit>, other
 #   * one EXIT trap: hooks only (a second `trap … EXIT` would drop the footer);
 #     the sudo keepalive does not hold the record open
+# The checks under script(1) read /dev/null: script copies its stdin into
+# the terminal it makes, and swallowed whatever the caller piped (a CI loop's list).
 # Each case runs main() in its own bash that sources the real entrypoint
 # (minus its last line, main "$@"), with fixture verbs added to the registry.
 #
@@ -95,7 +97,7 @@ bash -c "source \"\$T/fx.sh\"; run_record_start() { :; }; main fx" > "$T/m0" 2>&
 cmp -s "$T/m0" "$T/m1" || fail_ "stdout and stderr in one place keep their order"; pass
 # a terminal in raw mode (a sudo in the foreground, use_pty): the screen's
 # lines still end at the left edge; the record has no \r
-reset; script -qec "bash -c 'stty -opost; source \"$T/fx.sh\"; main fx'" "$T/tty" > /dev/null 2>&1 || true
+reset; script -qec "bash -c 'stty -opost; source \"$T/fx.sh\"; main fx'" "$T/tty" < /dev/null > /dev/null 2>&1 || true
 f=$(rec fx); footer "$f" > /dev/null
 grep -qa $'out one\r$' "$T/tty" && grep -qa $'err one\r$' "$T/tty" && ! grep -qa $'\r' "$f" \
     || fail_ "a raw terminal gets \\r\\n, the record \\n: $(od -c "$T/tty" | sed -n 1,5p)"; pass
@@ -105,7 +107,7 @@ grep -qaE $'^[0-9]{2}:[0-9]{2}:[0-9]{2} out one\r$' "$T/tty" && grep -qaE $'^[0-
 scr() { bash -c 'source lib/runs.sh; perl -e "$RUN_SCREEN_PL"' | sed -E 's/[0-9]{2}:[0-9]{2}:[0-9]{2} /T /g'; }
 [[ "$(printf 'one\n\nPath [x]: ' | scr)" == $'T one\r\n\r\nPath [x]: ' ]] || fail_ "the screen's filter: lines stamped, the prompt as is: $(printf 'one\n\nPath [x]: ' | scr | od -c | sed -n 1,3p)"; pass
 [[ "$( { printf 'Path [x]: '; sleep 0.2; printf 'typed\nnext\n'; } | scr)" == $'Path [x]: typed\r\nT next\r' ]] || fail_ "the line a prompt began is left as typed, the next one stamped"; pass
-reset; script -qec "bash -c 'source \"$T/fx.sh\"; main fx' > \"$T/o3\" 2>&1" /dev/null > /dev/null 2>&1 || true
+reset; script -qec "bash -c 'source \"$T/fx.sh\"; main fx' > \"$T/o3\" 2>&1" /dev/null < /dev/null > /dev/null 2>&1 || true
 cmp -s "$T/m0" "$T/o3" || fail_ "not a terminal: no \\r added"; pass
 # the run ends only once its record has its footer: a systemd unit kills what
 # is left of it when its main process exits (found live Nov 2026: a scrub cut off,
@@ -196,7 +198,7 @@ r=$(by); [[ "$r" == "by:       panel" ]] || fail_ "the panel's: $(seen "$r")"; p
 traps=$(grep -rnE '^[[:space:]]*\(?[[:space:]]*trap .*EXIT' mediastack.sh lib services | grep -vE '^lib/common\.sh:.*trap run_exit_hooks EXIT' || true)
 [[ "$(wc -l <<<"$traps")" == 2 && "$traps" == *"lib/backup.sh"*"stopped_restart EXIT"* && "$traps" == *"audiobookshelf.sh"*"link_abs_close"* ]] \
     || fail_ "EXIT traps only in subshells (stopped_run, link-account); the main shell's go through on_exit: $traps"; pass
-reset; script -qec "bash -c 'source \"$T/fx.sh\"; id() { echo 1000; }; main fx'" /dev/null > /dev/null 2>&1 || true
+reset; script -qec "bash -c 'source \"$T/fx.sh\"; id() { echo 1000; }; main fx'" /dev/null < /dev/null > /dev/null 2>&1 || true
 f=$(rec fx); sleep 0.3; [[ "$(tail -n 1 "$f")" == exit:* ]] || fail_ "with the sudo keepalive running, the footer comes at once"; pass
 
 echo "OK runs: $checks checks"
