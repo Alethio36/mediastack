@@ -1268,10 +1268,13 @@ authentik_app_gates_doctor() { # doctor: each gated app on its own gate; none of
         pk=$(jq -r --arg sl "mediastack-app-$s" '[.results[] | select(.slug == $sl)][0].provider // empty' <<<"$apps")
         [[ -n "$pk" ]] && jq -e --argjson p "$pk" 'index($p) != null' <<<"$provs" >/dev/null || missing+="$s "
     done
-    for a in $(jq -r '.results[] | select((.slug | startswith("mediastack-app-")) and .provider != null) | "\(.slug)=\(.pk)"' <<<"$apps"); do
-        out=$(ak_api GET "/policies/bindings/?target=${a#*=}") || { warn "authentik: ${a%%=*}'s rule is unreadable"; continue; }
-        [[ "$(jq '.results | length' <<<"$out")" -gt 0 ]] || open+="${a%%=*} "
-    done
+    # every rule in one listing, matched to the cards in jq: a call per card
+    # was ~0.7 s each in authentik, the longest wait in doctor (8.8 s, anzac4, Dec 2026)
+    if out=$(ak_api_all "/policies/bindings/"); then
+        open=$(jq -rs '.[1].results as $b | [$b[].target] as $t
+            | .[0].results[] | select((.slug | startswith("mediastack-app-")) and .provider != null)
+            | select(.pk as $p | $t | index($p) == null) | .slug' <<<"$apps"$'\n'"$out" | tr '\n' ' ')
+    else warn "authentik: its rules are unreadable — whether each card has one is unchecked: $(oneline "$out")"; fi
     [[ -z "$open" ]] || d_fail "authentik: cards with no rule: ${open% }" \
         "an application with no binding lets everyone signed in to the portal through" "./mediastack.sh wire authentik"
     if [[ -n "$missing" ]]; then

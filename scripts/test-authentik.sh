@@ -2189,8 +2189,9 @@ gd() { # gd OUTPOST-PROVIDERS-JSON APPS-JSON UNBOUND-PK -> doctor's lines
       ak_api() { case "$1 $2" in
           "GET /outposts/instances/"*) echo "{\"results\":[{\"providers\":$OP}]}" ;;
           "GET /core/applications/"*) echo "$APPS" ;;
-          "GET /policies/bindings/?target=$UNB") echo '{"results":[]}' ;;
-          "GET /policies/bindings/"*) echo '{"results":[{"group":"g"}]}' ;;
+          # every rule in one listing (one page): a rule for each card but UNB's
+          "GET /policies/bindings/?page=1&page_size=100") jq -cn --arg u "$UNB" '{results: [("a-s","a-n","a-j") | select(. != $u) | {target: ., group: "g"}]}' ;;
+          "GET /policies/bindings/?target="*) echo "a call per card: $2" >&2; return 1 ;;
         esac; }
       authentik_app_gates_doctor )
 }
