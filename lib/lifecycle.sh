@@ -266,13 +266,17 @@ upgrade_undo_say() { # upgrade_undo_say <commit before the pull> — the way bac
     # found live (2 Dec 2026): the old code renders with the compose files this
     # version generated (a stanza for a service it never knew) before its own
     # up would write them again; and the panel's config, which no point holds,
-    # with the portal's setup on a worker the restore recreated, wait for wire
+    # with the portal's setup on a worker the restore recreated, wait for wire.
+    # restore starts every container on its pinned digest: with the pins gone,
+    # the next up recreates them all on their tags (the same images) — found
+    # live, the next upgrade restarted every service; up here does it now
     info "The way back to ${1:0:7}, should this version misbehave:
   git -C $SCRIPT_DIR reset --hard $1
   sudo cat $UPGRADE_OLD_ENV > $ENV_FILE
   rm -f $OVERLAY_FILE $PROVIDER_FILE     # this version's generated compose files: the old one writes its own
   ./mediastack.sh restore --all --from $(basename "$UPGRADE_POINT")
   $pins     # restore pins every service to its image in the point: the pins as they were
+  ./mediastack.sh up       # the containers on their tags again (same images): now, not at the next up
   ./mediastack.sh wire     # the old version's setup in the apps again"
 }
 

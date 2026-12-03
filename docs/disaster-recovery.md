@@ -107,6 +107,7 @@ sudo cat <BACKUP_ROOT>/<point>/env.pre-upgrade > ~/mediastack/.env
 rm -f ~/mediastack/local/vpn-overlay.yml ~/mediastack/local/vpn-provider.yml
 ./mediastack.sh restore --all --from <point>
 rm -f ~/mediastack/local/pins.yml   # or the point's pins.yml put back, when it had one
+./mediastack.sh up
 ./mediastack.sh wire
 ```
 
@@ -114,7 +115,9 @@ The two generated compose files are the new version's: the old one would
 read them (a stanza for a service it never knew) before its own `up` writes
 them again, and refuse. `restore --all` pins every service to the image in
 the point (the images an upgrade leaves alone); the pins line puts them back
-as they were, so the next update moves them again. `wire` last: the panel's
+as they were, so the next update moves them again — and `up` recreates the
+containers on their tags (the same images) now, during the undo, not as a
+restart of every service at whatever runs `up` next. `wire` last: the panel's
 config is generated, never in a point, and the portal's setup is applied
 again to the worker the restore recreated. Changes made since — a new person, a setting —
 go with the configs. The next `upgrade` brings the new version back.

@@ -163,6 +163,7 @@ sudo cat $B/$PT/env.pre-upgrade > $ENV_FILE
 rm -f $OVERLAY_FILE $PROVIDER_FILE
 ./mediastack.sh restore --all --from $PT
 rm -f $PINS_FILE
+./mediastack.sh up
 ./mediastack.sh wire"
 eq "the way back, line by line" "$got" "$want"; pass
 [[ "$OUT" == *"New tooling is live"*"way back"* ]] || fail_ "the verdict first, the way back after it"; pass
