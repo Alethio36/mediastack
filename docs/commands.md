@@ -254,7 +254,7 @@ while someone is watching in Jellyfin.
 - `backup verify [TS]` — check a point's checksums and archives (the newest,
   or the one named by its timestamp).
 - `backup list [svc]` — every point, newest first, with its kind (manual,
-  scheduled, update, update-scoped, migrate) and note; with a service, its
+  scheduled, update, update-scoped, upgrade, migrate, rotate) and note; with a service, its
   version in each and which one is running.
 
 **Examples**
@@ -347,10 +347,18 @@ again.
 `upgrade`
 
 Updates mediastack itself: pulls the new version of the script from its
-branch and migrates `.env` to it (run by the freshly pulled code), then says
-whether `up` has anything to apply, naming the services it would change.
-Images don't move — that is `update`. `doctor` and the update run's message
-tell you when there is one to run.
+branch, takes a restore point, and migrates `.env` to it (run by the freshly
+pulled code), then says whether `up` has anything to apply, naming the
+services it would change. Images don't move — that is `update`. `doctor` and
+the update run's message tell you when there is one to run.
+
+The restore point (kind `upgrade`) stops the stack for 20–40 seconds, and
+holds `.env` as the old version left it (`env.pre-upgrade`) beside the app
+configs. Its last lines are the way back — the commands that return the code,
+`.env`, the configs and the pins to the old version, before or after `up`
+([disaster-recovery.md](disaster-recovery.md#undoing-an-upgrade)). With no
+room for the point it stops before applying anything, and says how to go
+back or carry on.
 
 **Examples**
 ```

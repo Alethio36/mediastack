@@ -183,9 +183,11 @@ script_behind_tell_ops() { # the update run: ops hears of new mediastack commits
 
 upgrade_finish() { # upgrade_finish <commit before the pull> — run by the pulled script
     local before="$1" changed pending
+    upgrade_keep_env         # .env as the old code left it — before load_env migrates it
     load_env                 # schema migrations: this code knows the new ones
     provision >/dev/null || true
     vpn_gen >/dev/null       # the overlay from the pulled fragments — a stale one breaks every render (see cmd_up)
+    upgrade_restore_point "$before"
     changed=$(git diff --name-only "$before..HEAD") || die "upgrade: cannot compare $before with HEAD"
     # say what (if anything) the pull requires — images are never part of an
     # upgrade, so they are never mentioned here (that's: update, nightly)
@@ -203,6 +205,50 @@ upgrade_finish() { # upgrade_finish <commit before the pull> — run by the pull
     else
         ok "Upgrade complete. Docs/templates only — nothing to apply."
     fi
+    upgrade_undo_say "$before"
+}
+
+# ---- the way back from an upgrade ----
+# The pull's first half is the OLD code, so the restore point is the new
+# code's first act, before anything of it is applied: .env exactly as the old
+# code left it (copied before load_env migrates it — the old code refuses a
+# .env migrated past it, and restore never writes .env), then a full point
+# with the app configs as they were (up and wire have not run). The copy
+# travels in the point as env.pre-upgrade; the undo puts both back by hand.
+UPGRADE_KEEP="$LOCAL_DIR/env.pre-upgrade"   # the old .env until the point holds it
+UPGRADE_POINT=""                            # the point's folder, once taken
+upgrade_keep_env() {
+    [[ -f "$ENV_FILE" ]] || return 0
+    mkdir -p "$LOCAL_DIR"; repo_owned "$LOCAL_DIR"
+    { ( umask 077; cp "$ENV_FILE" "$UPGRADE_KEEP" ) && repo_owned "$UPGRADE_KEEP"; } \
+        || die "upgrade: could not keep a copy of .env at $UPGRADE_KEEP — nothing migrated yet"
+}
+
+upgrade_restore_point() { # upgrade_restore_point <commit before the pull> -> UPGRADE_POINT; dies with the way back when no point could be taken
+    local before=$1 dest
+    [[ -f "$UPGRADE_KEEP" ]] || { info "No .env yet — nothing to keep before this upgrade."; return 0; }
+    info "A restore point before this version is applied (the way back is printed at the end)"
+    # its own process: backup_take dies on a full disk, and this run must say the way back
+    ( backup_take upgrade "before the upgrade from ${before:0:7}" ) || die "upgrade: no restore point — this version's code is in place, nothing of it is applied yet.
+  Back to ${before:0:7}: git -C $SCRIPT_DIR reset --hard $before && cp $UPGRADE_KEEP $ENV_FILE
+  Or keep this version: free space, ./mediastack.sh backup --note \"before applying the upgrade\", then ./mediastack.sh up"
+    dest="$(env_get BACKUP_ROOT)/$(latest_restore_point)"
+    sudo install -m 600 "$UPGRADE_KEEP" "$dest/env.pre-upgrade" \
+        && sudo sh -c 'cd "$1" && sha256sum env.pre-upgrade >> SHA256SUMS' sh "$dest" \
+        || die "upgrade: the restore point $dest was taken, but the old .env could not join it — it is still at $UPGRADE_KEEP: keep it"
+    rm -f "$UPGRADE_KEEP"
+    UPGRADE_POINT=$dest
+}
+
+upgrade_undo_say() { # upgrade_undo_say <commit before the pull> — the way back, as the commands to run
+    [[ -n "$UPGRADE_POINT" ]] || return 0
+    local pins="rm -f $PINS_FILE"
+    sudo test -f "$UPGRADE_POINT/pins.yml" && pins="sudo cat $UPGRADE_POINT/pins.yml > $PINS_FILE"
+    info "The way back to ${1:0:7}, should this version misbehave (before or after up):
+  git -C $SCRIPT_DIR reset --hard $1
+  sudo cat $UPGRADE_POINT/env.pre-upgrade > $ENV_FILE
+  ./mediastack.sh restore --all --from $(basename "$UPGRADE_POINT")
+  $pins     # restore pins every service to its image in the point: the pins as they were"
 }
 
 compose_pending() { # the services `up` would change — Compose's own dry run of it

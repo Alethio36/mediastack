@@ -101,9 +101,10 @@ eq "the second half finishes, never pulls" "$(paste -sd'|' "$LOG")" "finish aaa1
 grep -q 'MS_UPGRADE_FROM="$before" MAINT_LOCKED=1 exec' lib/lifecycle.sh \
     || fail_ "the hand-over must tell the pulled script it already holds the lock"; pass
 
-# ---- the verdicts (re-source for the real upgrade_finish)
+# ---- the verdicts (re-source for the real upgrade_finish; no .env here, so no restore point)
 # shellcheck disable=SC1090
 source "$lib"
+ENV_FILE=$T/no-env; UPGRADE_KEEP=$T/keep
 load_env() { :; }; provision() { :; }; vpn_gen() { :; }
 CHANGED=""; PENDING=""
 git() { [[ "$1" == diff ]] && printf '%s\n' "$CHANGED"; }
@@ -125,5 +126,51 @@ CHANGED="services/authentik/blueprints/mediastack-portal.yaml"; PENDING="radarr"
 [[ "$(upgrade_finish x 2>&1)" == *"it changes: radarr"*"after up, ./mediastack.sh wire authentik"* ]] || fail_ "with pending changes too: both said"; pass
 svc_enabled() { return 1; }
 [[ "$(upgrade_finish x)" != *"wire authentik"* ]] || fail_ "no portal: nothing said about it"; pass
+[[ "$(upgrade_finish x 2>&1)" != *"way back"* ]] || fail_ "no .env: no restore point, so no way back to print"; pass
+
+# ---- the way back: .env kept before the migrations, a full point after, the undo printed
+# The first half of upgrade is the old code, so the point is the new code's
+# first act: an upgrade from a version without this still gets one.
+B=$T/backups; PT=20261202-190000; before=aaa1111bbbb2222
+sudo() { "$@"; }
+env_get() { [[ "$1" == BACKUP_ROOT ]] && echo "$B"; }
+latest_restore_point() { echo "$PT"; }
+load_env() { echo migrate >> "$LOG"; echo 'ENV_SCHEMA=59' > "$ENV_FILE"; }
+vpn_gen() { echo vpn_gen >> "$LOG"; }
+POINT_FAILS=0
+backup_take() {
+    echo "point $1 $2" >> "$LOG"
+    (( ! POINT_FAILS )) || die "Not enough space at $B"
+    mkdir -p "$B/$PT"; echo data > "$B/$PT/env"; ( cd "$B/$PT" && sha256sum env > SHA256SUMS )
+}
+PINS_FILE=$T/pins.yml
+fresh() { rm -rf "$B" "$UPGRADE_KEEP"; ENV_FILE=$T/env; printf 'ENV_SCHEMA=57\nOLD=1\n' > "$ENV_FILE"; : > "$LOG"; }
+
+fresh; CHANGED="lib/x.sh"; PENDING=""
+as_run upgrade_finish "$before"
+(( RC == 0 )) || fail_ "an upgrade with a point must finish: $OUT"; pass
+eq "the order: migrate, the overlay, then the point" "$(paste -sd'|' "$LOG")" "migrate|vpn_gen|point upgrade before the upgrade from aaa1111"; pass
+eq "the point holds .env as the old code left it" "$(cat "$B/$PT/env.pre-upgrade")" $'ENV_SCHEMA=57\nOLD=1'; pass
+eq "readable by its owner alone" "$(stat -c %a "$B/$PT/env.pre-upgrade")" 600; pass
+( cd "$B/$PT" && sha256sum -c --quiet SHA256SUMS ) && grep -q ' env.pre-upgrade$' "$B/$PT/SHA256SUMS" \
+    || fail_ "the old .env is in the point's checksums (restore checks them first)"; pass
+[[ ! -e "$UPGRADE_KEEP" ]] || fail_ "the copy leaves local/ once the point holds it"; pass
+for want in "git -C $SCRIPT_DIR reset --hard $before" "sudo cat $B/$PT/env.pre-upgrade > $ENV_FILE" \
+            "./mediastack.sh restore --all --from $PT" "rm -f $PINS_FILE"; do
+    [[ "$OUT" == *"$want"* ]] || fail_ "the way back says: $want — got: $OUT"
+done; pass
+[[ "$OUT" == *"New tooling is live"*"way back"* ]] || fail_ "the verdict first, the way back after it"; pass
+
+fresh; backup_take() { mkdir -p "$B/$PT"; echo 'services:' > "$B/$PT/pins.yml"; ( cd "$B/$PT" && sha256sum pins.yml > SHA256SUMS ); }
+as_run upgrade_finish "$before"
+[[ "$OUT" == *"sudo cat $B/$PT/pins.yml > $PINS_FILE"* ]] || fail_ "pins in the point: the way back puts them back, not removes them: $OUT"; pass
+
+fresh; POINT_FAILS=1
+backup_take() { (( ! POINT_FAILS )) || die "Not enough space at $B"; }
+as_run upgrade_finish "$before"
+(( RC != 0 )) || fail_ "no restore point: the upgrade stops"; pass
+[[ "$OUT" == *"git -C $SCRIPT_DIR reset --hard $before && cp $UPGRADE_KEEP $ENV_FILE"* ]] || fail_ "no point: the way back from the copy in local/: $OUT"; pass
+[[ "$OUT" != *"Upgrade complete"* ]] || fail_ "no point: no verdict, nothing said to apply"; pass
+eq "no point: the copy stays where the message says" "$(cat "$UPGRADE_KEEP")" $'ENV_SCHEMA=57\nOLD=1'; pass
 
 echo "OK upgrade: $checks checks"
