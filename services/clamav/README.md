@@ -25,7 +25,8 @@ hardlinked into the library as without the gate.
 ./mediastack.sh wire                          # switches the gate on in each, proven first
 ```
 
-It costs memory: about 1.5 GB for its signatures, held while it runs
+It costs memory: about 1 GB for its signatures (958 MiB measured, Dec 2026),
+held while it runs
 (`enable` says what your host has free). Its first start loads them — a
 minute or two before it answers. It runs outside the VPN: its own updates
 are its only traffic (below), and they carry nothing of yours.
@@ -83,7 +84,7 @@ the file itself), so the gate answers it 3 — "let Lidarr move it" — and neve
 2.
 
 A season pack is scanned once: the gate remembers a download it found clean,
-by its files' names, sizes and times, until the app restarts.
+by its files' names, sizes and times, until the app is recreated.
 
 ## What stays yours
 
