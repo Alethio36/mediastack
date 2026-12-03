@@ -284,7 +284,7 @@ cp "$ENV_FILE" "$T/checks.before"
 [[ -z "$(traefik_domain_problem Media.Example.com)" && -n "$(traefik_domain_problem 'Bad Domain')" ]] || fail_ "a domain (any case)"; pass
 cmp -s "$ENV_FILE" "$T/checks.before" || fail_ "a check writes nothing"; pass
 vpnp_load nordvpn
-( scurl() { echo '{"nordlynx_private_key":"K1"}'; }; [[ "$(nord_wg_key T)" == K1 ]] ) || fail_ "Nord's key for a token"; pass
-( scurl() { echo '{}'; }; ! out=$(nord_wg_key T) && [[ "$out" == "Token rejected by NordVPN"* ]] ) || fail_ "a rejected token: rc 1 and why"; pass
+( ENV_FILE=$T/nord.env; : > "$ENV_FILE"; scurl() { echo '{"nordlynx_private_key":"K1"}'; }; nord_record T wireguard && [[ "$(env_get WIREGUARD_PRIVATE_KEY)" == K1 ]] ) || fail_ "Nord's key for a token, into .env"; pass
+( ENV_FILE=$T/nord.env; : > "$ENV_FILE"; scurl() { echo '{}'; }; ! out=$(nord_record T wireguard) && [[ "$out" == "Token rejected by NordVPN"* && ! -s "$ENV_FILE" ]] ) || fail_ "a rejected token: rc 1, why, nothing written"; pass
 
 echo "OK configure: $checks checks"

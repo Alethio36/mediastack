@@ -82,7 +82,6 @@ brand_decide() { # brand_decide CUR WANT DEFAULT MINE -> same | set | yours: an 
     else echo yours; fi
 }
 
-brand_colour() { echo "#$(env_get "BRAND_COLOUR_${1^^}")"; }   # brand_colour TYPE -> #RRGGBB
 
 brand_swatch() { # brand_swatch RRGGBB -> a small block in that colour and a space, on a terminal (24-bit colour); nothing otherwise
     [[ -n "$C_RST" ]] || return 0

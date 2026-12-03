@@ -60,8 +60,9 @@ for v in 'a$b' '"x' "'x" ' x' 'x ' 'a #b'; do
 done
 
 # ---- a hand-written form ----
-form_ok()  { [[ -z "$(env_raw_problem K "$1")" ]] || fail_ "[$1] is a form both readers read alike: $(env_raw_problem K "$1")"; [[ "$(env_decode "$1")" == "$2" ]] || fail_ "[$1] stands for [$2], not [$(env_decode "$1")]"; pass; }
-form_bad() { [[ "$(env_raw_problem K "$1")" == *"$2"* ]] || fail_ "[$1] is refused, saying '$2': got [$(env_raw_problem K "$1")]"; pass; }
+raw_problem() { local RAW_PROBLEM; env_raw_check K "$1"; printf '%s' "$RAW_PROBLEM"; }   # what env_set and env_validate refuse RAW with
+form_ok()  { [[ -z "$(raw_problem "$1")" ]] || fail_ "[$1] is a form both readers read alike: $(raw_problem "$1")"; [[ "$(env_decode "$1")" == "$2" ]] || fail_ "[$1] stands for [$2], not [$(env_decode "$1")]"; pass; }
+form_bad() { [[ "$(raw_problem "$1")" == *"$2"* ]] || fail_ "[$1] is refused, saying '$2': got [$(raw_problem "$1")]"; pass; }
 form_ok plain plain; form_ok '"a b"' 'a b'; form_ok '"a\$b"' 'a$b'; form_ok '"a\"b"' 'a"b'; form_ok '"a\\b"' 'a\b'; form_ok '""' ''
 form_ok 'a"b' 'a"b'; form_ok 'a\b' 'a\b'
 form_bad "'single'" 'single quotes'; form_bad 'a$b' 'variable'; form_bad '"a\nb"' 'escape'; form_bad '"abc' 'never closes'

@@ -31,7 +31,6 @@ authentik_secret_rotate() {
 ak_token_set_key() { # ak_token_set_key IDENTIFIER KEY — a token keeps its identity, takes a new key
     ak_api POST "/core/tokens/$1/set_key/" "$(jq -cn --arg k "$2" '{key: $k}')" >/dev/null
 }
-ak_me_code() { rotate_http_code "$(authentik_url)/api/v3/core/users/me/" "Authorization: Bearer $1"; }   # ak_me_code TOKEN
 
 authentik_rotate_api_token() { # the script's own token (authentik-bootstrap-token); the bootstrap blueprint only creates it, never puts the old key back
     local old new

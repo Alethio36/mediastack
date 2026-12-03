@@ -60,7 +60,7 @@ mapfile -t ALL < <(vpnp_list)
 schema_keys=" $(env_schema_rows | cut -f1 | tr '\n' ' ') "
 for p in "${ALL[@]}"; do
     vpnp_load "$p" || fail_ "$p: its provider.sh loads"; pass
-    for h in name types filters proven questions env; do declare -F "$(vpnp_fn "$p" "$h")" >/dev/null || fail_ "$p brings $h"; pass; done
+    for h in name types filters proven questions env; do declare -F "vpnp_${p//-/_}_$h" >/dev/null || fail_ "$p brings $h"; pass; done
     [[ "$(vpnp_call "$p" name | tr ' ' -)" == "$p" ]] || fail_ "$p: the folder is its gluetun name, spaces as hyphens"; pass
     for t in $(vpnp_call "$p" types); do [[ " wireguard openvpn " == *" $t "* ]] || fail_ "$p: type $t is one mediastack runs"; pass; done
     for pr in $(vpnp_protocols "$p"); do [[ " udp tcp " == *" $pr "* ]] || fail_ "$p: protocol $pr"; pass; done
@@ -80,11 +80,11 @@ for p in "${ALL[@]}"; do
     fi
     for k in $(vpnp_keys "$p"); do [[ "$schema_keys" == *" $k "* ]] || fail_ "$p reads $k, which is no schema key"; pass; done
 done
-! vpn_all_keys | grep -vE '^[A-Z][A-Z0-9_]*$' >/dev/null || fail_ "every key some provider reads is a key name — configure looks each up in ANSWER"; pass
-( declare -gA ANSWER=(); set -e; mapfile -t ks < <(vpn_all_keys); answers_any "${ks[@]}" || true ) 2>"$T/err" && [[ ! -s "$T/err" ]] || fail_ "configure's answers check over every provider key: $(cat "$T/err")"; pass
+VPN_ALL_KEYS=""; vpn_all_keys_load
+[[ -n "$VPN_ALL_KEYS" ]] && ! grep -vE '^[A-Z][A-Z0-9_]*$' <<<"$VPN_ALL_KEYS" >/dev/null || fail_ "every key some provider reads is a key name — configure looks each up in ANSWER"; pass
+( declare -gA ANSWER=(); set -e; mapfile -t ks <<<"$VPN_ALL_KEYS"; answers_any "${ks[@]}" || true ) 2>"$T/err" && [[ ! -s "$T/err" ]] || fail_ "configure's answers check over every provider key: $(cat "$T/err")"; pass
 # the key list is built once per shell (23 providers, ~0.5 s): loaded where it is used, never in a $( ) that drops it
-( VPN_ALL_KEYS=""; vpn_all_keys_load; [[ -n "$VPN_ALL_KEYS" && "$VPN_ALL_KEYS" == "$(VPN_ALL_KEYS=""; vpn_all_keys)" ]] ) || fail_ "vpn_all_keys_load fills VPN_ALL_KEYS in the shell that calls it"; pass
-! grep -rnE '\$\(vpn_all_keys\)|<\(vpn_all_keys\)' lib services >/dev/null || fail_ "vpn_all_keys in a \$( ): $(grep -rnE '\$\(vpn_all_keys\)|<\(vpn_all_keys\)' lib services)"; pass
+! grep -rnE '\$\( *vpn_all_keys_load|<\( *vpn_all_keys_load' lib services >/dev/null || fail_ "vpn_all_keys_load in a \$( ): $(grep -rnE '\$\( *vpn_all_keys_load|<\( *vpn_all_keys_load' lib services)"; pass
 grep -rlE '^vpnp_[a-z0-9_]+_name\(\)' services --include=*.sh | grep -v '^services/gluetun/providers/' && fail_ "a provider's functions outside its folder"; pass
 
 # ---- what reaches gluetun ----
