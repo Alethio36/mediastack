@@ -55,22 +55,23 @@ declare -gA VPN_FLAG_SAYS=([owned]="on the provider's own hardware" [free]="on i
 vpnp_list() { # every provider folder, alphabetical, custom last
     local d n
     for d in "$VPN_PROVIDERS_DIR"/*/; do
-        n=$(basename "$d"); [[ "$n" == custom ]] || echo "$n"
+        n=${d%/}; n=${n##*/}; [[ "$n" == custom ]] || echo "$n"
     done
     [[ -d "$VPN_PROVIDERS_DIR/custom" ]] && echo custom
     return 0
 }
 vpnp_fn() { local n=${1//-/_}; echo "vpnp_${n}_$2"; }   # vpnp_fn NAME HOOK -> its function's name
+# the three below spell the name in place: a $(vpnp_fn) per hook call was a process each
 vpnp_load() { # vpnp_load NAME — its provider.sh sourced (once); rc 1 when there is no such folder
     [[ "$1" =~ ^[a-z0-9-]+$ && -f "$VPN_PROVIDERS_DIR/$1/provider.sh" ]] || return 1
-    declare -F "$(vpnp_fn "$1" name)" >/dev/null && return 0
+    declare -F "vpnp_${1//-/_}_name" >/dev/null && return 0
     # shellcheck source=/dev/null
     source "$VPN_PROVIDERS_DIR/$1/provider.sh"
 }
 # a provider loaded inside $( ) is gone outside it: these two load it themselves, in whichever shell asks
-vpnp_has() { vpnp_load "$1" && declare -F "$(vpnp_fn "$1" "$2")" >/dev/null; }   # vpnp_has NAME HOOK — the provider brings HOOK
+vpnp_has() { vpnp_load "$1" && declare -F "vpnp_${1//-/_}_$2" >/dev/null; }   # vpnp_has NAME HOOK — the provider brings HOOK
 vpnp_call() { # vpnp_call NAME HOOK [ARG...] — the provider's HOOK (dies when it lacks a required one)
-    local f; f=$(vpnp_fn "$1" "$2")
+    local f="vpnp_${1//-/_}_$2"
     vpnp_load "$1" || die "VPN_PROVIDER=$1: there is no folder services/gluetun/providers/$1"
     declare -F "$f" >/dev/null || die "VPN provider $1 has no $2 (services/gluetun/providers/$1/provider.sh) — every provider brings name, types, filters, proven, questions and env"
     "$f" "${@:3}"
@@ -99,12 +100,20 @@ vpnp_keys() { # vpnp_keys NAME — every .env key the provider reads, any type (
     [[ -f "$VPN_PROVIDERS_DIR/$1/env.tsv" ]] && grep -vE '^(#|[[:space:]]*$)' "$VPN_PROVIDERS_DIR/$1/env.tsv" | cut -f1
     return 0
 }
-vpn_all_keys() { local p; for p in $(vpnp_list); do vpnp_load "$p" && vpnp_keys "$p"; done | sort -u; }   # every key some provider reads
+VPN_ALL_KEYS=""
+vpn_all_keys_load() { # every key some provider reads, one a line, into VPN_ALL_KEYS — once per shell that calls it, not per question (~0.5 s each)
+    # the keys are the providers' own files (no hook that names them reads .env), and a pulled checkout runs in a new process
+    [[ -n "$VPN_ALL_KEYS" ]] && return 0
+    local p
+    VPN_ALL_KEYS=$(for p in $(vpnp_list); do vpnp_load "$p" && vpnp_keys "$p"; done | sort -u)
+}
+vpn_all_keys() { vpn_all_keys_load; printf '%s\n' "$VPN_ALL_KEYS"; }   # every key some provider reads
 vpn_keys_drop_others() { # vpn_keys_drop_others NAME TYPE — a switch to NAME run with TYPE: every other provider's or type's key is emptied in .env, and the endpoint record when NAME names no server
     # left, they read as NAME's own (a custom server's name and key under nordvpn: found live Nov 2026)
     local mine k
     mine=" $(vpnp_type_keys "$1" "$2" | tr '\n' ' ') "
-    for k in $(vpn_all_keys); do
+    vpn_all_keys_load
+    for k in $VPN_ALL_KEYS; do
         [[ "$mine" == *" $k "* ]] && continue
         if [[ -n "$(env_get "$k")" ]]; then env_set "$k" ""; fi   # only what .env holds: an answers-only key is never added
     done

@@ -90,6 +90,9 @@ for p in "${ALL[@]}"; do
 done
 ! vpn_all_keys | grep -vE '^[A-Z][A-Z0-9_]*$' >/dev/null || fail_ "every key some provider reads is a key name — configure looks each up in ANSWER"; pass
 ( declare -gA ANSWER=(); set -e; mapfile -t ks < <(vpn_all_keys); answers_any "${ks[@]}" || true ) 2>"$T/err" && [[ ! -s "$T/err" ]] || fail_ "configure's answers check over every provider key: $(cat "$T/err")"; pass
+# the key list is built once per shell (23 providers, ~0.5 s): loaded where it is used, never in a $( ) that drops it
+( VPN_ALL_KEYS=""; vpn_all_keys_load; [[ -n "$VPN_ALL_KEYS" && "$VPN_ALL_KEYS" == "$(VPN_ALL_KEYS=""; vpn_all_keys)" ]] ) || fail_ "vpn_all_keys_load fills VPN_ALL_KEYS in the shell that calls it"; pass
+! grep -rnE '\$\(vpn_all_keys\)|<\(vpn_all_keys\)' lib services >/dev/null || fail_ "vpn_all_keys in a \$( ): $(grep -rnE '\$\(vpn_all_keys\)|<\(vpn_all_keys\)' lib services)"; pass
 grep -rlE '^vpnp_[a-z0-9_]+_name\(\)' services --include=*.sh | grep -v '^services/gluetun/providers/' && fail_ "a provider's functions outside its folder"; pass
 
 # ---- what reaches gluetun ----

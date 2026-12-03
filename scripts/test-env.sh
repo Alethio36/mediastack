@@ -225,6 +225,11 @@ for k in $(env_schema_rows | cut -f1); do
     esac
 done; pass
 
+# ---- the schema: read once per process, in bash (a cat per file was 31 processes, at every lookup) ----
+[[ "$(env_schema_all)" == "$(cat lib/env.schema.tsv services/*/env.tsv services/*/providers/*/env.tsv)" ]] || fail_ "env_schema_all: every schema file, in order, as written"; pass
+( ENV_SCHEMA_TEXT=""; env_schema_load; (( ${#ENV_SCHEMA_TEXT} )) && f=$T/noeol.tsv && printf 'A\tb' > "$f" && ENV_SCHEMA_TEXT="" && ENV_SCHEMA_FILE=$f && env_schema_load && [[ "${ENV_SCHEMA_TEXT:0:4}" == $'A\tb\n' ]] ) \
+    || fail_ "env_schema_load: a file whose last line has no newline stays its own row"; pass
+
 # ---- env_get: .env read whole each call, the key found by regex — nothing cached ----
 # (a cache on a timestamp misses a write in the same clock tick; one on the text re-parsed every line, ~10 ms, in every $( ))
 (

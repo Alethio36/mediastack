@@ -14,16 +14,27 @@ ENV_SCHEMA_FILE="$SCRIPT_DIR/lib/env.schema.tsv"   # the shared rows; a service'
 ENV_IGNORE_MARK="# mediastack: ignore"
 ENV_ROOTS_RE='(CONFIG|DATA|CACHE|TRANSCODE|BACKUP)_ROOT'
 
+ENV_SCHEMA_TEXT=""
+env_schema_load() { # the whole schema into ENV_SCHEMA_TEXT, once per process: the files are the repo's own, and a pulled checkout runs in a new process (upgrade execs)
+    (( ${#ENV_SCHEMA_TEXT} )) && return 0
+    local f t
+    for f in "$ENV_SCHEMA_FILE" "$SCRIPT_DIR"/services/*/env.tsv "$SCRIPT_DIR"/services/*/providers/*/env.tsv; do
+        [[ -e "$f" ]] || continue
+        t=""; IFS= read -r -d '' t < "$f" || true
+        [[ -z "$t" || "$t" == *$'\n' ]] || t+=$'\n'   # a last line with no newline stays its own row
+        ENV_SCHEMA_TEXT+=$t
+    done
+}
 env_schema_all() { # the whole schema: the shared rows, then every service's (services/<name>/env.tsv) and its providers' (services/<name>/providers/<p>/env.tsv)
-    local f
-    for f in "$ENV_SCHEMA_FILE" "$SCRIPT_DIR"/services/*/env.tsv "$SCRIPT_DIR"/services/*/providers/*/env.tsv; do [[ -e "$f" ]] && cat "$f"; done
-    return 0
+    env_schema_load
+    printf '%s' "$ENV_SCHEMA_TEXT"
 }
 env_schema_rows() { env_schema_all | grep -vE '^(#|[[:space:]]*$)'; }   # key type empty writer default recommended meaning
 
 env_defaults_load() { # the schema's defaults into ENV_DEFAULT — once, in the top-level shell, so every $( ) inherits them
     local k d
     ENV_DEFAULT=()
+    env_schema_load   # here, not in the < <( ) below: a subshell's cache dies with it
     while IFS=$'\t' read -r k _ _ _ d _; do
         [[ "$d" == - || "$k" == *'<'* ]] || ENV_DEFAULT[$k]=$d   # a family's defaults live with each service
     done < <(env_schema_rows)
