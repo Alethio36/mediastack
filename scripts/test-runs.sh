@@ -154,20 +154,38 @@ f=$(rec credentials); grep -q 's3cr3t-value' "$T/o" && ! grep -q 's3cr3t' "$f" &
     && [[ "$(footer "$f")" == "exit:     0 after "* ]] || fail_ "credentials: shown, never recorded; header and footer kept"; pass
 
 # ---- retention ----
-reset; mkdir -p "$T/local/runs"; cd "$T/local/runs"
-for i in $(seq -w 1 25); do printf 'x\n---\nexit:     0 after 1s\n' > "202611${i}-000000-vw-1$i.log"; done
-printf 'x\n---\nexit:     1 after 1s\n' > 20261102-000001-vw-901.log
-printf 'x\n' > 20261102-000002-vw-902.log
-printf 'x\n' > 20261102-000003-vw-903.log; touch -d '40 days ago' 20261102-000003-vw-903.log
-printf 'x\n---\nexit:     0 after 1s\n' > 20261101-000000-vw--full-1.log
-cd - > /dev/null
+# a record's age is the date in its name (when it started): the names here are
+# written relative to today, so the case holds whatever day it runs
+day() { date -d "$1 days ago" +%Y%m%d; }
+runs_fixture() {
+    reset; mkdir -p "$T/local/runs"; cd "$T/local/runs"
+    for i in $(seq -w 1 25); do printf 'x\n---\nexit:     0 after 1s\n' > "$(day $((26 - 10#$i)))-0000${i}-vw-1$i.log"; done
+    printf 'x\n---\nexit:     1 after 1s\n' > "$(day 29)-000001-vw-901.log"   # failed, 29 days old
+    printf 'x\n' > "$(day 29)-000002-vw-902.log"                             # unfinished, 29 days old
+    printf 'x\n' > "$(day 31)-000003-vw-903.log"                             # unfinished, 31 days old
+    printf 'x\n---\nexit:     0 after 1s\n' > "$(day 40)-000000-vw--full-1.log"
+    for i in $(seq -w 1 22); do printf 'x\n---\nexit:     0 after 1s\n' > "$(day 2)-0000${i}-other-$i.log"; done
+    cd - > /dev/null
+}
+runs_fixture
 bash -c "source \"\$T/fx.sh\"; RUNS_DIR=\$T/local/runs; run_prune"
 ls "$T/local/runs" > "$T/kept"
-[[ $(grep -c -- '-vw-1' "$T/kept") == 20 ]] && ! grep -q 20261101-000000-vw-101 "$T/kept" && grep -q 20261125-000000-vw-125 "$T/kept" \
+[[ $(grep -c -- '-vw-1' "$T/kept") == 20 ]] && ! grep -q -- '-vw-101.log' "$T/kept" && grep -q -- '-vw-125.log' "$T/kept" \
     || fail_ "the newest 20 successful runs per verb: $(tr '\n' ' ' < "$T/kept")"; pass
 grep -q vw-901 "$T/kept" && grep -q vw-902 "$T/kept" && ! grep -q vw-903 "$T/kept" \
-    || fail_ "beyond them, failed and unfinished runs stay 30 days"; pass
+    || fail_ "beyond them, failed and unfinished runs stay 30 days — by the date in the name: $(tr '\n' ' ' < "$T/kept")"; pass
 grep -q 'vw--full-1' "$T/kept" || fail_ "a verb's options count apart"; pass
+[[ $(grep -c -- '-other-' "$T/kept") == 20 ]] || fail_ "the full sweep: every verb's"; pass
+# a run prunes only its own verb's records: they are what it adds to
+runs_fixture
+bash -c "source \"\$T/fx.sh\"; RUNS_DIR=\$T/local/runs; run_prune vw"
+ls "$T/local/runs" > "$T/kept"
+[[ $(grep -c -- '-vw-1' "$T/kept") == 20 ]] && ! grep -q vw-903 "$T/kept" && grep -q vw-901 "$T/kept" \
+    || fail_ "its own verb pruned as before: $(tr '\n' ' ' < "$T/kept")"; pass
+[[ $(grep -c -- '-other-' "$T/kept") == 22 ]] && grep -q 'vw--full-1' "$T/kept" \
+    || fail_ "another verb's, and its own with other options, left for the sweep: $(tr '\n' ' ' < "$T/kept")"; pass
+grep -q 'run_prune "$key"' lib/runs.sh && grep -q 'run_prune )' <(awk '/^_doctor_runs\(\)/,/^}/' lib/doctor.sh) \
+    || fail_ "a run prunes its own verb's; doctor (its nightly timer) sweeps every verb's"; pass
 
 # ---- doctor: runs that never finished ----
 reset; mkdir -p "$T/local/runs"; d=$T/local/runs

@@ -96,17 +96,26 @@ run_same_target() { # stdout and stderr lead to the same place (the same termina
 
 run_succeeded() { [[ "$(tail -n 1 "$1" 2>/dev/null)" == "exit:     0 after "* ]]; }
 
-run_prune() { # per verb and its options, the newest RUNS_KEEP; beyond them a failed or unfinished one stays RUNS_KEEP_FAILED_DAYS days
-    local -a files=("$RUNS_DIR"/*.log)
+run_prune() { # run_prune [KEY] — per verb and its options, the newest RUNS_KEEP; beyond them a failed or unfinished one stays RUNS_KEEP_FAILED_DAYS days
+    # KEY: only that verb's records — a run prunes what it adds to (run_record_start);
+    # without it, every verb's: doctor's sweep (lib/doctor.sh). Pruning every
+    # verb's on every run re-read each failed record's last line and age, two
+    # processes apiece, on every command for the 30 days it is kept
+    local only=${1:-} old i f n key
+    local -a files
+    if [[ -n "$only" ]]; then files=("$RUNS_DIR"/*-"$only"-*.log); else files=("$RUNS_DIR"/*.log); fi
     [[ -e "${files[0]}" ]] || return 0
     local -A seen=()
-    local i f n key old=$(( EPOCHSECONDS - RUNS_KEEP_FAILED_DAYS * 86400 ))
+    printf -v old '%(%Y%m%d-%H%M%S)T' $(( EPOCHSECONDS - RUNS_KEEP_FAILED_DAYS * 86400 ))
     for (( i = ${#files[@]} - 1; i >= 0; i-- )); do   # names start with the time: the newest last
         f=${files[i]}; n=${f##*/}; key=${n:16}; key=${key%-*.log}
+        [[ -z "$only" || "$key" == "$only" ]] || continue   # vpn-watch's glob also finds vpn-watch--full's
         seen[$key]=$(( ${seen[$key]:-0} + 1 ))
         (( seen[$key] > RUNS_KEEP )) || continue
-        if run_succeeded "$f" || (( $(stat -c %Y "$f") < old )); then rm -f "$f"; fi
+        # its age from its name (the time it started), never a stat
+        if [[ "${n:0:15}" < "$old" ]] || run_succeeded "$f"; then rm -f "$f"; fi
     done
+    [[ -z "$only" ]] || return 0
     # what a run killed between its two last steps left behind
     find "$RUNS_DIR" -maxdepth 1 \( -name '*.end' -o -name '*.done' -o -name '*.lock' \) -mmin +1440 -delete 2>/dev/null || true
 }
@@ -227,10 +236,10 @@ run_record_start() { # run_record_start VERB ARG... — record this run, or carr
     RUNS_DIR="$LOCAL_DIR/runs"
     mkdir -p "$RUNS_DIR" 2>/dev/null && repo_owned "$LOCAL_DIR" "$RUNS_DIR" 2>/dev/null \
         || { warn "this run is not recorded: $RUNS_DIR cannot be made" >&2; return 0; }
-    run_prune
+    local key f; key=$(run_key "$@")
+    run_prune "$key"   # its own verb's records: the only ones this run adds to (every verb's: doctor)
     [[ -r "$ENV_FILE" ]] && RUN_TZ=$(env_get TZ)
-    local f
-    f="$RUNS_DIR/$(run_date +%Y%m%d-%H%M%S)-$(run_key "$@")-$BASHPID.log"
+    f="$RUNS_DIR/$(run_date +%Y%m%d-%H%M%S)-$key-$BASHPID.log"
     if ! ( umask 077
            { echo "# mediastack run"
              printf 'verb:     %s\n' "$*"
