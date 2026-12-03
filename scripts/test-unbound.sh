@@ -172,7 +172,7 @@ te() { # te STATE JOIN HEALTHY -> what vpn_tunnel_ensure did, and its status
 grep -q 'vpn_tunnel_ensure || die' mediastack.sh && [[ "$(grep -c 'vpn_tunnel_ensure || return 1' services/gluetun/gate.sh)" == 2 ]] \
     || fail_ "up, a gated start and the supervisor make sure of it before any check"; pass
 grep -q 'DC rm -s -f "${run\[@\]}"' services/gluetun/gate.sh || fail_ "a recreated gluetun takes it with it (removed, made again)"; pass
-grep -q '.value.labels\["mediastack.tunnel"\] != "true"' services/gluetun/vpn.sh || fail_ "vpn_gen leaves its restart policy: Docker restarts it with gluetun"; pass
+grep -q '"service:gluetun" and $l\["mediastack.tunnel"\] != "true"' services/gluetun/vpn.sh || fail_ "vpn_gen leaves its restart policy: Docker restarts it with gluetun"; pass
 unset -f render svc_enabled
 
 # ---- it resolves, and why not: a provider that answers or blocks plain DNS ----

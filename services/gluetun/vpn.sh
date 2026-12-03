@@ -406,37 +406,43 @@ vpn_gen() {
   A file of yours in custom/ naming the network 'mediastack' (gone since the zones, lib/networks.tsv)? Drop its networks: line and label the service instead — mediastack.zone: \"backend\" (or \"frontend\" for an app the household opens)."
     fi
     rm -f "$berr"
-    local svcs
-    svcs=$(jq -r '.services | to_entries[]
-        | select(.value.labels["mediastack.vpntoggle"]=="true") | .key' <<<"$bj" | sort)
+    # every service's labels in one jq, one row each (a jq per label per service
+    # was ~1 s of every up): fields split by \x1f, where an empty one stays a
+    # field (a tab would not); sorted by name as each loop below was
+    local rows; rows=$(jq -r '.services | to_entries[] | .key as $k | .value as $v | ($v.labels // {}) as $l
+        | [ $k,
+            (if $l["mediastack.vpntoggle"] == "true" then "toggle"
+             elif ($v.network_mode // "") == "" and $l["mediastack.networks.fixed"] != "true" then "net"
+             elif ($v.network_mode // "") == "service:gluetun" and $l["mediastack.tunnel"] != "true" then "ns"
+             else "" end),
+            ($l["mediastack.port"] // ""), ($l["mediastack.subdomain"] // ""), ($l["mediastack.vpn"] // "false"),
+            ($l["mediastack.hostport"] // "true"), ($l["mediastack.auth"] // ""), ($l["mediastack.auth.bypass"] // ""),
+            ($l["mediastack.auth.ownlogin"] // ""), ($l["mediastack.auth.inject"] // ""), ($l["mediastack.zone"] // ""),
+            ($l["mediastack.bridges"] // ""), ($l["mediastack.links"] // ""), ($l["mediastack.reached_by"] // ""),
+            ($l["mediastack.torrent"] // ""), ($l["mediastack.arrtype"] // "") ] | join("\u001f")' <<<"$bj" | sort -t $'\x1f' -k1,1)
+    local NET_KNOWN
+    # shellcheck disable=SC2034  # read by net_members_of, called below (dynamic scope): it checks names against it, in bash
+    NET_KNOWN=" $(net_names | paste -sd' ') "
     # Build the three sections up front so empty ones can be omitted (an empty
     # `ports:`/`labels:` mapping is invalid YAML) and traefik.enable is emitted
     # exactly once per container (never duplicated as a mapping key).
-    local gports="" glabels="" stanzas="" s stem cport sub rname defv eff hp auth bypass ownlogin inject zone c
+    local gports="" glabels="" stanzas="" s kind stem cport sub rname defv eff hp auth bypass ownlogin inject zone bridges links reach torrent arrtype c
     local -A bridged=()   # a consumer that joins the backend to reach a provider behind the VPN -> those providers
-    for s in $svcs; do
+    # hostport=false => traefik-only, no host port published (serving apps
+    # whose container port would collide on the host, e.g. :80 vs Traefik).
+    # Default true preserves direct host access for the acquisition apps.
+    while IFS=$'\x1f' read -r s kind cport sub defv hp auth bypass ownlogin inject zone bridges links reach torrent arrtype; do
+        [[ "$kind" == toggle ]] || continue
         stem=$(uvar "$s"); rname=$(edge_router_name "$s")
-        cport=$(jq -r --arg s "$s" '.services[$s].labels["mediastack.port"] // ""' <<<"$bj")
-        sub=$(jq -r --arg s "$s" '.services[$s].labels["mediastack.subdomain"] // ""' <<<"$bj")
-        defv=$(jq -r --arg s "$s" '.services[$s].labels["mediastack.vpn"] // "false"' <<<"$bj")
-        # hostport=false => traefik-only, no host port published (serving apps
-        # whose container port would collide on the host, e.g. :80 vs Traefik).
-        # Default true preserves direct host access for the acquisition apps.
-        hp=$(jq -r --arg s "$s" '.services[$s].labels["mediastack.hostport"] // "true"' <<<"$bj")
-        auth=$(jq -r --arg s "$s" '.services[$s].labels["mediastack.auth"] // ""' <<<"$bj")
-        bypass=$(jq -r --arg s "$s" '.services[$s].labels["mediastack.auth.bypass"] // ""' <<<"$bj")
-        ownlogin=$(jq -r --arg s "$s" '.services[$s].labels["mediastack.auth.ownlogin"] // ""' <<<"$bj")
-        inject=$(jq -r --arg s "$s" '.services[$s].labels["mediastack.auth.inject"] // ""' <<<"$bj")
         # no login of its own: its port is this host's only, portal or not
         [[ "$ownlogin" == false && "$hp" != false ]] && hp=local
         [[ -n "$cport" ]] || die "vpn: $s carries no mediastack.port label"
         [[ -n "$sub"   ]] || die "vpn: $s carries no mediastack.subdomain label"
         eff=$(vpn_effective "$s" "$defv")
-        zone=$(jq -r --arg s "$s" '.services[$s].labels["mediastack.zone"] // ""' <<<"$bj")
         if [[ "$eff" == true ]]; then
             # gluetun's namespace is on the backend: a frontend app there shares it with the tools
             [[ "$zone" == backend ]] || warn "vpn: $s is behind the VPN — it shares gluetun's namespace on the backend, with the tools behind the portal"
-            for c in $(jq -r --arg s "$s" '.services[$s].labels["mediastack.reached_by"] // ""' <<<"$bj"); do
+            for c in $reach; do
                 bridged[$c]+="${bridged[$c]:+, }$s"
             done
             if [[ "$on" == *",$s,"* ]]; then   # enabled: published on gluetun (see above)
@@ -448,46 +454,40 @@ vpn_gen() {
             stanzas+="    labels:"$'\n'"      mediastack.vpn: \"true\""$'\n'
             stanzas+="    restart: \"no\""$'\n'   # the leak gate starts it, not Docker (services/gluetun/gate.sh)
         else
-            [[ "$(jq -r --arg s "$s" '.services[$s].labels["mediastack.torrent"] // ""' <<<"$bj")" == true ]] \
+            [[ "$torrent" == true ]] \
                 && warn "vpn: $s (torrent client) is OUTSIDE the VPN — its traffic exits on the host IP"
             # off the VPN it has its own resolv.conf: no host search domain
             # (docs/adding-a-service.md); on it, gluetun's is shared instead.
             # Its networks: its labels' (lib/networks.sh)
-            stanzas+="  ${s}:"$'\n'"    networks: [$(net_members "$s" "$bj")]"$'\n'"    dns_search: [\".\"]"$'\n'
+            stanzas+="  ${s}:"$'\n'"    networks: [$(net_members_of "$s" "$zone" "$bridges" "$links")]"$'\n'"    dns_search: [\".\"]"$'\n'
             [[ "$hp" != false ]] && stanzas+="    ports:"$'\n'"$(vpn_port_line "$stem" "$cport" "$auth" "$hp")"$'\n'
             stanzas+="    labels:"$'\n'"      mediastack.vpn: \"false\""$'\n'"$(edge_enable_label "      ")"$'\n'
             c=$(net_route_label "$zone" "      "); [[ -z "$c" ]] || stanzas+="$c"$'\n'
             stanzas+="$(edge_route_labels "      " "$rname" "$sub" "$cport" "$stem" "$auth" "$bypass" "$ownlogin" "$inject")"$'\n'
         fi
         # an app that imports downloads, while ClamAV is on: the import gate and ClamAV's folder (services/clamav)
-        c=$(clamav_overlay_volumes "$s" "$(jq -r --arg s "$s" '.services[$s].labels["mediastack.arrtype"] // ""' <<<"$bj")" "$on")
+        c=$(clamav_overlay_volumes "$s" "$arrtype" "$on")
         [[ -z "$c" ]] || stanzas+="$c"$'\n'
-    done
+    done <<<"$rows"
     # every other service's networks, from its labels (lib/networks.tsv): not
     # a toggle (written above), not in gluetun's namespace by its fragment,
     # not one whose networks are its own (fixed addresses: Traefik, gluetun).
     # A provider behind the VPN is on the backend: its consumers join it there
-    for s in $(jq -r '.services | to_entries[]
-            | select(.value.labels["mediastack.vpntoggle"] != "true" and (.value.network_mode // "") == ""
-                     and .value.labels["mediastack.networks.fixed"] != "true")
-            | .key' <<<"$bj" | sort); do
+    while IFS=$'\x1f' read -r s kind _ _ _ _ _ _ _ _ zone bridges links _; do
+        [[ "$kind" == net ]] || continue
         if [[ -n "${bridged[$s]:-}" ]]; then
-            stanzas+="  ${s}:"$'\n'"    networks: [$(net_members "$s" "$bj" backend)]   # the backend too: ${bridged[$s]} behind the VPN"$'\n'
+            stanzas+="  ${s}:"$'\n'"    networks: [$(net_members_of "$s" "$zone" "$bridges" "$links" backend)]   # the backend too: ${bridged[$s]} behind the VPN"$'\n'
         else
-            stanzas+="  ${s}:"$'\n'"    networks: [$(net_members "$s" "$bj")]"$'\n'
+            stanzas+="  ${s}:"$'\n'"    networks: [$(net_members_of "$s" "$zone" "$bridges" "$links")]"$'\n'
         fi
-        zone=$(jq -r --arg s "$s" '.services[$s].labels["mediastack.zone"] // ""' <<<"$bj")
         c=$(net_route_label "$zone" "      ")
         [[ -z "$c" ]] || stanzas+="    labels:"$'\n'"$c"$'\n'
-    done
+    done <<<"$rows"
     # in gluetun's namespace by their own fragment (no toggle): the gate starts
     # them too — but a part of the tunnel (Unbound) restarts with gluetun
-    for s in $(jq -r '.services | to_entries[]
-            | select(.value.labels["mediastack.vpntoggle"] != "true" and (.value.network_mode // "") == "service:gluetun"
-                     and .value.labels["mediastack.tunnel"] != "true")
-            | .key' <<<"$bj" | sort); do
-        stanzas+="  ${s}:"$'\n'"    restart: \"no\""$'\n'
-    done
+    while IFS=$'\x1f' read -r s kind _; do
+        [[ "$kind" == ns ]] && stanzas+="  ${s}:"$'\n'"    restart: \"no\""$'\n'
+    done <<<"$rows"
     local tmp; tmp=$(mktemp)
     {
         echo "# GENERATED by mediastack vpn_gen — DO NOT EDIT."

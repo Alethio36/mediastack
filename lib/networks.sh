@@ -21,11 +21,17 @@ net_labels() { # net_labels SVC BASE-JSON -> zone|bridges|links, as its labels s
         | "\($l["mediastack.zone"] // "")|\($l["mediastack.bridges"] // "")|\($l["mediastack.links"] // "")"' <<<"$2"
 }
 net_members() { # net_members SVC BASE-JSON [NAME...] -> the Docker names of its networks, comma-separated (its labels, then NAME...)
-    local zone bridges links n out="" seen=" "
+    local zone bridges links
     IFS='|' read -r zone bridges links <<<"$(net_labels "$1" "$2")"
-    [[ -n "$zone$links" ]] || zone=backend   # one that says nothing (your own, from before the zones): the backend, never the frontend
-    for n in $zone $bridges $links "${@:3}"; do
-        [[ -n "$(net_field "$n" 2)" ]] || die "$1 names the network '$n', which lib/networks.tsv does not have"
+    net_members_of "$1" "$zone" "$bridges" "$links" "${@:3}"
+}
+net_members_of() { # net_members_of SVC ZONE BRIDGES LINKS [NAME...] — net_members from labels already read (vpn_gen reads every service's in one jq)
+    local zone=$2 n out="" seen=" "
+    [[ -n "$zone$4" ]] || zone=backend   # one that says nothing (your own, from before the zones): the backend, never the frontend
+    for n in $zone $3 $4 "${@:5}"; do
+        # NET_KNOWN: the registry's names, when the caller read them once
+        if [[ -n "${NET_KNOWN:-}" ]]; then [[ "$NET_KNOWN" == *" $n "* ]]; else [[ -n "$(net_field "$n" 2)" ]]; fi \
+            || die "$1 names the network '$n', which lib/networks.tsv does not have"
         [[ "$seen" == *" $n "* ]] && continue
         seen+="$n "; out+="${out:+, }$NET_PREFIX$n"
     done
