@@ -143,8 +143,8 @@ backup_take() {
     (( ! POINT_FAILS )) || die "Not enough space at $B"
     mkdir -p "$B/$PT"; echo data > "$B/$PT/env"; ( cd "$B/$PT" && sha256sum env > SHA256SUMS )
 }
-PINS_FILE=$T/pins.yml
-fresh() { rm -rf "$B" "$UPGRADE_KEEP"; ENV_FILE=$T/env; printf 'ENV_SCHEMA=57\nOLD=1\n' > "$ENV_FILE"; : > "$LOG"; }
+PINS_FILE=$T/pins.yml; STOP_MARKER=$T/stopped
+fresh() { rm -rf "$B" "$UPGRADE_KEEP" "$STOP_MARKER"; ENV_FILE=$T/env; printf 'ENV_SCHEMA=57\nOLD=1\n' > "$ENV_FILE"; : > "$LOG"; }
 
 fresh; CHANGED="lib/x.sh"; PENDING=""
 as_run upgrade_finish "$before"
@@ -172,5 +172,33 @@ as_run upgrade_finish "$before"
 [[ "$OUT" == *"git -C $SCRIPT_DIR reset --hard $before && cp $UPGRADE_KEEP $ENV_FILE"* ]] || fail_ "no point: the way back from the copy in local/: $OUT"; pass
 [[ "$OUT" != *"Upgrade complete"* ]] || fail_ "no point: no verdict, nothing said to apply"; pass
 eq "no point: the copy stays where the message says" "$(cat "$UPGRADE_KEEP")" $'ENV_SCHEMA=57\nOLD=1'; pass
+
+# ---- applied: what the point stopped is started by up, on this version
+# Restarted as they were, the old containers met the new leak gate's rules
+# (found live, 2 Dec 2026: gluetun held for IPv6 until up recreated it).
+POINT_FAILS=0
+backup_take() {   # a point that stopped the stack and, asked to, left it stopped
+    echo point >> "$LOG"; [[ "${STOPPED_LEAVE_DOWN:-}" == "the upgrade's up" ]] || echo "not left down" >> "$LOG"
+    mkdir -p "$B/$PT"; : > "$B/$PT/SHA256SUMS"; printf 'backup\nradarr\n' > "$STOP_MARKER"
+}
+UP_RC=0
+bash() { if [[ "$*" == "$SCRIPT_DIR/mediastack.sh up" ]]; then echo up >> "$LOG"; (( UP_RC )) && return 1; rm -f "$STOP_MARKER"; return 0; fi; command bash "$@"; }
+fresh; CHANGED=$'lib/x.sh\nservices/radarr/compose.yml'; PENDING="radarr"
+as_run upgrade_finish "$before"
+(( RC == 0 )) || fail_ "an applied upgrade finishes: $OUT"; pass
+eq "the order: migrate, the overlay, the point (left down), then up" "$(paste -sd'|' "$LOG")" "migrate|vpn_gen|point|up"; pass
+[[ "$OUT" == *"Upgrade applied: a restore point, then up (it changed: radarr)."* ]] || fail_ "applied: says what up changed: $OUT"; pass
+[[ "$OUT" == *"Next: ./mediastack.sh wire"* ]] || fail_ "new tooling: wire is next: $OUT"; pass
+[[ "$OUT" != *"Apply with ./mediastack.sh up"* ]] || fail_ "applied: never asks for the up it ran: $OUT"; pass
+[[ "$OUT" == *"way back"* ]] || fail_ "applied: the way back still printed: $OUT"; pass
+fresh; CHANGED="docs/x.md"; PENDING=""
+as_run upgrade_finish "$before"
+[[ "$OUT" == *"then up (nothing to recreate)."* && "$OUT" != *"Next: ./mediastack.sh wire"* ]] || fail_ "docs only: up ran, nothing to recreate, no wire: $OUT"; pass
+fresh; CHANGED="lib/x.sh"; PENDING="radarr"; UP_RC=1
+as_run upgrade_finish "$before"
+(( RC != 0 )) || fail_ "up failed on the new version: the upgrade fails"; pass
+[[ "$OUT" == *"the restore point is kept"* && "$OUT" == *"restore --all --from $PT"* ]] || fail_ "up failed: the point kept, the way back printed: $OUT"; pass
+[[ "$OUT" != *"Upgrade applied"* ]] || fail_ "up failed: never says applied: $OUT"; pass
+UP_RC=0
 
 echo "OK upgrade: $checks checks"

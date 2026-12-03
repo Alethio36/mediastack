@@ -116,6 +116,17 @@ reset; printf 'radarr\n' > "$T/ps"
 run "$job; stopped_run 'pre-update restore point (sonarr)' sonarr job"
 grep -qx 'DC stop sonarr' "$T/dc" && grep -qx 'DC up -d --no-recreate sonarr' "$T/dc" || fail_ "named services are used as given: $(cat "$T/dc")"; pass
 
+# an upgrade's point leaves what it stopped down for the upgrade's own up
+# (restarted as they were, the old containers met the new leak gate's rules)
+reset; printf 'radarr\nsonarr\n' > "$T/ps"
+run "$job; export STOPPED_LEAVE_DOWN=\"the upgrade's up\"; stopped_run backup '' job"
+[[ $rc == 0 && -e "$T/ran" ]] || fail_ "the copy runs (rc=$rc)"; pass
+! grep -q 'DC up' "$T/dc" && [[ -s "$T/local/marker" ]] || fail_ "a finished copy leaves them stopped, the marker kept for the boot guard: $(cat "$T/dc")"; pass
+grep -q "stays stopped: the upgrade's up starts it" "$T/out" || fail_ "and says who starts them: $(cat "$T/out")"; pass
+reset; printf 'radarr\n' > "$T/ps"
+run "export STOPPED_LEAVE_DOWN=\"the upgrade's up\"; stopped_run backup '' false"
+grep -qx 'DC up -d --no-recreate radarr' "$T/dc" || fail_ "a copy that failed starts them again here, as always: $(cat "$T/dc" 2>/dev/null)"; pass
+
 # ---- a start other than up says the jobs stay paused, once ----
 reset; mark
 REAL_DC=1 run 'DC up -d radarr; DC start sonarr'

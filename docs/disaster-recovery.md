@@ -88,8 +88,8 @@ Navidrome or Audiobookshelf, or reading in Kavita, is not seen (watchlist:
 "Deferring for other apps' sessions").
 `backup` by hand always runs.
 
-`upgrade` takes one too, every time, before anything of the new version is
-applied (below).
+`upgrade` takes one too, every time, before its `up` applies the new
+version (below).
 
 ### Undoing an upgrade
 
@@ -98,8 +98,8 @@ applied (below).
 (".env schema is NEWER than this script"). Restore never writes `.env`, so
 the point an upgrade takes holds `.env` as the old version left it,
 `env.pre-upgrade`, copied before the migrations ran — beside the app configs
-as they were (`up` and `wire` had not run yet). The upgrade's last lines are
-the way back, with its own commit and point filled in:
+as they were (the new version's `up` and `wire` had not run yet). The
+upgrade's last lines are the way back, with its own commit and point filled in:
 
 ```
 git -C ~/mediastack reset --hard <the commit before>

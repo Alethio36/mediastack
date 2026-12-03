@@ -392,6 +392,14 @@ stopped_start() { # start what STOP_MARKER names; the marker goes only once they
 stopped_restart() { # stopped_run's EXIT trap: the services come back first, messages after
     local rc=$? what
     what=$(head -1 "$STOP_MARKER")
+    # an upgrade starts them itself, on its new version (up): restarted as
+    # they were, they meet the new leak gate's rules with the old containers
+    # (found live Dec 2026: gluetun held for IPv6 until up recreated it).
+    # Only a finished copy leaves them down; anything else starts them here
+    if (( rc == 0 )) && [[ -n "${STOPPED_LEAVE_DOWN:-}" ]]; then
+        info "$what: done — what it stopped stays stopped: $STOPPED_LEAVE_DOWN starts it"
+        exit 0
+    fi
     info "$what: starting again what it stopped (up to ~1 min)"
     if ! stopped_start; then
         fail "$what: the services it stopped did not start again — run: ./mediastack.sh up"
