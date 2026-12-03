@@ -155,10 +155,16 @@ eq "readable by its owner alone" "$(stat -c %a "$B/$PT/env.pre-upgrade")" 600; p
 ( cd "$B/$PT" && sha256sum -c --quiet SHA256SUMS ) && grep -q ' env.pre-upgrade$' "$B/$PT/SHA256SUMS" \
     || fail_ "the old .env is in the point's checksums (restore checks them first)"; pass
 [[ ! -e "$UPGRADE_KEEP" ]] || fail_ "the copy leaves local/ once the point holds it"; pass
-for want in "git -C $SCRIPT_DIR reset --hard $before" "sudo cat $B/$PT/env.pre-upgrade > $ENV_FILE" \
-            "./mediastack.sh restore --all --from $PT" "rm -f $PINS_FILE"; do
-    [[ "$OUT" == *"$want"* ]] || fail_ "the way back says: $want — got: $OUT"
-done; pass
+# in this order, as rehearsed live (2 Dec 2026): the old code rendered with
+# this version's generated compose files and refused, and wire was left to do
+got=$(sed -n '/The way back to/,$p' <<<"$OUT" | sed '1d; s/^ *//; s/ *#.*$//')
+want="git -C $SCRIPT_DIR reset --hard $before
+sudo cat $B/$PT/env.pre-upgrade > $ENV_FILE
+rm -f $OVERLAY_FILE $PROVIDER_FILE
+./mediastack.sh restore --all --from $PT
+rm -f $PINS_FILE
+./mediastack.sh wire"
+eq "the way back, line by line" "$got" "$want"; pass
 [[ "$OUT" == *"New tooling is live"*"way back"* ]] || fail_ "the verdict first, the way back after it"; pass
 
 fresh; backup_take() { mkdir -p "$B/$PT"; echo 'services:' > "$B/$PT/pins.yml"; ( cd "$B/$PT" && sha256sum pins.yml > SHA256SUMS ); }

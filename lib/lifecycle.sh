@@ -263,11 +263,17 @@ upgrade_undo_say() { # upgrade_undo_say <commit before the pull> — the way bac
     [[ -n "$UPGRADE_POINT" ]] || return 0
     local pins="rm -f $PINS_FILE"
     sudo test -f "$UPGRADE_POINT/pins.yml" && pins="sudo cat $UPGRADE_POINT/pins.yml > $PINS_FILE"
+    # found live (2 Dec 2026): the old code renders with the compose files this
+    # version generated (a stanza for a service it never knew) before its own
+    # up would write them again; and the panel's config, which no point holds,
+    # with the portal's setup on a worker the restore recreated, wait for wire
     info "The way back to ${1:0:7}, should this version misbehave:
   git -C $SCRIPT_DIR reset --hard $1
   sudo cat $UPGRADE_OLD_ENV > $ENV_FILE
+  rm -f $OVERLAY_FILE $PROVIDER_FILE     # this version's generated compose files: the old one writes its own
   ./mediastack.sh restore --all --from $(basename "$UPGRADE_POINT")
-  $pins     # restore pins every service to its image in the point: the pins as they were"
+  $pins     # restore pins every service to its image in the point: the pins as they were
+  ./mediastack.sh wire     # the old version's setup in the apps again"
 }
 
 compose_pending() { # the services `up` would change — Compose's own dry run of it
