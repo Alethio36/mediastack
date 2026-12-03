@@ -28,6 +28,11 @@ services:
       - ND_LOGLEVEL=info
       - ND_SESSIONTIMEOUT=24h
       - ND_ENABLEINSIGHTSCOLLECTOR=false   # no telemetry: its daily usage report to insights.navidrome.org
+      # its login page's background: by default pictures fetched from
+      # www.navidrome.org, the list at every start whether anyone looks or
+      # not (the census, 2 Dec 2026). One clear pixel instead: its theme's own
+      # colour shows (people sign in through the portal; yours: custom/override.yml)
+      - ND_UILOGINBACKGROUNDURL=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=
       # served behind traefik under its own hostname
       - ND_BASEURL=
       - TZ=${TZ:-Etc/UTC}

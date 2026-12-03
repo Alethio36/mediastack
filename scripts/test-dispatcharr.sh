@@ -103,7 +103,7 @@ r=$( set -eE; trap on_err ERR; dsp_login() { echo "dispatcharr rejected the stor
 [[ "$r" == fails=1 ]] || fail_ "disable authentik: no sign-in is a failure (authentik stays): $r"; pass
 
 # ---- wire: the stack's admin on a fresh install; one set up by hand fails loud ----
-wire_gate() { :; }; dsp_ready() { :; }; dsp_signin() { echo SIGNIN >> "$CALLS"; }
+wire_gate() { :; }; dsp_ready() { :; }; dsp_signin() { echo SIGNIN >> "$CALLS"; }; dsp_plugin_repo_off() { echo REPOOFF >> "$CALLS"; }   # its own test: test-phone-home.sh
 wd() { # wd FIRST-RUN-STATE [no-login] — wire_dispatcharr's run: fails, then the calls made
     ( set -eE; trap on_err ERR; : > "$CALLS"; WIRE_FAILS=0; ST=$1; NL=${2:-}
       dsp_api() { echo "$1 $2" >> "$CALLS"; case "$1 $2" in
@@ -113,9 +113,9 @@ wd() { # wd FIRST-RUN-STATE [no-login] — wire_dispatcharr's run: fails, then t
       wire_dispatcharr > "$T/out" 2>&1; echo "fails=$WIRE_FAILS"; paste -sd, "$CALLS" )
 }
 r=$(wd '{"superuser_exists":false,"client_ip":"172.31.250.1","setup_allowed":true}')
-[[ "$r" == $'fails=0\nGET /api/accounts/initialize-superuser/,POST /api/accounts/initialize-superuser/,SIGNIN' ]] || fail_ "fresh: its admin created, then its sign-in: $r $(cat "$T/out")"; pass
+[[ "$r" == $'fails=0\nGET /api/accounts/initialize-superuser/,POST /api/accounts/initialize-superuser/,SIGNIN,REPOOFF' ]] || fail_ "fresh: its admin created, then its sign-in: $r $(cat "$T/out")"; pass
 r=$(wd '{"superuser_exists":true}')
-[[ "$r" == $'fails=0\nGET /api/accounts/initialize-superuser/,SIGNIN' ]] || fail_ "set up: never created again: $r"; pass
+[[ "$r" == $'fails=0\nGET /api/accounts/initialize-superuser/,SIGNIN,REPOOFF' ]] || fail_ "set up: never created again: $r"; pass
 r=$(wd '{"superuser_exists":true}' no-login)
 [[ "$r" == fails=1* && "$r" != *SIGNIN* ]] && grep -q 'set up by hand' "$T/out" || fail_ "set up by hand, no login stored: a failure that says both ways out: $r $(cat "$T/out")"; pass
 r=$(wd '{"superuser_exists":false}' no-login)

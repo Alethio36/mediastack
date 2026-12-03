@@ -1219,6 +1219,7 @@
         "ND_MUSICFOLDER": "/music",
         "ND_SCANSCHEDULE": "1h",
         "ND_SESSIONTIMEOUT": "24h",
+        "ND_UILOGINBACKGROUNDURL": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
         "TZ": "Etc/UTC"
       },
       "image": "deluan/navidrome:latest",
@@ -1648,6 +1649,7 @@
       ],
       "environment": {
         "LOG_LEVEL": "info",
+        "NPM_CONFIG_UPDATE_NOTIFIER": "false",
         "TZ": "Etc/UTC"
       },
       "image": "ghcr.io/seerr-team/seerr:latest",

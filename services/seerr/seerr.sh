@@ -49,6 +49,26 @@ seerr_key_store() { # seerr_key_store JAR — .env holds Seerr's own API key (do
     env_set SEERR_API_KEY "$skey"; ok "seerr: its API key stored (SEERR_API_KEY)"
 }
 
+seerr_versioncheck_off() { # JAR — its version check off once (the stack owns updates): turned back on in its UI, it stays on
+    # versionCheck (on by default) asks GitHub for its latest release whenever
+    # an admin's page loads, and at every /status — found by the day-long
+    # census, 2 Dec 2026. POST /settings/main merges what it is given
+    local jar="$1" cur out
+    cur=$(seerr_api GET /settings/main "$jar") || { wfail "seerr: its main settings are unreadable [HTTP $(seerr_code)] — its version check not checked"; return 0; }
+    case "$(jq -r '.versionCheck' <<<"$cur" 2>/dev/null)" in
+        false) [[ -n "$(state_get SEERR_VERSIONCHECK_OFF)" ]] || (( WIRE_DRY )) || state_set SEERR_VERSIONCHECK_OFF 1
+               ok "seerr: no version check (the stack owns updates)"; return 0 ;;
+        true)  [[ -z "$(state_get SEERR_VERSIONCHECK_OFF)" ]] || { ok "seerr: its version check was turned on in its UI — untouched"; return 0; } ;;
+        *)     wfail "seerr: its version-check setting is unreadable: $(oneline "$cur")"; return 0 ;;
+    esac
+    w_would "seerr: stop its version check (GitHub, whenever an admin's page loads)" || return 0
+    out=$(seerr_api POST /settings/main "$jar" '{"versionCheck":false}') \
+        || { wfail "seerr refused to stop its version check [HTTP $(seerr_code)]: $(oneline "$out")"; return 0; }
+    cur=$(seerr_api GET /settings/main "$jar") || { wfail "seerr: its main settings are unreadable after the change [HTTP $(seerr_code)]"; return 0; }
+    [[ "$(jq -r '.versionCheck' <<<"$cur")" == false ]] || { wfail "seerr answered but still checks for new versions"; return 0; }
+    state_set SEERR_VERSIONCHECK_OFF 1; ok "seerr: version check stopped (the stack owns updates)"
+}
+
 # ---- wire seerr's steps: wire_seerr (below) runs them with one cookie jar;
 # each returns 1 after its own wfail when the rest cannot go on ----
 seerr_sign_in() { # seerr_sign_in JAR INITIALISED — the jellyfin admin signs in (seerr's owner); the hostname sent only while seerr has none
@@ -281,6 +301,7 @@ seerr_wire_steps() { # seerr_wire_steps JAR — sign in, the libraries (first bo
         seerr_key_store "$jar"
         ok "seerr initialised — users sign in with their jellyfin logins"
     fi
+    seerr_versioncheck_off "$jar"
     seerr_brand_apply   # its title: the household's name (services/seerr/kit.sh)
 }
 

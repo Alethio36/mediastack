@@ -149,7 +149,9 @@ which tells it a copy runs and from where — are off where the app has a
 switch, because the stack owns updates: authentik (`AUTHENTIK_DISABLE_UPDATE_CHECK`),
 Traefik (`checkNewVersion: false`), gluetun (`VERSION_INFORMATION=off`),
 LazyLibrarian (its daily GitLab check: `wire lazylibrarian`, once),
-Cleanuparr (its check every 10 minutes: `wire cleanuparr`, once).
+Cleanuparr (its check every 10 minutes: `wire cleanuparr`, once), Seerr
+(GitHub, whenever an admin's page loads: `wire seerr`, once — and npm's own
+check for a newer npm at every start, `NPM_CONFIG_UPDATE_NOTIFIER=false`).
 gluetun's other two lookups are off too, pinned whatever its own default
 becomes: its check of which resolvers answer, through ipleak.net
 (`DNS_RESOLVERS_CHECK=off`), and its lookup of the tunnel's exit address,
@@ -162,16 +164,22 @@ the version and platform), Wizarr (update.wizarr.dev, its
 version in the request), Kavita (GitHub, every 4 to 5 hours and at each
 start), Dispatcharr (GitHub, daily), Pi-hole (GitHub, daily) — and
 Audiobookshelf's web page, which asks GitHub from each visitor's own browser.
-Seerr's (GitHub, when an admin's page loads) has a switch in its settings
-that the stack does not set yet.
 
-Bazarr's, Kavita's and LazyLibrarian's switches live in their own settings, not in a file the
+Bazarr's, Kavita's, LazyLibrarian's, Cleanuparr's, Seerr's and Dispatcharr's switches live in their own settings, not in a file the
 stack writes, so `wire` sets them once and remembers it: turn one back on in
 the app's UI and wire leaves it on. The switches in compose files can be
 turned back on in `custom/` (an override file).
 
-Not telemetry, and left on: the apps' lookups of metadata and artwork, and
-Navidrome's optional music services (Last.fm, ListenBrainz, Deezer artwork).
+Two catalogues are off too, found by the day-long census (Dec 2026):
+Navidrome's login-page pictures, whose list it fetched from www.navidrome.org
+at every start (`ND_UILOGINBACKGROUNDURL`: one clear pixel instead), and
+Dispatcharr's plugin catalogue from dispatcharr.github.io, at start and every
+6 hours (`wire dispatcharr`, once — the stack installs no plugin).
+
+Not telemetry, and left on: the apps' lookups of metadata and artwork,
+Navidrome's optional music services (Last.fm, ListenBrainz, Deezer artwork),
+Seerr's anime lists (raw.githubusercontent.com, mapping anime between
+databases), and Jellyfin's plugin repository (above).
 
 ## How `leak-test` keeps your two addresses apart
 

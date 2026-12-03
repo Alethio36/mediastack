@@ -26,6 +26,10 @@ services:
     environment:
       - TZ=${TZ:-Etc/UTC}
       - LOG_LEVEL=${SEERR_LOG_LEVEL:-info}
+      # its image starts with `npm start`, and npm asks registry.npmjs.org for a
+      # newer npm — at every start: its HOME (/) is not its user's to write, so
+      # it never keeps the date of its last check (the census, 2 Dec 2026)
+      - NPM_CONFIG_UPDATE_NOTIFIER=false
     ports:
       - "${MEDIASTACK_DOMAIN_BIND:-}${SEERR_PORT:-5055}:5055"   # 127.0.0.1 while the stack has a domain (people use it); the LAN without one
     volumes:

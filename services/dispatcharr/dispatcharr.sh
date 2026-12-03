@@ -82,6 +82,32 @@ wire_dispatcharr() {
     tok=$(dsp_login) || { wfail "$tok"; return 0; }
     ok "dispatcharr: admin login works"
     dsp_signin "$tok"
+    dsp_plugin_repo_off "$tok"
+}
+
+dsp_plugin_repo_off() { # TOKEN — its official plugin catalogue off once: the stack installs no plugin. Turned back on in its UI, it stays on
+    # it fetches dispatcharr.github.io/Plugins/manifest.json at every start
+    # and every 6 hours from each enabled repository (apps/plugins/tasks.py);
+    # a repository's enabled flag is one of the two fields its API changes
+    # (found by the day-long census, 2 Dec 2026)
+    local tok="$1" repos id cur out
+    repos=$(dsp_api GET /api/plugins/repos/ "$tok") || { wfail "dispatcharr: its plugin repositories are unreadable: $(oneline "$repos")"; return 0; }
+    id=$(jq -r '[.[]? | select(.is_official)][0].id // empty' <<<"$repos" 2>/dev/null)
+    [[ "$id" =~ ^[0-9]+$ ]] || { wfail "dispatcharr: no official plugin repository in its list: $(oneline "$repos")"; return 0; }
+    cur=$(jq -r --argjson i "$id" '.[] | select(.id == $i) | .enabled' <<<"$repos")
+    case "$cur" in
+        false) [[ -n "$(state_get DSP_PLUGIN_REPO_OFF)" ]] || (( WIRE_DRY )) || state_set DSP_PLUGIN_REPO_OFF 1
+               ok "dispatcharr: no plugin catalogue fetched (dispatcharr.github.io)"; return 0 ;;
+        true)  [[ -z "$(state_get DSP_PLUGIN_REPO_OFF)" ]] || { ok "dispatcharr: its plugin catalogue was turned on in its UI — untouched"; return 0; } ;;
+        *)     wfail "dispatcharr: its plugin repository's setting is unreadable: $(oneline "$repos")"; return 0 ;;
+    esac
+    w_would "dispatcharr: stop fetching its plugin catalogue (dispatcharr.github.io, at start and every 6 hours) — the stack installs no plugin" || return 0
+    out=$(dsp_api PUT "/api/plugins/repos/$id/" "$tok" '{"enabled":false}') \
+        || { wfail "dispatcharr refused to switch off its plugin catalogue: $(oneline "$out")"; return 0; }
+    repos=$(dsp_api GET /api/plugins/repos/ "$tok") || { wfail "dispatcharr: its plugin repositories are unreadable after the change: $(oneline "$repos")"; return 0; }
+    [[ "$(jq -r --argjson i "$id" '.[] | select(.id == $i) | .enabled' <<<"$repos")" == false ]] \
+        || { wfail "dispatcharr answered, but still fetches its plugin catalogue"; return 0; }
+    state_set DSP_PLUGIN_REPO_OFF 1; ok "dispatcharr: plugin catalogue off (nothing fetched from dispatcharr.github.io)"
 }
 
 dsp_signin_want() { # -> the header sign-in Dispatcharr should hold (its reverse_proxy_auth value): on while the portal guards it, off otherwise
