@@ -166,6 +166,20 @@ the tunnel (Unbound).
 **Revisit when:** after the MVP; sooner if the apps' clients send ECH (the
 names would then be in DNS alone), or someone needs DNSSEC for them.
 
+### The stack's own names asked of the LAN's resolver *(Dec 2026, watched)*
+
+The day-long census (1–2 Dec 2026) saw `authentik.` and `gluetun.` asked
+through the host's resolver — 10 lookups in 22 hours, at 05:00–05:01 (the
+nightly backup had the stack stopped) and 02:43 (no backup; most likely a
+tunnel restart, gluetun's own log was gone by then). A container asking for
+a name Docker knows only while that container exists: with it stopped,
+Docker's DNS passes the bare name on to the host's resolvers, so the router
+hears a service's name and answers that it does not exist. Nothing else
+travels — no address, no content. Keeping them in would mean changing every
+container's DNS for a few seconds a night.
+**Revisit when:** it is more than the stack's own names, or more than a
+handful a day (a container looping on a name that is gone).
+
 ### ClamAV's feature release *(Dec 2026, watched)*
 
 The import gate's scanner is pinned to one feature release

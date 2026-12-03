@@ -164,7 +164,7 @@ git -C "$REPO" fetch -q origin '+refs/heads/*:refs/remotes/origin/*' 2>/dev/null
 sudo docker run --rm -v "$REPO:/repo:ro" -v "$D:/out" \
     -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
     ghcr.io/gitleaks/gitleaks:latest git /repo --log-opts=--all --redact --no-banner \
-    --gitleaks-ignore-path /repo/.gitleaksignore \
+    --config /repo/.gitleaks.toml --gitleaks-ignore-path /repo/.gitleaksignore \
     --report-format json --report-path /out/gitleaks.json > "$D/gitleaks.log" 2>&1
 case $? in
     0) say OK "gitleaks: nothing found in $(git -C "$REPO" rev-list --all --count) commits" ;;

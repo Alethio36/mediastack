@@ -1,0 +1,14 @@
+# gitleaks' rules for this repo (scripts/audit-live.sh, section 4): its own
+# defaults, plus values judged harmless everywhere they appear. A value here
+# is a fixture or a docs example no service accepts, each said below; one hit
+# judged on its own goes in .gitleaksignore (commit:file:rule:line) instead.
+# A value listed here covers every commit, past and future — the fingerprint
+# for each new test that used one did not end.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "gluetun's wiki example WireGuard private key: the tests' well-formed key, no VPN account behind it"
+regexTarget = "match"
+regexes = ['''wOEI9rqqbDwnN8/Bpp22sVz48T71vJ4fYmFWujulwUU''']
