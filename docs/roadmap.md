@@ -1255,6 +1255,16 @@ agreed first:
       G5). gitleaks: every hit a fixture or a docs example (placeholder keys,
       gluetun's example WireGuard key) — fingerprinted in `.gitleaksignore`.
       Left by hand: a day-long census (`--census 1440`); the torrent IP check.
+      The census ran 22 of its 24 hours (1–2 Dec 2026, stopped by hand: an
+      idle stack, no users, the weekly update outside its window anyway).
+      Every flow explained from the apps' source; what had a switch is off
+      (Seerr's version check and npm's, Navidrome's login pictures,
+      Dispatcharr's plugin catalogue — docs/privacy.md), the rest is the
+      apps' own work or listed there as kept. Its gitleaks hits, gluetun's
+      example key again in a new test: allowed by value in `.gitleaks.toml`
+      instead of one more fingerprint. **A second census once people use
+      the stack** — it sees only what the apps do by themselves, never what
+      watching, requesting or signing in sends.
       The torrent IP check passed (every exit the VPN's). From its DNS
       review (1 Dec 2026): IPv6 off in the tunnel's namespace, proven by
       `leak-test` every run (it was tested only on a host with IPv6); the
