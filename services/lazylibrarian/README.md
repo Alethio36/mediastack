@@ -80,10 +80,13 @@ The ones that touch LazyLibrarian; every option is in
   and its page's login — and so does every restore point that holds it.
 - **No portal sign-in of its own**: past the portal it is open to whoever the
   gate admits.
-- **What it does after the import gate refuses a download** — tries again at
-  its next processing run, or marks it failed — is not yet seen live: its
-  code stops that import ([services/clamav](../clamav/README.md)), and the
-  first real refusal will show the rest.
+- **A download the import gate refuses fails for good** (read in its source,
+  Dec 2026): marked *Failed* with the gate's words, the book back to *Wanted*
+  so it searches for another release, the download moved to `<folder>.fail`
+  — its torrent left with missing files, no longer seeding. It cannot tell
+  "not checked" from "refused", so the gate waits up to 10 minutes for ClamAV
+  before saying it ([services/clamav](../clamav/README.md)). Not yet seen
+  live: the first real refusal confirms it.
 
 ## Troubleshooting
 

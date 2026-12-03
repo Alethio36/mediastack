@@ -43,6 +43,7 @@ mkdir -p "$T/bin" "$T/share/run" "$T/share/log" "$T/dl/tv" "$T/dl/books" "$T/sta
 cat > "$T/bin/nc" <<'EOF'
 #!/bin/bash
 cmd=$(tr -d '\0'); echo "$cmd" >> "$CALLS"
+[[ -n "${CLAMD_UP_FILE:-}" && -e "$CLAMD_UP_FILE" ]] && CLAMD=ok   # ClamAV back (a restart over)
 [[ $CLAMD != down ]] || { echo "nc: unix connect failed: No such file or directory" >&2; exit 1; }
 case $cmd in
     zVERSION) printf 'ClamAV 1.5.1/27840/Tue Dec  1 07:54:01 2026\0' ;;
@@ -185,6 +186,22 @@ o=$(CLAMD=found gate MEDIASTACK_GATE_STAMPS="$T/stamps-none" -- audiobook "$T/dl
 # --check: wire's and doctor's proof inside the app
 python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$T/share/run/clamd.sock"
 o=$(gate -- --check video); [[ "$o" == "0|ok: ClamAV 1.5.1/27840/Tue Dec  1 07:54:01 2026" ]] || fail_ "--check video: ClamAV, its log, ffprobe: $o"; pass
+# LazyLibrarian cannot try a download again (a non-zero exit: moved to .fail,
+# the book searched again): it waits for ClamAV first; the arrs retry, and do not
+o=$(CLAMD=down gate MEDIASTACK_GATE_STAMPS="$T/stamps-none" MEDIASTACK_GATE_LL_WAIT=0 -- ebook "$T/dl/books/Fake")
+[[ "$o" == "1|"*"t.epub does not start as a .epub file does"* ]] || fail_ "LazyLibrarian, ClamAV down, not what it claims: refused at once (no ClamAV needed): $o"; pass
+: > "$CALLS"; t0=$SECONDS
+o=$(CLAMD=down gate MEDIASTACK_GATE_STAMPS="$T/stamps-none" MEDIASTACK_GATE_LL_WAIT=2 MEDIASTACK_GATE_LL_POLL=1 -- ebook "$T/dl/books/Author - Title")
+[[ "$o" == "4|mediastack import gate: NOT checked $T/dl/books/Author - Title — ClamAV did not answer for 2s"*".fail"* ]] && (( SECONDS - t0 >= 2 )) \
+    && (( $(grep -c zVERSION "$CALLS") >= 2 )) && ! grep -q zSCAN "$CALLS" \
+    || fail_ "LazyLibrarian, ClamAV down: asked again until its limit, then not checked, saying what LazyLibrarian does: $o ($((SECONDS - t0))s, $(paste -sd, "$CALLS"))"; pass
+rm -f "$T/up"; ( sleep 2; touch "$T/up" ) &
+o=$(CLAMD=down CLAMD_UP_FILE="$T/up" gate MEDIASTACK_GATE_STAMPS="$T/stamps-none" MEDIASTACK_GATE_LL_WAIT=20 MEDIASTACK_GATE_LL_POLL=1 -- ebook "$T/dl/books/Author - Title")
+wait
+[[ "$o" == "0|" ]] || fail_ "LazyLibrarian, ClamAV back within the limit: checked, imported: $o"; pass
+t0=$SECONDS
+o=$(CLAMD=down gate MEDIASTACK_GATE_LL_WAIT=20 MEDIASTACK_GATE_LL_POLL=1 Radarr_SourcePath="$T/dl/Movie.2020/m.mkv" -- x y)
+[[ "$o" == "4|"* ]] && (( SECONDS - t0 < 2 )) || fail_ "an arr, ClamAV down: not checked at once — it tries again itself: $o ($((SECONDS - t0))s)"; pass
 o=$(gate -- test ""); [[ "$o" == "0|ok: ClamAV "* ]] || fail_ "LazyLibrarian's test button (test \"\"): the books check, never a scan of nothing: $o"; pass
 o=$(gate PATH="$T/nofp" -- --check video); [[ "$o" == "1|no ffprobe in this app's image"* ]] || fail_ "--check video without ffprobe: refused: $o"; pass
 o=$(gate PATH="$T/nofp" -- --check books); [[ "$o" == "0|ok: "* ]] || fail_ "--check books: no ffprobe needed: $o"; pass
