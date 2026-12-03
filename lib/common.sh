@@ -276,7 +276,7 @@ env_del() { sed -i "/^$1=/d" "$ENV_FILE"; } # remove a variable entirely
 # Pending work the script tracks for itself (a re-point after a VPN toggle, an
 # ownership handover) — not settings, so not in .env: one file per marker in
 # local/state/, holding its value. Absent = nothing pending.
-state_get() { cat "$STATE_DIR/$1" 2>/dev/null || true; }   # nothing pending reads as empty
+state_get() { local v=""; IFS= read -r -d '' v 2>/dev/null < "$STATE_DIR/$1" || true; printf '%s' "$v"; }   # nothing pending reads as empty; its bytes as cat gave them, no process
 state_set() {
     mkdir -p "$STATE_DIR"; repo_owned "$LOCAL_DIR" "$STATE_DIR"
     # its owner's alone: some hold secrets (configure's notification URLs) —
