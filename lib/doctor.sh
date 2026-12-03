@@ -75,14 +75,24 @@ _doctor_environment() {
     # state the script keeps in the repo must belong to the repo's owner — a
     # root-owned one (left by the panel or a timer before repo_owned existed)
     # refuses the operator's CLI; any root run of the owning verb repairs it
-    local owner stray; owner=$(stat -c '%u' "$SCRIPT_DIR")
-    # (find exits non-zero for paths that do not exist yet — expected, absorbed)
-    stray=$({ find "$LOCAL_DIR" "$CUSTOM_DIR" \
-                   ! -uid "$owner" 2>/dev/null || true; } | sed "s|^$SCRIPT_DIR/||" | sed -n 1,5p | tr '\n' ' ')
+    local stray; stray=$(repo_state_strays | tr '\n' ' ')
     [[ -z "$stray" ]] && ok "repo state files belong to the repo owner" \
         || d_fail "not owned by the repo owner: $stray" "the CLI (running as you) cannot update them" \
                   "sudo chown -R $(stat -c '%U:%G' "$SCRIPT_DIR") ${stray% }"
 
+}
+
+# A run's own working files while it runs (lib/runs.sh) — its .end, its lock
+# and count, the scrub's temp copy — are root's during a timer's run and gone
+# when it ends. Found live (2 Dec 2026): doctor ran inside the 5-minute leak
+# check and failed on them. Older than RUNS_WORKING_MIN, they are leftovers.
+RUNS_WORKING_MIN=10
+repo_state_strays() { # -> up to five paths under local/ and custom/ the repo's owner does not own (repo-relative), a running run's working files aside
+    local owner; owner=$(stat -c '%u' "$SCRIPT_DIR")
+    # (find exits non-zero for paths that do not exist yet — expected, absorbed)
+    { find "$LOCAL_DIR" "$CUSTOM_DIR" ! -uid "$owner" \
+          ! \( -path "$LOCAL_DIR/runs/*" \( -name '*.end' -o -name '*.done' -o -name '*.lock' -o -name '*.log.??????' \) -mmin "-$RUNS_WORKING_MIN" \) \
+          2>/dev/null || true; } | sed "s|^$SCRIPT_DIR/||" | sed -n 1,5p
 }
 
 _doctor_containers() {
