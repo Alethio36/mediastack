@@ -76,12 +76,24 @@ What the apps do with the gate's answer:
 | The gate | Sonarr, Radarr | Lidarr | LazyLibrarian |
 |---|---|---|---|
 | checked | imports (hardlinks) as before | the same | the same |
-| refused (exit 1) | *Import failed*, in its queue | the same | the book is not imported |
-| not checked (exit 4): ClamAV did not answer, or a check could not run | *Import failed*: import it again once ClamAV answers | the same | the same |
+| refused (exit 1) | *Import failed*, in its queue | the same | failed: the download moved to `<folder>.fail`, the book searched again |
+| not checked (exit 4): ClamAV did not answer, or a check could not run | *Import failed*: import it again once ClamAV answers | the same | the same as refused — so for it the gate first waits up to 10 minutes for ClamAV to answer |
 
 Lidarr reads a script's exit code, not its output (0 and 2 mean it copied
 the file itself), so the gate answers it 3 — "let Lidarr move it" — and never
 2.
+
+LazyLibrarian has no "try again": any non-zero answer fails that download
+for good (read in its source, Dec 2026: `postprocess.py`,
+`_handle_failed_processing`). The grab is marked *Failed* with the gate's
+words, the book goes back to *Wanted* so it searches for another release, and
+the download's folder is moved to `<folder>.fail` beside it — out from under
+the download client, whose torrent then shows missing files and stops
+seeding (`DEL_DOWNLOADFAILED`, off by default, would delete it instead). So
+a ClamAV restart, signature reload or nightly backup must not cost it a good
+book: for LazyLibrarian the gate asks ClamAV every 10 seconds for up to 10
+minutes before it answers "not checked". A file that is not what its name
+says is refused at once — that check needs no ClamAV.
 
 A season pack is scanned once: the gate remembers a download it found clean,
 by its files' names, sizes and times, until the app is recreated.
@@ -90,8 +102,9 @@ by its files' names, sizes and times, until the app is recreated.
 
 - An import script or preprocessor of your own: never replaced or cleared.
   `wire` fails for that app instead, saying its downloads are not checked.
-- What to do with a refused download: it stays in the download client and
-  in the app's queue, out of the library.
+- What to do with a refused download: for the arrs it stays in the download
+  client and in the app's queue, out of the library; LazyLibrarian's is in
+  `<folder>.fail` in its download folder, its torrent left with missing files.
 
 ## What it stores where
 

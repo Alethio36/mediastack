@@ -27,7 +27,10 @@
 #   3  checked, for Lidarr (its "let Lidarr handle it")
 #   1  refused: not what it claims, or ClamAV found something
 #   4  not checked: ClamAV did not answer, or a check could not run — the
-#      download waits (never 2: Lidarr reads 2 as "copied, rename it")
+#      download waits (never 2: Lidarr reads 2 as "copied, rename it").
+#      LazyLibrarian cannot wait: any non-zero exit fails that download for
+#      good (postprocess.py, _handle_failed_processing: moved to <folder>.fail,
+#      the book searched again), so for it the gate waits for ClamAV first
 set -uo pipefail
 umask 007   # a log or stamp it makes stays the media group's: the next app (another user) appends to it
 
@@ -42,6 +45,8 @@ DL_ROOT=${MEDIASTACK_GATE_DL_ROOT:-/data/torrent}
 CATEGORIES="tv tv-anime movies movies-4k music books other prowlarr"
 STAMPS=${MEDIASTACK_GATE_STAMPS:-/tmp/mediastack-gate}   # releases already scanned clean, by their content (a season pack is scanned once, not per episode)
 WAIT=900                      # seconds ClamAV may take on one download (a signature reload holds it: clamd.conf)
+LL_READY_WAIT=${MEDIASTACK_GATE_LL_WAIT:-600}   # seconds LazyLibrarian's check waits for ClamAV to answer (a restart, a reload, the nightly backup) before "not checked"
+LL_READY_POLL=${MEDIASTACK_GATE_LL_POLL:-10}    # seconds between its asks
 
 PASS_CODE=0 REFUSED=1 UNCHECKED=4
 APP=""
@@ -59,6 +64,13 @@ clamd() { # clamd COMMAND -> its reply; rc 1: no answer
     out=$(printf '%s\0' "$1" | nc -U -w "$WAIT" "$SOCK" 2>&1 | tr -d '\0') || return 1
     [[ -n "$out" ]] || return 1
     printf '%s\n' "$out"
+}
+clamd_ready() { # clamd_ready SECONDS — ClamAV answers within SECONDS, asked every LL_READY_POLL; rc 1 when it never did
+    local end=$(( SECONDS + $1 ))
+    until clamd zVERSION >/dev/null; do
+        (( SECONDS < end )) || return 1
+        sleep "$LL_READY_POLL"
+    done
 }
 scan() { # scan PATH -> rc 0 clean, 1 found (what, on stdout), 2 no verdict (why, on stdout)
     local out l found=""
@@ -151,6 +163,10 @@ books_gate() { # books_gate FOLDER — LazyLibrarian: every file it could take c
         why=$(magic_ok "$f"); rc=$?
         (( rc == 1 )) && refuse "$f" "$why"
     done < <(find "$p" -type f -print0 2>/dev/null)
+    # a refusal above needs no ClamAV; a scan does, and LazyLibrarian cannot
+    # try one again: it waits here for ClamAV rather than lose the download
+    clamd_ready "$LL_READY_WAIT" \
+        || unchecked "$p" "ClamAV did not answer for ${LL_READY_WAIT}s ($SOCK) — LazyLibrarian moves the download to .fail and searches for another release"
     scan_download "$p"
 }
 
