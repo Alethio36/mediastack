@@ -508,6 +508,8 @@ DOCTOR_SECTIONS=(env environment containers ports permissions resources storage 
 _doctor_runs() { # runs that never finished (lib/runs.sh): a dropped SSH session, a reboot, a kill — what they did may be half done
     hr "doctor: runs"
     local f verb by started n=0
+    # every verb's records pruned here, nightly by doctor's timer: a run prunes only its own
+    ( RUNS_DIR=$(run_records_dir); [[ ! -d "$RUNS_DIR" ]] || run_prune )
     while IFS=$'\t' read -r f verb by started; do
         [[ -n "$f" ]] || continue
         warn "a run never finished: $verb (started $started, by $by) — what it did last: local/runs/${f##*/}"
