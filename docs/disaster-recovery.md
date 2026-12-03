@@ -104,13 +104,19 @@ upgrade's last lines are the way back, with its own commit and point filled in:
 ```
 git -C ~/mediastack reset --hard <the commit before>
 sudo cat <BACKUP_ROOT>/<point>/env.pre-upgrade > ~/mediastack/.env
+rm -f ~/mediastack/local/vpn-overlay.yml ~/mediastack/local/vpn-provider.yml
 ./mediastack.sh restore --all --from <point>
 rm -f ~/mediastack/local/pins.yml   # or the point's pins.yml put back, when it had one
+./mediastack.sh wire
 ```
 
-`restore --all` pins every service to the image in the point (the images an
-upgrade leaves alone); the last line puts the pins back as they were, so the
-next update moves them again. Changes made since — a new person, a setting —
+The two generated compose files are the new version's: the old one would
+read them (a stanza for a service it never knew) before its own `up` writes
+them again, and refuse. `restore --all` pins every service to the image in
+the point (the images an upgrade leaves alone); the pins line puts them back
+as they were, so the next update moves them again. `wire` last: the panel's
+config is generated, never in a point, and the portal's setup is applied
+again to the worker the restore recreated. Changes made since — a new person, a setting —
 go with the configs. The next `upgrade` brings the new version back.
 
 The first half of `upgrade` is the old version's code — the pull — and the
