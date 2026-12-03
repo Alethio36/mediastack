@@ -55,10 +55,6 @@ nord_creds() { # nord_creds TOKEN TYPE -> NordVPN's service credentials for TOKE
     jq -e "$need" <<<"$out" >/dev/null 2>&1 || { echo "Token rejected by NordVPN — regenerate it and re-run configure."; return 1; }
     echo "$out"
 }
-nord_wg_key() { # nord_wg_key TOKEN -> the WireGuard private key NordVPN issues for TOKEN; rc 1 with the reason instead
-    local j; j=$(nord_creds "$1" wireguard) || { echo "$j"; return 1; }
-    jq -r .nordlynx_private_key <<<"$j"
-}
 nord_record() { # nord_record TOKEN TYPE — what TYPE needs, fetched for TOKEN, into .env; rc 1 with the reason instead
     local j
     j=$(nord_creds "$1" "$2") || { echo "$j"; return 1; }

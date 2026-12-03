@@ -201,7 +201,7 @@ Each step touches more than three files — known and accepted for this work.
    `env_set`. Checks: `root_problem`, `vpn_provider_problem`,
    `vpn_countries_problem`, `wg_addresses_problem`, `sched_problem`,
    `login_user_problem` / `login_pass_problem` (already split), the time
-   zone's type; `nord_wg_key` turns the token into the key. Records:
+   zone's type; `nord_record` turns the token into the key or the login. Records:
    `services_record` (dependencies, conflicts, `COMPOSE_PROFILES`),
    `accounts_record`, `panel_record`. No change in behaviour, one tightening:
    a time zone with `/../` in it is refused, as `.env` already refused it.

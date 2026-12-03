@@ -153,7 +153,7 @@ The shared helpers in `provider.sh` (`vpn_ask_wg_key`, `vpn_ask_wg_address`,
 answers file first and honour quick mode, as every question does
 (`docs/adding-a-service.md`), so a provider's file holds only what is
 particular to it: where its account page keeps each value. NordVPN keeps
-its token exchange (`nord_wg_key`, moved from `lib/questionnaire.sh`) in its
+its token exchange (`nord_record`, moved from `lib/questionnaire.sh`) in its
 folder. It is the one place a question calls an outside API (Nord's, to turn
 a token into a key); `scripts/test-questions.sh` stubs it, as it does today.
 

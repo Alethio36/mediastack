@@ -55,9 +55,9 @@ brand_file_set icon default >/dev/null
 # ---- the colours ----
 [[ "$(brand_colour_value '#2e8b57')" == 2E8B57 && "$(brand_colour_value 2E8B57)" == 2E8B57 ]] || fail_ "a colour: # optional, stored upper case"; pass
 for bad in '#2E8B5' 2E8B57A 'green' '#GG0000' ''; do brand_colour_value "$bad" >/dev/null && fail_ "'$bad' is not a colour"; done; pass
-[[ "$(brand_colour success)" == "#${ENV_DEFAULT[BRAND_COLOUR_SUCCESS]}" ]] || fail_ "unset: the schema's colour"; pass
+[[ "#$(env_get BRAND_COLOUR_SUCCESS)" == "#${ENV_DEFAULT[BRAND_COLOUR_SUCCESS]}" ]] || fail_ "unset: the schema's colour"; pass
 brand_colour_set success '#2e8b57' >/dev/null
-grep -qx 'BRAND_COLOUR_SUCCESS=2E8B57' "$ENV_FILE" && [[ "$(brand_colour success)" == "#2E8B57" ]] || fail_ "brand colour: stored in .env: $(cat "$ENV_FILE")"; pass
+grep -qx 'BRAND_COLOUR_SUCCESS=2E8B57' "$ENV_FILE" && [[ "#$(env_get BRAND_COLOUR_SUCCESS)" == "#2E8B57" ]] || fail_ "brand colour: stored in .env: $(cat "$ENV_FILE")"; pass
 ( brand_colour_set success green ) >/dev/null 2>&1 && fail_ "a colour that is none: refused"
 grep -qx 'BRAND_COLOUR_SUCCESS=2E8B57' "$ENV_FILE" || fail_ "refused: the colour stays"; pass
 ( brand_colour_set purple '#2e8b57' ) >/dev/null 2>&1 && fail_ "an unknown type: refused"; pass
@@ -73,7 +73,7 @@ got=$(notify_cfg_render)
 grep -q ":color=$((16#2E8B57))&" <<<"$got" || fail_ "Seerr's success cards: the kit's colour: $got"; pass
 grep -q ":color=$((16#${ENV_DEFAULT[BRAND_COLOUR_FAILURE]}))&" <<<"$got" || fail_ "the colours left alone: the schema's"; pass
 brand_colour_set success default >/dev/null
-! grep -q BRAND_COLOUR_SUCCESS "$ENV_FILE" && [[ "$(brand_colour success)" == "#${ENV_DEFAULT[BRAND_COLOUR_SUCCESS]}" ]] || fail_ "brand colour default: out of .env"; pass
+! grep -q BRAND_COLOUR_SUCCESS "$ENV_FILE" && [[ "#$(env_get BRAND_COLOUR_SUCCESS)" == "#${ENV_DEFAULT[BRAND_COLOUR_SUCCESS]}" ]] || fail_ "brand colour default: out of .env"; pass
 
 # mediastack's own cards take Apprise's map: the hub's start-up setting, the schema's defaults
 map=$(grep -o "APPRISE_ASSET_HTML_NOTIFY_MAP=.*'" services/apprise/compose.yml)

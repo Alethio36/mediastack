@@ -60,8 +60,7 @@ vpnp_list() { # every provider folder, alphabetical, custom last
     [[ -d "$VPN_PROVIDERS_DIR/custom" ]] && echo custom
     return 0
 }
-vpnp_fn() { local n=${1//-/_}; echo "vpnp_${n}_$2"; }   # vpnp_fn NAME HOOK -> its function's name
-# the three below spell the name in place: a $(vpnp_fn) per hook call was a process each
+# a provider NAME's HOOK is the function vpnp_<NAME, - as _>_<HOOK>, spelled in place below (a $( ) to build it was a process per hook call)
 vpnp_load() { # vpnp_load NAME — its provider.sh sourced (once); rc 1 when there is no such folder
     [[ "$1" =~ ^[a-z0-9-]+$ && -f "$VPN_PROVIDERS_DIR/$1/provider.sh" ]] || return 1
     declare -F "vpnp_${1//-/_}_name" >/dev/null && return 0
@@ -107,7 +106,6 @@ vpn_all_keys_load() { # every key some provider reads, one a line, into VPN_ALL_
     local p
     VPN_ALL_KEYS=$(for p in $(vpnp_list); do vpnp_load "$p" && vpnp_keys "$p"; done | sort -u)
 }
-vpn_all_keys() { vpn_all_keys_load; printf '%s\n' "$VPN_ALL_KEYS"; }   # every key some provider reads
 vpn_keys_drop_others() { # vpn_keys_drop_others NAME TYPE — a switch to NAME run with TYPE: every other provider's or type's key is emptied in .env, and the endpoint record when NAME names no server
     # left, they read as NAME's own (a custom server's name and key under nordvpn: found live Nov 2026)
     local mine k

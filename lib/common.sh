@@ -182,7 +182,7 @@ env_encode() { # env_encode VALUE -> the .env form both readers read as VALUE
     v=${v//\\/\\\\}; v=${v//\"/\\\"}; v=${v//\$/\\\$}
     printf '"%s"\n' "$v"
 }
-env_decode() { local v; env_decode_to v "$1"; printf '%s\n' "$v"; }   # env_decode RAW -> the value a well-formed .env form stands for (env_raw_problem says whether it is)
+env_decode() { local v; env_decode_to v "$1"; printf '%s\n' "$v"; }   # env_decode RAW -> the value a well-formed .env form stands for (env_raw_check says whether it is)
 env_decode_to() { # env_decode_to VAR RAW — env_decode into VAR, no subshell (a loop over .env pays one per key otherwise)
     local _r=$2 _out="" _i _c
     if [[ ${#_r} -lt 2 || "$_r" != \"*\" ]]; then printf -v "$1" '%s' "$_r"; return 0; fi
@@ -194,8 +194,7 @@ env_decode_to() { # env_decode_to VAR RAW — env_decode into VAR, no subshell (
     done
     printf -v "$1" '%s' "$_out"
 }
-env_raw_problem() { local RAW_PROBLEM=""; env_raw_check "$1" "$2" "${3:-}"; [[ -z "$RAW_PROBLEM" ]] || printf '%s\n' "$RAW_PROBLEM"; }   # env_raw_problem KEY RAW [hidden] -> why RAW is no .env form both readers read alike ("" when it is); hidden: a secret, never shown
-env_raw_check() { # env_raw_check KEY RAW [hidden] — env_raw_problem into RAW_PROBLEM (the caller's local), no subshell
+env_raw_check() { # env_raw_check KEY RAW [hidden] — why RAW is no .env form both readers read alike, into RAW_PROBLEM (the caller's local; "" when it is), no subshell; hidden: a secret, never shown
     local k=$1 r=$2 shown="'$2'" inner i c
     [[ "$r" == [\"\']* ]] && shown=$r   # a quoted value shows as written
     [[ "${3:-}" == hidden ]] && shown="(hidden)"
@@ -237,7 +236,6 @@ secret_ok() { # secret_ok VALUE — rc 0 when VALUE passes the rule (empty passe
     [[ ! "$1" =~ [[:cntrl:]] ]]
 }
 SECRET_RULE="one line, with no control characters (a newline or a tab)"
-secret_problem() { secret_ok "$1" || echo "$SECRET_RULE"; }   # secret_problem VALUE -> why it cannot be a secret ("" when it can)
 
 # KEY -> what an empty or absent KEY means: the .env schema's default column,
 # loaded once per run (env_defaults_load, lib/env.sh) — the only place one is written
