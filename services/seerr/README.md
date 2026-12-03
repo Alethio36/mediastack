@@ -70,6 +70,11 @@ address and API key current — a VPN toggle or `rotate-secrets` does not break
 requests. Disabling an arr saves its entry and takes it out; enabling it puts
 it back as it was.
 
+**No version check**, once: it asked GitHub for its latest release whenever
+an admin's page loaded (the stack owns updates). Turned back on in its
+settings, it stays on. Nor does npm, which starts it, ask for a newer npm
+(`NPM_CONFIG_UPDATE_NOTIFIER=false`).
+
 **Notifications**, on any run once the hub (Apprise) has somewhere to send:
 requests, approvals, availability and issues go to it, each tagged with its
 event, so the hub routes them — *media available* to the household (`users`),

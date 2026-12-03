@@ -465,6 +465,7 @@
       ],
       "environment": {
         "LOG_LEVEL": "info",
+        "NPM_CONFIG_UPDATE_NOTIFIER": "false",
         "TZ": "Etc/UTC"
       },
       "image": "ghcr.io/seerr-team/seerr:latest",

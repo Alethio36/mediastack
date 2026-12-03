@@ -53,6 +53,10 @@ Its first start takes about half a minute (its database is made then).
   `http://ersatztv:8409/iptv/channels.m3u` as a source in Dispatcharr (guide
   `http://ersatztv:8409/iptv/xmltv.xml`). A tuner you added by hand for it is taken over (found by
   its DeviceID), not doubled.
+- **No plugin catalogue**, once: it fetched its official plugin list from
+  dispatcharr.github.io at every start and every 6 hours, and the stack
+  installs no plugin. Turned back on in its settings, it stays on. Its daily
+  check for a new version (GitHub) has no switch.
 - **Workers:** 2 web and 2 background workers — about 950 MiB of memory idle.
   More: `UWSGI_WORKERS` / `CELERY_MAX_WORKERS` in `custom/override.yml`.
 - **VPN:** outside it by default; `./mediastack.sh vpn dispatcharr on` moves

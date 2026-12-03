@@ -76,6 +76,10 @@ With the portal:
 - **Its admin**, the stack's own, while Navidrome has no account yet.
 - **Telemetry off**: its daily usage report to Navidrome's makers is never
   sent.
+- **No pictures from navidrome.org** behind its login page: it fetched their
+  list at every start. Its theme's own colour shows instead (people sign in
+  through the portal anyway); a picture of yours: `ND_UILOGINBACKGROUNDURL`
+  in `custom/override.yml`.
 - **The portal's sign-in** (above): the header naming the person is believed
   only from Traefik's address, and only while the portal runs; every route
   past the gate strips it, so nobody can send it themselves. Public shares
