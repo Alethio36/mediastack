@@ -3,8 +3,8 @@
 A restore point contains everything except media: service configs, the stack
 definition (`env`), your own files (`custom.tar.gz`: your services, overrides,
 proxy routes, TRaSH overrides) and the exact image digests (`images.lock`).
-Its `meta` says what made it — manual, scheduled, update, update-scoped or
-migrate, with an optional note (`backup --note "why"`) — and each service's
+Its `meta` says what made it — manual, scheduled, update, update-scoped,
+upgrade, migrate or rotate, with an optional note (`backup --note "why"`) — and each service's
 version; `backup list [svc]` shows them all, newest first. A dead host
 rebuilds like this:
 
@@ -87,6 +87,35 @@ or skips that run). Jellyfin is the only app asked — someone listening in
 Navidrome or Audiobookshelf, or reading in Kavita, is not seen (watchlist:
 "Deferring for other apps' sessions").
 `backup` by hand always runs.
+
+`upgrade` takes one too, every time, before anything of the new version is
+applied (below).
+
+### Undoing an upgrade
+
+`upgrade` moves the code and `.env` forward together: its migrations rewrite
+`.env` for the new version, and the old one refuses a `.env` migrated past it
+(".env schema is NEWER than this script"). Restore never writes `.env`, so
+the point an upgrade takes holds `.env` as the old version left it,
+`env.pre-upgrade`, copied before the migrations ran — beside the app configs
+as they were (`up` and `wire` had not run yet). The upgrade's last lines are
+the way back, with its own commit and point filled in:
+
+```
+git -C ~/mediastack reset --hard <the commit before>
+sudo cat <BACKUP_ROOT>/<point>/env.pre-upgrade > ~/mediastack/.env
+./mediastack.sh restore --all --from <point>
+rm -f ~/mediastack/local/pins.yml   # or the point's pins.yml put back, when it had one
+```
+
+`restore --all` pins every service to the image in the point (the images an
+upgrade leaves alone); the last line puts the pins back as they were, so the
+next update moves them again. Changes made since — a new person, a setting —
+go with the configs. The next `upgrade` brings the new version back.
+
+The first half of `upgrade` is the old version's code — the pull — and the
+point is the new version's first act, so an upgrade from a version without
+this one still takes it.
 
 ## What a restore trusts
 
