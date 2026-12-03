@@ -249,14 +249,26 @@ uid_max() { # the highest numeric <SVC>_UID in .env; empty when there is none (t
     local l; l=$(grep -E '_UID=[0-9]+' "$ENV_FILE") || [[ $? == 1 ]] || return 1
     cut -d= -f2 <<<"$l" | sort -n | tail -1
 }
+# env_get reads .env whole, in bash, on every call, and finds the key's last
+# line (compose's rule) with two regex tests: no process, nothing cached to
+# go stale. A grep and a tail per call were ~3 ms, from 700 places; a parse
+# of every line, cached on the text, ~10 ms whenever the text had changed or
+# the call ran in a $( ) — most calls (Dec 2026)
 env_get() { # env_get <key> -> its .env value; empty or absent: the schema's default (none: empty)
     # one rule for both readers of .env: compose's ${KEY:-x} means the same
     (( $# == 1 )) || die "env_get $1: a default is written in the .env schema (lib/env.schema.tsv, services/*/env.tsv), never at the call"
-    local line v
-    line=$(grep -E "^$1=" "$ENV_FILE" 2>/dev/null | tail -n1 || true)
-    env_decode_to v "${line#*=}"   # the value, as compose reads it too (env_encode)
+    [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "env_get '$1': not a variable name"
+    local text="" nl=$'\n' raw="" v="" re
+    IFS= read -r -d '' text 2>/dev/null < "$ENV_FILE" || true   # whole: no NUL ends it early; no file: empty
+    text=$nl$text
+    # present first: the greedy match below takes ~20 ms to fail on a 400-line file, ~0.3 ms to succeed
+    if [[ "$text" =~ $nl$1= ]]; then
+        re=".*$nl$1=([^$nl]*)"   # greedy: the last line for the key
+        [[ "$text" =~ $re ]] && raw=${BASH_REMATCH[1]}
+        env_decode_to v "$raw"   # the value, as compose reads it too (env_encode)
+    fi
     # printf, not echo: a value such as -n or -e is a value, never an option
-    if [[ -n "$line" && -n "$v" ]]; then printf '%s\n' "$v"; else printf '%s\n' "${ENV_DEFAULT[$1]-}"; fi
+    if [[ -n "$v" ]]; then printf '%s\n' "$v"; else printf '%s\n' "${ENV_DEFAULT[$1]-}"; fi
 }
 
 env_del() { sed -i "/^$1=/d" "$ENV_FILE"; } # remove a variable entirely
