@@ -225,4 +225,33 @@ for k in $(env_schema_rows | cut -f1); do
     esac
 done; pass
 
+# ---- env_get: .env read whole each call, the key found by regex — nothing cached ----
+# (a cache on a timestamp misses a write in the same clock tick; one on the text re-parsed every line, ~10 ms, in every $( ))
+(
+    ENV_FILE=$T/eg.env; ENV_DEFAULT=([EG_DEF]=fallback)
+    printf 'EG_A=one\n# EG_A=commented\nEG_B="two words"\nEG_A=last\nEG_EMPTY=\n' > "$ENV_FILE"
+    [[ "$(env_get EG_A)" == last ]] || fail_ "env_get: the last line for a key wins: $(env_get EG_A)"
+    [[ "$(env_get EG_B)" == "two words" ]] || fail_ "env_get: a quoted value decoded"
+    [[ "$(env_get EG_DEF)" == fallback && "$(env_get EG_EMPTY)" == "" && "$(env_get EG_NONE)" == "" ]] \
+        || fail_ "env_get: absent or empty -> the schema's default, else empty"
+    env_get EG_A >/dev/null   # parsed in this shell
+    env_set EG_A changed; [[ "$(env_get EG_A)" == changed ]] || fail_ "env_get: a write at once after a read is seen (same tick)"
+    ( env_set EG_C fromchild ); [[ "$(env_get EG_C)" == fromchild ]] || fail_ "env_get: a subshell's write is seen by the parent"
+    printf 'EG_A=x\n' >> "$ENV_FILE"; [[ "$(env_get EG_A)" == x ]] || fail_ "env_get: another writer's line is seen"
+    env_del EG_A; [[ "$(env_get EG_A)" == "" ]] || fail_ "env_get: a deleted key is gone"
+    printf 'EG_A=other\n' > "$T/eg2.env"; ENV_FILE=$T/eg2.env
+    [[ "$(env_get EG_A)" == other && "$(env_get EG_B)" == "" ]] || fail_ "env_get: another file named: its values only"
+    rm -f "$ENV_FILE"; o=$( (env_get EG_A) 2>&1 ); [[ "$o" == "" ]] || fail_ "env_get: no file -> empty, nothing said: $o"
+    # the key's own line only: first line, a longer name ending in it, an indented copy, a last line with no newline
+    printf 'EG_K=first\nXEG_K=no\n EG_K=no\nEG_KX=no\n' > "$ENV_FILE"; [[ "$(env_get EG_K)" == first ]] || fail_ "env_get: the first line, no look-alike: $(env_get EG_K)"
+    printf 'EG_X=1\nEG_K=end' > "$ENV_FILE"; [[ "$(env_get EG_K)" == end ]] || fail_ "env_get: a last line with no newline: $(env_get EG_K)"
+    ( env_get 'EG.*' ) >/dev/null 2>&1 && fail_ "env_get: a name that is no variable name dies (it goes into a regex)"
+    # absent from a 400-line file: the presence test, not the greedy match (~20 ms to fail)
+    for i in $(seq 400); do echo "EG_FILL_$i=v"; done > "$ENV_FILE"
+    t0=${EPOCHREALTIME/./}; for i in 1 2 3 4 5 6 7 8 9 10; do env_get EG_NONE >/dev/null; done
+    (( (${EPOCHREALTIME/./} - t0) / 10 < 8000 )) || fail_ "env_get: an absent key costs $(( (${EPOCHREALTIME/./} - t0) / 10 )) us a call"
+    grep -q 'grep -E "^$1="' lib/common.sh && fail_ "env_get: no grep per call"
+    true
+) || exit 1; pass
+
 echo "OK env: $checks checks"
