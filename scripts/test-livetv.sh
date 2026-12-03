@@ -138,8 +138,9 @@ DISC_OK=no; API_WAIT=0; run; DISC_OK=yes; API_WAIT=90
 # just moved by a VPN toggle: running, its nginx answering 502 while the app
 # starts — waited for, never read as the tuner's answer (found live 25 Nov 2026)
 jq -cn --argjson t "$mine" '{TunerHosts:[$t], ListingProviders:[]}' > "$CFG"
+# (asked past its three 502s: a wait under 5 s is not announced, lib/wire.sh http_ready)
 HOST=dispatcharr STARTING=3; run; STARTING=0
-[[ $WIRE_FAILS == 0 && "$(tuner Url)" == http://dispatcharr:9191/hdhr ]] && grep -q 'waiting for dispatcharr' "$T/out" \
+[[ $WIRE_FAILS == 0 && "$(tuner Url)" == http://dispatcharr:9191/hdhr ]] && (( $(cat "$T/served") > 3 )) \
     || fail_ "502 while it starts: waited for, then wired: $(cat "$T/out")"; pass
 RUNNING=no; run; RUNNING=yes
 [[ $WIRE_FAILS == 1 && ! -s "$CALLS" ]] && grep -q 'dispatcharr is not running' "$T/out" || fail_ "provider not running: a failure, Jellyfin not asked: $(cat "$T/out")"; pass

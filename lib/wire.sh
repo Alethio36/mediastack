@@ -215,13 +215,18 @@ wire_gate() { # refuse to wire what isn't up
 # container being "running", even "healthy", doesn't prove the app answers
 # from the host through its published port (gluetun's namespace, warm-up).
 # 000 = no socket. On timeout: wfail with the last status, return 1.
+# Asked every second for its first HTTP_READY_FAST seconds (most apps answer
+# within seconds of starting: a 5-second step lost ~2.5 s a wait, on a first
+# wire's ~15 waits), every 5 after; "waiting" is said about every 5 seconds.
 API_WAIT=90
+HTTP_READY_FAST=30
 http_ready() {
-    local until=0 svc url re code t0 deadline
+    local until=0 svc url re code t0 deadline now said
     [[ "${1:-}" == --until ]] && { until="$2"; shift 2; }
     svc="$1" url="$2" re="$3"; shift 3
     t0=$(date +%s)
     if (( until )); then deadline=$until; else deadline=$(( t0 + API_WAIT )); fi
+    said=$t0
     while :; do
         # curl already prints 000 when there is no socket — no "|| echo 000"
         code=$(scurl -s -m 5 -o /dev/null -w '%{http_code}' "$@" "$url" 2>/dev/null) || true
@@ -230,7 +235,10 @@ http_ready() {
             wfail "$svc's API never became ready within $(( deadline - t0 ))s (last: HTTP $code) — inspect: ./mediastack.sh logs $svc"
             return 1
         fi
-        sleep 5; info "waiting for $svc's API ($(( $(date +%s) - t0 ))s)..."
+        now=$(date +%s)
+        if (( now - t0 < HTTP_READY_FAST )); then sleep 1; else sleep 5; fi
+        now=$(date +%s)
+        (( now - said >= 5 )) && { said=$now; info "waiting for $svc's API ($(( now - t0 ))s)..."; }
     done
 }
 

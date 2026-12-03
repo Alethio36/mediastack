@@ -174,7 +174,7 @@ wire_qbit() {
         # shellcheck disable=SC2034  # the inspect cache lives in the entrypoint (CACHE RULE at c_inspect)
         INSPECT_JSON=""
         while [[ -z "$tmp" && $t -lt 90 ]]; do
-            sleep 5; t=$((t+5))
+            sleep 2; t=$((t+2))   # its log is cheap to read: a 5-second step lost ~2.5 s a restart
             # relative window covering everything since our restart
             tmp=$(sudo docker logs --since "$(( $(date +%s) - ts + 2 ))s" "$qcn" 2>&1 \
                   | grep -oP 'temporary password .*: \K\S+' | tail -1 || true)

@@ -37,10 +37,15 @@ checks=0
 pass()  { checks=$((checks+1)); }
 fail_() { echo "FAIL: $*" >&2; exit 1; }
 
-# answers at 10s -> ready early
+# answers at 10s -> ready early: asked every second at first, so within a second of it
 NOW=0; plan "0 000" "10 200"
 run app http://x/health '^200$'
-[[ $RC == 0 && $NOW -le 15 ]] || fail_ "ready at 10s: rc=$RC at ${NOW}s"; pass
+[[ $RC == 0 && $NOW -le 11 ]] || fail_ "ready at 10s: rc=$RC at ${NOW}s"; pass
+[[ $(grep -c 'waiting for app' <<<"$OUT") == 2 ]] || fail_ "said about every 5 seconds, not every second: $OUT"; pass
+# past the first 30 s, every 5 seconds: ready at 47s is seen by 50s
+NOW=0; plan "0 000" "47 200"
+run app http://x/health '^200$'
+[[ $RC == 0 && $NOW -ge 47 && $NOW -le 52 ]] || fail_ "ready at 47s: rc=$RC at ${NOW}s"; pass
 
 # never ready -> wfail at the budget, naming the last status and the logs verb
 NOW=0; plan "0 503"
