@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034  # globals set here are read by the sourced libraries
 # test-upgrade.sh — what `upgrade` tells you, and who tells it. It used to say
 # "Compose definitions changed — apply them" for any file under compose.d/
 # (a comment edit included), and ran migrations in the process that did the
@@ -7,6 +8,9 @@
 # Waiting / Healthy are no change; a failed dry run fails loud), the
 # hand-over (a real pull re-runs the pulled script with the old commit; up to
 # date does not; the second half never pulls), and the three verdicts.
+# Then wire after every up it runs, and the version applied: recorded once
+# its steps ran, a gap said at a terminal and by doctor, and `upgrade` with
+# nothing to pull finishing a version whose steps never ran.
 #
 #   scripts/test-upgrade.sh     run (exit 1 on the first failed check)
 set -euo pipefail
@@ -97,10 +101,10 @@ grep -q 'MS_UPGRADE_FROM="$before" MAINT_LOCKED=1 exec' lib/lifecycle.sh \
 # ---- the verdicts (re-source for the real upgrade_finish; no .env here, so no restore point)
 # shellcheck disable=SC1090
 source "$lib"
-ENV_FILE=$T/no-env; UPGRADE_KEEP=$T/keep
+ENV_FILE=$T/no-env; UPGRADE_KEEP=$T/keep; STATE_DIR=$T/state; mkdir -p "$STATE_DIR"
 load_env() { :; }; provision() { :; }; vpn_gen() { :; }
-CHANGED=""; PENDING=""
-git() { [[ "$1" == diff ]] && printf '%s\n' "$CHANGED"; }
+CHANGED=""; PENDING=""; HEAD_NOW=ccc3333dddd4444
+git() { case "$1 ${3:-}" in "diff "*) printf '%s\n' "$CHANGED" ;; "-C rev-parse") echo "$HEAD_NOW" ;; *) return 1 ;; esac; }
 compose_pending() { [[ -z "$PENDING" ]] || printf '%s\n' $PENDING; }
 CHANGED="services/apprise/compose.yml"; PENDING=""
 [[ "$(upgrade_finish x)" == *"nothing to apply"* ]] || fail_ "a comment-only fragment change must not ask for up"; pass
@@ -181,24 +185,59 @@ backup_take() {   # a point that stopped the stack and, asked to, left it stoppe
     echo point >> "$LOG"; [[ "${STOPPED_LEAVE_DOWN:-}" == "the upgrade's up" ]] || echo "not left down" >> "$LOG"
     mkdir -p "$B/$PT"; : > "$B/$PT/SHA256SUMS"; printf 'backup\nradarr\n' > "$STOP_MARKER"
 }
-UP_RC=0
-bash() { if [[ "$*" == "$SCRIPT_DIR/mediastack.sh up" ]]; then echo up >> "$LOG"; (( UP_RC )) && return 1; rm -f "$STOP_MARKER"; return 0; fi; command bash "$@"; }
+UP_RC=0; WIRE_RC=0
+bash() { case "$*" in
+    "$SCRIPT_DIR/mediastack.sh up") echo up >> "$LOG"; (( UP_RC )) && return 1; rm -f "$STOP_MARKER"; return 0 ;;
+    "$SCRIPT_DIR/mediastack.sh wire") echo wire >> "$LOG"; return "$WIRE_RC" ;;
+    *) command bash "$@" ;;
+esac; }
 fresh; CHANGED=$'lib/x.sh\nservices/radarr/compose.yml'; PENDING="radarr"
 as_run upgrade_finish "$before"
 (( RC == 0 )) || fail_ "an applied upgrade finishes: $OUT"; pass
-eq "the order: migrate, the overlay, the point (left down), then up" "$(paste -sd'|' "$LOG")" "migrate|vpn_gen|point|up"; pass
+eq "the order: migrate, the overlay, the point (left down), up, then wire" "$(paste -sd'|' "$LOG")" "migrate|vpn_gen|point|up|wire"; pass
 [[ "$OUT" == *"Upgrade applied: a restore point, then up (it changed: radarr)."* ]] || fail_ "applied: says what up changed: $OUT"; pass
-[[ "$OUT" == *"Next: ./mediastack.sh wire"* ]] || fail_ "new tooling: wire is next: $OUT"; pass
+[[ "$OUT" != *"Next: ./mediastack.sh wire"* ]] || fail_ "applied: wire ran, nothing left to remember: $OUT"; pass
+eq "applied: this version recorded as applied" "$(state_get applied)" "$HEAD_NOW"; pass
 [[ "$OUT" != *"Apply with ./mediastack.sh up"* ]] || fail_ "applied: never asks for the up it ran: $OUT"; pass
 [[ "$OUT" == *"way back"* ]] || fail_ "applied: the way back still printed: $OUT"; pass
 fresh; CHANGED="docs/x.md"; PENDING=""
 as_run upgrade_finish "$before"
-[[ "$OUT" == *"then up (nothing to recreate)."* && "$OUT" != *"Next: ./mediastack.sh wire"* ]] || fail_ "docs only: up ran, nothing to recreate, no wire: $OUT"; pass
-fresh; CHANGED="lib/x.sh"; PENDING="radarr"; UP_RC=1
+[[ "$OUT" == *"then up (nothing to recreate)."* && "$(paste -sd'|' "$LOG")" == *"up|wire" ]] || fail_ "docs only: up ran, nothing to recreate, wire still run (versions skipped before this one): $OUT"; pass
+fresh; state_del applied; CHANGED="lib/x.sh"; PENDING=""; WIRE_RC=1
+as_run upgrade_finish "$before"
+(( RC != 0 )) && [[ "$OUT" == *"applied and running, but wire reported failures"* && "$OUT" == *"way back"* ]] || fail_ "wire failed after up: the upgrade fails, says what to run, the way back printed: $OUT"; pass
+eq "wire failed: the version is still recorded (it is applied and running)" "$(state_get applied)" "$HEAD_NOW"; pass
+WIRE_RC=0
+fresh; state_del applied; CHANGED="lib/x.sh"; PENDING="radarr"; UP_RC=1
 as_run upgrade_finish "$before"
 (( RC != 0 )) || fail_ "up failed on the new version: the upgrade fails"; pass
 [[ "$OUT" == *"the restore point is kept"* && "$OUT" == *"restore --all --from $PT"* ]] || fail_ "up failed: the point kept, the way back printed: $OUT"; pass
 [[ "$OUT" != *"Upgrade applied"* ]] || fail_ "up failed: never says applied: $OUT"; pass
+[[ "$(paste -sd'|' "$LOG")" != *wire* && -z "$(state_get applied)" ]] || fail_ "up failed: no wire, nothing recorded as applied (the next command says so): $(paste -sd'|' "$LOG")"; pass
 UP_RC=0
+
+# ---- the version applied: a gap said, doctor's finding, upgrade with nothing to pull finishes it ----
+fresh; state_del applied
+[[ "$(applied_gap)" == "this version (ccc3333) has no record of its upgrade steps having run" ]] || fail_ "no record, a .env: a gap: $(applied_gap)"; pass
+state_set applied aaa1111bbbb2222; [[ "$(applied_gap)" == *"arrived without its upgrade steps — the version applied is aaa1111" ]] || fail_ "another version recorded: a gap naming it: $(applied_gap)"; pass
+state_set applied "$HEAD_NOW"; [[ -z "$(applied_gap)" ]] || fail_ "this version recorded: no gap"; pass
+state_del applied; ( ENV_FILE=$T/none; [[ -z "$(applied_gap)" ]] ) || fail_ "no .env: nothing was ever applied, nothing owed"; pass
+D_FAILS=0; state_set applied aaa1111bbbb2222; r=$(_doctor_applied 2>&1; echo "fails=$D_FAILS")
+[[ "$r" == *"arrived without its upgrade steps"*"./mediastack.sh upgrade"* ]] || fail_ "doctor: the gap a finding, with the command: $r"; pass
+r=$(applied_warn 2>&1); [[ "$r" == *"arrived without its upgrade steps"*"./mediastack.sh upgrade finishes it"* ]] || fail_ "a command at a terminal: the gap said: $r"; pass
+grep -q 'case "$cmd" in help|upgrade|install|configure) ;; \*) \[\[ ! -t 1 \]\] || applied_warn ;; esac' mediastack.sh || fail_ "every command but help, upgrade, install and configure says the gap, at a terminal only"; pass
+# upgrade, nothing to pull: finishes from the version recorded, or this one when git no longer knows it
+exec() { echo "exec MS_UPGRADE_FROM=${MS_UPGRADE_FROM:-} $*" >> "$LOG"; exit 0; }   # the hand-over ends this process
+maint_lock() { :; }   # MAINT_LOCKED is already 1 here (the hand-over section)
+git() { case "$1 ${3:-}" in "status "*|"pull "*) return 0 ;; "rev-parse "*|"-C rev-parse") echo "$HEAD_NOW" ;; "cat-file "*) [[ "$3" == "aaa1111bbbb2222^{commit}" ]] ;; *) return 1 ;; esac; }
+: > "$LOG"; state_set applied aaa1111bbbb2222; out=$(cmd_upgrade 2>&1)
+[[ "$(cat "$LOG")" == "exec MS_UPGRADE_FROM=aaa1111bbbb2222 $SCRIPT_DIR/mediastack.sh upgrade" && "$out" == *"finishing it now"* ]] || fail_ "up to date, another version applied: finished from it: $(cat "$LOG") $out"; pass
+: > "$LOG"; state_set applied 9999999deadbeef; ( cmd_upgrade ) >/dev/null 2>&1
+[[ "$(cat "$LOG")" == "exec MS_UPGRADE_FROM=$HEAD_NOW $SCRIPT_DIR/mediastack.sh upgrade" ]] || fail_ "the version recorded unknown to git: this version's steps, whole: $(cat "$LOG")"; pass
+: > "$LOG"; state_set applied "$HEAD_NOW"; out=$(cmd_upgrade 2>&1); [[ ! -s "$LOG" && "$out" == *"Already up to date."* ]] || fail_ "up to date and applied: nothing to do: $out"; pass
+# the way back when this version's own steps finished: the data goes back, the code stays
+UPGRADE_POINT=$T/pt; UPGRADE_OLD_ENV=$T/old.env; sudo() { return 1; }
+r=$(upgrade_undo_say "$HEAD_NOW" 2>&1); [[ "$r" != *"reset --hard"* && "$r" == *"restore --all --from pt"* ]] || fail_ "the steps of this same version: no git reset in the way back: $r"; pass
+r=$(upgrade_undo_say aaa1111bbbb2222 2>&1); [[ "$r" == *"reset --hard aaa1111bbbb2222"* ]] || fail_ "from an older version: the git reset first: $r"; pass
 
 echo "OK upgrade: $checks checks"

@@ -503,7 +503,15 @@ _doctor_accounts() { # the account model: no two services that do the same job, 
     return 0
 }
 
-DOCTOR_SECTIONS=(env environment containers ports permissions resources storage neighbours vpn_backups apps runtime_audit accounts notify brand audit recycle runs footprint upstream)
+DOCTOR_SECTIONS=(applied env environment containers ports permissions resources storage neighbours vpn_backups apps runtime_audit accounts notify brand audit recycle runs footprint upstream)
+
+_doctor_applied() { # the code on disk is the version whose upgrade steps ran (lib/lifecycle.sh, applied_gap)
+    hr "doctor: the version applied"
+    local gap; gap=$(applied_gap)
+    if [[ -n "$gap" ]]; then
+        d_fail "$gap" "its .env is migrated, but its provisioning, generated files, up and wire have not run" "./mediastack.sh upgrade   (finishes it: a restore point, up, wire)"
+    else ok "version applied: this code's upgrade steps ran"; fi
+}
 
 _doctor_runs() { # runs that never finished (lib/runs.sh): a dropped SSH session, a reboot, a kill — what they did may be half done
     hr "doctor: runs"

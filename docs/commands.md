@@ -355,13 +355,21 @@ naming the services it changed. Images don't move — that is `update`.
 The restore point (kind `upgrade`) stops the stack, and holds `.env` as the
 old version left it (`env.pre-upgrade`) beside the app configs; `up` then
 starts everything, recreating what the new version changed — gluetun proven
-by the leak gate first. When the new version changed the apps' setup, it
-says `wire` is next. Its last lines are the way back — the commands that
+by the leak gate first — then `wire`, which brings the apps' setup up to this
+version (it changes only what differs, so versions skipped since the last
+upgrade are caught up too: there is no need to upgrade one version at a
+time). Its last lines are the way back — the commands that
 return the code, `.env`, the configs and the pins to the old version
 ([disaster-recovery.md](disaster-recovery.md#undoing-an-upgrade)). With no
 room for the point it stops before applying anything, and says how to go
 back or carry on. A stack stopped with `down` stays stopped: it says what
 `up` would change.
+
+It records the version it applied (`local/state/applied`). Code that arrived
+without its upgrade steps — a `git pull` by hand, an upgrade that stopped
+halfway, an install older than 25 Sep 2026 — is said before every command at
+a terminal and by `doctor`; `upgrade`, with nothing new to pull, then finishes
+it (from the version recorded, when git still knows it).
 
 **Examples**
 ```

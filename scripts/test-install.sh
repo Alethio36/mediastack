@@ -63,6 +63,7 @@ rm -rf "$T/w"; mkdir -p "$T/w/state"; cp .env.example "$T/w/.env.example"; conf
 [[ "$(calls)" == "questions --fresh|roots_apply|vpn_gen|require_free_ports|provision|cmd_apply_timer|questionnaire_summary|start up wire|closing_todo" ]] \
     || fail_ "configure, a first run: the questions as one (--fresh), then the folders, the VPN files, the ports, provisioning, the timers, the start: $(calls)"; pass
 [[ ! -e "$T/w/state/configure-first" ]] || fail_ "configure: once answered, no longer a first run"; pass
+[[ "$(cat "$T/w/state/applied")" == "$(git rev-parse HEAD)" ]] || fail_ "configure: this version recorded as applied (its provisioning ran): $(cat "$T/w/state/applied" 2>&1)"; pass
 echo 'KEEP=me' >> "$T/w/.env"; conf --domain example.com
 [[ $rc == 0 && "$(sed -n 1p "$T/calls")" == "questions --domain example.com" ]] && grep -qx 'KEEP=me' "$T/w/.env" || fail_ "configure, a .env there: kept, not a first run, the flags passed on: $(calls)"; pass
 DECLINE=1 conf; [[ "$(calls)" == *"left up wire" && "$(calls)" != *"start "* ]] || fail_ "configure, the start declined: what is left said, nothing started: $(calls)"; pass

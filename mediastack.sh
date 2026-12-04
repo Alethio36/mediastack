@@ -1573,6 +1573,8 @@ main() {
         [[ -z "$why" ]] || die "$why. $JQ_FLOOR_HINT"
     fi
     run_record_start "$cmd" "$@"   # local/runs/ (lib/runs.sh)
+    # code on disk its upgrade steps never ran for: said at a terminal (doctor reports it to ops)
+    case "$cmd" in help|upgrade|install|configure) ;; *) [[ ! -t 1 ]] || applied_warn ;; esac
     sudo_keepalive
     if [[ -n "$(stack_down_since)" ]] && scheduled_run; then
         info "the stack was stopped with 'down' ($(stack_down_since)) — skipping '$cmd${*:+ $*}'; scheduled jobs resume after: ./mediastack.sh up"
