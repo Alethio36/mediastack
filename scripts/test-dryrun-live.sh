@@ -23,6 +23,9 @@ ok_    curl -sS --data 'username=u&password=p' http://127.0.0.1:8080/api/v2/auth
 ok_    curl -sS -X POST -d '{"Username":"u","Pw":"p"}' http://127.0.0.1:8096/Users/AuthenticateByName
 ok_    curl -sS -d '{"method":"core.get_config_values","params":[["download_location"]],"id":1}' http://127.0.0.1:8112/json
 ok_    curl -sS -d '{"method":"session-get"}' http://127.0.0.1:9091/transmission/rpc
+ok_    curl -sS -X POST -d '{"name":"radarr"}' http://127.0.0.1:9696/api/v1/applications/test
+write_ curl -sS -X POST -d '{"name":"radarr"}' http://127.0.0.1:9696/api/v1/applications
+write_ curl -sS -X POST -d '{}' http://127.0.0.1:5055/api/v1/settings/notifications/webhook/test
 write_ curl -sS -X PUT -d '{}' http://127.0.0.1:7878/api/v3/config/host
 write_ curl -sS -X DELETE http://127.0.0.1:7878/api/v3/rootfolder/1
 write_ curl -sS -X PATCH -d '{"base_url":"x"}' http://127.0.0.1:9000/api/v3/admin/settings/
@@ -86,6 +89,7 @@ write_ sudo chown 1:1 /srv/x
 write_ sudo systemctl restart mediastack-panel
 write_ sudo sh -c 'sha256sum * > SHA256SUMS'
 write_ sudo timeout 10 tcpdump -lni any 'port 53'
+write_ sudo awk -F"'" '{print}' /srv/config/olivetin/config.yaml   # awk can write (print >, system()): root reads with cat
 
 # ---- curl's config (scurl: url, body and headers in -K, never in argv) ----
 d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
