@@ -135,6 +135,7 @@ cmd_configure() { # configure [--answers FILE] [--domain D] [--services a,b] [--
     require_free_ports
     provision
     cmd_apply_timer
+    applied_record   # this version's steps ran: provisioning, the generated files, the timers (the chain below starts it)
     # leak-test compares the tunnel against this host's own address: the
     # first record now, before any tunnel runs — then once a day (host-identity)
     if [[ -z "$(hostid_age)" ]]; then

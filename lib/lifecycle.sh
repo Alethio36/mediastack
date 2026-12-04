@@ -114,7 +114,14 @@ cmd_upgrade() {
     maint_lock upgrade 0
     local before; before=$(git rev-parse HEAD)
     git pull --ff-only || die "git pull failed (diverged history?). Resolve manually."
-    [[ "$before" == "$(git rev-parse HEAD)" ]] && { ok "Already up to date."; return; }
+    if [[ "$before" == "$(git rev-parse HEAD)" ]]; then
+        local gap from; gap=$(applied_gap)
+        [[ -n "$gap" ]] || { ok "Already up to date."; return; }
+        # the steps from the version applied, when git still knows it; else this version whole
+        from=$(state_get "$APPLIED_STATE"); git cat-file -e "${from:-none}^{commit}" 2>/dev/null || from=$before
+        info "Already up to date, but $gap — finishing it now"
+        MS_UPGRADE_FROM="$from" MAINT_LOCKED=1 exec "$SCRIPT_DIR/mediastack.sh" upgrade
+    fi
     hr "Changes pulled"; git log --oneline "$before..HEAD" | sed 's/^/  /'
     # Hand over: this process is still the code from before the pull, so it
     # knows neither the new migrations nor what the new definitions mean.
@@ -199,7 +206,15 @@ upgrade_finish() { # upgrade_finish <commit before the pull> — run by the pull
     upgrade_restore_point "$before"
     if upgrade_apply "$before"; then
         ok "Upgrade applied: a restore point, then up ($( [[ -n "$pending" ]] && echo "it changed: $(paste -sd' ' <<<"$pending")" || echo "nothing to recreate" ))."
-        if (( portal || tooling )); then info "Next: ./mediastack.sh wire — sets up what this version changed in the apps (it changes only what differs)"; fi
+        # wire, always: what every version since the last one changed in the apps, whichever were skipped
+        # (it changes only what differs; a person skipping three upgrades never has to remember it)
+        local wrc=0
+        hr "wire: what this version changed in the apps"
+        MAINT_LOCKED=1 bash "$SCRIPT_DIR/mediastack.sh" wire || wrc=$?
+        applied_record
+        upgrade_undo_say "$before"
+        (( wrc == 0 )) || die "upgrade: this version is applied and running, but wire reported failures (above) — fix them, then: ./mediastack.sh wire"
+        return 0
     elif [[ -n "$pending" ]]; then
         ok "Upgrade complete. Apply with ./mediastack.sh up — it changes: $(paste -sd' ' <<<"$pending")"
         if (( portal )); then info "The portal's setup changed too: after up, ./mediastack.sh wire authentik"; fi
@@ -210,6 +225,7 @@ upgrade_finish() { # upgrade_finish <commit before the pull> — run by the pull
     else
         ok "Upgrade complete. Docs/templates only — nothing to apply."
     fi
+    applied_record   # nothing was running: up, when it runs, applies this version
     upgrade_undo_say "$before"
 }
 
@@ -222,6 +238,25 @@ upgrade_finish() { # upgrade_finish <commit before the pull> — run by the pull
 # travels in the point as env.pre-upgrade; the undo puts both back by hand.
 # What the point stopped is started by up, on this version (upgrade_apply).
 UPGRADE_KEEP="$LOCAL_DIR/env.pre-upgrade"   # the old .env until the point holds it
+# ---- the version applied: what upgrade (or configure) last finished, against the code on disk ----
+# A version's code can arrive without its upgrade steps: a git pull by hand, an
+# install older than the hand-over (25 Sep 2026), an upgrade that died halfway.
+# .env still migrates on the next command (load_env); the rest — provisioning,
+# the generated compose files, a restore point, up, wire — waits for this record
+# to say what was applied, and `upgrade` with nothing to pull finishes it.
+APPLIED_STATE=applied   # local/state/applied: the commit whose steps last ran whole
+applied_record() { state_set "$APPLIED_STATE" "$(git -C "$SCRIPT_DIR" rev-parse HEAD)"; }
+applied_gap() { # -> "" when the code on disk is the version applied; else why not (one line)
+    local have head; have=$(state_get "$APPLIED_STATE"); head=$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null) || return 0
+    [[ -f "$ENV_FILE" && "$have" != "$head" ]] || return 0   # no .env: nothing was ever applied, nothing is owed
+    if [[ -z "$have" ]]; then echo "this version (${head:0:7}) has no record of its upgrade steps having run"
+    else echo "this version (${head:0:7}) arrived without its upgrade steps — the version applied is ${have:0:7}"; fi
+}
+applied_warn() { # at a terminal, before a command: say the gap, and the one command that closes it
+    local gap; gap=$(applied_gap); [[ -n "$gap" ]] || return 0
+    warn "$gap: ./mediastack.sh upgrade finishes it (a restore point, up, wire)"
+}
+
 UPGRADE_POINT=""                            # the point's folder, once taken
 UPGRADE_OLD_ENV=""                          # where the old .env is kept: in the point, or still in local/
 upgrade_keep_env() {
@@ -271,9 +306,10 @@ upgrade_undo_say() { # upgrade_undo_say <commit before the pull> — the way bac
     # restore starts every container on its pinned digest: with the pins gone,
     # the next up recreates them all on their tags (the same images) — found
     # live, the next upgrade restarted every service; up here does it now
+    local code="  git -C $SCRIPT_DIR reset --hard $1"$'\n'
+    [[ "$1" != "$(git -C "$SCRIPT_DIR" rev-parse HEAD)" ]] || code=""   # this version's own steps finished: the code stays, the data goes back
     info "The way back to ${1:0:7}, should this version misbehave:
-  git -C $SCRIPT_DIR reset --hard $1
-  sudo cat $UPGRADE_OLD_ENV > $ENV_FILE
+${code}  sudo cat $UPGRADE_OLD_ENV > $ENV_FILE
   rm -f $OVERLAY_FILE $PROVIDER_FILE     # this version's generated compose files: the old one writes its own
   ./mediastack.sh restore --all --from $(basename "$UPGRADE_POINT")
   $pins     # restore pins every service to its image in the point: the pins as they were
