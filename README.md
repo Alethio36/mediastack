@@ -600,9 +600,13 @@ with the exact values to paste: [services/wizarr/README.md](services/wizarr/READ
   itself before the run ends — one `ERROR unhandled failure` line with the
   exit code, file:line, the functions it was called from and the command
   (as written, so no secret is printed). Paste that line into a bug report.
-* **`git pull` is always safe.** Your state lives in `.env` and gitignored
-  dirs; tracked files are never written at runtime. `upgrade` wraps pull +
-  config migration.
+* **`git pull` is always safe, but it is half an upgrade.** Your state lives
+  in `.env` and gitignored dirs; tracked files are never written at runtime.
+  `upgrade` pulls, migrates `.env`, provisions, takes a restore point, then
+  runs `up` and `wire`, and records the version it applied. After a hand
+  `git pull`, every command at a terminal (and `doctor`) says the steps are missing;
+  `upgrade` finishes them. From any old version straight to today: no
+  stepping through the versions in between.
 
 ### Where things live
 
@@ -611,7 +615,7 @@ with the exact values to paste: [services/wizarr/README.md](services/wizarr/READ
 | repo root | the code (`mediastack.sh`, `lib/`, `services/` — one folder per service, `docs/`) | the project — `upgrade` replaces it |
 | `.env` | every setting | you (and `configure`) |
 | `custom/` | `override.yml` (changes to shipped services), `compose.d/` (your own services, one file each), `proxy.d/` (your own Traefik routes), `trash-overrides.yml` | you — never touched by the script's upgrades, saved in every restore point |
-| `local/` | the VPN overlay, pinned images, `.env` backups (the first and the newest 9), a marker while a backup has services stopped, and `runs/`: a record of every run (below) | the script — delete it and it is rebuilt (pins and backups excepted) |
+| `local/` | the VPN overlay, pinned images, `.env` backups (the first and the newest 9), a marker while a backup has services stopped, `state/` (what the script remembers between runs — the version applied among it), and `runs/`: a record of every run (below) | the script — delete it and it is rebuilt (pins and backups excepted) |
 | `config/` `cache/` `transcodes/` `data/` `backups/` | the default roots | the apps — move them with `configure` |
 
 A deployment is `.env` + `custom/` + the roots: that is what to keep, copy

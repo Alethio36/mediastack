@@ -164,7 +164,7 @@ panel_signin_check() { # the installed config signs in through the portal, or sa
     local cfg; cfg="$(env_get CONFIG_ROOT)/olivetin/config.yaml"
     sudo test -f "$cfg" || return 0   # the panel is not installed
     if sudo grep -q '^authHttpHeaderUsername: X-authentik-username$' "$cfg"; then ok "authentik: the panel signs in through the portal"
-    else warn "authentik: the panel still asks for its own login after the portal — to sign in through it: ./mediastack.sh frontdoor-install"; fi
+    else warn "authentik: the panel still asks for its own login after the portal — to sign in through it: ./mediastack.sh wire panel"; fi
 }
 
 _fd_otcfg_head() {

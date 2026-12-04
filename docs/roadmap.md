@@ -2372,7 +2372,7 @@ all built; what each still leaves open is noted below.
   its keys endpoint publishes nothing to verify against. The local admin
   stays — the only login without the portal. `frontdoor-install` writes it and
   restarts the panel when its config changed (auth settings load at start);
-  `wire authentik` says when the installed panel does not sign in through the
+  `wire panel` says when the installed panel does not sign in through the
   portal yet. Held by the `panelauth` safety rule (headers only with the
   portal; nothing but the panel and the edge on its network).
 - **LDAP bind cache** — *closed (Oct 12 2026): `bind_mode: direct`*. The
