@@ -81,6 +81,17 @@ Rules these taught, Nov 2026:
 on exactly the commit it fast-forwards to. If the push of `stable` fails, it
 puts you back on `unstable` and GitHub's `stable` is unchanged: run it again.
 
+## Upgrading from any version
+
+`scripts/test-upgrade-path.sh` (CI) takes the `.env.example` of every schema
+the history shipped (0 to the one before today's), runs today's migrations on
+it in a scratch copy of the repo, and requires each to arrive at today's
+schema, pass validation, have every service's UID after provisioning's
+self-heal, hold no setting the schema does not know or knows as retired, and
+render. It also requires every migration step and every entry of the lists of
+what older versions left (`NET_LEGACY`, `NOTIFY_LEGACY_TAGS`) to stay. It needs
+the whole history (CI checks out with `fetch-depth: 0`).
+
 ## The speed budget and the coverage map
 
 `scripts/check-forks.sh` (CI) counts the forks and execs of `help` and of one

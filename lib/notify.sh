@@ -29,7 +29,7 @@ declare -A NOTIFY_EVENTS=(
     [users]="MEDIA_AVAILABLE"
     [ops]="MEDIA_PENDING MEDIA_APPROVED MEDIA_AUTO_APPROVED MEDIA_DECLINED MEDIA_FAILED MEDIA_AUTO_REQUESTED ISSUE_CREATED ISSUE_COMMENT ISSUE_RESOLVED ISSUE_REOPENED TEST_NOTIFICATION"
 )
-NOTIFY_LEGACY_TAGS=(activity) # streams mediastack no longer has
+NOTIFY_LEGACY_TAGS=(activity) # streams mediastack no longer has — an entry stays for good: an install from before it may upgrade any day (scripts/test-upgrade-path.sh)
 
 notify_legacy_lines() { # stdin: the stored configuration -> the tags of entries for streams mediastack no longer has (URLs never printed)
     local line tags t
