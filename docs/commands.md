@@ -441,7 +441,9 @@ for every service that is on.
 `set-credentials <target|all>`
 
 Changes a stored login everywhere it lives — in the app and in `.env` — and
-proves it; all or nothing. Interactive. Bare, it lists the targets.
+proves it. Refused, nothing changes. Taken by the app but not proven (signing
+in with it fails), `.env` keeps the new one — what the app now holds — and
+the run stops saying so. Interactive. Bare, it lists the targets.
 
 **Targets:** `arr` (one login for every arr), `qbit`, `deluge`,
 `transmission`, `jellyfin` (the operator's admin, also Seerr's owner),

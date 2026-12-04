@@ -128,8 +128,8 @@ sc_rotate_deluge() { # PASS — Deluge's web password + every download-client en
         local out
         out=$(deluge_rpc auth.change_password "$(jq -cn --arg o "$(env_get DELUGE_PASSWORD)" --arg n "$pass" '[$o, $n]')") \
             || die "Deluge refused the new password — $out"
-        deluge_login "$pass" || die "Deluge did not accept the new password — inspect: logs deluge"
-        env_set DELUGE_PASSWORD "$pass"
+        env_set DELUGE_PASSWORD "$pass"   # changed: the new one is the truth from here, verified or not
+        deluge_login "$pass" || die "Deluge's password changed (stored in .env), but signing in with it failed — inspect: logs deluge"
         ok "Deluge password rotated and verified"
         dl_login_follow deluge
 }

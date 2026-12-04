@@ -243,8 +243,14 @@ sc_rotate_qbit() { # USER PASS — qbit + every place that stores its login
         svc_enabled qbittorrent || { info "qbittorrent not enabled — skipped"; return 0; }
         qb_login "$(env_get QBITTORRENT_USER)" "$(env_get QBITTORRENT_PASSWORD)" \
             || die "cannot sign in to qBittorrent with the stored credentials — fix that first (wire qbit)"
-        qb_api /app/setPreferences "json=$(jq -cn --arg u "$user" --arg p "$pass" '{web_ui_username:$u,web_ui_password:$p}')" >/dev/null || true  # re-login below is the verdict
-        qb_login_new "$user" "$pass" || die "qBittorrent did not accept the new credentials — inspect: logs qbittorrent"
+        local took=0   # its answer says whether it took the write; the re-login below proves it
+        qb_api /app/setPreferences "json=$(jq -cn --arg u "$user" --arg p "$pass" '{web_ui_username:$u,web_ui_password:$p}')" >/dev/null && took=1
+        if ! qb_login_new "$user" "$pass"; then
+            (( took )) || die "qBittorrent refused the new credentials — unchanged (inspect: logs qbittorrent)"
+            # it took them: they are the truth from here, verified or not
+            env_set QBITTORRENT_USER "$user"; env_set QBITTORRENT_PASSWORD "$pass"
+            die "qBittorrent took the new credentials (stored in .env), but signing in with them failed — inspect: logs qbittorrent"
+        fi
         env_set QBITTORRENT_USER "$user"; env_set QBITTORRENT_PASSWORD "$pass"
         ok "qBittorrent login rotated and verified"
         # every copy of the login follows, found by mediastack's own entry name
