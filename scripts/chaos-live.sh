@@ -60,7 +60,6 @@ shift
 want=("$@"); (( ${#want[@]} )) || want=("${SCENARIOS[@]}")
 for s in "${want[@]}"; do [[ " ${SCENARIOS[*]} " == *" $s "* ]] || { echo "ERROR no scenario '$s' (${SCENARIOS[*]})" >&2; exit 2; }; done
 [[ -t 0 ]] || { echo "ERROR run it in a terminal" >&2; exit 2; }
-command -v iptables >/dev/null || { echo "ERROR iptables not found" >&2; exit 2; }
 
 repo=$PWD
 lib=$(mktemp "$repo/.chaos-live.XXXXXX")
@@ -71,6 +70,8 @@ set -eE   # the entrypoint's own options, and ours again
 [[ -f "$ENV_FILE" ]] || { echo "ERROR no .env — this checks an installed stack" >&2; exit 2; }
 env_validate; RENDERED_JSON=""; render
 sudo -v
+# root's PATH, not yours: /usr/sbin is not on a user's PATH on Debian (found live, Dec 2026)
+sudo sh -c 'command -v iptables' >/dev/null || { echo "ERROR iptables not found (as root) — sudo apt-get install iptables" >&2; exit 2; }
 sudo iptables -S DOCKER-USER >/dev/null 2>&1 || { echo "ERROR no DOCKER-USER chain: Docker does not manage iptables here" >&2; exit 2; }
 
 work=$(mktemp -d)
