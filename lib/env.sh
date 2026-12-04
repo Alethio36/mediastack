@@ -108,7 +108,7 @@ env_type_expect() { # what a value of TYPE looks like, for a message
     case "$1" in
         text)     echo "any single-line text" ;;
         secret)   echo "a secret on one line, with no control characters (a newline or a tab)" ;;
-        path)     echo "a folder path" ;;
+        path)     echo "a folder path, without a colon (compose reads one as the end of the path)" ;;
         file)     echo "a file path" ;;
         dirname)  echo "one folder name (no /)" ;;
         int)      echo "a whole number (0 or more)" ;;
@@ -127,9 +127,17 @@ env_type_expect() { # what a value of TYPE looks like, for a message
         url)      echo "an http:// or https:// address" ;;
         cname)    echo "a container name (letters, digits, _ . -)" ;;
         hex)      echo "a colour as 6 hex digits without #, e.g. 3AA337" ;;
+        ipv4)     echo "an IPv4 address, e.g. 172.31.250.3" ;;
+        cidr)     echo "an IPv4 range, e.g. 172.31.250.0/24" ;;
+        bind)     echo "an address followed by a colon, e.g. 0.0.0.0: or 127.0.0.1: (empty: the stack decides)" ;;
         enum:*)   echo "one of: ${1#enum:}" | sed 's/|/, /g' ;;
         *)        echo "?" ;;
     esac
+}
+
+ip4_ok() { # ip4_ok VALUE — rc 0 when VALUE is a dotted IPv4 address (four numbers, each 0-255)
+    [[ "$1" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+    local o; for o in "${BASH_REMATCH[@]:1}"; do (( 10#$o <= 255 )) || return 1; done
 }
 
 env_type_ok() { # env_type_ok TYPE VALUE — rc 0 when VALUE is a TYPE
@@ -137,7 +145,8 @@ env_type_ok() { # env_type_ok TYPE VALUE — rc 0 when VALUE is a TYPE
     case "$t" in
         text)     return 0 ;;
         secret)   secret_ok "$v" ;;
-        path|file) [[ "$v" =~ ^[^[:space:]] && "$v" =~ [^[:space:]]$ ]] ;;
+        # a colon ends the path where compose mounts it (HOST:CONTAINER): /srv/a:b mounted nothing it meant (Dec 2026)
+        path|file) [[ "$v" =~ ^[^[:space:]] && "$v" =~ [^[:space:]]$ && "$v" != *:* ]] ;;
         dirname)  [[ "$v" =~ ^[^/]+$ && "$v" != . && "$v" != .. ]] ;;
         int|uid)  [[ "$v" =~ ^[0-9]+$ ]] ;;
         pint)     [[ "$v" =~ ^[1-9][0-9]*$ ]] ;;
@@ -155,6 +164,11 @@ env_type_ok() { # env_type_ok TYPE VALUE — rc 0 when VALUE is a TYPE
         url)      [[ "$v" =~ ^https?://[^[:space:]]+$ ]] ;;
         cname)    [[ "$v" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] ;;
         hex)      [[ "$v" =~ ^[0-9A-Fa-f]{6}$ ]] ;;
+        # the networks' settings: a typo reached the address math at up (an unbound variable, or a range
+        # that held everything) — refused here, before any command (scripts/test-env-fuzz.sh, Dec 2026)
+        ipv4)     ip4_ok "$v" ;;
+        cidr)     [[ "$v" =~ ^[^/]+/[0-9]{1,2}$ ]] && ip4_ok "${v%/*}" && (( 10#${v#*/} <= 32 )) ;;   # ip4_ok's own match replaces BASH_REMATCH
+        bind)     [[ "$v" == ?*: ]] && { ip4_ok "${v%:}" || [[ "${v%:}" =~ ^\[[0-9A-Fa-f:.]+\]$ ]]; } ;;
         enum:*)   [[ "|${t#enum:}|" == *"|$v|"* ]] ;;
         retired:*) return 0 ;;
         *) die "the .env schema (lib/env.schema.tsv, services/*/env.tsv): unknown type '$t'" ;;
