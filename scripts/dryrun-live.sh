@@ -25,7 +25,9 @@
 #            read) — docker under sudo is judged as docker; trash-sync's
 #            preview may install, write and remove its scratch file
 # A violation shows the tool and its target only (no bodies or headers: they
-# carry secrets). Not covered: a write by any other route.
+# carry secrets). curl's config (-K: scurl's url, body and headers, never in
+# argv) is judged too. Not covered: a write by any other route.
+# scripts/settled-live.sh runs the same wrappers recording instead of blocking.
 #
 #   scripts/dryrun-live.sh                  run it
 #   scripts/dryrun-live.sh --judge TOOL ARG...   ok | write: <what> (the rules)
@@ -39,13 +41,32 @@ PREVIEW_FILE=recyclarr.preview.yml   # trash-sync --dry-run's scratch copy
 SUDO_READS="test cat cmp grep stat du df ls readlink sha256sum true id getent head tail wc lsof ausearch journalctl"
 FIND_EXEC_READS="cat ls stat test grep head wc sha256sum"
 
+curl_cfg_value() { # curl_cfg_value VALUE -> a curl config value as curl reads it (scurl quotes: \\ \" \t \n \r)
+    local v=$1
+    [[ "$v" == \"*\" ]] || { printf '%s' "$v"; return; }
+    v=${v:1:${#v}-2}
+    v=${v//\\\\/$'\x01'}; v=${v//\\\"/\"}; v=${v//\\t/$'\t'}; v=${v//\\n/$'\n'}; v=${v//\\r/$'\r'}
+    printf '%s' "${v//$'\x01'/\\}"
+}
+
 judge_curl() { # judge_curl ARG... -> ok | write: METHOD URL
-    local a prev="" method="" body="" url=""
+    local a prev="" method="" body="" url="" k v
     for a in "$@"; do
         case "$prev" in
             -X|--request) method=$a ;;
             -d|--data|--data-raw|--data-binary|--data-urlencode|--json) body=$a ;;
             -F|--form|-T|--upload-file) body=$a ;;
+            # scurl's way (lib/common.sh): the url, the body and the headers in a config file, never in argv
+            -K|--config)
+                while IFS= read -r k || [[ -n "$k" ]]; do
+                    [[ "$k" =~ ^([a-z-]+)\ =\ (.*)$ ]] || continue
+                    v=$(curl_cfg_value "${BASH_REMATCH[2]}")
+                    case "${BASH_REMATCH[1]}" in
+                        url) url=$v ;;
+                        request) method=$v ;;
+                        data|data-raw|data-binary|data-urlencode|json|form|upload-file) body=$v ;;
+                    esac
+                done < "$a" ;;
         esac
         [[ "$a" =~ ^https?:// ]] && url=$a
         prev=$a
@@ -158,16 +179,30 @@ if [[ "${1:-}" == --judge ]]; then
     shift; tool=$1; shift
     "judge_$tool" "$@"; exit 0
 fi
-if [[ "${1:-}" == --wrap ]]; then   # the wrappers' body: judge, then run or block
+if [[ "${1:-}" == --wrap ]]; then   # the wrappers' body: judge, then run or block (DRYRUN_RECORD=1: run, and record a write)
     tool=$2; shift 2
-    verdict=$("judge_$tool" "$@")
-    if [[ "$verdict" == ok ]]; then
-        real="DRYRUN_REAL_${tool^^}"
-        exec "${!real}" "$@"
+    real="DRYRUN_REAL_${tool^^}"
+    # curl's config (scurl hands it through a pipe, read once): a private copy, read by the judge and then by curl
+    cfg=""; args=("$@")
+    if [[ "$tool" == curl ]]; then
+        for (( i = 0; i < ${#args[@]} - 1; i++ )); do
+            [[ "${args[i]}" == -K || "${args[i]}" == --config ]] || continue
+            [[ -n "$cfg" ]] || cfg=$(umask 077; mktemp "${DRYRUN_TMP:-/tmp}/curlcfg.XXXXXX")
+            cat "${args[i+1]}" > "$cfg"; args[i+1]=$cfg   # one config: scurl writes one
+        done
     fi
-    echo "${verdict#write: }" >> "$DRYRUN_LOG"
-    echo "dryrun-live: BLOCKED ${verdict#write: }" >&2
-    exit 1
+    verdict=$("judge_$tool" "${args[@]}")
+    if [[ "$verdict" != ok ]]; then
+        echo "${DRYRUN_TAG:+$DRYRUN_TAG: }${verdict#write: }" >> "$DRYRUN_LOG"
+        if [[ "${DRYRUN_RECORD:-}" != 1 ]]; then
+            [[ -z "$cfg" ]] || rm -f "$cfg"
+            echo "dryrun-live: BLOCKED ${verdict#write: }" >&2
+            exit 1
+        fi
+    fi
+    [[ -n "$cfg" ]] || exec "${!real}" "${args[@]}"
+    rc=0; "${!real}" "${args[@]}" || rc=$?
+    rm -f "$cfg"; exit "$rc"
 fi
 
 # ------------------------------------------------------------------ the run --
@@ -180,7 +215,7 @@ done
 sudo -v
 
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
-export DRYRUN_LOG="$work/violations"; : > "$DRYRUN_LOG"
+export DRYRUN_LOG="$work/violations" DRYRUN_TMP="$work"; : > "$DRYRUN_LOG"
 mkdir "$work/bin"
 for t in sudo docker curl; do
     printf '#!/usr/bin/env bash\nexec %q --wrap %s "$@"\n' "$SELF" "$t" > "$work/bin/$t"
