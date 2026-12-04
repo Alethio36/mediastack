@@ -219,7 +219,7 @@ ak_api() { # ak_api METHOD PATH [json] -> body on stdout; rc from HTTP (authenti
 authentik_blueprints_sync() { # the worker applies what is in CONFIG_ROOT/authentik/blueprints: keep it the repo's
     local dst uid f n
     dst="$(authentik_dir)/blueprints"; uid=$(env_get AUTHENTIK_UID)
-    sudo install -d -o "$uid" -g mediacenter -m 755 "$dst"
+    dir_ensure "$dst" 755 "$uid" mediacenter
     for f in "$SCRIPT_DIR"/services/authentik/blueprints/*.yaml; do
         sudo cmp -s "$f" "$dst/${f##*/}" || { sudo install -o "$uid" -g mediacenter -m 644 "$f" "$dst/${f##*/}"; n=1; }
     done
@@ -251,7 +251,7 @@ authentik_email_accent() { local a; a=$(env_get BRAND_ACCENT); echo "${a:-2563eb
 authentik_templates_sync() { # authentik renders CONFIG_ROOT/authentik/templates: keep mediastack's there, with the portal's name in them
     local dst uid f out n=""
     dst="$(authentik_dir)/templates"; uid=$(env_get AUTHENTIK_UID)
-    sudo install -d -o "$uid" -g mediacenter -m 755 "$dst"
+    dir_ensure "$dst" 755 "$uid" mediacenter
     out=$(mktemp)
     for f in "$SCRIPT_DIR"/services/authentik/templates/*; do
         authentik_template_render "$f" "$(env_get PORTAL_TITLE)" > "$out"

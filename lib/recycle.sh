@@ -117,8 +117,7 @@ recycle_prepare() { # before any arr: the bin may live where RECYCLE_ROOT says; 
     [[ -z "$why" ]] || { wfail "recycle bin not set up: $why. Fix RECYCLE_ROOT in .env (empty = DATA_ROOT/recycle)"; return 1; }
     days=$(recycle_days 2>&1) || { wfail "recycle bin not set up: $days. Fix it in .env"; return 1; }
     if (( ! WIRE_DRY )); then
-        sudo mkdir -p "$(recycle_root)"
-        sudo chown ":mediacenter" "$(recycle_root)"; sudo chmod 2775 "$(recycle_root)"
+        dir_ensure "$(recycle_root)" 2775 "" mediacenter
     fi
     if sudo test -d "$(recycle_root)" && ! recycle_same_fs; then
         wfail "recycle bin not set up: $(recycle_root) is not on the media's filesystem ($(manifest_root)) — every recycle would be a full copy. Put RECYCLE_ROOT on the media drive"
@@ -152,8 +151,7 @@ arr_recycle() { # arr_recycle <svc> <url> <key> — that arr's recycle bin, per 
     # its folder whenever the bin is ours, set now or before: a restored
     # config names a bin the new host never had (found live Nov 2026)
     if ! sudo test -d "$(recycle_root)/$s" && w_would "$s: recycle bin folder $(recycle_root)/$s (missing)"; then
-        sudo mkdir -p "$(recycle_root)/$s"
-        sudo chown ":mediacenter" "$(recycle_root)/$s"; sudo chmod 2775 "$(recycle_root)/$s"
+        dir_ensure "$(recycle_root)/$s" 2775 "" mediacenter
         # the arr checked before the folder existed and says so until its next
         # scheduled check (hours): it checks again now (found live Nov 2026)
         api POST "$2/api/$(arr_apiver "$s")/command" "$3" '{"name":"CheckHealth"}' >/dev/null \

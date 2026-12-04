@@ -22,6 +22,7 @@ source scripts/testhead.sh
 ok() { echo "OK $*" >> "$T/out"; }; info() { echo "INFO $*" >> "$T/out"; }; warn() { echo "WARN $*" >> "$T/out"; }
 explain() { echo "EXPLAIN $1" >> "$T/out"; }
 sudo() { "$@"; }; chown() { :; }
+getent() { if [[ "$1 ${2:-}" == "group mediacenter" ]]; then echo "mediacenter:x:$(id -g):"; else command getent "$@"; fi; }   # the stack's group: this user's here
 
 ENV_FILE=$T/env
 envf() { printf 'DATA_ROOT=%s\nRECYCLE_ENABLED=%s\nRECYCLE_ROOT=%s\nRECYCLE_DAYS=%s\n' "$T/data" "$1" "${2:-}" "${3:-7}" > "$ENV_FILE"; }
@@ -135,5 +136,22 @@ out=$( ( arr_instances() { :; }; recycle_on() { true; }; hr() { :; }; D_FAILS=0
          d_fail() { D_FAILS=$((D_FAILS + 1)); echo "DFAIL $1"; }
          _doctor_recycle; echo "fails=$D_FAILS" ) 2>&1 )
 [[ "$out" == *"fails=0"* && "$out" != *DFAIL* ]] || fail_ "no arr: nothing to check: $out"; pass
+
+# dir_ensure (lib/common.sh), the bin's folders' way: written only when the folder, its mode or its group
+# differ — a settled wire re-applied the same mode and group on every run (scripts/settled-live.sh, Dec 2026)
+de() { # de DIR MODE [OWNER] [GROUP] -> "rc=N installs=N mode=…" (stat as the folder now is)
+    ( rc=0; : > "$T/de"; install() { echo i >> "$T/de"; command install "$@"; }
+      ( dir_ensure "$@" ) >/dev/null 2>&1 || rc=$?
+      echo "rc=$rc installs=$(wc -l < "$T/de") mode=$(stat -c '%a' "$1" 2>/dev/null)" )
+}
+me=$(id -u); grp=$(id -gn)
+[[ "$(de "$T/de1/a/b" 2775 "" "$grp")" == "rc=0 installs=1 mode=2775" ]] || fail_ "missing: made, parents too, with its mode: $(de "$T/de1/a/b" 2775 "" "$grp")"; pass
+[[ "$(stat -c '%g' "$T/de1/a/b")" == "$(id -g)" ]] || fail_ "the group named is set (by its gid)"; pass
+[[ "$(de "$T/de1/a/b" 2775 "" "$grp")" == "rc=0 installs=0 mode=2775" ]] || fail_ "as wanted: nothing written: $(de "$T/de1/a/b" 2775 "" "$grp")"; pass
+[[ "$(de "$T/de1/a/b" 2775 "$me" "$(id -g)")" == "rc=0 installs=0 mode=2775" ]] || fail_ "owner and gid as wanted: nothing written"; pass
+chmod 755 "$T/de1/a/b"
+[[ "$(de "$T/de1/a/b" 2775 "" "$grp")" == "rc=0 installs=1 mode=2775" ]] || fail_ "another mode: put right: $(de "$T/de1/a/b" 2775 "" "$grp")"; pass
+[[ "$(de "$T/de1/a/b" 2775 $((me + 1)) "" | cut -d' ' -f2)" == "installs=1" ]] || fail_ "another owner: written"; pass
+[[ "$(de "$T/de1/a/b" 2775 "" no-such-group-xyz)" == "rc=1 "* ]] || fail_ "a group the host lacks: stopped"; pass
 
 echo "OK recycle: $checks checks"

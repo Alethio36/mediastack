@@ -72,7 +72,7 @@ hub_cfg_get() { # the hub's stored configuration text (empty when none)
 hub_templates_sync() { # the templates in the repo, copied into the hub's config folder when they differ (owned by its user, read-only to it)
     local src="$SCRIPT_DIR/services/apprise/discord" dst f
     dst="$(env_get CONFIG_ROOT)/$HUB_SVC/$HUB_TEMPLATES_DIR"
-    sudo install -d -m 755 -o "$(env_get APPRISE_UID)" -g "$(env_get MEDIA_GROUP_GID)" "$dst"
+    dir_ensure "$dst" 755 "$(env_get APPRISE_UID)" "$(env_get MEDIA_GROUP_GID)"
     for f in "$src"/*.json; do
         sudo cmp -s "$f" "$dst/$(basename "$f")" 2>/dev/null && continue
         sudo install -m 644 -o "$(env_get APPRISE_UID)" -g "$(env_get MEDIA_GROUP_GID)" "$f" "$dst/$(basename "$f")"
