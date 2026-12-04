@@ -41,6 +41,7 @@ c_state() { echo running; }; HEALTH=healthy; c_health() { echo "$HEALTH"; }
 # shellcheck disable=SC2034  # read by the sourced services/authentik/email.sh
 EMAIL_WORKER_WAIT=0
 sudo() {
+    [[ "$1" == timeout ]] && shift 4   # ak_exec: timeout -k 10 AK_WAIT docker exec …
     case "$1 $2" in
         "docker inspect") printf '%s\n' "$LIVE" ;;
         "docker exec") echo "EXEC $*" >> "$T/log"; echo "$EXEC_OUT"; return "$EXEC_RC" ;;

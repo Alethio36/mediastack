@@ -445,8 +445,9 @@ authentik_blueprint_why() { # authentik's own reasons for rejecting mediastack's
     # its logs and task records keep no reasons; this command states them. Never
     # fails: it is how a failure is reported (found live: an empty result ended wire).
     # A dry run is a whole apply, rolled back: called only after a failure
-    local out why
-    out=$(sudo docker exec "$(svc_cname authentik-worker)" ak apply_blueprint --dry-run mediastack/mediastack-portal.yaml 2>&1) || true
+    local out why rc=0
+    out=$(ak_exec apply_blueprint --dry-run mediastack/mediastack-portal.yaml) || rc=$?
+    (( rc != 124 )) || { ak_cmd_why "$out"; return 0; }   # gave up waiting: that is the reason to show
     why=$(grep -E 'Entry invalid|Error|exception|Traceback|invalid' <<<"$out" | grep -v 'Imported related module' \
           | sed -E 's/^[[:space:]]+//; s/\{.entry.: .*//; s/[[:space:]]+$//' | cut -c1-400 | tail -5 || true)
     echo "${why:-its validator finds nothing wrong now — the apply may have met authentik mid-start: ./mediastack.sh wire authentik again}"
@@ -602,6 +603,21 @@ authentik_admin_rotate() { # authentik_admin_rotate NEW-PASSWORD — akadmin's p
     env_set AUTHENTIK_ADMIN_PASSWORD "$new"
 }
 
+# Every ak command waits for authentik's database without end: with the database hung (chaos-live's
+# portal-db-hang, Dec 2026) doctor's blueprint check waited for good, and with it the run that called
+# doctor. timeout ends our wait (the docker client); the command in the worker ends when the database
+# answers — nothing of ours waits on it.
+AK_WAIT=120   # seconds: a dry run of the portal's blueprint is a whole apply, rolled back
+ak_exec() { # ak_exec ARG... — `ak ARG...` in the worker (as USER mediastack: its UID has no passwd entry), output on stdout; rc 124 when it gave up, its last line saying so
+    local out rc=0
+    out=$(sudo timeout -k 10 "$AK_WAIT" docker exec -e USER=mediastack "$(svc_cname authentik-worker)" ak "$@" 2>&1) || rc=$?
+    printf '%s\n' "$out"
+    if (( rc == 124 || rc == 137 )); then
+        echo "authentik did not answer within ${AK_WAIT}s — its database or worker is not answering: ./mediastack.sh status authentik"
+        return 124
+    fi
+    return "$rc"
+}
 ak_cmd_why() { # ak_cmd_why OUTPUT -> the last line of an `ak` command that isn't its own log (where the error is); never fails
     local why
     why=$(grep -v '^{"event"' <<<"$1" | grep -v '^[[:space:]]*$' | tail -1 || true)
@@ -627,9 +643,9 @@ authentik_recover() { # authentik_recover USER — clear their login throttle, p
         n=$((n+1))
     done
     (( n )) && ok "cleared $n login-throttle entr$( ((n==1)) && echo y || echo ies) for '$user'" || info "'$user' had no login throttle to clear"
-    # USER: the worker runs as mediastack's UID, which has no passwd entry, and
-    # the command names who made the link (getpass: "No username set", found live)
-    out=$(sudo docker exec -e USER=mediastack "$(svc_cname authentik-worker)" ak create_recovery_key 1440 "$user" 2>&1) \
+    # USER (ak_exec): the worker's UID has no passwd entry, and the command names
+    # who made the link (getpass: "No username set", found live)
+    out=$(ak_exec create_recovery_key 1440 "$user") \
         || die "authentik could not make a sign-in link: $(ak_cmd_why "$out")"
     path=$(grep -o '/recovery/use-token/[^[:space:]]*' <<<"$out" | tail -1 || true)
     [[ -n "$path" ]] || die "authentik answered without a sign-in link: $(ak_cmd_why "$out")"
