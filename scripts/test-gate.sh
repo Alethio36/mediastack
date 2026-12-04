@@ -11,6 +11,9 @@
 #   * wire and trash-sync, refused for a group member the gate holds, name the gate
 #   * which gluetun is proven: a restart (same container, new start) needs the full run again
 #   * a gated start of members: closed -> held; proven -> local checks; else full; a FAIL starts nothing
+#   * vpn-guard: the lock (waited for at boot, not otherwise), a stopped backup recovered at boot,
+#     then the supervisor; no gluetun is nothing to guard at boot, a failure by hand;
+#     vpn-apply: on or off only, the toggle then up — a failed toggle, no up
 #   * the supervisor (vpn-watch, every 5 min, and the boot): starts members not running through
 #     the gate; skips while an update, backup or up holds the stack, or a backup is mid-copy
 #   * a backup's restart: everything else, gluetun ready, then the group through the gate —
@@ -503,5 +506,34 @@ RJ=$T/rejoin2; : > "$RJ"
   vpn_endpoint_move ) > /dev/null 2>&1 || fail_ "the move runs through: $(cat "$RJ")"; pass
 [[ "$(paste -sd'|' "$RJ")" == "notify VPN server moved|prepare|gen|DC up -d --no-deps gluetun|wait --recover gluetun|start qbittorrent sonarr" ]] \
     || fail_ "a move: told, the group and gluetun stopped, rendered, gluetun recreated and ready, the group through the gate ($(paste -sd'|' "$RJ"))"; pass
+
+# ---- vpn-guard (the boot's and the 5-minute run's entry) and vpn-apply, run whole ----
+vg() { # vg [--boot] -> what it called, in order; rc in the last field
+    ( RJ2=$T/vg; : > "$RJ2"; load_env() { :; }
+      maint_lock() { echo "lock $1 ${2:-}" >> "$RJ2"; [[ -z "${LOCK_FAILS:-}" ]]; }
+      stopped_recover() { echo recover >> "$RJ2"; }
+      svc_cname() { echo "mediastack-$1"; }; c_state() { echo "${GSTATE:-running}"; }
+      vpn_supervise() { echo supervise >> "$RJ2"; }
+      rc=0; ( cmd_vpn_guard "$@" ) > "$T/vg.out" 2>&1 || rc=$?
+      echo "$(paste -sd'|' "$RJ2")|rc=$rc" )
+}
+[[ "$(vg)" == "lock vpn-guard 0|supervise|rc=0" ]] || fail_ "vpn-guard: the lock, no wait, then the supervisor: $(vg)"; pass
+[[ "$(vg --boot)" == "lock the boot guard $MAINT_WAIT|recover|supervise|rc=0" ]] || fail_ "vpn-guard --boot: waits for the lock, recovers a stopped backup, then the supervisor: $(vg --boot)"; pass
+[[ "$(GSTATE=absent vg --boot)" == "lock the boot guard $MAINT_WAIT|recover|rc=0" ]] && grep -q 'nothing to guard' "$T/vg.out" \
+    || fail_ "vpn-guard --boot with no gluetun: nothing to guard, no failure: $(GSTATE=absent vg --boot)"; pass
+[[ "$(GSTATE=absent vg)" == "lock vpn-guard 0|rc=1" ]] && grep -q 'gluetun container not found' "$T/vg.out" \
+    || fail_ "vpn-guard with no gluetun, by hand: a failure, the supervisor not run: $(GSTATE=absent vg)"; pass
+[[ "$(LOCK_FAILS=1 vg --boot)" == "lock the boot guard $MAINT_WAIT|rc=1" ]] && grep -q 'held the stack' "$T/vg.out" \
+    || fail_ "vpn-guard --boot, the stack held past the wait: fails before anything starts: $(LOCK_FAILS=1 vg --boot)"; pass
+va() { # va SVC ACT — vpn-apply as a run runs it (set -e; call it plainly): what it called and its rc in $VA
+    local rc
+    ( RJ2=$T/va; : > "$RJ2"; load_env() { :; }
+      cmd_vpn() { echo "vpn $*" >> "$RJ2"; [[ -z "${VPN_FAILS:-}" ]]; }; cmd_up() { echo up >> "$RJ2"; }
+      set -eE; trap on_err ERR; cmd_vpn_apply "$@" ) > "$T/va.out" 2>&1
+    rc=$?; VA="$(paste -sd'|' "$T/va")|rc=$rc"
+}
+va sonarr on; [[ "$VA" == "vpn sonarr on|up|rc=0" ]] || fail_ "vpn-apply: the toggle, then up (the gate): $VA"; pass
+va sonarr maybe; [[ "$VA" == "|rc=1" ]] && grep -q 'must be on or off' "$T/va.out" || fail_ "vpn-apply: an action other than on or off: refused before anything: $VA"; pass
+VPN_FAILS=1 va sonarr off; [[ "$VA" == "vpn sonarr off|rc=1" ]] || fail_ "vpn-apply: a toggle that failed: no up: $VA"; pass
 
 echo "test-gate: $checks checks passed"
