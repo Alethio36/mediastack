@@ -20,11 +20,21 @@ git merge-base --is-ancestor origin/stable "$sha" \
     || die "stable is not behind unstable — only a fast-forward promotes; reconcile the branches first"
 
 auth=(); [[ -n "${GITHUB_TOKEN:-}" ]] && auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+checks_get() { # the check runs of $sha into $json — a call that fails is tried again: Git Bash's curl
+    # now and then cannot start its name lookup ("getaddrinfo() thread failed to start", found three
+    # times on Harkon1, Dec 2026) and one such blip stopped a promote while CI was still running
+    local try rc
+    for (( try = 1; try <= 5; try++ )); do
+        rc=0; json=$(curl -sS -H 'Accept: application/vnd.github+json' "${auth[@]}"             "https://api.github.com/repos/$repo/commits/$sha/check-runs?per_page=100") || rc=$?
+        (( rc )) || return 0
+        (( try < 5 )) && { echo "  GitHub unreachable (curl exit $rc) — trying again ($try/5)"; sleep "${PROMOTE_RETRY_SLEEP:-10}"; }
+    done
+    die "GitHub API unreachable (curl exit $rc, 5 tries) — nothing promoted; run this again"
+}
 count() { awk -v p="$1" '$0 ~ p { n++ } END { print n + 0 }' <<<"$json"; }   # awk: a zero count is not a failure (grep | wc is, under pipefail)
 echo "waiting for CI on ${sha:0:7} ($(git log -1 --format=%s "$sha"))"
 for (( i = 0; i < 40; i++ )); do   # up to 20 minutes, one call per 30s
-    json=$(curl -sS -H 'Accept: application/vnd.github+json' "${auth[@]}" \
-           "https://api.github.com/repos/$repo/commits/$sha/check-runs?per_page=100") || die "GitHub API unreachable"
+    checks_get
     grep -q '"message": *"API rate limit' <<<"$json" && die "GitHub API rate limit hit — set GITHUB_TOKEN, or retry later"
     total=$(awk '/"total_count":/ { gsub(/[^0-9]/, ""); print; exit }' <<<"$json")
     if (( ${total:-0} == 0 )); then echo "  no CI run registered yet"; sleep 30; continue; fi
