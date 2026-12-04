@@ -22,7 +22,7 @@ hand-picked list of tests missed a step that is not a test
 
 A few render the compose config and need `docker compose` — the standalone
 plugin renders without a daemon: `test-render`, `test-snapshot`,
-`test-matrix`. `test-snapshot` compares generated files with reviewed
+`test-matrix`, `test-env-fuzz`. `test-snapshot` compares generated files with reviewed
 copies; when a change to them is intended, review its diff, then
 `scripts/test-snapshot.sh --bless` and commit the new copies with the code.
 
@@ -80,6 +80,12 @@ Rules these taught, Nov 2026:
 `stable` moves only through `scripts/promote.sh`: it waits for CI to be green
 on exactly the commit it fast-forwards to. If the push of `stable` fails, it
 puts you back on `unstable` and GitHub's `stable` is unchanged: run it again.
+A GitHub call that fails is tried again, five times in all; failing
+throughout, it promotes nothing and says so. When this machine cannot reach
+GitHub's API at all (Git Bash's curl on Harkon1 could not start its lookup
+thread, Dec 2026), its steps by hand are the same bar: CI green on the commit
+in the browser, then
+`git fetch -q origin && git checkout -q -B stable origin/stable && git merge -q --ff-only origin/unstable && git push origin stable; git checkout -q unstable`.
 
 ## Upgrading from any version
 
