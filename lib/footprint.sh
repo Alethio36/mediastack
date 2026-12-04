@@ -21,12 +21,13 @@
 
 FSTAB=/etc/fstab
 FSTAB_MARK="# mediastack add-mount"   # the line add-mount writes above each entry it adds
+CIFS_CRED_PREFIX=/etc/mediastack-cifs-   # an SMB mount's login file: this, then its mountpoint (add-mount)
 # every place a mediastack write outside the repo may land — CI holds every
 # literal outside-repo write path in lib/ to this list (scripts/test-footprint.sh)
 # shellcheck disable=SC2034  # read by scripts/test-footprint.sh
 FOOTPRINT_PREFIXES=(
     "$SYSTEMD_DIR/mediastack-" /etc/sudoers.d/mediastack- /usr/local/bin/olivetin-
-    /etc/audit/rules.d/99-mediastack "$FSTAB" /etc/mediastack-cifs- /var/log/audit
+    /etc/audit/rules.d/99-mediastack "$FSTAB" "$CIFS_CRED_PREFIX" /var/log/audit
     /etc/apt/keyrings /etc/apt/sources.list.d/docker
 )
 FOOTPRINT_FEATURES=(timers panel audit mounts users deps leakcheck)
