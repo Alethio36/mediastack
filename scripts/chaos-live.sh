@@ -100,7 +100,13 @@ states() { # every enabled service's container: name state health (sorted)
         printf '%s %s\n' "$c" "$(sudo docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}}' "$c" 2>/dev/null || echo 'absent -')"
     done | sort
 }
-fails_of() { ./mediastack.sh doctor 2>&1 | grep '^FAIL' | grep -v '^FAIL doctor: ' | sort -u || true; }   # doctor exits 1 on a FAIL
+DOCTOR_MAX=${DOCTOR_MAX:-10}   # minutes: doctor takes ~1 on anzac4; past this it hangs — a finding, never a wait (it waited 30 min on a hung database, Dec 2026)
+fails_of() { # doctor's FAIL lines (sorted); a doctor that never finishes is one of them
+    local rc=0
+    timeout -k 30 "$((DOCTOR_MAX * 60))" ./mediastack.sh doctor > "$work/doctor" 2>&1 || rc=$?
+    if (( rc == 124 || rc == 137 )); then echo "FAIL doctor did not finish within ${DOCTOR_MAX} min (it hangs)"; return 0; fi
+    grep '^FAIL' "$work/doctor" | grep -v '^FAIL doctor: ' | sort -u || true   # doctor exits 1 on a FAIL
+}
 egress() { # egress CONTAINER -> 0 when it reaches the internet (1.1.1.1 over HTTPS)
     sudo docker exec "$1" sh -c 'if command -v curl >/dev/null; then curl -sk -m 8 -o /dev/null https://1.1.1.1; else wget -q -T 8 -O /dev/null --no-check-certificate https://1.1.1.1; fi' >/dev/null 2>&1
 }
@@ -123,7 +129,7 @@ recovered() { # -> 0 when back at the baseline; the reason in $why otherwise
     local now extra
     now=$(states)
     if [[ "$now" != "$baseline_states" ]]; then why="containers: $(diff <(echo "$baseline_states") <(echo "$now") | grep '^[<>]' | tr '\n' ' ')"; return 1; fi
-    if svc_enabled gluetun && ! ./mediastack.sh leak-test --local > "$work/leak" 2>&1; then why="leak-test --local: $(grep -E '^(FAIL|UNPROVEN)' "$work/leak" | sed -n 1p)"; return 1; fi
+    if svc_enabled gluetun && ! timeout -k 30 600 ./mediastack.sh leak-test --local > "$work/leak" 2>&1; then why="leak-test --local: $(grep -E '^(FAIL|UNPROVEN)' "$work/leak" | sed -n 1p)"; [[ -n "${why#leak-test --local: }" ]] || why="leak-test --local did not finish in 10 min"; return 1; fi
     extra=$(comm -13 <(echo "$baseline_fails") <(fails_of))
     [[ -z "$extra" ]] || { why="doctor: $(tr '\n' ' ' <<<"$extra")"; return 1; }
     return 0
@@ -140,7 +146,9 @@ await_recovery() { # await_recovery SCENARIO — no command of ours: polled unti
 }
 reported() { # reported SCENARIO — doctor, while it is broken, shows a FAIL the baseline did not
     local extra; extra=$(comm -13 <(echo "$baseline_fails") <(fails_of))
-    if [[ -n "$extra" ]]; then pass "$1: doctor says so — $(sed -n 1p <<<"$extra")"; else flunk "$1: doctor shows nothing new while it is broken"; fi
+    if [[ "$extra" == *"did not finish within"* ]]; then flunk "$1: doctor hangs while it is broken — it must report, not wait"
+    elif [[ -n "$extra" ]]; then pass "$1: doctor says so — $(sed -n 1p <<<"$extra")"
+    else flunk "$1: doctor shows nothing new while it is broken"; fi
 }
 
 # ------------------------------------------------------------ the scenarios --
