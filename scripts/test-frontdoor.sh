@@ -165,9 +165,9 @@ got=$( env_get() { echo "$T/cfg"; }; sudo() { "$@"; }; panel_installed_login )
 
 # wire: the installed config follows the stack's — the groups' rename (Nov 2026)
 # left the installed list naming 'admins': every admin shut out of the panel
-pcf() { # pcf DRY -> "fails=N restarts=N user=… group=…" (the config in $CF)
-    ( WIRE_DRY=$1 WIRE_FAILS=0; rm -f "$T/restarts"
-      env_get() { case "$1" in CONFIG_ROOT) echo "$T/cfg" ;; PANEL_ADMIN_USER) echo someone.else ;; esac; }
+pcf() { # pcf DRY [ENV-USER ENV-PASS] -> "fails=N restarts=N user=… group=…" (the config in $CF; .env's admin: none unless given)
+    ( WIRE_DRY=$1 WIRE_FAILS=0 EU=${2:-} EP=${3:-}; rm -f "$T/restarts"
+      env_get() { case "$1" in CONFIG_ROOT) echo "$T/cfg" ;; PANEL_ADMIN_USER) echo "$EU" ;; PANEL_ADMIN_PASSWORD) echo "$EP" ;; esac; }
       sudo() { if [[ "$1" == install ]]; then cp "${@: -2:1}" "${@: -1}"; else "$@"; fi; }
       svc_enabled() { [[ "$1" == olivetin ]]; }; ok() { :; }; info() { :; }
       fd_panel_restart() { echo r >> "$T/restarts"; }
@@ -180,6 +180,16 @@ sed -i "s/matchUsergroups: \[$PORTAL_ADMIN\]/matchUsergroups: [admins]/; s/userg
     || fail_ "the panel's list follows the portal's admin group, its installed admin kept (not .env's), one restart: $(pcf 0)"; pass
 grep -qF "$h1" "$CF/config.yaml" || fail_ "the installed password hash kept"; pass
 [[ "$(pcf 0)" == "fails=0 restarts=0 user=ops.admin group=$PORTAL_ADMIN" ]] || fail_ "as the stack writes it already: nothing, no restart: $(pcf 0)"; pass
+# its admin follows .env when .env holds one: an install from before the panel's admin was a stack
+# login kept its own while up recorded a new one in .env (found live, upgrading an 8 Nov install, Dec 2026)
+[[ "$(pcf 0 ops.admin 'first-Pass-123')" == "fails=0 restarts=0 user=ops.admin group=$PORTAL_ADMIN" ]] || fail_ ".env's admin is the installed one: nothing, no restart: $(pcf 0 ops.admin 'first-Pass-123')"; pass
+[[ "$(pcf 1 ops 'env-Pass-4567')" == "fails=0 restarts=0 user=ops.admin group=$PORTAL_ADMIN" ]] || fail_ "a dry run with .env's admin another: nothing changed: $(pcf 1 ops 'env-Pass-4567')"; pass
+[[ "$(pcf 0 ops 'env-Pass-4567')" == "fails=0 restarts=1 user=ops group=$PORTAL_ADMIN" ]] || fail_ ".env's admin another: the panel follows it, one restart: $(pcf 0 ops 'env-Pass-4567')"; pass
+h2=$(awk -F"'" '/^      password: /{print $2; exit}' "$CF/config.yaml")
+[[ "$(panel_hash 'env-Pass-4567' "$h2")" == "$h2" && "$h2" != "$h1" ]] || fail_ "its hash is .env's password's now"; pass
+[[ "$(pcf 0 ops 'env-Pass-4567')" == "fails=0 restarts=0 user=ops group=$PORTAL_ADMIN" ]] || fail_ "followed once: nothing more, no restart: $(pcf 0 ops 'env-Pass-4567')"; pass
+grep -qx 'WIRE_ROLES=(.* panel)' lib/wire.sh && declare -F wire_panel >/dev/null || fail_ "wire's last step is the panel's (wire_panel)"; pass
+panel_config_render 'ops.admin' "$h1" > "$CF/config.yaml"   # as installed, for the checks below
 
 # what records it: missing → recorded the stack's way; there → untouched; each, no terminal → stop
 le() { # le MODE USER PASS STACK_USER -> "rc=N user pass" (le's .env in $T/le)

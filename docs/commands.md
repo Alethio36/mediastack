@@ -395,7 +395,8 @@ a new install takes a restore point first.
 **Options**
 - `app` — only one: `qbit`, `deluge`, `transmission`, `arr`, `lazylibrarian`,
   `prowlarr`, `bazarr`, `apprise`, `authentik`, `cleanuparr`, `dispatcharr`,
-  `jellyfin`, `seerr`, `wizarr`, `audiobookshelf`, `kavita`, `navidrome`.
+  `jellyfin`, `seerr`, `wizarr`, `audiobookshelf`, `kavita`, `navidrome`,
+  `panel` (the web panel: its config the stack's, its admin the login in `.env`).
 - `--dry-run` — show what it would change.
 - `--verify` — the same, but exits 1 if anything would change (drift) — for
   scripts and checks. Bazarr and Seerr write without reading back, so they

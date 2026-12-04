@@ -440,7 +440,7 @@ by_wire() { # by_wire DRY BY-RC -> "applied|none fails=N ok-lines why"
       authentik_blueprint_apply() { echo applied > "$T/app"; echo successful; }
       c_state() { echo exited; }; ok() { echo "OK $*"; }
       wire_authentik_identity() { :; }; wire_authentik_avatars() { :; }; wire_authentik_recovery() { :; }; wire_authentik_show_password() { :; }; wire_authentik_web_tokens() { :; }; wire_authentik_app_password_lifetime() { :; }; wire_authentik_lockout_alerts() { :; }
-      wire_authentik_gate() { :; }; panel_signin_check() { :; }
+      wire_authentik_gate() { :; }
       rm -f "$T/app"; WIRE_DRY=$1 BYRC=$2 WIRE_FAILS=0
       wire_authentik > "$T/wout" 2>&1   # not in $( ): WIRE_FAILS is counted in this shell
       echo "$(cat "$T/app" 2>/dev/null || echo none) fails=$WIRE_FAILS $(grep -c 'portal setup applied' "$T/wout")$(grep -o 'before its worker was made' "$T/wout" | sed -n '1s/^/ /p')" )
@@ -515,7 +515,7 @@ first_pass() { # first_pass STATUS-AFTER-THE-WAIT -> "forced|waited-only fails=N
       authentik_first_pass_wait() { echo "$AFTER"; }
       authentik_blueprint_apply() { echo forced > "$T/forced"; echo successful; }
       wire_authentik_identity() { :; }; wire_authentik_avatars() { :; }; wire_authentik_recovery() { :; }; wire_authentik_show_password() { :; }; wire_authentik_web_tokens() { :; }; wire_authentik_app_password_lifetime() { :; }; wire_authentik_lockout_alerts() { :; }
-      wire_authentik_gate() { echo gate > "$T/gated"; }; panel_signin_check() { :; }
+      wire_authentik_gate() { echo gate > "$T/gated"; }
       rm -f "$T/forced" "$T/gated"; WIRE_DRY=0 AFTER=$1 WIRE_FAILS=0
       wire_authentik >/dev/null 2>&1
       echo "$(cat "$T/forced" 2>/dev/null || echo waited-only) fails=$WIRE_FAILS $(cat "$T/gated" 2>/dev/null || echo nogate)" )
