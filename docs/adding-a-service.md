@@ -449,3 +449,16 @@ audiobookshelf dropped its UID variables in 2.4.0 and kavita commented its
 entrypoint user-switch out, and both ran as root here since they shipped, behind
 fragments that set `PUID`. `doctor`'s runtime audit now FAILs any service
 whose processes don't run as its `<SVC>_UID` — check it on first start.
+
+### Hardening: what CI holds every service to
+
+`scripts/test-safety.sh` holds every service of the stack's own (its compose
+source, and each fixture's render) to three rules: `no-new-privileges:true`,
+never `privileged` and never the host's network (`privilege`); it drops
+`NET_RAW` — or every capability — and adds none and is passed no device
+(`caps`); and who it runs as is decided — a non-root `user:`, or `PUID`
+(`root`). `./mediastack.sh new-service` writes all of this. An image that
+truly needs more (gluetun's `NET_ADMIN` and tunnel device, Traefik and
+Pi-hole starting as root) is listed in `test-safety.sh` — `CAP_ADD_OK`,
+`RAW_KEEP_OK`, `DEVICE_OK`, `ROOT_OK` — with its reason, in the same review
+as the service. Removing a line there is how a service gets stricter.

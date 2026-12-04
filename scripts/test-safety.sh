@@ -24,6 +24,16 @@
 #              other container can reach it to send them
 #   secrets    a secret's value appears in an app's environment only — never in
 #              a label, a command, Traefik's files or the panel's
+#   privilege  every service of the stack's own runs with no-new-privileges, is
+#              never privileged and never on the host's network
+#   caps       it drops NET_RAW (or every capability) unless listed below; a
+#              capability added or a device passed is one listed, nothing else
+#   root       who it runs as is decided: a non-root user:, PUID (the image drops
+#              to it), or listed below — who it runs as instead, and why
+# (the stack's own: the services of services/*/compose.yml and
+# docker-compose.yml — your own in custom/ are yours). The three also run
+# once on those compose sources themselves (harden), so a service no fixture
+# renders is held too.
 # and once on what the host gets (_host/expected/):
 #   panel      sudoers lets the panel user run exactly mediastack.sh as root and
 #              nothing else; its key is pinned to the forced-command wrapper
@@ -38,7 +48,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 fixtures=scripts/fixtures/snapshot
-RULES=(vpn torrent edge gated strip trust dashboard ldap authorize socket acme panelauth secrets)
+RULES=(vpn torrent edge gated strip trust dashboard ldap authorize socket acme panelauth secrets privilege caps root)
 HOST_RULES=(panel units)
 
 # ---- helpers: D is a case folder (env.set + expected/) ----
@@ -48,6 +58,101 @@ portal_on(){ jq -e '.services.authentik' "$(cj "$1")" >/dev/null; }
 schema_type() { awk -F'\t' -v k="$1" '$1==k {print $2; exit}' lib/env.schema.tsv services/*/env.tsv services/*/providers/*/env.tsv; }
 
 # ---- the rules: each prints one line per violation ----
+# ---- hardening (Dec 2026): what each exception is for. Removing a line here is the way a
+# service gets stricter; adding one needs its reason, and a review.
+declare -A CAP_ADD_OK=(
+    [gluetun]="NET_ADMIN: it builds the tunnel and the kill-switch firewall"
+)
+declare -A RAW_KEEP_OK=(
+    [gluetun]="its own health check pings through the tunnel: ICMP needs a raw socket (services/gluetun/compose.yml)"
+)
+declare -A DEVICE_OK=(
+    [gluetun]="/dev/net/tun: the tunnel itself"
+)
+declare -A ROOT_OK=(
+    [gluetun]="root: it sets up the tunnel, its routes and its firewall"
+    [traefik]="root (the official image): it listens on 80 and 443 inside; non-root needs those ports and acme.json's owner moved"
+    [traefik-socket]="root: it reads the Docker socket for Traefik's read calls — every capability dropped (cap_drop: ALL)"
+    [pihole]="root at start: it binds DNS (53); FTL then runs as its own pihole user"
+    [npm]="root (its s6 init): no non-root mode adopted yet"
+    [ersatztv]="root (the image's default): no user option adopted yet"
+    [flaresolverr]="the image's own USER (flaresolverr), not root"
+    [clamav]="root at start: makes its folders, then clamd and freshclam run as its own clamav user (services/clamav/compose.yml)"
+    [unbound]="root at start: reads its config, then drops to its own unbound user (services/unbound/compose.yml)"
+    [cloudflared]="the image's own non-root user, as upstream builds it (not yet checked on a running stack)"
+)
+ours() { # the services the stack defines (not custom/): one per line
+    grep -hE '^  [a-z0-9][a-z0-9-]*:$' docker-compose.yml services/*/compose.yml | tr -d ' :' | sort -u
+}
+OURS=" $(ours | tr '\n' ' ') "
+# one row per service: SVC NNP(0|1) DROP ADD DEVICES PRIVILEGED(0|1) HOSTNET(0|1) USER PUID(0|1)
+# (lists space-separated, "-" when empty) — from a rendered fixture, or from the compose sources
+# themselves for the services no fixture renders (clamav, cloudflared, recyclarr, unbound, Dec 2026)
+rows_rendered() { # rows_rendered COMPOSE.JSON
+    jq -r --arg o "$OURS" '.services | to_entries[] | .key as $k | select($o | contains(" " + $k + " ")) | [ $k,
+        (if ((.value.security_opt // []) | index("no-new-privileges:true")) == null then 0 else 1 end),
+        ((.value.cap_drop // []) | join(" ") | if . == "" then "-" else . end),
+        ((.value.cap_add // []) | join(" ") | if . == "" then "-" else . end),
+        ((.value.devices // []) | map(if type == "string" then (split(":")[0]) else .source end) | join(" ") | if . == "" then "-" else . end),
+        (if .value.privileged == true then 1 else 0 end), (if .value.network_mode == "host" then 1 else 0 end),
+        ((.value.user // "") | if . == "" then "-" else . end),
+        (if ((.value.environment // {}) | has("PUID")) then 1 else 0 end) ] | map(tostring) | @tsv' "$1"
+}
+rows_source() { # rows_source COMPOSE.YML... — the repo's own style: a service at two spaces under services:, its keys at four
+    awk -v OFS='\t' '
+        function flush() { if (svc != "") print svc, nnp, (drop == "" ? "-" : drop), (add == "" ? "-" : add), (dev == "" ? "-" : dev), priv, host, (user == "" ? "-" : user), puid; svc = "" }
+        function items(v) { gsub(/[][",]/, " ", v); gsub(/  +/, " ", v); sub(/^ /, "", v); sub(/ $/, "", v); return v }
+        FNR == 1 { flush(); insvc = 0 }
+        /^[a-z]/ { flush(); insvc = ($0 == "services:"); next }
+        insvc && /^  [a-z0-9][a-z0-9-]*:$/ { flush(); svc = $1; sub(/:$/, "", svc); nnp = 0; drop = add = dev = user = ""; priv = host = puid = 0; list = ""; next }
+        svc == "" { next }
+        /^    [a-z_]+:/ { list = "" }
+        /^    security_opt:/ { if (/no-new-privileges:true/) nnp = 1; else list = "sec" }   # inline, or a block list below
+        /^    cap_drop:/ { v = $0; sub(/^    cap_drop: */, "", v); sub(/ *#.*/, "", v); if (v == "") list = "drop"; else drop = items(v) }
+        /^    cap_add:/  { v = $0; sub(/^    cap_add: */, "", v); sub(/ *#.*/, "", v); if (v == "") list = "add"; else add = items(v) }
+        /^    devices:/  { list = "dev" }
+        /^      - / && list != "" { v = $0; sub(/^      - */, "", v); sub(/ *#.*/, "", v); gsub(/"/, "", v)
+                                    if (list == "sec" && v == "no-new-privileges:true") nnp = 1
+                                    if (list == "drop") drop = drop (drop == "" ? "" : " ") v
+                                    if (list == "add") add = add (add == "" ? "" : " ") v
+                                    if (list == "dev") { sub(/:.*/, "", v); dev = dev (dev == "" ? "" : " ") v } }
+        /^    privileged: *true/ { priv = 1 }
+        /^    network_mode: *"?host"?/ { host = 1 }
+        /^    user:/ { v = $0; sub(/^    user: */, "", v); sub(/ *#.*/, "", v); gsub(/"/, "", v); user = v }
+        /PUID/ { puid = 1 }
+        END { flush() }' "$@"
+}
+check_privilege() { awk -F'\t' '$2 == 0 { print $1 ": no no-new-privileges" } $6 == 1 { print $1 ": privileged" } $7 == 1 { print $1 ": on the host network" }'; }
+check_caps() {
+    local s drop add dev c d
+    while IFS=$'\t' read -r s _ drop add dev _; do
+        [[ " $drop " == *" NET_RAW "* || " $drop " == *" ALL "* || -n "${RAW_KEEP_OK[$s]:-}" ]] \
+            || echo "$s: drops neither NET_RAW nor ALL (drops: ${drop/#-/nothing}) — not listed (RAW_KEEP_OK, with its reason)"
+        [[ "$add" == - ]] || for c in $add; do
+            [[ -n "${CAP_ADD_OK[$s]:-}" && "${CAP_ADD_OK[$s]%%:*}" == "$c" ]] || echo "$s: adds $c — not listed (CAP_ADD_OK, with its reason)"
+        done
+        [[ "$dev" == - ]] || for d in $dev; do
+            [[ -n "${DEVICE_OK[$s]:-}" && "${DEVICE_OK[$s]%%:*}" == "$d" ]] || echo "$s: is passed the device $d — not listed (DEVICE_OK, with its reason)"
+        done
+    done
+}
+check_root() {
+    local s u puid
+    while IFS=$'\t' read -r s _ _ _ _ _ _ u puid; do
+        [[ -n "${ROOT_OK[$s]:-}" || "$puid" == 1 ]] && continue   # listed, or the image drops to PUID:PGID
+        if [[ "$u" == - ]]; then echo "$s: no user: and no PUID — who it runs as is the image's choice, unlisted (ROOT_OK, with who and why)"
+        elif [[ "$u" =~ ^(0|root)(:|$) ]]; then echo "$s: runs as root (user: $u) — unlisted (ROOT_OK, with why)"; fi
+    done
+}
+rule_privilege() { rows_rendered "$(cj "$1")" | check_privilege; }
+rule_caps()      { rows_rendered "$(cj "$1")" | check_caps; }
+rule_root()      { rows_rendered "$(cj "$1")" | check_root; }
+rule_harden_src() { # [DIR] — once, on the compose sources (the repo's, or a copy's): every service the stack defines, rendered by a fixture or not
+    local d=${1:-.} rows; rows=$(rows_source "$d"/docker-compose.yml "$d"/services/*/compose.yml)
+    [[ "$(wc -l <<<"$rows")" -ge 30 ]] || echo "the compose sources gave $(wc -l <<<"$rows") services — the parse no longer finds them"
+    check_privilege <<<"$rows"; check_caps <<<"$rows"; check_root <<<"$rows"
+}
+
 rule_vpn() {
     jq -r '.services | to_entries[] | select(.value.network_mode == "service:gluetun")
         | select(((.value.ports // []) | length) > 0 or .value.labels["mediastack.vpn"] != "true")
@@ -218,6 +323,10 @@ for r in "${HOST_RULES[@]}"; do
     [[ -z "$out" ]] || { sed "s|^|FAIL _host [$r] |" <<<"$out" >&2; fails=$((fails + 1)); }
 done
 
+out=$(rule_harden_src 2>&1) || { echo "FAIL sources [harden] the rule itself failed: $out" >&2; fails=$((fails + 1)); }
+checks=$((checks + 1))
+[[ -z "$out" ]] || { sed "s|^|FAIL sources [harden] |" <<<"$out" >&2; fails=$((fails + 1)); }
+
 # ---- self-test: each rule must fail on a copy broken for it ----
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 broken() { # broken RULE -> a portal copy (plus the host files) with exactly that rule broken
@@ -238,6 +347,9 @@ broken() { # broken RULE -> a portal copy (plus the host files) with exactly tha
         acme)      echo 'ACME_ENV=staging' >> "$b/env.set"; cat "$c" ;;
         secrets)   jq '.services.jellyfin.labels.leak = "fixture-secret-wireguard"' "$c" ;;
         panelauth) jq '.services.jellyfin.networks["mediastack-panel"] = null' "$c" ;;
+        privilege) jq '.services.jellyfin.security_opt = []' "$c" ;;
+        caps)      jq '.services.jellyfin.cap_add = ["SYS_ADMIN"]' "$c" ;;
+        root)      jq '.services.jellyfin.user = "0:0"' "$c" ;;
     esac > "$c.new"
     mv "$c.new" "$c"; echo "$b"
 }
@@ -263,5 +375,17 @@ for broken_host in 's|NOPASSWD: @REPO@/mediastack.sh|NOPASSWD: ALL|:frontdoor-su
     [[ -n "$out" ]] || { echo "FAIL self-test [panel] passed a copy with ${broken_host##*:} broken — it can no longer fail" >&2; fails=$((fails + 1)); }
 done
 
+# the source rule, on copies of the compose files each broken once (services no fixture renders)
+for broken_src in 's|security_opt: \["no-new-privileges:true"\]|security_opt: []|:clamav' \
+                  's|^    restart: unless-stopped|    restart: unless-stopped\n    privileged: true|:unbound' \
+                  's|cap_drop: \[NET_RAW\]|cap_drop: []|:cloudflared' \
+                  's|^    user: .*|    user: "0:0"|:recyclarr'; do
+    h=$tmp/src-${broken_src##*:}; mkdir -p "$h/services"; cp docker-compose.yml "$h/"; cp -r services/. "$h/services/"
+    sed -i "${broken_src%:*}" "$h/services/${broken_src##*:}/compose.yml"
+    cmp -s "$h/services/${broken_src##*:}/compose.yml" "services/${broken_src##*:}/compose.yml" && { echo "FAIL self-test [harden] the break for ${broken_src##*:} changed nothing" >&2; fails=$((fails + 1)); continue; }
+    out=$(rule_harden_src "$h" 2>&1); checks=$((checks + 1))
+    [[ "$out" == *"${broken_src##*:}:"* ]] || { echo "FAIL self-test [harden] passed ${broken_src##*:}'s compose broken — it can no longer fail: $out" >&2; fails=$((fails + 1)); }
+done
+
 (( ! fails )) || { echo "test-safety: $fails failure(s)" >&2; exit 1; }
-echo "OK safety: $checks checks (${#RULES[@]} rules x $(find "$fixtures" -mindepth 1 -maxdepth 1 -type d ! -name _host | wc -l) cases + ${#HOST_RULES[@]} on the host's files, each rule proven able to fail)"
+echo "OK safety: $checks checks (${#RULES[@]} rules x $(find "$fixtures" -mindepth 1 -maxdepth 1 -type d ! -name _host | wc -l) cases + ${#HOST_RULES[@]} on the host's files + the hardening of every service's compose source, each rule proven able to fail)"
