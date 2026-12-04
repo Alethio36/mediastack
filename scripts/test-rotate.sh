@@ -23,6 +23,13 @@
 #     unchanged when the new key is refused; its settings (the database
 #     password first) all new when proven, all back when not, held when
 #     neither; every session ended and checked gone
+#   * the verb end to end, at a terminal: anything but ROTATE changes nothing;
+#     each secret in order after a restore point; one put back fails the run
+#     and the rest go on; one stuck stops it there, the journal kept; then
+#     wire, its verify and doctor — a failure in either fails the run
+#   * Cleanuparr's own key, Meilisearch's and gluetun's through rotate_env,
+#     the portal's dispatcher and akadmin, its settings' proof step by step,
+#     the database password on stdin, a token's key as JSON
 #
 #   scripts/test-rotate.sh     run (exit 1 on the first failed check)
 set -euo pipefail
@@ -259,6 +266,145 @@ r=$(logins_list() { printf 'x\tU\tP\n'; }; env_get() { :; }; rotate_box_lines se
 [[ "$r" == *"the stack's own logins"*"set-credentials <target|all>"* ]] || fail_ "logins on this install: named under Not rotated, with the command: $r"; pass
 r=$(logins_list() { :; }; env_get() { :; }; rotate_box_lines search)
 [[ "$r" != *"stack's own logins"* ]] || fail_ "no logins: no line about them: $r"; pass
+
+# ---- the verb, end to end: three stand-in services, wire and doctor a stub entrypoint ----
+# (a terminal for it: script(1); ROTATE typed, or not)
+mkdir -p "$T/fake"
+cat > "$T/fake/mediastack.sh" <<'FAKE'
+#!/usr/bin/env bash
+echo "${*:-(none)}" >> "$T/verb.calls"
+case "$*" in
+    wire)            [[ -z "${WIRE_FAILS:-}" ]] || { echo "FAIL x: broken"; exit 1; }; echo "x: API key updated" ;;
+    "wire --verify") exit "${VERIFY_RC:-0}" ;;
+    doctor)          echo "OK doctor: all checks passed" ;;
+esac
+FAKE
+chmod +x "$T/fake/mediastack.sh"
+cat > "$T/verb.sh" <<'VERB'
+source "$LIB"
+SCRIPT_DIR=$T/fake; LOCAL_DIR=$T/local; ROTATE_DIR=$LOCAL_DIR/rotate; ROTATE_JOURNAL=$ROTATE_DIR/journal
+repo_owned() { :; }; load_env() { :; }; maint_lock() { :; }; logins_list() { :; }; env_get() { :; }
+backup_take() { echo "backup $1" >> "$T/verb.calls"; }
+latest_restore_point() { [[ -n "${NO_POINT:-}" ]] || echo 20261203-120000; }
+ROTATE_ORDER=(one two three)
+one_secrets()   { [[ -n "${NONE:-}" ]] || printf 'ONE_KEY\tone\n'; }
+two_secrets()   { [[ -n "${NONE:-}" ]] || printf 'TWO_KEY\ttwo\n'; }
+three_secrets() { [[ -n "${NONE:-}" ]] || printf 'THREE_KEY\tthree\n'; }
+one_secret_rotate()   { echo "rotate $1" >> "$T/verb.calls"; return "${RC_ONE:-0}"; }
+two_secret_rotate()   { echo "rotate $1" >> "$T/verb.calls"; return "${RC_TWO:-0}"; }
+three_secret_rotate() { echo "rotate $1" >> "$T/verb.calls"; return "${RC_THREE:-0}"; }
+ROTATE_COSTS+=([one]="cost of one" [two]="cost of two" [three]="cost of three")
+ROTATE_AFTER+=([one]="after one" [two]="after two" [three]="after three")
+cmd_rotate_secrets
+VERB
+verb() { # verb TYPED [VAR=VALUE...] -> rc in $rc, the screen in $T/vout, each call in $T/verb.calls
+    rm -rf "${T:?}/local" "${T:?}/verb.calls"; touch "$T/verb.calls"
+    printf '%s\n' "$1" | env "${@:2}" LIB="$PWD/$lib" T="$T" script -qec "bash $T/verb.sh" /dev/null 2>&1 | tr -d '\r' > "$T/vout"
+    rc=${PIPESTATUS[1]}
+}
+calls() { paste -sd, "$T/verb.calls"; }
+verb nope
+[[ $rc == 0 && "$(calls)" == "" ]] && grep -q 'Nothing changed' "$T/vout" || fail_ "anything but ROTATE: nothing changed, no restore point (rc=$rc calls=$(calls))"; pass
+grep -q 'cost of one' "$T/vout" && grep -q 'cost of three' "$T/vout" && grep -q '3 on this install' "$T/vout" \
+    || fail_ "before asking: how many, and every cost: $(cat "$T/vout")"; pass
+verb ROTATE
+[[ $rc == 0 && "$(calls)" == "backup rotate,rotate ONE_KEY,rotate TWO_KEY,rotate THREE_KEY,wire,wire --verify,doctor" ]] \
+    || fail_ "ROTATE: a restore point, each secret in order, then wire, its verify and doctor (rc=$rc calls=$(calls))"; pass
+[[ ! -e "$T/local/rotate/journal" ]] && grep -q 'rotated: ONE_KEY TWO_KEY THREE_KEY' "$T/vout" && grep -q 'after two' "$T/vout" \
+    || fail_ "a finished run: the journal gone, what rotated named, what it leaves to do said: $(cat "$T/vout")"; pass
+verb ROTATE RC_TWO=1
+[[ $rc == 1 && "$(calls)" == *"rotate THREE_KEY,wire"* ]] && grep -q 'kept their old value.*TWO_KEY' "$T/vout" && ! grep -q 'after two' "$T/vout" && grep -q 'after three' "$T/vout" \
+    || fail_ "one put back: the rest go on, the run fails naming it, its after-words not said (rc=$rc calls=$(calls))"; pass
+verb ROTATE RC_TWO=2
+[[ $rc == 1 && "$(calls)" == "backup rotate,rotate ONE_KEY,rotate TWO_KEY" && -e "$T/local/rotate/journal" ]] \
+    && grep -q 'TWO_KEY is neither' "$T/vout" && grep -q 'restore --all --from 20261203-120000' "$T/vout" \
+    || fail_ "one stuck: the run stops there, nothing after it, the journal kept, the way back named (rc=$rc calls=$(calls))"; pass
+verb ROTATE NONE=1
+[[ $rc == 0 && "$(calls)" == "" ]] && grep -q 'nothing to rotate' "$T/vout" || fail_ "nothing enabled to rotate: said, nothing asked or done (rc=$rc calls=$(calls))"; pass
+verb ROTATE NO_POINT=1
+[[ $rc == 1 && "$(calls)" == "backup rotate" ]] && grep -q 'no restore point was made' "$T/vout" || fail_ "no restore point: nothing rotated (rc=$rc calls=$(calls))"; pass
+verb ROTATE WIRE_FAILS=1
+[[ $rc == 1 ]] && grep -q 'wire reported failures' "$T/vout" && grep -q 'FAIL x: broken' "$T/vout" || fail_ "wire fails after the rotation: the run fails, wire's failure shown (rc=$rc)"; pass
+verb ROTATE VERIFY_RC=1
+[[ $rc == 1 ]] && grep -q 'wire --verify finds drift' "$T/vout" || fail_ "drift after the rotation: the run fails, said (rc=$rc)"; pass
+
+# ---- the rotators no test ran (scripts/coverage.sh, Dec 2026) ----
+cu() { # cu REGEN(ok|no|empty) PROVEN(yes|no) -> "rc=N env=K inflight=X"
+    ( echo "CLEANUPARR_API_KEY=COLD" > "$T/env"; rotate_journal_start p
+      http_ready() { :; }; cup_url() { echo http://c; }; cup_code() { echo 403; }
+      cup_api() { case "$RG" in ok) echo '{"apiKey":"CNEW"}' ;; empty) echo '{}' ;; *) return 1 ;; esac; }
+      rotate_proven() { [[ "$PV" == yes ]]; }
+      RG=$1 PV=$2; rc=0; cleanuparr_secret_rotate >/dev/null 2>&1 || rc=$?; echo "rc=$rc env=$(env_get CLEANUPARR_API_KEY) inflight=$(rotate_inflight)" )
+}
+[[ "$(cu no yes)" == "rc=1 env=COLD inflight=" ]] || fail_ "cleanuparr: the regenerate refused: unchanged, nothing in flight: $(cu no yes)"; pass
+[[ "$(cu ok yes)" == "rc=0 env=CNEW inflight=" ]] || fail_ "cleanuparr: a new key, proven: .env takes it: $(cu ok yes)"; pass
+[[ "$(cu ok no)" == "rc=2 env=CNEW inflight=CLEANUPARR_API_KEY" ]] || fail_ "cleanuparr: a new key not proven: stuck, held: $(cu ok no)"; pass
+[[ "$(cu empty yes)" == "rc=2 env=COLD inflight=CLEANUPARR_API_KEY" ]] || fail_ "cleanuparr: regenerated with no key in its answer: stuck, held: $(cu empty yes)"; pass
+r=$( ( http_ready() { return 1; }; cup_url() { echo http://c; }; cup_api() { echo called; }; rc=0; cleanuparr_secret_rotate 2>&1 || rc=$?; echo "rc=$rc" ) )
+[[ "$r" != *called* && "$r" == *rc=1 ]] || fail_ "cleanuparr never up: nothing asked, unchanged: $r"; pass
+
+# compose's secrets: each rotator hands rotate_env its key, a fresh value of its length, a proof that exists
+for c in "meilisearch MEILI_MASTER_KEY 44 meili_key_proven" "gluetun GLUETUN_CONTROL_APIKEY 32 gluetun_control_key_proven"; do
+    read -r svc key len prove <<<"$c"
+    r=$(rotate_env() { echo "$1 ${#2} $3"; }; "${svc}_secret_rotate")
+    [[ "$r" == "$key $len $prove" ]] && declare -F "$prove" >/dev/null || fail_ "$svc: rotate_env $key, a new $len-character value, proven by $prove: $r"; pass
+done
+[[ "$(gen_secret 32)" != "$(gen_secret 32)" ]] || fail_ "a new value each time"; pass
+gk() { ( gluetun_control_code() { case "$1" in NEW) echo "$A" ;; OLD) echo "$B" ;; esac; }; sleep() { :; }; A=$1 B=$2; gluetun_control_key_proven NEW OLD >/dev/null 2>&1; echo $? ) }
+[[ "$(gk 200 401)" == 0 && "$(gk 200 200)" == 1 && "$(gk 401 401)" == 1 && "$(gk "" 401)" == 1 ]] || fail_ "gluetun: proven only when the new key opens and the old gets 401"; pass
+
+# the portal: its dispatcher, akadmin, its settings' proof, the three helpers
+ad() { # ad NAME [READY(yes|no)] -> what ran, and its rc
+    ( RD=${2:-yes}; http_ready() { [[ "$RD" == yes ]]; }; authentik_url() { echo http://a; }
+      authentik_rotate_api_token() { echo token; }; authentik_rotate_admin() { echo admin; }
+      authentik_rotate_ldap_token() { echo ldap; }; authentik_rotate_settings() { echo settings; }
+      rc=0; authentik_secret_rotate "$1" 2>&1 || rc=$?; echo "rc=$rc" ) | paste -sd' ' -
+}
+[[ "$(ad AUTHENTIK_API_TOKEN)" == "token rc=0" && "$(ad AUTHENTIK_ADMIN_PASSWORD)" == "admin rc=0" && "$(ad AUTHENTIK_LDAP_TOKEN)" == "ldap rc=0" && "$(ad "authentik's settings")" == "settings rc=0" ]] \
+    || fail_ "authentik: each secret to its rotator: $(ad AUTHENTIK_API_TOKEN) / $(ad "authentik's settings")"; pass
+[[ "$(ad AUTHENTIK_API_TOKEN no)" == "rc=1" ]] || fail_ "authentik never up: nothing rotated, kept: $(ad AUTHENTIK_API_TOKEN no)"; pass
+[[ "$(ad NOPE)" == *"no rotation for 'NOPE'"*"rc=1" ]] || fail_ "authentik: a name it has no rotation for: refused, kept: $(ad NOPE)"; pass
+aa() { # aa TAKES(yes|no) -> "rc=N inflight=X changed=yes|no" (LEAK first when a value was printed)
+    ( echo "AUTHENTIK_ADMIN_PASSWORD=AOLD" > "$T/env"; rotate_journal_start p
+      authentik_admin_rotate() { [[ "$TK" == yes ]] || return 1; env_set AUTHENTIK_ADMIN_PASSWORD "$1"; }
+      TK=$1; rc=0; out=$(authentik_rotate_admin 2>&1) || rc=$?
+      now=$(env_get AUTHENTIK_ADMIN_PASSWORD)
+      [[ "$out" != *AOLD* && "$out" != *"$now"* ]] || echo LEAK
+      echo "rc=$rc inflight=$(rotate_inflight) changed=$([[ "$now" == AOLD ]] && echo no || echo yes)" ) | paste -sd' ' -
+}
+[[ "$(aa yes)" == "rc=0 inflight= changed=yes" ]] || fail_ "akadmin: authentik took it: settled, .env follows, nothing printed: $(aa yes)"; pass
+[[ "$(aa no)" == "rc=1 inflight= changed=no" ]] || fail_ "akadmin: refused: unchanged, nothing in flight: $(aa no)"; pass
+mkdir -p "$T/fk"; printf '#!/bin/sh\n[ "$F" != wire ]\n' > "$T/fk/mediastack.sh"; chmod +x "$T/fk/mediastack.sh"
+sp() { # sp FAILING-STEP -> rc of authentik_settings_proven with every step holding but that one
+    ( export F=$1; sleep() { :; }; authentik_url() { echo http://a; }; rotate_http_code() { echo 200; }; SCRIPT_DIR=$T/fk
+      ak_db_password_opens() { if [[ "$1" == NEWDB ]]; then [[ "$F" != newdb ]]; else [[ "$F" == olddb ]]; fi; }
+      ak_env_holds() { [[ "$F" != "env-$1" ]]; }
+      authentik_applied_by_this_worker() { [[ "$F" != applied ]]; }
+      authentik_settings_proven NEWDB OLDDB SK >/dev/null 2>&1; echo $? )
+}
+[[ "$(sp none)" == 0 ]] || fail_ "authentik's settings: every step holds: proven"; pass
+for f in newdb olddb env-authentik env-authentik-worker wire applied; do
+    [[ "$(sp "$f")" == 1 ]] || fail_ "authentik's settings: proven although '$f' fails"
+done; pass
+r=$( ( svc_cname() { echo "c-$1"; }; sudo() { printf 'X=1\nAUTHENTIK_SECRET_KEY=abc\nY=2\n'; }
+       ak_env_holds authentik AUTHENTIK_SECRET_KEY abc && echo held; ak_env_holds authentik AUTHENTIK_SECRET_KEY ab && echo prefix
+       ak_env_holds authentik AUTHENTIK_SECRET_KEY 'a.c' && echo pattern ) )
+[[ "$r" == held ]] || fail_ "ak_env_holds: the exact KEY=VALUE line only, no prefix, no pattern: $r"; pass
+( svc_cname() { echo c-authentik-db; }; sudo() { echo "$*" > "$T/args"; cat > "$T/sql"; }; ak_db_password_set NEWPW )
+r="$(cat "$T/args") | $(cat "$T/sql")"
+[[ "$(cat "$T/args")" == "docker exec -i c-authentik-db psql"* && "$(cat "$T/args")" != *NEWPW* && "$(cat "$T/sql")" == "ALTER ROLE authentik WITH PASSWORD 'NEWPW';" ]] \
+    || fail_ "the database password: SQL on stdin, never the command line: $r"; pass
+r=$( ( ak_api() { echo "$1 $2 $3" > "$T/ak"; }; ak_token_set_key ak-tok 'k"1'; cat "$T/ak" ) )
+[[ "$r" == 'POST /core/tokens/ak-tok/set_key/ {"key":"k\"1"}' ]] || fail_ "a token's new key: POST set_key, the key as JSON (quoted): $r"; pass
+
+# the run's helpers
+r=$( ( cmd_up() { echo "step one"; echo "up broke"; return 3; }; rc=0; rotate_up 2>&1 || rc=$?; echo "rc=$rc" ) )
+[[ "$r" == *"up failed (exit 3)"*"up broke"*"rc=1" ]] || fail_ "rotate_up: a failed up says its exit and its last lines: $r"; pass
+r=$( ( cmd_up() { echo noise; }; rotate_up 2>&1; echo "rc=$?" ) )
+[[ "$r" != *noise* && "$r" == *rc=0 ]] || fail_ "rotate_up: a good up is quiet: $r"; pass
+[[ "$(scurl() { return 7; }; rotate_http_code http://x "H: 1")" == 000 && "$(scurl() { echo 204; }; rotate_http_code http://x "H: 1")" == 204 ]] \
+    || fail_ "rotate_http_code: the code, 000 for no answer"; pass
+[[ "$(rotate_tags $'a\tx\tone,two\nb\ty\ttwo\nc\tz\t\nd\tw\tthree')" == $'one\ntwo\nthree' ]] || fail_ "rotate_tags: each tag once, first seen first"; pass
 
 # ---- coverage: every secret the scripts write has a rotator, is a login, or is on ROTATE_NOT ----
 covered=$( ( svc_enabled() { :; }; signin_is() { :; }; env_get() { echo set; }; arr_instances() { echo radarr; }
