@@ -19,7 +19,9 @@
 #                      START=no: this script runs the chain itself)
 # Run it on the box, from the repo, in a terminal. Exit 0 = every second run
 # changed nothing; 1 = one did (listed); 2 = it could not run (a first run failed).
-set -euo pipefail
+set -eEuo pipefail
+# never a silent stop: a snapshot's find failed on a folder the box lacks and the run just ended (Dec 2026)
+trap 'echo "ERROR settled-live stopped at line $LINENO (exit $?): $BASH_COMMAND" >&2' ERR
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 answers=""
 case "${1:-}" in
@@ -53,8 +55,10 @@ snapshot() { # what a settled run must leave as it was
     sha256sum .env
     # some of local/ is 0600; local/runs/ is every run's own record (lib/runs.sh)
     sudo find local -path local/runs -prune -o -type f -print0 | sort -z | sudo xargs -0r sha256sum
-    sudo find /etc/systemd/system /etc/sudoers.d /usr/local/bin /etc/audit/rules.d -maxdepth 1 \
-        \( -name 'mediastack*' -o -name olivetin-frontdoor \) -type f -print0 2>/dev/null | sort -z | sudo xargs -0r sha256sum
+    local d dirs=()   # the ones this box has: auditd (rules.d) is not on every host
+    for d in /etc/systemd/system /etc/sudoers.d /usr/local/bin /etc/audit/rules.d; do sudo test -d "$d" && dirs+=("$d"); done
+    sudo find "${dirs[@]}" -maxdepth 1 \( -name 'mediastack*' -o -name olivetin-frontdoor \) -type f -print0 \
+        | sort -z | sudo xargs -0r sha256sum
     sha256sum /etc/fstab
     getent group mediacenter || true
     local gid; gid=$(getent group mediacenter | cut -d: -f3 || true)
