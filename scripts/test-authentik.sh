@@ -1649,8 +1649,9 @@ grep -q -- '- ${CONFIG_ROOT}/authentik/templates:/templates' "$T/worker" || fail
 # the sync: rendered in, unchanged files untouched, ours that left removed, yours kept, a change restarts
 ( ENV_FILE=$T/tenv; printf 'CONFIG_ROOT=%s/cfg\nAUTHENTIK_UID=1000\nPORTAL_TITLE=Our Place\n' "$T" > "$ENV_FILE"
   sudo() { if [[ "$1 $2" == "docker restart" ]]; then echo "RESTART $3" >> "$T/tcalls"; return 0; fi
-           if [[ "$1" == install ]]; then local a=() x; for x in "$@"; do [[ "$x" == -o || "$x" == -g || "$x" == 1000 || "$x" == mediacenter ]] || a+=("$x"); done; "${a[@]}"; return; fi
+           if [[ "$1" == install ]]; then local a=() x; for x in "$@"; do [[ "$x" == -o || "$x" == -g || "$x" == 1000 || "$x" == mediacenter || "$x" == "$(id -g)" ]] || a+=("$x"); done; "${a[@]}"; return; fi
            "$@"; }
+  getent() { [[ "$1 $2" == "group mediacenter" ]] && echo "mediacenter:x:$(id -g):"; }   # the stack's group: this user's here
   c_state() { echo running; }; svc_cname() { echo "c-$1"; }; info() { echo ":: $*"; }
   rm -f "$T/tcalls"; authentik_templates_sync > "$T/tout"
   grep -q 'Our Place' "$T/cfg/authentik/templates/mediastack-password-reset.html" && grep -q 'Our Place' "$T/cfg/authentik/templates/mediastack-password-reset.txt" \

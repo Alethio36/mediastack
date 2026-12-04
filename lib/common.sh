@@ -149,6 +149,17 @@ SYSTEMD_DIR=/etc/systemd/system   # every mediastack unit is SYSTEMD_DIR/mediast
 # Every root a deployment has, in .env: where each kind of state lives.
 # shellcheck disable=SC2034  # read by the entrypoint and lib/doctor.sh
 ROOTS=(CONFIG_ROOT DATA_ROOT CACHE_ROOT TRANSCODE_ROOT BACKUP_ROOT)
+dir_ensure() { # dir_ensure DIR MODE [OWNER] [GROUP] — the folder (parents too) with this mode, owner and group (left as they are when not given); touched only when one differs
+    local d=$1 mode=$2 u=${3:-} g=${4:-} have hu hg hm
+    [[ -z "$g" || "$g" =~ ^[0-9]+$ ]] || { g=$(getent group "$g" | cut -d: -f3) && [[ -n "$g" ]] || die "dir_ensure: no group '$4' on this host"; }
+    if have=$(sudo stat -c '%u %g %a' "$d" 2>/dev/null); then
+        read -r hu hg hm <<<"$have"
+        # a settled run writes nothing (scripts/settled-live.sh): install -d on every run re-applied the same owner and mode (Dec 2026)
+        [[ ( -z "$u" || "$u" == "$hu" ) && ( -z "$g" || "$g" == "$hg" ) ]] && (( 8#$hm == 8#$mode )) && return 0
+    fi
+    sudo install -d -m "$mode" ${u:+-o "$u"} ${g:+-g "$g"} "$d"
+}
+
 repo_owned() { # repo_owned <path>... — what the script makes in the repo belongs to the repo's owner
     # The panel and every timer run this script as root; the operator's CLI runs
     # it as themselves. A file or folder a root run created would otherwise lock
