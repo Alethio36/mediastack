@@ -553,9 +553,11 @@ cmd_doctor() { # doctor [--scheduled] — the timer's run tells ops and succeeds
 cmd_fix_perms() {
     load_env
     local targets s uid label root
+    [[ -z "${1:-}" ]] || svc_exists "$1" || die "fix-perms: no such service '$1' (./mediastack.sh list names them)"
     targets="${1:-$(svc_managed)}"
     for s in $targets; do
-        uid=$(env_get "$(uvar "$s")_UID"); [[ -n "$uid" ]] || continue
+        uid=$(env_get "$(uvar "$s")_UID")
+        if [[ -z "$uid" ]]; then [[ -z "${1:-}" ]] || info "$s: no UID in .env — it runs as no user of its own, nothing to repair"; continue; fi
         # every per-service folder provision creates: config, cache, transcode
         for label in config:CONFIG_ROOT cache:CACHE_ROOT transcode:TRANSCODE_ROOT; do
             [[ $(svc_label "$s" "mediastack.${label%%:*}") == "true" ]] || continue
