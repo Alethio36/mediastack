@@ -178,23 +178,23 @@ STACK_DOMAIN=
 TZ=
 
 # where one kind of state lives (configure asks; stored absolute)
-#   a folder path — recommended: ./config
+#   a folder path, without a colon (compose reads one as the end of the path) — recommended: ./config
 CONFIG_ROOT=
 
 # where one kind of state lives (configure asks; stored absolute)
-#   a folder path — recommended: ./data
+#   a folder path, without a colon (compose reads one as the end of the path) — recommended: ./data
 DATA_ROOT=
 
 # where one kind of state lives (configure asks; stored absolute)
-#   a folder path — recommended: ./cache
+#   a folder path, without a colon (compose reads one as the end of the path) — recommended: ./cache
 CACHE_ROOT=
 
 # where one kind of state lives (configure asks; stored absolute)
-#   a folder path — recommended: ./transcodes
+#   a folder path, without a colon (compose reads one as the end of the path) — recommended: ./transcodes
 TRANSCODE_ROOT=
 
 # where one kind of state lives (configure asks; stored absolute)
-#   a folder path — recommended: ./backups
+#   a folder path, without a colon (compose reads one as the end of the path) — recommended: ./backups
 BACKUP_ROOT=
 
 # the download client the arrs, Prowlarr and Cleanuparr use when several are enabled (empty: the first enabled)
