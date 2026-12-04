@@ -15,6 +15,9 @@
 #     pattern can name an expected one)
 #   * containers: all running, none unhealthy, no restart count went up
 #   * restore points: no more than the retention keeps
+#   * drift (scripts/drift-sample.sh at each day's end, judged once at the
+#     end): every pile within its retention, every container log within its
+#     cap, every series readable — the samples kept beside the log
 # A day with a problem keeps its evidence before the apps rotate it away
 # (Nov 2026: a qBittorrent and a Sonarr finding were unreadable four days
 # later): every stack container's log and the apps' own log folders, in
@@ -208,6 +211,13 @@ judge_safety() { # at the real time: safety-live's FAIL and UNPROVEN lines (the 
     (( ${#DAY_PROBLEMS[@]} > before )) || echo "  safety-live: ok ($(grep -c '^PASS ' <<<"$out" || true) passed)"
     return 0
 }
+DRIFT="${LOG%.log}-drift.tsv"   # every series that could grow, sampled at each day's end (scripts/drift-sample.sh)
+sample_drift() { # sample_drift FAKE-TIME|"" — stamped with the simulated day, so the piles line up by day
+    local at rc=0
+    at=$(date +%s); [[ -z "$1" ]] || at=$(date -d "$1" +%s)
+    scripts/drift-sample.sh --at "$at" >> "$DRIFT" 2>&1 || rc=$?
+    (( rc == 0 )) || problem "drift: the sampler failed (exit $rc) — see $DRIFT"
+}
 keep_evidence() { # keep_evidence DAY — a problem day's container logs and app log folders, before they rotate
     local dir="$EVIDENCE/$1" id name croot
     mkdir -p "$dir/containers"
@@ -245,6 +255,7 @@ echo "== the real units, once, at the real time"
 DAY_PROBLEMS=()
 for job in "${JOBS[@]}"; do [[ -n "$(unit_cmd "$job")" ]] && run_job "$job" ""; done
 note_restarts
+sample_drift ""
 if (( ${#DAY_PROBLEMS[@]} )); then FAILED_DAYS=$((FAILED_DAYS + 1)); keep_evidence real-units; fi
 
 for d in $(cut -d' ' -f1 <<<"$SCHED" | uniq); do
@@ -266,15 +277,25 @@ for d in $(cut -d' ' -f1 <<<"$SCHED" | uniq); do
     judge_wire
     judge_safety
     judge_points
+    sample_drift "$verdict"
     if (( ${#DAY_PROBLEMS[@]} )); then FAILED_DAYS=$((FAILED_DAYS + 1)); echo "  day $d: ${#DAY_PROBLEMS[@]} problem(s)"; keep_evidence "$d"
     else echo "  day $d: clean"; fi
 done
+
+# what grows: every pile within its retention, every container log within its cap, every series
+# readable. Not the trend: the containers run on the real clock, and the piles reach their retention
+# only after months of days (the long-term validation step, docs/roadmap.md: a soak past its retention)
+echo "== drift (limits and readability; $DRIFT)"
+drift_rc=0; scripts/drift-report.sh --min-span 1000000 "$DRIFT" > "${DRIFT%.tsv}-report.txt" 2>&1 || drift_rc=$?
+grep -E '^(FAIL|drift-report:)' "${DRIFT%.tsv}-report.txt" | sed 's/^/  /' || true
+if (( drift_rc )); then FAILED_DAYS=$((FAILED_DAYS + 1)); echo "  drift: a pile past its retention, a log past its cap, or a series that cannot be read (above)"
+else echo "  drift: every pile within its retention, every log within its cap, every series read"; fi
 
 echo "== known file"
 while IFS= read -r p; do
     [[ -n "${KNOWN_HIT[$p]:-}" ]] && echo "  used:   $p" || echo "  UNUSED: $p (stale? it matched nothing)"
 done < <(known_patterns)
 [[ -d "$EVIDENCE" ]] && echo "== evidence of the failed runs: $EVIDENCE — copy it off with the log"
-echo "== soak: $FAILED_DAYS failed run(s) out of $(( $(cut -d' ' -f1 <<<"$SCHED" | uniq | wc -l) + 1 )) — log: $LOG"
+echo "== soak: $FAILED_DAYS failed run(s) out of $(( $(cut -d' ' -f1 <<<"$SCHED" | uniq | wc -l) + 2 )) (the days, the real units, the drift) — log: $LOG"
 echo "   Now revert this box to its snapshot: it holds restore points and state dated in the future."
 (( FAILED_DAYS == 0 ))
