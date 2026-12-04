@@ -6,8 +6,10 @@
 # a wrong argument is refused before anything runs, a missing or unhealthy
 # app stops it naming the app, and the right one reaches the right helper
 # with its arguments.
-#   apply-timer, traefik-setup, manifest, set-email, audit, signout,
-#   reset-password, brand, menu, access, logs
+#   apply-timer, traefik-setup (and its --hosts, --certs), manifest,
+#   set-email, audit, signout, reset-password, brand, menu, access, logs,
+#   leak-test (its exit is the verdict), doctor (every section runs; the
+#   timer's run ends 0), frontdoor-refresh (the panel's lists, whole)
 #
 #   scripts/test-verbs.sh     run (exit 1 on the first failed check)
 set -euo pipefail
@@ -124,5 +126,78 @@ mkdir -p "$T/fake"; printf '#!/usr/bin/env bash\necho "ran $*" >> "$T/calls"\n[[
 export T; : > "$T/calls"; rc=0; printf '3\n42\nnope\n4\n10\n' | ( SCRIPT_DIR=$T/fake; cmd_menu ) > "$T/out" 2>&1 || rc=$?
 [[ $rc == 0 && "$(calls)" == "ran status|ran doctor" ]] && [[ "$(grep -c 'Pick 1-10' "$T/out")" == 2 ]] && grep -q "'doctor' exited with an error" "$T/out" \
     || fail_ "menu: picks run through the dispatcher, a wrong pick asks again, a failed one said, exit ends it (rc=$rc): $(calls) $(cat "$T/out")"; pass
+
+# ---- leak-test: its exit says the verdict ----
+lt() { ( leak_test_run() { echo "run $*" >> "$T/calls"; return "${LT_RC:-0}"; }; leak_verdict() { :; }; LT_FAIL=2 LT_UNPROVEN=1; v cmd_leak_test "$@"; echo "$rc" ) ; }
+[[ "$(lt)" == 0 && "$(calls)" == "run 0 0" ]] || fail_ "leak-test: the full run, a pass ends 0: $(calls)"; pass
+[[ "$(lt --killswitch)" == 0 && "$(calls)" == "run 1 0" ]] && [[ "$(lt --local)" == 0 && "$(calls)" == "run 0 1" ]] || fail_ "leak-test --killswitch / --local: passed through: $(calls)"; pass
+[[ "$(LT_RC=1 lt)" == 1 ]] && grep -q 'FOUND PROBLEMS: 2 check' "$T/out" || fail_ "leak-test, a check failed: ends 1, counted: $(cat "$T/out")"; pass
+[[ "$(LT_RC=2 lt)" == 2 ]] && grep -q '1 check(s) UNPROVEN' "$T/out" && grep -q 'Not a pass' "$T/out" || fail_ "leak-test, a check unproven: ends 2, never a pass: $(cat "$T/out")"; pass
+[[ "$(lt --all)" == 1 && -z "$(calls)" ]] && grep -q 'usage: leak-test' "$T/out" || fail_ "leak-test with an unknown option: refused before anything runs"; pass
+
+# ---- doctor: every section runs, one that fails included; the timer's run ends 0 ----
+dr() { ( need_cmd() { :; }; c_inspect_all() { :; }; stack_down_since() { echo "${DOWN:-}"; }; leak_gate_closed() { [[ -n "${GATE:-}" ]]; }
+         state_get() { echo "a DNS leak"; }; doctor_tell_ops() { echo tell >> "$T/calls"; }; DOCTOR_SECTIONS=(one two three)
+         _doctor_one() { echo one >> "$T/calls"; }; _doctor_two() { echo two >> "$T/calls"; false; }
+         _doctor_three() { echo three >> "$T/calls"; (( ${PROBLEMS:-0} )) && d_fail "x" "y" "z"; return 0; }
+         D_FAILS=0; : > "$T/calls"; ( set -eE; trap on_err ERR; cmd_doctor "$@" ) > "$T/out" 2>&1; echo $? > "$T/dr.rc" )
+       DR=$(cat "$T/dr.rc"); }   # set -e, as a run: a false section must not end it — so call dr plainly (a condition switches set -e off)
+dr; [[ "$DR" == 0 && "$(calls)" == "one|two|three|tell" ]] && grep -q 'all checks passed' "$T/out" || fail_ "doctor: every section, one returning false too, then ops told: $(calls)"; pass
+PROBLEMS=1 dr; [[ "$DR" == 1 ]] && grep -q 'doctor: 1 problem(s)' "$T/out" || fail_ "doctor by hand, a problem: ends 1: $(cat "$T/out")"; pass
+PROBLEMS=1 dr --scheduled; [[ "$DR" == 0 ]] && grep -q 'doctor: 1 problem(s)' "$T/out" || fail_ "doctor --scheduled, a problem: a finding told, the run ends 0"; pass
+GATE=1 dr; [[ "$DR" == 1 ]] && grep -q 'the leak gate stopped the VPN group (a DNS leak)' "$T/out" || fail_ "doctor, the leak gate closed: one finding with its reason: $(cat "$T/out")"; pass
+DOWN='2026-12-03 10:00' dr; [[ "$DR" == 0 ]] && grep -q "stopped with 'down' (2026-12-03 10:00)" "$T/out" || fail_ "doctor while down: said, not a problem"; pass
+
+# ---- frontdoor-refresh: the panel's lists, rewritten whole ----
+fr() { ( sudo() { case "$1" in test) [[ -d "$3" ]] ;; tee) cat > "$2" ;; chown|chmod) echo "$1 $2" >> "$T/calls" ;; esac; }
+         env_get() { echo "$T/fd"; }; FRONTDOOR_USER=olivetin
+         cmd_list() { echo "{\"name\":\"$1\"}"; }; frontdoor_status_json() { echo '{"tiles":[]}'; }
+         v cmd_frontdoor_refresh; echo "$rc" ); }
+rm -rf "$T/fd"; [[ "$(fr)" == 0 && -z "$(calls)" ]] && grep -q 'front door not installed' "$T/out" || fail_ "frontdoor-refresh with no panel: nothing to do, said"; pass
+mkdir -p "$T/fd/olivetin/entities"; fr >/dev/null
+e=$T/fd/olivetin/entities
+[[ "$(cat "$e/enable.json")" == '{"name":"disabled"}' && "$(cat "$e/disable.json")" == '{"name":"enabled"}' && "$(cat "$e/vpn.json")" == '{"name":"vpntoggle"}' \
+   && "$(cat "$e/wire.json")" == '{"name":"wire"}' && "$(cat "$e/pinned.json")" == '{"name":"pinned"}' && "$(cat "$e/status.json")" == '{"tiles":[]}' ]] \
+    || fail_ "frontdoor-refresh: enable offers what is disabled, disable what is enabled, and the rest: $(head -c 300 "$e"/*.json)"; pass
+[[ "$(calls)" == "chown olivetin:olivetin|chmod 644" ]] || fail_ "frontdoor-refresh: the panel's user owns them, 0644: $(calls)"; pass
+
+# ---- traefik-setup --hosts and --certs: a terminal each (script(1)) ----
+# (the real ones: the traefik-setup checks above stubbed them in this shell)
+for h in hosts certs; do
+    r=$(LIB="$PWD/$lib" bash -c "source \"\$LIB\"; cmd_traefik_$h" < /dev/null 2>&1); [[ "$r" == *"traefik-setup --$h needs a terminal"* ]] || fail_ "traefik-setup --$h with no terminal: refused: $r"; pass
+done
+cat > "$T/hosts.sh" <<'HOSTS'
+source "$LIB"
+env_get() { case "$1" in STACK_DOMAIN) echo "${DOMAIN-example.com}" ;; *) sed -n "s/^$1=//p" "$T/env" ;; esac; }
+env_set() { echo "$1=$2" >> "$T/env"; }
+explain() { :; }; traefik_gen() { echo gen >> "$T/calls"; }
+traefik_host_vars() { printf 'JELLYFIN_HOST jellyfin\nSEERR_HOST requests\nTRAEFIK_DASH_HOST dash\n'; }
+cmd_traefik_hosts
+HOSTS
+th() { : > "$T/calls"; : > "$T/env"; printf "$1" | env "${@:2}" LIB="$PWD/$lib" T="$T" script -qec "bash $T/hosts.sh" /dev/null 2>&1 | tr -d '\r' > "$T/out"; rc=${PIPESTATUS[1]}; }
+th 'tv\nBad_Name\ntv\nreq\n\n'
+[[ $rc == 0 && "$(paste -sd' ' "$T/env")" == "JELLYFIN_HOST=tv SEERR_HOST=req TRAEFIK_DASH_HOST=dash" && "$(calls)" == gen ]] \
+    && grep -q "'Bad_Name' is not a valid DNS label" "$T/out" && grep -q "'tv' is already taken by JELLYFIN" "$T/out" \
+    || fail_ "traefik-setup --hosts: a bad label and a taken one asked again, Enter keeps the name, then the config (rc=$rc): $(paste -sd' ' "$T/env") $(cat "$T/out")"; pass
+th '\n' DOMAIN=; [[ $rc != 0 && -z "$(calls)" ]] && grep -q 'no domain configured yet' "$T/out" || fail_ "traefik-setup --hosts with no domain: refused (rc=$rc)"; pass
+
+cat > "$T/certs.sh" <<'CERTS'
+source "$LIB"
+env_get() { case "$1" in STACK_DOMAIN) echo example.com ;; CONFIG_ROOT) echo "$T/nocfg" ;; esac; }
+sudo() { return 1; }; traefik_cert_words() { echo "Let's Encrypt"; }
+traefik_cert_question() { echo question >> "$T/calls"; }
+traefik_cert_specifics() { echo "specifics $1" >> "$T/calls"; return "${SPEC_RC:-0}"; }
+certs_own() { [[ -n "${OWN:-}" ]]; }; own_cert_install() { echo install >> "$T/calls"; }
+traefik_gen() { echo gen >> "$T/calls"; }
+signin_is() { [[ "$1" == "${SIGNIN-authentik}" ]]; }; svc_enabled() { [[ "$1" == jellyfin ]]; }
+cmd_wire() { echo "wire $*" >> "$T/calls"; }
+cmd_traefik_certs
+CERTS
+tc() { : > "$T/calls"; printf '\n' | env "$@" LIB="$PWD/$lib" T="$T" script -qec "bash $T/certs.sh" /dev/null 2>&1 | tr -d '\r' > "$T/out"; rc=${PIPESTATUS[1]}; }
+tc X=1; [[ $rc == 0 && "$(calls)" == "question|specifics example.com|gen|wire jellyfin" ]] && grep -q '(none issued yet)' "$T/out" \
+    || fail_ "traefik-setup --certs: asked, applied, Jellyfin's LDAP follows the portal's certificate (rc=$rc): $(calls)"; pass
+tc OWN=1; [[ "$(calls)" == "question|specifics example.com|install|gen|wire jellyfin" ]] || fail_ "traefik-setup --certs, your own files: installed before the config: $(calls)"; pass
+tc SIGNIN=wizarr; [[ "$(calls)" == "question|specifics example.com|gen" ]] || fail_ "traefik-setup --certs without the portal: no Jellyfin wire: $(calls)"; pass
+tc SPEC_RC=4; [[ $rc != 0 && "$(calls)" == "question|specifics example.com" ]] && grep -q 'nothing applied' "$T/out" || fail_ "traefik-setup --certs, a certificate that does not fit the domain: nothing applied (rc=$rc): $(calls)"; pass
 
 echo "OK verbs: $checks checks"
