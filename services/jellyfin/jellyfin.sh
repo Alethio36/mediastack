@@ -597,9 +597,9 @@ sc_rotate_jellyfin() { # PASS — the Jellyfin admin (Seerr/Wizarr unaffected)
         tok=$(jq -r '.AccessToken // empty' <<<"$auth")
         jf_api POST /Users/Password "$tok" "$(jq -cn --arg c "$jpass" --arg n "$npass" '{CurrentPw:$c,NewPw:$n}')" >/dev/null \
             || die "Jellyfin refused the password change [HTTP $(jf_code)]"
+        env_set JELLYFIN_ADMIN_PASSWORD "$npass"   # changed: the new one is the truth from here, verified or not
         jf_api POST /Users/AuthenticateByName "" "$(jq -cn --arg u "$juser" --arg p "$npass" '{Username:$u,Pw:$p}')" >/dev/null \
-            || die "verification sign-in with the NEW password failed — check Jellyfin's users in its dashboard"
-        env_set JELLYFIN_ADMIN_PASSWORD "$npass"
+            || die "Jellyfin's admin password changed (stored in .env), but signing in with it failed — check Jellyfin's users in its dashboard"
         ok "Jellyfin admin password rotated and verified"
 }
 
