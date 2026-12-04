@@ -9,7 +9,9 @@
 #   apply-timer, traefik-setup (and its --hosts, --certs), manifest,
 #   set-email, audit, signout, reset-password, brand, menu, access, logs,
 #   leak-test (its exit is the verdict), doctor (every section runs; the
-#   timer's run ends 0), frontdoor-refresh (the panel's lists, whole)
+#   timer's run ends 0), frontdoor-refresh (the panel's lists, whole),
+#   frontdoor-install (its sudo targets locked before sudo is granted),
+#   audit-extract
 #
 #   scripts/test-verbs.sh     run (exit 1 on the first failed check)
 set -euo pipefail
@@ -199,5 +201,19 @@ tc X=1; [[ $rc == 0 && "$(calls)" == "question|specifics example.com|gen|wire je
 tc OWN=1; [[ "$(calls)" == "question|specifics example.com|install|gen|wire jellyfin" ]] || fail_ "traefik-setup --certs, your own files: installed before the config: $(calls)"; pass
 tc SIGNIN=wizarr; [[ "$(calls)" == "question|specifics example.com|gen" ]] || fail_ "traefik-setup --certs without the portal: no Jellyfin wire: $(calls)"; pass
 tc SPEC_RC=4; [[ $rc != 0 && "$(calls)" == "question|specifics example.com" ]] && grep -q 'nothing applied' "$T/out" || fail_ "traefik-setup --certs, a certificate that does not fit the domain: nothing applied (rc=$rc): $(calls)"; pass
+
+# ---- frontdoor-install: the sudo targets locked before sudo is granted; a changed config restarts the panel ----
+fi_() { ( need_cmd() { :; }; for f in fd_user_ensure fd_sudo_target_lock fd_sudoers_install fd_ssh_install fd_config_install fd_enable fd_verify fd_panel_restart; do eval "$f() { echo $f >> \"\$T/calls\"; }"; done
+          fd_config_install() { echo fd_config_install >> "$T/calls"; FD_CFG_CHANGED=${CHANGED:-0}; }
+          env_get() { case "$1" in CONFIG_ROOT) echo /srv/c ;; PANEL_ADMIN_USER) echo paneladmin ;; esac; }
+          svc_url() { echo "${URL:-http://x}"; }; svc_subdomain() { echo panel; }
+          FD_CFG_CHANGED=0; v cmd_frontdoor_install; echo "$rc" ) ; }
+r=$(fi_); [[ "$r" == 0 && "$(calls)" == "fd_user_ensure|fd_sudo_target_lock|fd_sudoers_install|fd_ssh_install|fd_config_install|fd_enable|fd_verify" ]] \
+    || fail_ "frontdoor-install: the user, its sudo targets locked before sudo is granted, the key, the config, enabled, verified: $(calls)"; pass
+r=$(CHANGED=1 fi_); [[ "$(calls)" == *"fd_verify|fd_panel_restart" ]] || fail_ "frontdoor-install, its config changed: the panel restarted: $(calls)"; pass
+r=$(URL=https://panel.example.com fi_); grep -q 'Reach it:      https://panel.example.com' "$T/out" && grep -q 'Sign in through the portal' "$T/out" || fail_ "frontdoor-install: its address, the portal's sign-in: $(cat "$T/out")"; pass
+r=$(fi_); grep -q 'https://panel.<your domain> — once ./mediastack.sh up' "$T/out" || fail_ "frontdoor-install before Traefik has a domain: the address it will have"; pass
+r=$(ENABLED=jellyfin SIGNIN=none fi_); grep -q 'none — the panel is served through Traefik' "$T/out" && grep -q 'Log in as paneladmin' "$T/out" || fail_ "frontdoor-install without Traefik or the portal: how to reach it and sign in said: $(cat "$T/out")"; pass
+: ; ( load_env() { echo load >> "$T/calls"; }; audit_extract() { echo extract >> "$T/calls"; }; : > "$T/calls"; cmd_audit_extract ); [[ "$(calls)" == "load|extract" ]] || fail_ "audit-extract: .env, then the copy: $(calls)"; pass
 
 echo "OK verbs: $checks checks"
