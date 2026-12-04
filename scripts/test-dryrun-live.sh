@@ -87,4 +87,30 @@ write_ sudo systemctl restart mediastack-panel
 write_ sudo sh -c 'sha256sum * > SHA256SUMS'
 write_ sudo timeout 10 tcpdump -lni any 'port 53'
 
+# ---- curl's config (scurl: url, body and headers in -K, never in argv) ----
+d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
+cfg() { printf '%s\n' "$@" > "$d/k.cfg"; echo "$d/k.cfg"; }
+ok_    curl -sS -K "$(cfg 'header = "X-Api-Key: SECRET"' 'url = "http://127.0.0.1:7878/api/v3/rootfolder"')"
+ok_    curl -sS -K "$(cfg 'url = "http://127.0.0.1:8080/api/v2/auth/login"' 'data = "username=u&password=SECRET"')"
+ok_    curl -sS -K "$(cfg 'data = "{\"method\":\"core.get_config_values\",\"id\":1}"' 'url = "http://127.0.0.1:8112/json"')"
+write_ curl -sS -K "$(cfg 'url = "http://127.0.0.1:7878/api/v3/config/host"' 'data = "{}"')"   # a body, no -X: before Dec 2026 judged a GET
+write_ curl -sS -X DELETE -K "$(cfg 'url = "http://127.0.0.1:7878/api/v3/rootfolder/1"')"
+v=$(judge curl -X PUT -K "$(cfg 'header = "X-Api-Key: SECRET"' 'url = "http://127.0.0.1:7878/api/v3/config/host"' 'data = "{\"k\":\"SECRET\"}"')")
+[[ "$v" == "write: curl PUT http://127.0.0.1:7878/api/v3/config/host" ]] || { echo "FAIL a config's write is named by its url, without its secrets: $v" >&2; exit 1; }; checks=$((checks+1))
+
+# ---- the wrapper: a config read once (a pipe) reaches the judge and curl; block, or record and run ----
+printf '#!/usr/bin/env bash\nwhile (( $# )); do [[ "$1" == -K ]] && cat "$2" > %q; shift; done\necho ran\n' "$d/got" > "$d/curl"; chmod +x "$d/curl"
+wrap() { # wrap RECORD -> "rc=N out" ($d/log: what it recorded; $d/got: the config curl read)
+    local rc=0 out; rm -f "$d/got"; : > "$d/log"
+    out=$(DRYRUN_REAL_CURL="$d/curl" DRYRUN_LOG="$d/log" DRYRUN_TMP="$d" DRYRUN_RECORD=$1 DRYRUN_TAG=arr \
+        scripts/dryrun-live.sh --wrap curl -sS -K <(printf 'url = "http://127.0.0.1:7878/api/v3/config/host"\ndata = "{}"\n') 2>/dev/null) || rc=$?
+    echo "rc=$rc $out"
+}
+[[ "$(wrap 0)" == "rc=1 " && "$(cat "$d/log")" == "arr: curl POST http://127.0.0.1:7878/api/v3/config/host" && ! -e "$d/got" ]] \
+    || { echo "FAIL blocked: not run, recorded with its role: $(wrap 0) / $(cat "$d/log")" >&2; exit 1; }; checks=$((checks+1))
+[[ "$(wrap 1)" == "rc=0 ran" && "$(cat "$d/log")" == "arr: curl POST http://127.0.0.1:7878/api/v3/config/host" ]] \
+    || { echo "FAIL recording: run, and recorded: $(wrap 1) / $(cat "$d/log")" >&2; exit 1; }; checks=$((checks+1))
+grep -qx 'data = "{}"' "$d/got" || { echo "FAIL curl reads the config the judge read: $(cat "$d/got" 2>&1)" >&2; exit 1; }; checks=$((checks+1))
+[[ -z "$(find "$d" -name 'curlcfg.*')" ]] || { echo "FAIL the config's private copy is removed" >&2; exit 1; }; checks=$((checks+1))
+
 echo "OK dryrun-live rules: $checks checks"

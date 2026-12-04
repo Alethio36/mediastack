@@ -134,8 +134,25 @@ dry-run line, nothing was blocked, and `.env`, `local/` and every container
 where every run, a dry one too, keeps its record. It runs live because a dry
 run's answers come from the apps — faking them in CI tests the fakes. What
 counts as a write is pinned in CI by `scripts/test-dryrun-live.sh`; a write
-by any other route is not seen. Run it at the end of a batch, beside
-`scripts/safety-live.sh`.
+by any other route is not seen; `curl`'s config file (`-K`, how `scurl`
+passes a URL, body and headers) is judged too. Run it at the end of a batch,
+beside `scripts/safety-live.sh`.
+
+## A second run changes nothing (live, on the test box)
+
+`scripts/settled-live.sh [--answers FILE]` settles a running stack
+(`configure --answers FILE` when given — a private copy with `START=no` —
+then `up`, then `wire`), and runs each again. The second `configure` and `up`
+must leave `.env`, `local/` (but `local/runs/`), the host files the stack
+places (units, sudoers, the panel's wrapper, `/etc/fstab`, audit rules, the
+service users) and every container as they were. `wire` runs again one role
+at a time, through the dry-run script's wrappers recording instead of
+blocking: a settled role writes nothing. Roles that write blind (`WIRE_BLIND`)
+run, unjudged. `wire --verify` asks a dry run whether anything would change;
+this asks the real run — a step whose dry run reads as settled while its real
+run rewrites, restarts or re-creates every time passes the one and fails this. It changes the
+stack only as far as the first runs do; run it on the test box, at the end
+of a batch.
 
 ## The stack from outside (live, read only)
 
