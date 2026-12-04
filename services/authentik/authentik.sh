@@ -840,9 +840,7 @@ wire_authentik() {
     wire_authentik_web_tokens
     wire_authentik_app_password_lifetime
     wire_authentik_lockout_alerts
-    wire_authentik_gate
-    panel_config_follow
-    panel_signin_check
+    wire_authentik_gate   # the panel's config follows the portal's groups in wire_panel, wire's last step
     authentik_brand_apply   # the household's kit on the portal (services/authentik/kit.sh)
 }
 
