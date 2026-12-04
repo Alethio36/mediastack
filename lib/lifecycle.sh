@@ -37,14 +37,15 @@ compose_unsupported() { # [VERSION] -> why this compose cannot run the stack; no
     fi
 }
 
+OS_RELEASE=/etc/os-release   # which OS install is on (a test points it at a fixture)
 cmd_install() { # install [--answers FILE] [--domain D] [--services a,b] [--signin X] — the host's dependencies, then configure (with the answers, it asks nothing)
     answers_opts "$@"
     (( ${#ANSWERS_REST[@]} == 0 )) || die "unknown argument '${ANSWERS_REST[0]}' for 'install' (accepts: --answers FILE, --domain D, --services a,b, --signin none|wizarr|authentik)"
     sudo_unattended_check
     hr "Host dependencies"
-    [[ -r /etc/os-release ]] || die "Cannot read /etc/os-release — unsupported OS."
-    # shellcheck disable=SC1091
-    source /etc/os-release
+    [[ -r "$OS_RELEASE" ]] || die "Cannot read $OS_RELEASE — unsupported OS."
+    # shellcheck disable=SC1090  # the host's own: ID, VERSION_CODENAME, PRETTY_NAME
+    source "$OS_RELEASE"
     case "${ID:-}" in
         debian|ubuntu) ok "Detected ${PRETTY_NAME}" ;;
         *) die "This installer supports Debian/Ubuntu (apt). Detected: ${PRETTY_NAME:-unknown}.
