@@ -1564,6 +1564,16 @@ arrive on their own, as with watchtower, but validated first.
   promotion. The Dependency Dashboard issue is the view of what upstream has.
 - **The canary validates** — testhost follows `unstable` nightly; a bump that
   breaks it is never promoted.
+- **CVE scanning, beside Renovate** *(agreed 4 Dec 2026)* — a weekly
+  scheduled workflow scans every pinned digest with Trivy (FOSS) and reports
+  the critical and high CVEs that have a fix, split into "fixed in a newer
+  upstream tag: bump" and "upstream has not rebuilt: wait"; what faces people
+  (Traefik, authentik, Jellyfin, Seerr) first. On a Renovate bump it scans the
+  new digest against the old one, so the pull request says what the bump fixes
+  or adds. Never a CI gate (third-party base layers carry CVEs nobody can fix),
+  and not on the households' boxes (its database is large; every box would
+  repeat the same work). Built with the pins, not before: a scan of a floating
+  `latest` describes no image any install provably runs.
 - **Every commit that changes a pin is a release** — `promote.sh` tags each
   one in the range, not just the tip.
 - **`upgrade` walks the releases in order** (fast-forward to each tag, hand
