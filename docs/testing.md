@@ -169,6 +169,23 @@ run rewrites, restarts or re-creates every time passes the one and fails this. I
 stack only as far as the first runs do; run it on the test box, at the end
 of a batch.
 
+## Outages: contained, reported, recovered from (live, test box only)
+
+`scripts/chaos-live.sh --test-box [SCENARIO...]` breaks one thing the stack
+depends on at a time: gluetun restarted (the VPN'd services left in its old
+namespace), the tunnel's traffic dropped, every stack network cut off from
+the internet, the portal's database hung, Radarr killed. For each: nothing a
+VPN'd service sends gets out and no gated tool opens to a signed-out visit
+while it is broken; doctor shows a new FAIL; and, once it is back, the stack
+returns to its baseline — every container as it was, `leak-test --local`
+passing, no doctor FAIL beyond the baseline's — on its own, with no command,
+within `RECOVER_MIN` minutes (12: two of the supervisor's 5-minute runs). The
+outage lasts `OUTAGE_MIN` minutes (3). A firewall drop is one chain of its
+own, jumped to from `DOCKER-USER`, the LAN and private ranges exempt; it and a
+paused container are undone on any exit. A scenario that does not recover
+stops the run and leaves the box as it is to look at. CI proves the rules and
+the refusals (`scripts/test-chaos-live.sh`). Takes 30-60 minutes: use tmux.
+
 ## The stack from outside (live, read only)
 
 `scripts/audit-live.sh [--census MINUTES]` looks at a running install as an
