@@ -85,7 +85,7 @@ $(sed 's/^/  /' <<<"$p")"
             stale=$(smtp_live_stale)
             [[ -z "$stale" ]] || die "authentik still runs older email settings ($(tr '\n' ' ' <<<"$stale" | sed 's/ $//')) — it reads them when it starts: ./mediastack.sh up, then test again"
             info "sending a test message to $to through $(env_get SMTP_HOST):$(env_get SMTP_PORT)..."
-            if out=$(sudo docker exec -e USER=mediastack "$(svc_cname authentik-worker)" ak test_email "$to" 2>&1) \
+            if out=$(ak_exec test_email "$to") \
                 && grep -q "Test email sent" <<<"$out"; then
                 state_set SMTP_TESTED "$(smtp_fingerprint)"
                 ok "sent — check $to (and its spam folder; a message that lands there needs SPF/DKIM for $(env_get SMTP_FROM | cut -d@ -f2): docs/email.md)"

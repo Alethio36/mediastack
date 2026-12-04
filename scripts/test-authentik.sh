@@ -1047,7 +1047,8 @@ got=$(pin_shard_to authentik 2026.11 | sort | tr '\n' ';')
 
 # ---- a rejected blueprint explains itself: authentik's validator, run dry ----
 svc_cname() { echo "c-$1"; }
-sudo() { [[ "$1 $2" == "docker exec" ]] && printf '%s\n' '{"event": "Imported related module"}' 'Blueprint invalid' \
+sudo() { [[ "$1" == timeout ]] && shift 4   # ak_exec: timeout -k 10 AK_WAIT docker exec …
+    [[ "$1 $2" == "docker exec" ]] && printf '%s\n' '{"event": "Imported related module"}' 'Blueprint invalid' \
     "	authentik.blueprints.v1.importer: Entry invalid: Serializer errors {'config': [ErrorDetail(string='This field is required.', code='required')]}: {'entry': {'model': 'x'}}" \
     '	authentik.blueprints.v1.importer: Blueprint validation failed: {}'; }
 why=$(authentik_blueprint_why)
@@ -1492,9 +1493,21 @@ rm -f "$T/calls"
 out=$(authentik_recover "jo ann" 2>&1)
 grep -q '^DELETE /policies/reputation/scores/a1/' "$T/calls" && grep -q '^DELETE /policies/reputation/scores/b2/' "$T/calls" \
     || fail_ "every login-throttle entry for the user is cleared"; pass
-grep -q '^SUDO docker exec -e USER=mediastack ms-authentik-worker ak create_recovery_key 1440 jo ann$' "$T/calls" \
+grep -q '^SUDO timeout -k 10 120 docker exec -e USER=mediastack ms-authentik-worker ak create_recovery_key 1440 jo ann$' "$T/calls" \
     && [[ "$out" == *"https://portal.media.example.com/recovery/use-token/KEY123/"*"Works once, for 24 hours"*"Change password"* ]] \
     || fail_ "a single-use, 24-hour sign-in link on the portal's address, with what to do next: $out"; pass
+# a hung database holds an ak command without end (chaos-live's portal-db-hang, Dec 2026: doctor's
+# blueprint check waited for good): given up after AK_WAIT, saying so — the blueprint's reasons too
+( mkdir -p "$T/hang"; printf '#!/bin/sh\nsleep 30\n' > "$T/hang/docker"; chmod +x "$T/hang/docker"
+  sudo() { "$@"; }; svc_cname() { echo "ms-$1"; }; AK_WAIT=1; PATH="$T/hang:$PATH"; t0=$SECONDS
+  rc=0; out=$(ak_exec apply_blueprint --dry-run x.yaml) || rc=$?
+  (( rc == 124 && SECONDS - t0 < 15 )) && [[ "$(tail -1 <<<"$out")" == "authentik did not answer within 1s"* ]] \
+      || { echo "rc=$rc in $((SECONDS - t0))s: $out"; exit 1; }
+  why=$(authentik_blueprint_why); [[ "$why" == "authentik did not answer within 1s"* ]] && (( SECONDS - t0 < 30 )) || { echo "why: $why"; exit 1; } ) > "$T/hangout" 2>&1 \
+    || fail_ "a hung database: ak given up after AK_WAIT, and said so — $(cat "$T/hangout")"; pass
+grep -q 'sudo timeout -k 10 "$AK_WAIT" docker exec' <(declare -f ak_exec) && ! grep -rqE 'docker exec[^|]* ak ' services/authentik/email.sh \
+    && [[ "$(grep -cE 'docker exec[^|]* ak ' services/authentik/authentik.sh)" == 1 ]] || fail_ "every ak command goes through ak_exec (its wait bounded)"; pass
+
 # a failed command: the error line, not authentik's config logging ahead of it
 sudo() { echo '{"event": "Loaded config", "level": "debug", "logger": "authentik.lib.config"}'
     echo '  File "/usr/local/lib/python3.14/getpass.py", line 239, in getuser'
