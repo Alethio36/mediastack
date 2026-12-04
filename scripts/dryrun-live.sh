@@ -76,9 +76,10 @@ judge_curl() { # judge_curl ARG... -> ok | write: METHOD URL
     local where="$method ${url%%\?*}"
     case "$method" in GET|HEAD) [[ -z "$body" ]] && { echo ok; return; } ;; esac
     if [[ "$method" == POST ]]; then
-        # logins and Apprise's read of its configuration
+        # logins, Apprise's read of its configuration, and Prowlarr's test of a link (it saves nothing and
+        # sends nothing — how wire reads a key Prowlarr masks; found once curl's config was judged, Dec 2026)
         if [[ "$path" =~ (^|/)(login|auth/login|api/account/login|api/v2/auth/login|Users/AuthenticateByName)/?$ \
-              || "$path" =~ (^|/)get/[A-Za-z0-9_-]+/?$ ]]; then echo ok; return; fi
+              || "$path" =~ (^|/)get/[A-Za-z0-9_-]+/?$ || "$path" =~ (^|/)api/v1/applications/test/?$ ]]; then echo ok; return; fi
         # JSON-RPC (Deluge /json, Transmission /transmission/rpc): the method in the body
         local rpc; rpc=$(jq -r '.method // empty' <<<"$body" 2>/dev/null || true)
         if [[ "$rpc" =~ ^(auth\.login|auth\.check_session|web\.connected|web\.get_hosts|web\.get_host_status|daemon\.info|daemon\.get_version|core\.get_[a-z_]+|session-get|session-stats|torrent-get)$ ]]; then

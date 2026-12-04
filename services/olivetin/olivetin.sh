@@ -61,7 +61,8 @@ panel_hash() { # panel_hash PASS [OLD-HASH] -> argon2id: OLD-HASH when it is PAS
 panel_installed_login() { # -> "USER<TAB>HASH" of the installed config's admin ("" when not installed)
     local cfg; cfg="$(env_get CONFIG_ROOT)/olivetin/config.yaml"
     sudo test -f "$cfg" || return 0
-    sudo awk -F"'" '/^    - username: /{u=$2} /^      password: /{print u "\t" $2; exit}' "$cfg"
+    # root only reads it (cat), the parsing is unprivileged; the whole file read, so no early exit breaks the pipe
+    sudo cat "$cfg" | awk -F"'" '/^    - username: /{u=$2} /^      password: / && !n {n=1; print u "\t" $2}'
 }
 
 sc_explain_panel() { echo "The panel's own admin — with the portal, its way in when the portal is
