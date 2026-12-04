@@ -7,6 +7,7 @@
 
 NETWORKS_FILE="$SCRIPT_DIR/lib/networks.tsv"
 NET_PREFIX="mediastack-"   # a network's Docker name: mediastack-<name>
+# what older versions made, removed when found — an entry stays for good: an install from before it may upgrade any day (scripts/test-upgrade-path.sh)
 NET_LEGACY=(mediastack)    # before the zones (29 Nov 2026, H2): one network, now mediastack-backend — removed at the next up
 
 net_rows() { grep -vE '^(#|[[:space:]]*$)' "$NETWORKS_FILE"; }   # name TAB kind TAB internal TAB addresses TAB purpose
