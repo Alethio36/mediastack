@@ -186,6 +186,27 @@ paused container are undone on any exit. A scenario that does not recover
 stops the run and leaves the box as it is to look at. CI proves the rules and
 the refusals (`scripts/test-chaos-live.sh`). Takes 30-60 minutes: use tmux.
 
+## What grows (live)
+
+`scripts/drift-sample.sh` takes one read-only snapshot of everything that could
+grow — each container's memory, processes, open files and log (with its own
+log cap), each app's config folder, every root's filesystem and Docker's, the
+host's memory and journal, Docker's images, dangling images and build cache,
+and the stack's piles (restore points, pre-update points, manifests, audit
+days against their retention; backups, `local/`, run records, state) — one
+`EPOCH SERIES VALUE LIMIT` line each, `NA` when unreadable.
+`scripts/drift-report.sh` judges the samples: any `NA` fails, a value past its
+limit fails, and over at least 24 hours (`--min-span`) a series whose thirds
+rise by more than its own swing grows — a FAIL when it reaches its limit
+within 180 days, or, with no limit, when it grows more than 5% a day. Flat,
+noisy, levelled-off and sawtooth series pass; a pile grows to its retention by
+design and is judged by that limit only. CI pins the judge on generated series
+(`scripts/test-drift.sh`). `scripts/drift-live.sh --hours N` samples every 15
+minutes and reports at the end: an hour proves every series reads on the box;
+48 hours and more is the long-term validation step (docs/roadmap.md). `soak.sh`
+samples at each simulated day's end and fails on a pile past its retention, a
+log past its cap, or a series it cannot read.
+
 ## The stack from outside (live, read only)
 
 `scripts/audit-live.sh [--census MINUTES]` looks at a running install as an

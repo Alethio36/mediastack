@@ -1656,6 +1656,22 @@ Docker's restart the stack — so only Docker's join its update.
 - **Later, with versions from the repo:** the engine version vouched for by the
   repo like the images (a Docker major can break the stack).
 
+### Long-term validation — agreed (4 Dec 2026), a later MVP step
+*Why later:* a 48-hour run means something only once the stack stops changing
+every few hours; during the audit stretch it would measure a moving target and
+hold the test box. The tools are built (Dec 2026); this step uses them.
+- **Real-time drift, 48 h and longer** — `scripts/drift-live.sh --hours 48`
+  on a running stack: every container's memory, processes and open files, its
+  log, each app's config folder, every filesystem, the journal, Docker's
+  images and build cache, the stack's piles; `scripts/drift-report.sh` judges
+  the trend (docs/testing.md). Leaks and fast growth show in two days; slow
+  monthly growth (a database adding 50 MB a month) only as a projection.
+- **A soak past its retention** — the piles (restore points, manifests, run
+  records) level off only after their retention's span: soak with a short
+  retention (`BACKUP_KEEP_*` of a few days), or for longer than the default's
+  (~6 months simulated), and judge their trend, not only their limits.
+- **Longer soaks** — `scripts/soak.sh --days 30` and more, beside the drift run.
+
 ### Interruptions wait for people, stack-wide — agreed (30 Nov 2026), after the MVP
 *The gap:* only Jellyfin is asked whether someone is using it (its sessions
 API, `jellyfin_sessions_active`), and only the update and backup timers ask
