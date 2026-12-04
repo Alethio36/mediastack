@@ -1374,8 +1374,14 @@ cmd_status() {
     [[ -n "$off" ]] && info "Available, not enabled: $off"
     local last; last=$(latest_restore_point)
     info "Latest restore point: ${last:-none yet (run: ./mediastack.sh backup)}"
-    df -h "$(env_get CONFIG_ROOT)" "$(env_get DATA_ROOT)" 2>/dev/null | tail -n +2 | sort -u \
-        | awk '{printf ":: disk %-24s %s used of %s (%s)\n", $6, $3, $2, $5}'
+    # each root's filesystem once; one df cannot read (missing, or its share down) is said, and status still ends 0
+    local r out fss=" "
+    for r in "$(env_get CONFIG_ROOT)" "$(env_get DATA_ROOT)"; do
+        out=$(df -hP -- "$r" 2>/dev/null | tail -n 1) || out=""   # -P: one line a filesystem, a long device name included
+        if [[ -z "$out" ]]; then warn "disk: df cannot read $r — missing, or its share down? (./mediastack.sh doctor)"; continue; fi
+        [[ "$fss" == *" ${out##* } "* ]] && continue; fss+="${out##* } "
+        awk '{printf ":: disk %-24s %s used of %s (%s)\n", $6, $3, $2, $5}' <<<"$out"
+    done
 }
 
 status_one() {
