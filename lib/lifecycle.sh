@@ -469,10 +469,17 @@ server-side setup is out of scope here."
     ask MOUNT_REMOTE "Remote" ""
     remote="$REPLY_VAL"; [[ -n "$remote" ]] || die "Remote path is required."
     ask MOUNT_POINT "Local mountpoint (e.g. /mnt/media)" ""
-    mpoint=$(abspath "${REPLY_VAL:?mountpoint required}")
-    grep -qsE "[[:space:]]${mpoint}[[:space:]]" /etc/fstab \
-        && die "$mpoint already has an fstab entry. Edit /etc/fstab manually or pick another path."
+    mpoint=$(realpath -ms -- "$(abspath "${REPLY_VAL:?mountpoint required}")")   # one spelling: /mnt/media/ is /mnt/media
+    # an entry's own mountpoint field, as fstab spells it (a trailing / aside); a commented-out line is none
+    awk -v m="$mpoint" '$1 !~ /^#/ { p = $2; if (p != "/") sub(/\/+$/, "", p); if (p == m) f = 1 } END { exit !f }' "$FSTAB" 2>/dev/null \
+        && die "$mpoint already has an fstab entry. Edit $FSTAB manually or pick another path."
     findmnt -rn "$mpoint" >/dev/null 2>&1 && die "$mpoint is already a mountpoint."
+    local credfile=""
+    if [[ "$mtype" == cifs ]]; then
+        # named for the whole mountpoint (/mnt/a/media -> mnt-a-media): two shares at .../media never share one
+        credfile=${mpoint#/}; credfile="$CIFS_CRED_PREFIX${credfile//\//-}"
+        [[ ! -e "$credfile" ]] || die "$credfile already exists — another mount's login, or one left behind: remove it, or pick another mountpoint."
+    fi
 
     if [[ "$mtype" == nfs ]]; then
         info "Installing nfs-common..."
@@ -493,11 +500,10 @@ server-side setup is out of scope here."
         opts="_netdev,x-systemd.automount,hard,nfsvers=4.2,nofail"
         fsline="$remote $mpoint nfs4 $opts 0 0"
     else
-        local smbuser smbpass credfile gid
+        local smbuser smbpass gid
         ask SMB_USER "SMB username" ""
         smbuser="$REPLY_VAL"
         IFS= read -r -s -p "SMB password: " smbpass; echo   # IFS=: the NAS's password as typed, a space at either end included
-        credfile="/etc/mediastack-cifs-$(basename "$mpoint")"
         printf 'username=%s\npassword=%s\n' "$smbuser" "$smbpass" | sudo tee "$credfile" >/dev/null
         sudo chmod 600 "$credfile"
         ok "credentials stored at $credfile (root-only)"
