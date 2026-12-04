@@ -150,6 +150,10 @@ good 'enum:proceed|skip' skip; bad 'enum:proceed|skip' 'skip   # note'; good hos
 good domain media.example.com; bad domain example; good email a@b.co; bad email a@b; good url https://x.y; bad url x.y
 good cname mediastack-radarr; bad cname 'my app'; good profiles gluetun,radarr-4k; bad profiles 'gluetun, radarr'
 good tz Etc/UTC; bad tz Nowhere/Atlantis; good path /srv/media; good path './data'; bad path ' /srv'
+bad path /srv/a:b   # compose's HOST:CONTAINER: the colon would end the path
+good ipv4 172.31.250.3; good ipv4 0.0.0.0; bad ipv4 172.31.250.300; bad ipv4 172.31.250; bad ipv4 172.31.250.3.9; bad ipv4 not-an-ip; bad ipv4 ' 172.31.250.3'
+good cidr 172.31.250.0/24; good cidr 10.0.0.0/8; bad cidr 172.31.250.0/33; bad cidr 172.31.250.0; bad cidr garbage; bad cidr 300.1.1.0/24
+good bind 0.0.0.0:; good bind 127.0.0.1:; good bind '[::1]:'; bad bind 127.0.0.1; bad bind garbage:; bad bind :
 if command -v systemd-analyze >/dev/null; then good calendar '*-*-* 03:30'; bad calendar 'every day'; fi
 
 # ---- values in a .env ----

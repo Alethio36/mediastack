@@ -92,6 +92,21 @@ render. It also requires every migration step and every entry of the lists of
 what older versions left (`NET_LEGACY`, `NOTIFY_LEGACY_TAGS`) to stay. It needs
 the whole history (CI checks out with `fetch-depth: 0`).
 
+## Every .env value works or is refused
+
+`scripts/test-env-fuzz.sh` (CI) puts a hostile corpus — quotes, `$`, backticks,
+`#`, spaces, tabs, unicode, a 4 KB value, out-of-range numbers, malformed
+addresses — through every type the schema uses, written as the stack writes it
+and as a hand edit would: each is accepted, or refused in one message naming
+its key, never with a shell error and never showing a secret. Every address
+or range the network types accept goes through `up`'s address math without a
+shell error. Then, for the settings a person sets that compose reads, the most
+hostile value each type accepts goes through the `up` order on the portal
+fixture: it must render and reach compose exactly as written. It found the
+network settings typed as free text (a typo reached `up`'s address math), a
+root path with a colon breaking compose's mounts, and NPM's admin address
+typed as a host name where compose needs an IP.
+
 ## The speed budget and the coverage map
 
 `scripts/check-forks.sh` (CI) counts the forks and execs of `help` and of one
