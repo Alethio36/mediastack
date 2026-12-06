@@ -2182,6 +2182,23 @@ all built; what each still leaves open is noted below.
     AppSec web firewall: later options on the same engine, not in the first
     build. A ban at the edge also covers what JellyfinSecurity's IP bans would
     (watchlist), for every app.
+- **Egress census as a standing check** — *a maybe (6 Dec 2026), from a
+  review's "outbound traffic monitoring"*. `scripts/audit-live.sh --census`
+  is today a one-off audit read by a person (it found Navidrome's and
+  Dispatcharr's catalogues phoning home, Dec 2026). Made continuous, each
+  service would carry its expected destinations with a reason
+  (`services/<svc>/egress.tsv`, the machine-checked version of
+  docs/privacy.md), collected all day and judged nightly: a destination off
+  its list a doctor FAIL and an ops notice. It would catch new phone-home
+  after an image update, a compromised container calling out, and a
+  service reaching the internet outside the VPN that should not.
+  *Why only a maybe:* the lists are upkeep for every service, an upstream
+  CDN change reads as a FAIL, and it is unclear what would be done with
+  most findings — the risk is a FAIL nobody reads, which is worse than none.
+  *The light version, if any:* no lists — the existing census run on the
+  test box before and after a pinned image bump (versions from the repo),
+  and the destinations new in the "after" run shown in the bump's review.
+  Decide with the pins and Renovate, once there is a bump to judge.
 - **Container DNS: no host search domain** — *decided (7 Oct 2026), shipped*.
   Docker copies the host's search domain into every container, so a bare
   sibling name looked up while that sibling is off the network falls through
