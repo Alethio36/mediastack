@@ -503,7 +503,7 @@ _doctor_accounts() { # the account model: no two services that do the same job, 
     return 0
 }
 
-DOCTOR_SECTIONS=(applied env environment containers ports permissions resources storage neighbours vpn_backups apps runtime_audit accounts notify brand audit recycle runs footprint upstream)
+DOCTOR_SECTIONS=(applied env environment containers ports exposure permissions resources storage neighbours vpn_backups apps runtime_audit accounts notify brand audit recycle runs footprint upstream)
 
 _doctor_applied() { # the code on disk is the version whose upgrade steps ran (lib/lifecycle.sh, applied_gap)
     hr "doctor: the version applied"
@@ -511,6 +511,54 @@ _doctor_applied() { # the code on disk is the version whose upgrade steps ran (l
     if [[ -n "$gap" ]]; then
         d_fail "$gap" "its .env is migrated, but its provisioning, generated files, up and wire have not run" "./mediastack.sh upgrade   (finishes it: a restore point, up, wire)"
     else ok "version applied: this code's upgrade steps ran"; fi
+}
+
+# What listens on every interface, on a host with an address the internet routes
+# to. Without a domain the apps people sign in to listen on the LAN, and without
+# the portal so do the gated tools — on purpose: the port is the way in. On a
+# host with a public address it is the internet's way in, and Docker's published
+# ports pass before ufw's rules see them (a code review, Dec 2026). The edge's
+# 80 and 443 are meant for the internet; nothing else is.
+host_public_addrs() { # this host's addresses the internet routes to, one a line (none: behind a router or a cloud's NAT)
+    local fam addr a b
+    while read -r _ _ fam addr _; do
+        addr=${addr%/*}
+        if [[ "$fam" == inet ]]; then
+            IFS=. read -r a b _ _ <<<"$addr"
+            (( a == 10 || a == 127 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 100 && b >= 64 && b <= 127) || (a == 169 && b == 254) )) && continue
+        else
+            [[ "${addr,,}" =~ ^[23][0-9a-f]{0,3}: ]] || continue   # global unicast (2000::/3); ULA, link-local out
+        fi
+        echo "$addr"
+    done < <(ip -o addr show scope global 2>/dev/null)
+}
+exposed_ports() { # what the render publishes on every interface (but the edge's 80 and 443): "SVC PORT/PROTO" a line
+    jq -r '.services | to_entries[] | .key as $s | (.value.labels["mediastack.zone"] // "") as $zone
+        | (.value.ports // [])[] | select((.host_ip // "") | . == "" or . == "0.0.0.0" or . == "::")
+        | select(($zone == "edge" and (.target == 80 or .target == 443)) | not)
+        | "\($s) \(.published)/\(.protocol // "tcp")"' <<<"$RENDERED_JSON"
+}
+_doctor_exposure() {
+    hr "doctor: exposure"
+    local pub s port open=() dns=()
+    render
+    pub=$(host_public_addrs | paste -sd' ')
+    if [[ -z "$pub" ]]; then ok "this host has no public address: what listens on every interface stays behind your router (or your cloud's NAT: its firewall decides)"; return 0; fi
+    while read -r s port; do
+        [[ -n "$s" ]] && svc_enabled "$s" || continue
+        if [[ "$port" == 53/* ]]; then dns+=("$s $port"); else open+=("$s $port"); fi
+    done < <(exposed_ports)
+    if (( ${#open[@]} )); then
+        d_fail "on a public address ($pub), these listen on every interface: ${open[*]}" \
+            "anyone on the internet reaches them — Docker's published ports pass before ufw's rules" \
+            "give the stack a domain (./mediastack.sh configure): the apps then listen on 127.0.0.1 behind the edge; the gated tools do once the portal runs. Or block the ports at your provider's firewall"
+    fi
+    if (( ${#dns[@]} )); then
+        d_fail "on a public address ($pub), DNS answers on every interface: ${dns[*]}" \
+            "an open resolver on the internet is used to flood others (DNS amplification), and answers your network's names to anyone" \
+            "block port 53 from outside at your provider's firewall, or disable Pi-hole on this host"
+    fi
+    (( ${#open[@]} + ${#dns[@]} )) || ok "public address $pub: nothing but the edge's 80 and 443 listens on every interface"
 }
 
 _doctor_runs() { # runs that never finished (lib/runs.sh): a dropped SSH session, a reboot, a kill — what they did may be half done

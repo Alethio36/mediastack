@@ -541,8 +541,8 @@ server-side setup is out of scope here."
         ask SMB_USER "SMB username" ""
         smbuser="$REPLY_VAL"
         IFS= read -r -s -p "SMB password: " smbpass; echo   # IFS=: the NAS's password as typed, a space at either end included
-        printf 'username=%s\npassword=%s\n' "$smbuser" "$smbpass" | sudo tee "$credfile" >/dev/null
-        sudo chmod 600 "$credfile"
+        # made 600: tee made it under root's umask (644, the password readable) until the chmod after it (a code review, Dec 2026)
+        printf 'username=%s\npassword=%s\n' "$smbuser" "$smbpass" | sudo sh -c 'umask 077; cat > "$1"' sh "$credfile"
         ok "credentials stored at $credfile (root-only)"
         gid=$(env_get MEDIA_GROUP_GID)   # no .env yet: the schema's default
         # SMB has no POSIX ownership: map files to the shared media group.

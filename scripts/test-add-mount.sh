@@ -37,6 +37,7 @@ sudo() { # writes only inside $T; the system's own tools recorded
         mount) [[ -z "${MOUNT_FAILS:-}" ]] && MOUNTED="${MOUNTED:-} $2"; [[ -z "${MOUNT_FAILS:-}" ]] ;;
         mkdir|ls|chmod) for a in "${@:2}"; do [[ "$a" == -* || "$a" =~ ^[0-7]+$ || "$a" == "$T"/* ]] || { echo "BLOCKED $*" >> "$T/calls"; return 1; }; done; "$@" ;;
         tee) local f=${*: -1}; [[ "$f" == "$T"/* ]] || { echo "BLOCKED $*" >> "$T/calls"; return 1; }; command tee "${@:2}" ;;
+        sh) local f=${*: -1}; [[ "$2" == -c && "$f" == "$T"/* ]] || { echo "BLOCKED $*" >> "$T/calls"; return 1; }; command sh "${@:2}" ;;
         *) echo "BLOCKED $*" >> "$T/calls"; return 1 ;;
     esac
 }
@@ -73,7 +74,9 @@ fresh; am smb nfs nas:/y "$T/m/media"; [[ $rc == 0 ]] && grep -q "Answer 'nfs' o
 # ---- SMB: a credentials file per mountpoint, root-only, never overwritten ----
 fresh; am cifs //nas/media "$T/m/a/media" ann -- 's3cret pw'
 cred=$(grep -oE 'credentials=[^,]+' "$FSTAB" | cut -d= -f2)
-[[ $rc == 0 && -n "$cred" && "$(cat "$cred")" == $'username=ann\npassword=s3cret pw' ]] && grep -qF "sudo chmod 600 $cred" "$T/calls" \
+# made 600, never 644 then chmod (a code review, Dec 2026: tee made it under root's umask, the password readable)
+[[ $rc == 0 && -n "$cred" && "$(cat "$cred")" == $'username=ann\npassword=s3cret pw' && "$(stat -c %a "$cred")" == 600 ]] \
+    && grep -qF "sudo sh -c umask 077; cat > \"\$1\" sh $cred" "$T/calls" && ! grep -qF "sudo tee $cred" "$T/calls" \
     || fail_ "cifs: the login in a root-only credentials file the entry names (rc=$rc): $(cat "$FSTAB")"; pass
 grep -qE "^//nas/media $T/m/a/media cifs _netdev,x-systemd.automount,hard,nofail,credentials=[^,]+,uid=0,gid=13000,file_mode=0664,dir_mode=2775,iocharset=utf8 0 0$" "$FSTAB" \
     && ! grep -q 's3cret' "$FSTAB" "$T/out" || fail_ "cifs: the media group's files, the password in no entry and nowhere on screen: $(cat "$FSTAB")"; pass

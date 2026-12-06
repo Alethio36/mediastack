@@ -142,6 +142,12 @@ paste.
   where it has it, OpenVPN otherwise (only NordVPN is tested live so far) — or
   your own WireGuard or OpenVPN config (`custom`)
 * Optional, for HTTPS hostnames: a domain with DNS on Cloudflare
+* A home network behind a router, or a firewall you control. Without a
+  domain, the apps people sign in to (and, without the portal, the admin
+  tools) listen on every interface: on the LAN that is the way in, but on a
+  host with a public address (a VPS) it is the internet's — Docker's
+  published ports pass before ufw's rules. `doctor` FAILs when it sees one,
+  naming each open port, and Pi-hole's DNS (an open resolver) separately.
 
 ### Install
 

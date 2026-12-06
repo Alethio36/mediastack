@@ -5,7 +5,13 @@
 # matching change in .env.example (CI enforces the bump). Sourced by the
 # entrypoint; relies on lib/common.sh's env_* primitives.
 
-migrate_env() {
+migrate_env() { # .env up to this script's schema, every step under .env's write lock: a run that waited reads the schema again and finds the work done
+    local have; have=$(env_get ENV_SCHEMA)
+    # up to date: no lock to take (every command loads .env — none waits on an interactive configure's hold)
+    [[ "${have:-0}" != "$SCRIPT_SCHEMA" ]] || return 0
+    env_locked _migrate_env
+}
+_migrate_env() {
     local have; have=$(env_get ENV_SCHEMA); have=${have:-0}   # no layout version: older than schema 1
     if (( have > SCRIPT_SCHEMA )); then
         die ".env schema ($have) is NEWER than this script ($SCRIPT_SCHEMA).

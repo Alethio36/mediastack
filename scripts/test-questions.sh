@@ -85,7 +85,7 @@ run() {
 }
 envv() { ENV_FILE=$T/w/.env env_get "$1"; }
 clean() { rm -rf "$T/w"; }
-written() { (cd "$T/w" && find . -type f | sort | tr '\n' ' '); }
+written() { (cd "$T/w" && find . -type f ! -path ./local/env.lock | sort | tr '\n' ' '); }   # .env's lock file (lib/common.sh): where writers wait, holding nothing
 : > "$T/fstab"
 
 # ---- quick, fresh: the services, sign-in and the VPN — nothing else ----

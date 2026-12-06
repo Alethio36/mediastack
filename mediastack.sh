@@ -594,6 +594,8 @@ provision() {
     gate_bind_sync        # gated tools listen on 127.0.0.1 while the portal guards them
     domain_bind_sync      # the apps people sign in to themselves: 127.0.0.1 while the stack has a domain
     config_root_close     # every app's keys: this host's other accounts keep out
+    # local/state/ closed: made 755 before state_set made it 700, a file there left 644 stayed readable (a code review, Dec 2026)
+    [[ ! -d "$STATE_DIR" || "$(stat -c %a "$STATE_DIR")" == 700 ]] || chmod 700 "$STATE_DIR"
     RENDERED_JSON=""; render
     logins_fill           # a service enabled since configure gets its login the way configure made the others
     local gid; gid=$(env_get MEDIA_GROUP_GID)
