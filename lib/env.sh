@@ -140,6 +140,16 @@ ip4_ok() { # ip4_ok VALUE — rc 0 when VALUE is a dotted IPv4 address (four num
     local o; for o in "${BASH_REMATCH[@]:1}"; do (( 10#$o <= 255 )) || return 1; done
 }
 
+ip6_bracketed_ok() { # ip6_bracketed_ok [ADDR] — rc 0 for an IPv6 address in brackets: groups of 1-4 hex, at most one ::, 8 groups (fewer with ::)
+    [[ "$1" =~ ^\[([0-9A-Fa-f:]+)\]$ ]] || return 1
+    local a=${BASH_REMATCH[1]} rest g n=0
+    [[ "$a" != *:::* ]] || return 1
+    rest=${a/::/@}; [[ "$rest" != *::* ]] || return 1          # one :: at most
+    [[ "$rest" != :* && "$rest" != *[!@]: ]] || [[ "$a" == ::* || "$a" == *:: ]] || return 1
+    local IFS=:@; for g in $rest; do [[ -z "$g" ]] && continue; [[ "$g" =~ ^[0-9A-Fa-f]{1,4}$ ]] || return 1; n=$((n + 1)); done
+    if [[ "$a" == *::* ]]; then (( n <= 7 )); else (( n == 8 )); fi
+}
+
 env_type_ok() { # env_type_ok TYPE VALUE — rc 0 when VALUE is a TYPE
     local t="$1" v="$2"
     case "$t" in
@@ -168,7 +178,7 @@ env_type_ok() { # env_type_ok TYPE VALUE — rc 0 when VALUE is a TYPE
         # that held everything) — refused here, before any command (scripts/test-env-fuzz.sh, Dec 2026)
         ipv4)     ip4_ok "$v" ;;
         cidr)     [[ "$v" =~ ^[^/]+/[0-9]{1,2}$ ]] && ip4_ok "${v%/*}" && (( 10#${v#*/} <= 32 )) ;;   # ip4_ok's own match replaces BASH_REMATCH
-        bind)     [[ "$v" == ?*: ]] && { ip4_ok "${v%:}" || [[ "${v%:}" =~ ^\[[0-9A-Fa-f:.]+\]$ ]]; } ;;
+        bind)     [[ "$v" == ?*: ]] && { ip4_ok "${v%:}" || ip6_bracketed_ok "${v%:}"; } ;;
         enum:*)   [[ "|${t#enum:}|" == *"|$v|"* ]] ;;
         retired:*) return 0 ;;
         *) die "the .env schema (lib/env.schema.tsv, services/*/env.tsv): unknown type '$t'" ;;

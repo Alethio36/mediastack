@@ -81,6 +81,9 @@ networks:
   mediastack-docker:
     name: mediastack-docker
     internal: true
+  # not internal, unlike the networks above: the panel runs its commands by SSH
+  # to the host through Docker's gateway (host-gateway), and an internal network
+  # has none. Only the panel and the edge join it (lib/networks.tsv).
   mediastack-panel:
     name: mediastack-panel
   # ClamAV alone, with a way out: it reads what strangers made, so it reaches

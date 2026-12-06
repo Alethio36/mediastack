@@ -168,6 +168,10 @@ jobs:
         run: scripts/test-drift.sh
       - name: the chaos script's firewall drop spares the LAN and touches only its own chain; it refuses without --test-box (scripts/test-chaos-live.sh)
         run: scripts/test-chaos-live.sh
+      - name: .env's write lock — two writers and two migrations at once lose nothing, a held lock stops a writer by name (scripts/test-env-lock.sh)
+        run: scripts/test-env-lock.sh
+      - name: doctor's exposure — on a public address, what listens on every interface FAILs, the edge's 80 and 443 excepted (scripts/test-exposure.sh)
+        run: scripts/test-exposure.sh
       - name: every .env value works or is refused cleanly — hostile values through the types, the address math and the render (scripts/test-env-fuzz.sh)
         run: scripts/test-env-fuzz.sh
       - name: everything outside the repo is in the footprint registry (scripts/test-footprint.sh)

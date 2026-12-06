@@ -157,7 +157,8 @@ dir_ensure() { # dir_ensure DIR MODE [OWNER] [GROUP] — the folder (parents too
         # a settled run writes nothing (scripts/settled-live.sh): install -d on every run re-applied the same owner and mode (Dec 2026)
         [[ ( -z "$u" || "$u" == "$hu" ) && ( -z "$g" || "$g" == "$hg" ) ]] && (( 8#$hm == 8#$mode )) && return 0
     fi
-    sudo install -d -m "$mode" ${u:+-o "$u"} ${g:+-g "$g"} "$d"
+    local opts=(-m "$mode"); [[ -z "$u" ]] || opts+=(-o "$u"); [[ -z "$g" ]] || opts+=(-g "$g")
+    sudo install -d "${opts[@]}" "$d"
 }
 
 repo_owned() { # repo_owned <path>... — what the script makes in the repo belongs to the repo's owner
@@ -255,7 +256,8 @@ env_or_note() { local v; v=$(env_get "$1"); echo "${v:-$2}"; }   # env_or_note <
 uid_max() { # the highest numeric <SVC>_UID in .env; empty when there is none (the callers fall back to UID_BASE)
     # no UID yet is an answer, an unreadable .env a failure: written as a pipe,
     # grep's "no match" ended the run under pipefail before any fallback (Nov 2026)
-    local l; l=$(grep -E '_UID=[0-9]+' "$ENV_FILE") || [[ $? == 1 ]] || return 1
+    # a key at the line's start: a commented-out #FOO_UID=… raised the base (a code review, Dec 2026)
+    local l; l=$(grep -E '^[A-Z0-9_]+_UID=[0-9]+' "$ENV_FILE") || [[ $? == 1 ]] || return 1
     cut -d= -f2 <<<"$l" | sort -n | tail -1
 }
 # env_get reads .env whole, in bash, on every call, and finds the key's last
@@ -280,25 +282,54 @@ env_get() { # env_get <key> -> its .env value; empty or absent: the schema's def
     if [[ -n "$v" ]]; then printf '%s\n' "$v"; else printf '%s\n' "${ENV_DEFAULT[$1]-}"; fi
 }
 
-env_del() { sed -i "/^$1=/d" "$ENV_FILE"; } # remove a variable entirely
+env_del() { # env_del VAR — remove a variable entirely (no .env: nothing to remove)
+    [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "env_del '$1': not a variable name"
+    [[ -e "$ENV_FILE" ]] || return 0
+    env_locked sed -i "/^$1=/d" "$ENV_FILE"
+}
+
+# .env's write lock: every read-modify-write of .env (env_set, env_del, a whole
+# migration) one at a time, across processes. The stack's lock (maint_lock)
+# does not cover them all: access tier writes .env without it, and every
+# command migrates .env on load — the 5-minute VPN check too, mid-upgrade.
+# Two at once and one change was lost (a code review's finding, Dec 2026).
+# Re-entrant within a process; a process that dies lets go with it.
+ENV_LOCK_HELD=0
+ENV_LOCK_WAIT=60   # seconds
+env_locked() { # env_locked CMD ARG... — CMD with .env's write lock held
+    if (( ENV_LOCK_HELD )); then "$@"; return; fi
+    local f="$LOCAL_DIR/env.lock" fd rc
+    [[ -e "$f" ]] || { mkdir -p "$LOCAL_DIR"; : >> "$f"; }
+    exec {fd}<"$f"   # read-only: a lock file root made stays usable by the repo's owner
+    flock -w "$ENV_LOCK_WAIT" "$fd" || { exec {fd}<&-; die "another run has held .env's lock ($f) for ${ENV_LOCK_WAIT}s — what holds it: sudo fuser -v $f"; }
+    ENV_LOCK_HELD=1
+    "$@"; rc=$?   # plainly, so set -e still stops a failed step (and the lock goes with the process)
+    ENV_LOCK_HELD=0; exec {fd}<&-
+    return "$rc"
+}
 
 # Pending work the script tracks for itself (a re-point after a VPN toggle, an
 # ownership handover) — not settings, so not in .env: one file per marker in
 # local/state/, holding its value. Absent = nothing pending.
 state_get() { local v=""; IFS= read -r -d '' v 2>/dev/null < "$STATE_DIR/$1" || true; printf '%s' "$v"; }   # nothing pending reads as empty; its bytes as cat gave them, no process
 state_set() {
-    mkdir -p "$STATE_DIR"; repo_owned "$LOCAL_DIR" "$STATE_DIR"
-    # its owner's alone: some hold secrets (configure's notification URLs) —
-    # one made before this keeps 644 until written again, so chmod too
+    # the folder its owner's alone (700): some hold secrets (configure's notification
+    # URLs), and a file made before files were 600 stayed 644 until written again —
+    # the folder closes them all (a code review, Dec 2026)
+    [[ -d "$STATE_DIR" ]] || { mkdir -p "$LOCAL_DIR"; ( umask 077; mkdir "$STATE_DIR" ); repo_owned "$LOCAL_DIR" "$STATE_DIR"; }
     ( umask 077; printf '%s\n' "$2" > "$STATE_DIR/$1" ); chmod 600 "$STATE_DIR/$1"; repo_owned "$STATE_DIR/$1"
 }
 state_del() { rm -f "$STATE_DIR/$1"; }
 
-env_set() { # env_set VAR value  (idempotent upsert, preserves file order)
-    local var="$1" val
+env_set() { # env_set VAR value  (idempotent upsert, preserves file order; under .env's write lock)
+    [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "env_set '$1': not a variable name"
     # a newline would end the value and start a line of its own — a key of
     # whoever wrote the value. Every writer checks where it asks; this is the backstop
-    [[ ! "$2" =~ [[:cntrl:]] ]] || die "refusing to write $var: a value in .env must be $SECRET_RULE"
+    [[ ! "$2" =~ [[:cntrl:]] ]] || die "refusing to write $1: a value in .env must be $SECRET_RULE"
+    env_locked _env_set "$1" "$2"
+}
+_env_set() { # env_set's write, its lock held
+    local var="$1" val
     val=$(env_encode "$2")   # quoted only where compose would read it differently
     [[ -e "$ENV_FILE" ]] || { ( umask 077; : > "$ENV_FILE" ); repo_owned "$ENV_FILE"; }
     if grep -qE "^${var}=" "$ENV_FILE"; then

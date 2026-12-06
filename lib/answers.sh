@@ -149,7 +149,10 @@ answers_load() { # answers_load FILE — ANSWER from it; every problem with the 
     done < "$f"
 }
 
-questionnaire_answers_run() { # questionnaire_answers_run ANSWERS-OPTIONS... [-- ARGS] — pass 1 on a scratch copy, then (nothing found) pass 2; rc 4 with the list
+questionnaire_answers_run() { # questionnaire_answers_run ANSWERS-OPTIONS... [-- ARGS] — under .env's write lock: answered ahead, it waits for nobody, so its writes hold the lock once (asked, each write takes it — a person thinking holds nothing)
+    env_locked _questionnaire_answers_run "$@"
+}
+_questionnaire_answers_run() { # pass 1 on a scratch copy, then (nothing found) pass 2; rc 4 with the list
     local file="" scratch rc=0 given="the answers" flags=()
     while (( $# )); do
         case "$1" in

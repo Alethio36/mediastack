@@ -154,6 +154,8 @@ bad path /srv/a:b   # compose's HOST:CONTAINER: the colon would end the path
 good ipv4 172.31.250.3; good ipv4 0.0.0.0; bad ipv4 172.31.250.300; bad ipv4 172.31.250; bad ipv4 172.31.250.3.9; bad ipv4 not-an-ip; bad ipv4 ' 172.31.250.3'
 good cidr 172.31.250.0/24; good cidr 10.0.0.0/8; bad cidr 172.31.250.0/33; bad cidr 172.31.250.0; bad cidr garbage; bad cidr 300.1.1.0/24
 good bind 0.0.0.0:; good bind 127.0.0.1:; good bind '[::1]:'; bad bind 127.0.0.1; bad bind garbage:; bad bind :
+good bind '[::]:'; good bind '[2001:db8::7]:'; good bind '[fe80:0:0:0:0:0:0:1]:'; good bind '[2001:db8:0:0:0:0:0::]:'
+bad bind '[1:2:3]:'; bad bind '[12345::1]:'; bad bind '[1::2::3]:'; bad bind '[:::]:'; bad bind '[g::1]:'; bad bind '[1:2:3:4:5:6:7:8:9]:'; bad bind '[...]:'   # not IPv6 addresses (a code review, Dec 2026)
 if command -v systemd-analyze >/dev/null; then good calendar '*-*-* 03:30'; bad calendar 'every day'; fi
 
 # ---- values in a .env ----
@@ -255,5 +257,15 @@ done; pass
     grep -q 'grep -E "^$1="' lib/common.sh && fail_ "env_get: no grep per call"
     true
 ) || exit 1; pass
+
+# local/state/: its owner's alone — the folder 700, so a state file left 644 by an older version is closed too (a code review, Dec 2026)
+( LOCAL_DIR=$T/st; STATE_DIR=$T/st/state; repo_owned() { :; }
+  state_set probe secret-url
+  [[ "$(stat -c %a "$STATE_DIR")" == 700 && "$(stat -c %a "$STATE_DIR/probe")" == 600 && "$(state_get probe)" == secret-url ]] \
+      || { echo "FAIL: state_set: the folder 700, the file 600: $(stat -c '%n %a' "$STATE_DIR" "$STATE_DIR/probe")" >&2; exit 1; } ) || exit 1; pass
+
+# uid_max: a key at the line's start only — a commented-out #FOO_UID=… raised the next UID (a code review, Dec 2026)
+( ENV_FILE=$T/uids.env; printf '#OLD_UID=99999\nX=1 # NOTE_UID=88888\nRADARR_UID=13004\nSONARR_UID=13007\n' > "$ENV_FILE"
+  [[ "$(uid_max)" == 13007 ]] || { echo "FAIL: uid_max counts only set keys: $(uid_max)" >&2; exit 1; } ) || exit 1; pass
 
 echo "OK env: $checks checks"
