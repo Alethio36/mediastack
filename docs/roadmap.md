@@ -1361,6 +1361,11 @@ agreed first:
     *The gate before a household's migration (step 15):* that household's
     own answers file as a matrix pass with the long soak, green — the same
     configuration the move lands on, proven on the test box first.
+    *Checksum manifests, before the rollout (agreed 6 Dec 2026, from a
+    review):* the media manifest knows a file's size, time and inode, not
+    its contents — a file that rots on the disk keeps all three, and its
+    loss shows only when someone plays it. Built and proven here, before the
+    first household moves (step 15); the design under "Media monitoring".
 14. **Versions from the repo** — the final step, locking in a working
     configuration, with Renovate's report-only trial; see its section. With
     it `SCRIPT_UPDATES=auto` (moved from step 7, 19 Nov 2026): the switch on
@@ -1999,6 +2004,19 @@ watchlist, "Deferring for other apps' sessions").
 Answering "what happened to X?" after the fact: the nightly media manifest
 (docs/disaster-recovery.md), the arr recycle bin and deletion attribution are
 all built; what each still leaves open is noted below.
+- *Checksums — agreed (6 Dec 2026), before the MVP rollout (step 13).* The
+  manifest records size, time and inode, so a file whose contents change
+  while those stay the same (bitrot, a failing disk, a bad copy) is
+  invisible until it is played. Hashing a whole library every night is too
+  slow (terabytes), so: a file is hashed once when it arrives or its size or
+  time changes, its hash kept by inode beside the manifest; each night
+  re-reads a slice of the library (a share sized so the whole is read once
+  a month, say), and a file whose contents no longer match while its size
+  and time do is corruption — doctor FAILs naming it, ops hears, the fix
+  is its copy from a backup or a fresh download. To decide when built: the
+  hash (`sha256sum` everywhere, or a faster one installed), the monthly
+  cycle against a disk's read load, and network mounts (read over the
+  network once a month).
 - *Arr recycle bin — built (Sept 2026).* On by default (existing installs too,
   with the warning), `RECYCLE_ENABLED` / `RECYCLE_ROOT` / `RECYCLE_DAYS`; set by
   `wire arr`, checked by doctor, its space watched nightly with the manifest
