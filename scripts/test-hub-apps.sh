@@ -24,7 +24,7 @@ source scripts/testhead.sh
 
 STATE_DIR=$T/state; mkdir -p "$STATE_DIR"
 HUB=1; hub_enabled() { (( HUB )); }
-ADDR=apprise:8000; svc_addr() { echo "$ADDR"; }
+ADDR=apprise:8000; svc_addr() { echo "$ADDR"; }; HUBVPN=0
 sudo() { "$@"; }
 hr() { :; }
 fresh() { WIRE_FAILS=0; WIRE_FAIL_LIST=(); : > "$T/calls"; }
@@ -149,6 +149,14 @@ abs_fresh; ABS_REFUSE=1
 ABS_REFUSE=0; abs_fresh
 [[ "$(WIRE_DRY=1 ab)" == "fails=0 writes=0" ]] && grep -q 'would: audiobookshelf: tell the hub' "$T/out" || fail_ "audiobookshelf: dry: said, nothing written"; pass
 [[ "$(HUB=0 ab)" == "fails=0 writes=0" ]] && grep -q 'tells no one' "$T/out" || fail_ "audiobookshelf: no hub: said, nothing written"; pass
+# the hub behind the VPN (gluetun's namespace, the backend alone): out of its reach on the notify link
+vpn_effective() { case "$1" in apprise) (( HUBVPN )) ;; audiobookshelf) (( ${ABSVPN:-0} )) ;; *) false ;; esac && echo true || echo false; }
+abs_fresh
+[[ "$(HUBVPN=1 ab)" == "fails=0 writes=0" ]] && grep -q 'the hub is behind the VPN, out of its reach' "$T/out" \
+    || fail_ "audiobookshelf: a hub behind the VPN: said, nothing written — $(cat "$T/out")"; pass
+[[ "$(HUBVPN=0 ab)" == "fails=0 writes=5" ]] || fail_ "audiobookshelf: the hub outside the VPN: wired"; pass
+abs_fresh; [[ "$(HUBVPN=1 ABSVPN=1 ab)" == "fails=0 writes=5" ]] || fail_ "audiobookshelf: both behind the VPN (one namespace): wired"; pass
+unset -f vpn_effective
 # `notify test`: its own test, through the entry of ours for a failed backup
 abs_fresh; ab >/dev/null
 c_state() { echo running; }; svc_cname() { echo "mediastack-$1"; }; abs_login() { echo TOK; }

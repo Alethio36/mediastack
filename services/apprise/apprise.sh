@@ -169,8 +169,7 @@ wire_apprise() {
 
     # --- notification endpoints: stored once under key 'mediastack';
     # an existing config is never touched (edit in apprise's UI or re-add)
-    code=$(scurl -s -m 10 -o /dev/null -w '%{http_code}' -X POST "$(hub_local_url)/get/mediastack" 2>/dev/null || echo 000)
-    if [[ "$code" == 200 ]]; then
+    if hub_configured; then
         state_set "$NOTIFY_STORED_STATE" yes   # configure asks no more
         if [[ -n "$(state_get "$NOTIFY_URLS_STATE")" ]]; then
             warn "the URLs configure recorded were not used: the hub already has endpoints (change them: ./mediastack.sh notify set)"

@@ -1143,8 +1143,10 @@ service by label — `mediastack.auth: native | gate | open`, plus exception pat
 - **The arrs** — the gate, with `AuthenticationMethod` `External` (authentik's
   Sonarr guide; it warns the backend must not be reachable directly — hence the
   localhost ports).
-- **Apprise** — no authentication by design; `APPRISE_CONFIG_LOCK` makes it
-  read-only (would break `notify set`). The gate.
+- **Apprise** — no authentication of its own in use; its configuration
+  locked (`APPRISE_CONFIG_LOCK`, on since Dec 2026: mediastack writes the
+  file itself, so `notify set` works), so what reaches it can only send. Its
+  page: the gate. Its API's own logins: a maybe on the roadmap.
 - **To verify at build time:** qBittorrent, Deluge, Transmission, Bazarr,
   LazyLibrarian, Cleanuparr, WatchState, Pi-hole, NPM (gate specifics);
   Pinchflat, CWA. None changes the design.

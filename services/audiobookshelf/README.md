@@ -104,6 +104,8 @@ With the portal:
   the household; a failed backup, a feed failing or turned off to ops. It has
   no event for a book added. An Apprise address of yours stays, and with it
   mediastack's entries. `notify test` asks its own test through the hub.
+  It reaches the hub on a network of their own (`notify`) and nothing else of
+  the tools behind the portal; the hub behind the VPN is out of its reach.
 - **Outside the VPN** by default; `vpn audiobookshelf on` moves it in, so
   podcast downloads use the tunnel.
 

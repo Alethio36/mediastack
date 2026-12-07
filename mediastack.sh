@@ -818,6 +818,8 @@ cmd_up()   {
     # may refuse (no edge yet), and provision runs silenced — refused there, in
     # configure too, nobody would read why. One service needs it (audit, Nov 2026)
     authentik_prepare
+    # before the hub starts locked: an older install's configuration, kept by its API, becomes its file (services/apprise/hub.sh)
+    if hub_enabled; then hub_cfg_adopt; fi
     network_ensure
     # two phases: everything outside the VPN group (gluetun with it) first,
     # then the group — only once its own leak-test has proven gluetun

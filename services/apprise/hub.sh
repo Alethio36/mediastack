@@ -46,9 +46,21 @@ hub_apprise_url() { echo "apprise://$(svc_addr "$HUB_SVC")/$HUB_KEY?tags=$1"; } 
 hub_apprise_ours() { [[ "$1" =~ ^apprise://[^/]+/${HUB_KEY}\?tags=(ops|users)$ ]]; }   # an Apprise URL mediastack wrote (any address: the hub's moves with the VPN)
 hub_stateless_url() { echo "http://$(svc_addr "$HUB_SVC")/notify"; }   # where an app posts its own URL list (Audiobookshelf)
 
-hub_configured() {
-    hub_enabled && [[ "$(scurl -s -m 5 -o /dev/null -w '%{http_code}' -X POST "$(hub_local_url)/get/$HUB_KEY" 2>/dev/null || echo 000)" == 200 ]]
+# ---- its configuration: a file mediastack writes, never its API (Dec 2026) ----
+# The hub runs locked (APPRISE_CONFIG_LOCK, compose.yml): its API stores, shows
+# and deletes no configuration, for anyone (403), and sending works as before.
+# Unlocked, any app that could reach it could read every stream's webhook URLs
+# and change where ops alerts go. mediastack, which owns the files, keeps the
+# configuration in the hub's folder, one file per key (APPRISE_STATEFUL_MODE=
+# simple): <key>.yml (YAML) or <key>.cfg (Apprise's text format), read on every
+# send — an edit counts at once (each proven on v2.2.0, 6 Dec 2026).
+hub_cfg_dir() { echo "$(env_get CONFIG_ROOT)/$HUB_SVC"; }
+hub_cfg_file() { # -> the file holding the configuration ("" when none)
+    local e
+    for e in yml cfg; do sudo test -s "$(hub_cfg_dir)/$HUB_KEY.$e" && { echo "$(hub_cfg_dir)/$HUB_KEY.$e"; return 0; }; done
+    return 0
 }
+hub_configured() { hub_enabled && [[ -n "$(hub_cfg_file)" ]]; }
 
 hub_send() { # hub_send TAG TITLE BODY TYPE -> "code<TAB>body" of the hub's answer; rc 1 when unreachable
     local out
@@ -68,16 +80,11 @@ hub_outcome() { # hub_outcome CODE BODY -> "" when delivered, else why not (for 
     esac
 }
 
-hub_cfg_get() { # the hub's stored configuration text (empty when none)
-    local out code
-    out=$(scurl -sS -m 10 -X POST -w $'\n%{http_code}' "$(hub_local_url)/get/$HUB_KEY" 2>&1) \
-        || die "the notification hub is unreachable: $(oneline "$out")"
-    code=${out##*$'\n'}
-    case "$code" in
-        200) printf '%s\n' "${out%$'\n'*}" ;;
-        204|404) ;;   # nothing stored yet
-        *) die "the notification hub refused to show its configuration [HTTP $code]: $(oneline "${out%$'\n'*}")" ;;
-    esac
+hub_cfg_get() { # the hub's stored configuration text (empty when none); rc 1, the reason in its place, when unreadable
+    local f out
+    f=$(hub_cfg_file); [[ -n "$f" ]] || return 0
+    out=$(sudo cat "$f" 2>&1) || { echo "the hub's configuration $f is unreadable: $(oneline "$out")"; return 1; }
+    printf '%s\n' "$out"
 }
 
 hub_templates_sync() { # the templates in the repo, copied into the hub's config folder when they differ (owned by its user, read-only to it)
@@ -90,18 +97,36 @@ hub_templates_sync() { # the templates in the repo, copied into the hub's config
     done
 }
 hub_cfg_put() { # hub_cfg_put TEXT — store it, YAML or Apprise's text format (empty: remove the configuration)
-    local out code fmt=text
-    if grep -qE '^(version|urls):' <<<"$1"; then fmt=yaml; hub_templates_sync; fi   # what it names must be there first
+    local dir ext=cfg other=yml tmp
+    dir=$(hub_cfg_dir)
     if [[ -z "$(grep -v '^[[:space:]]*$' <<<"$1" || true)" ]]; then   # nothing left to store
-        out=$(scurl -sS -m 10 -X POST -w $'\n%{http_code}' "$(hub_local_url)/del/$HUB_KEY" 2>&1) || die "the hub is unreachable: $(oneline "$out")"
-    else
-        out=$(scurl -sS -m 10 -X POST -H "Content-Type: application/json" \
-              -d "$(jq -cn --arg c "$1" --arg f "$fmt" '{config:$c,format:$f}')" \
-              -w $'\n%{http_code}' "$(hub_local_url)/add/$HUB_KEY" 2>&1) || die "the hub is unreachable: $(oneline "$out")"
+        sudo rm -f "$dir/$HUB_KEY.yml" "$dir/$HUB_KEY.cfg"; return 0
     fi
-    code=${out##*$'\n'}
-    [[ "$code" =~ ^2 ]] || die "the hub rejected the configuration [HTTP $code]: $(oneline "${out%$'\n'*}")
-  Check the URL against https://github.com/caronc/apprise/wiki"
+    if grep -qE '^(version|urls):' <<<"$1"; then ext=yml; other=cfg; hub_templates_sync; fi   # what it names must be there first
+    dir_ensure "$dir" 755 "$(env_get APPRISE_UID)" "$(env_get MEDIA_GROUP_GID)"
+    # the hub's user alone reads it: every stream's webhook URLs are in it
+    tmp=$(mktemp); chmod 600 "$tmp"; printf '%s\n' "$1" > "$tmp"
+    sudo install -m 600 -o "$(env_get APPRISE_UID)" -g "$(env_get MEDIA_GROUP_GID)" "$tmp" "$dir/$HUB_KEY.$ext" \
+        || { rm -f "$tmp"; die "the hub's configuration could not be written to $dir/$HUB_KEY.$ext"; }
+    rm -f "$tmp"; sudo rm -f "$dir/$HUB_KEY.$other"
+}
+hub_cfg_adopt() { # an install from before the lock: the configuration the hub's API kept (its hash store) becomes the file, once
+    # Its hash store: <2 hex>/<54 hex>.yaml or .text under the hub's folder
+    # (seen live, 6 Dec 2026). Copied, not moved: a rollback to an older
+    # version finds its store as it was. Ours is the one with mediastack's
+    # markers, or the only one there is.
+    local dir found f pick=""
+    dir=$(hub_cfg_dir)
+    [[ -z "$(hub_cfg_file)" ]] || return 0
+    found=$(sudo find "$dir" -mindepth 2 -maxdepth 2 -regextype posix-extended -regex "$dir/[0-9a-f]{2}/[0-9a-f]{54}\.(yaml|text)" 2>/dev/null || true)
+    [[ -n "$found" ]] || return 0
+    if [[ "$(wc -l <<<"$found")" == 1 ]]; then pick=$found
+    else
+        for f in $found; do sudo grep -qxF -- "$NOTIFY_MARK_BEGIN" "$f" && pick+="${pick:+ }$f"; done
+        [[ -n "$pick" && "$pick" != *" "* ]] || die "the notification hub keeps several configurations ($(tr '\n' ' ' <<<"$found")) and none, or more than one, is mediastack's — copy yours to $dir/$HUB_KEY.yml (YAML) or $dir/$HUB_KEY.cfg (text), owned by APPRISE_UID, mode 600, then: ./mediastack.sh up"
+    fi
+    hub_cfg_put "$(sudo cat "$pick")"
+    ok "notifications: the hub's configuration is now the file $(hub_cfg_file) (its API is locked from now on)"
 }
 
 hub_failed_sends() { # hub_failed_sends HOURS -> "addr<TAB>tags" per send the hub could not deliver (its log: the apps' sends and the script's); rc 1 + why when unreadable

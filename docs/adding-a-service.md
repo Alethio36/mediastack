@@ -160,7 +160,8 @@ line (`vpn_gen` writes the membership into the overlay):
   Jellyfin its key).
 * `mediastack.bridges` — a further zone it must reach, with why as a comment
   on the line (Seerr's requests go to the arrs; WatchState reads Jellyfin).
-* `mediastack.links` — the private links it is on (`livetv`, `search` …).
+* `mediastack.links` — the private links it is on (`livetv`, `search`,
+  `notify` for a household-side app that sends to the hub …).
 * `mediastack.reached_by` (a VPN toggle) — who joins the backend to reach it
   while it is behind the VPN (gluetun's namespace is on the backend).
 

@@ -37,6 +37,8 @@
       },
       "environment": {
         "APPRISE_ASSET_HTML_NOTIFY_MAP": "{\"info\":\"#3AA3E3\",\"success\":\"#3AA337\",\"warning\":\"#CACF29\",\"failure\":\"#A32037\"}",
+        "APPRISE_CONFIG_LOCK": "yes",
+        "APPRISE_STATEFUL_MODE": "simple",
         "PGID": "13000",
         "PUID": "13022",
         "TZ": "Etc/UTC"
@@ -48,6 +50,7 @@
         "mediastack.auth.ownlogin": "false",
         "mediastack.config": "true",
         "mediastack.desc": "one notification hub for the whole stack",
+        "mediastack.links": "notify",
         "mediastack.managed": "true",
         "mediastack.port": "8000",
         "mediastack.subdomain": "notify",
@@ -93,6 +96,7 @@
         "mediastack.guide.order": "30",
         "mediastack.guide.signin": "its “Log in with {portal}” button, then your {portal} login",
         "mediastack.hostport": "people",
+        "mediastack.links": "notify",
         "mediastack.managed": "true",
         "mediastack.people": "follow",
         "mediastack.port": "13378",

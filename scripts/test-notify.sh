@@ -435,25 +435,24 @@ notify_urls_ok users "" >/dev/null 2>&1 || fail_ "empty (no URLs for this stream
 
 # ---- configure's URLs reach the hub once, through wire apprise ----
 ENV_FILE=$T/.env; : > "$ENV_FILE"
-wa() { # wa HUB-GET-CODE — wire apprise's endpoint step, the hub stubbed; the hub's calls in $T/hub
+wa() { # wa 200|204 — wire apprise's endpoint step, the hub configured (200) or not; what it stored in $T/hub
     ( svc_enabled() { [[ "$1" == apprise ]]; }; wire_gate() { :; }; http_ready() { :; }; wire_arrs_ready() { :; }
       arr_instances() { :; }; notify() { echo "SENT $1" >> "$T/hub"; }; hub_cfg_get() { :; }; hub_local_url() { echo http://hub; }
-      scurl() { local a; for a in "$@"; do [[ "$a" == http://hub/* ]] && echo "$a ${*: -3:1}" >> "$T/hub"; done
-               case "$*" in *"/get/mediastack"*) printf '%s' "$GETCODE" ;; *"/add/mediastack"*) printf 'ok\n200' ;; esac; }
+      hub_configured() { [[ $GETCODE == 200 ]]; }; hub_cfg_put() { echo "PUT" >> "$T/hub"; }; discord_senders_sync() { :; }
       GETCODE=$1; wire_apprise ) > "$T/out" 2>&1
 }
 : > "$T/hub"; state_set "$NOTIFY_URLS_STATE" $'ops\tntfy://ntfy.sh/a,ntfy://ntfy.sh/b\nusers\tdiscord://1/x'
 wa 204 || fail_ "wire apprise with configure's URLs runs: $(cat "$T/out")"
-grep -q '/add/mediastack' "$T/hub" && [[ -z "$(state_get "$NOTIFY_URLS_STATE")" && -n "$(state_get "$NOTIFY_STORED_STATE")" ]] \
+grep -q '^PUT' "$T/hub" && [[ -z "$(state_get "$NOTIFY_URLS_STATE")" && -n "$(state_get "$NOTIFY_STORED_STATE")" ]] \
     || fail_ "the URLs are stored in the hub, then deleted here: $(cat "$T/hub")"; pass
 state_set "$NOTIFY_URLS_STATE" $'ops\tntfy://ntfy.sh/c'; state_del "$NOTIFY_STORED_STATE"; : > "$T/hub"
 wa 200 || fail_ "a hub that has endpoints already"
-! grep -q '/add/mediastack' "$T/hub" && grep -q 'were not used: the hub already has endpoints' "$T/out" \
+! grep -q '^PUT' "$T/hub" && grep -q 'were not used: the hub already has endpoints' "$T/out" \
     && [[ -z "$(state_get "$NOTIFY_URLS_STATE")" && -n "$(state_get "$NOTIFY_STORED_STATE")" ]] \
     || fail_ "the hub's endpoints are never overwritten; configure's are dropped, said: $(cat "$T/out")"; pass
 state_del "$NOTIFY_STORED_STATE"; : > "$T/hub"
 wa 204 </dev/null || fail_ "nothing recorded, no terminal"
-! grep -q '/add/mediastack' "$T/hub" && grep -q 'configure asks them' "$T/out" || fail_ "nothing to store: wire asks nothing, says where they come from"; pass
+! grep -q '^PUT' "$T/hub" && grep -q 'configure asks them' "$T/out" || fail_ "nothing to store: wire asks nothing, says where they come from"; pass
 ! grep -nE 'ask_hidden|ask_token|ask_secret|read -r -[sp]' services/apprise/apprise.sh || fail_ "wire apprise asks nothing"; pass
 
 # ---- up hands configure's URLs to the hub before its own messages (the leak gate's) ----
@@ -462,7 +461,7 @@ wa 204 </dev/null || fail_ "nothing recorded, no terminal"
 us() { # us RUNNING READY — up's store step, the hub stubbed; its calls in $T/hub
     ( hub_enabled() { :; }; hub_running() { [[ $RUN == 1 ]]; }; http_ready() { [[ $RDY == 1 ]]; }
       notify() { echo "SENT $1" >> "$T/hub"; }; discord_senders_sync() { :; }; hub_local_url() { echo http://hub; }
-      scurl() { case "$*" in *"/add/mediastack"*) echo "ADD" >> "$T/hub"; printf 'ok\n200' ;; esac; }
+      hub_cfg_put() { echo "ADD" >> "$T/hub"; }
       RUN=$1 RDY=$2; apprise_up_store ) > "$T/out" 2>&1
 }
 state_set "$NOTIFY_URLS_STATE" $'ops\tntfy://ntfy.sh/a'; state_del "$NOTIFY_STORED_STATE"; : > "$T/hub"
@@ -476,6 +475,41 @@ us 1 0; [[ ! -s "$T/hub" && -n "$(state_get "$NOTIFY_URLS_STATE")" ]] && grep -q
     || fail_ "a hub that does not answer: kept for wire, and said: $(cat "$T/out")"; pass
 state_del "$NOTIFY_URLS_STATE"
 grep -A1 'apprise_up_store   # before' mediastack.sh | grep 'leak_gate_up' >/dev/null || fail_ "up stores the URLs before the leak gate's first message"; pass
+
+# ---- the hub locked: its configuration a file mediastack writes (Dec 2026) ----
+# its API stores, shows and deletes none (403, proven on v2.2.0): an app that
+# reaches it can send, never read the streams' webhook URLs or reroute alerts
+grep -qx '      - APPRISE_CONFIG_LOCK=yes' services/apprise/compose.yml && grep -qx '      - APPRISE_STATEFUL_MODE=simple' services/apprise/compose.yml \
+    || fail_ "the hub runs locked, one file per key"; pass
+! grep -nE '/(get|add|del)/' services/apprise/*.sh || fail_ "nothing of mediastack's uses the hub's configuration API (it is locked)"; pass
+( CONFIG_ROOT=$T/hubcfg; ENV_FILE=$T/hub.env; printf 'CONFIG_ROOT=%s\nAPPRISE_UID=%s\nMEDIA_GROUP_GID=%s\n' "$CONFIG_ROOT" "$(id -u)" "$(id -g)" > "$ENV_FILE"
+  sudo() { "$@"; }; hub_enabled() { :; }; hub_templates_sync() { echo SYNC >> "$T/sync"; }; : > "$T/sync"
+  [[ -z "$(hub_cfg_get)" ]] && ! hub_configured || { echo "nothing stored: empty, not configured"; exit 1; }
+  hub_cfg_put $'urls:\n  - ntfy://x:\n    tag: ops'
+  f=$CONFIG_ROOT/apprise/mediastack.yml
+  [[ "$(stat -c %a "$f")" == 600 && "$(hub_cfg_get)" == $'urls:\n  - ntfy://x:\n    tag: ops' ]] && hub_configured && [[ -s "$T/sync" ]] \
+      || { echo "YAML: its file, the hub's user's alone, read back, templates first: $(stat -c %a "$f" 2>&1)"; exit 1; }
+  hub_cfg_put 'ops=ntfy://y'
+  [[ ! -e "$f" && "$(hub_cfg_get)" == 'ops=ntfy://y' && "$(hub_cfg_file)" == "$CONFIG_ROOT/apprise/mediastack.cfg" ]] \
+      || { echo "text: its .cfg, the .yml gone (one configuration)"; exit 1; }
+  hub_cfg_put $'\n  '; [[ -z "$(hub_cfg_file)" ]] && ! hub_configured || { echo "empty: removed"; exit 1; }
+  # an install from before the lock: its hash store adopted once, copied (a rollback finds it)
+  h=$CONFIG_ROOT/apprise/63; mkdir -p "$h"; old="$h/667a1d351cf25d1c1f0720bfe879a72a4935071d069d6ce81f4de2.yaml"
+  printf 'urls:\n%s\n  - ntfy://z:\n      tag: ops\n%s\n' "$NOTIFY_MARK_BEGIN" "$NOTIFY_MARK_END" > "$old"
+  out=$(hub_cfg_adopt 2>&1) && [[ "$(hub_cfg_get)" == "$(cat "$old")" && -e "$old" && "$out" == *"now the file"* ]] \
+      || { echo "adopted: $out"; exit 1; }
+  out=$(hub_cfg_adopt 2>&1) && [[ -z "$out" ]] || { echo "once: $out"; exit 1; }
+  # two stores: the one with mediastack's markers; none or both marked: refused, said how
+  rm -f "$CONFIG_ROOT/apprise/mediastack.yml"; mkdir -p "$CONFIG_ROOT/apprise/ab"
+  printf 'urls:\n  - ntfy://other\n' > "$CONFIG_ROOT/apprise/ab/$(printf '%054d' 0).yaml"
+  hub_cfg_adopt >/dev/null 2>&1 && [[ "$(hub_cfg_get)" == "$(cat "$old")" ]] || { echo "two: ours by its markers"; exit 1; }
+  rm -f "$CONFIG_ROOT/apprise/mediastack.yml"; printf 'urls:\n  - ntfy://z\n' > "$old"
+  out=$( (hub_cfg_adopt) 2>&1 ) && { echo "two, none ours: refused"; exit 1; }
+  [[ "$out" == *"copy yours to"* && -z "$(hub_cfg_file)" ]] || { echo "said how: $out"; exit 1; } ) > "$T/hc" 2>&1 \
+    || fail_ "the hub's configuration as a file: written 600, read back, one format, removed when empty, an older store adopted once — $(cat "$T/hc")"; pass
+grep -B1 'if hub_enabled; then hub_cfg_adopt; fi' mediastack.sh | grep '# before the hub starts locked' >/dev/null \
+    && [[ "$(awk '/^cmd_up\(\)/,/^}/' mediastack.sh | grep -n 'hub_cfg_adopt\|DC up -d' | awk 'NR == 1')" == *hub_cfg_adopt* ]] \
+    || fail_ "up adopts an older store before anything starts"; pass
 
 # ---- doctor tells ops when its problems change, weekly while they stand ----
 (
@@ -520,6 +554,15 @@ grep -q 'apply_timer mediastack-doctor "Mediastack scheduled doctor" "doctor --s
 ( svc_enabled_managed() { printf '%s\n' ghost; }
   eval 'ghost_notify_test() { return 1; }'
   ! notify_test_apps ) || fail_ "an app's failed own test fails notify test"; pass
+# a failed test (a stream's, or an app's own) exits 1 after its FAIL line — never as a crash
+# (found live 6 Dec 2026: "ERROR unhandled failure (exit 1) at lib/notify.sh:240")
+for sub in "test" "test ops" "set ops"; do
+    # a process of its own, as a run is: set -E and the ERR trap from the entrypoint, no caller's || around it
+    rc=0; out=$(bash -c 'source "$1"; shift
+        notify_test() { return 1; }; notify_stream_ok() { :; }; notify_set() { notify_test "$1"; }
+        cmd_notify "$@"' _ "$lib" $sub 2>&1) || rc=$?   # $sub unquoted: the sub-command and its stream, as typed
+    [[ $rc == 1 && "$out" != *"unhandled failure"* ]] || fail_ "notify $sub: a failed test exits 1, no crash report (rc=$rc): $out"
+done; pass
 [[ "$(grep -cE 'seerr_[a-z_]+\(\)|SEERR_' lib/notify.sh || true)" == 0 ]] || fail_ "lib/notify.sh holds none of Seerr's parts (services/seerr/): $(grep -nE 'seerr_|SEERR_' lib/notify.sh)"; pass
 
 echo "OK notify: $checks checks"

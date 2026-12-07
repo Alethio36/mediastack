@@ -35,7 +35,7 @@ services:
       traefik.http.services.sonarr.loadbalancer.server.port: "8989"
       traefik.http.routers.sonarr.middlewares: "mediastack-gate@file"
   apprise:
-    networks: [mediastack-backend]
+    networks: [mediastack-backend, mediastack-notify]
     dns_search: ["."]
     ports:
       - "127.0.0.1:${APPRISE_PORT:-8000}:8000"
@@ -49,7 +49,7 @@ services:
       traefik.http.services.apprise.loadbalancer.server.port: "8000"
       traefik.http.routers.apprise.middlewares: "mediastack-portal-only@file"
   audiobookshelf:
-    networks: [mediastack-frontend]
+    networks: [mediastack-frontend, mediastack-notify]
     dns_search: ["."]
     ports:
       - "${MEDIASTACK_DOMAIN_BIND:-}${AUDIOBOOKSHELF_PORT:-13378}:13378"

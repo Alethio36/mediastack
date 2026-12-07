@@ -32,11 +32,18 @@ services:
       # the card colour per message type, from the kit (lib/brand.sh; Apprise
       # reads it at start: `brand colour` recreates the hub)
       - 'APPRISE_ASSET_HTML_NOTIFY_MAP={"info":"#${BRAND_COLOUR_INFO:-3AA3E3}","success":"#${BRAND_COLOUR_SUCCESS:-3AA337}","warning":"#${BRAND_COLOUR_WARNING:-CACF29}","failure":"#${BRAND_COLOUR_FAILURE:-A32037}"}'
+      # locked: its API stores, shows and deletes no configuration (403), so an
+      # app that reaches it can send and nothing more — never read the streams'
+      # webhook URLs or change where alerts go. mediastack writes the
+      # configuration as a file instead, one per key (services/apprise/hub.sh)
+      - APPRISE_CONFIG_LOCK=yes
+      - APPRISE_STATEFUL_MODE=simple
     volumes:
       - ${CONFIG_ROOT}/apprise:/config
     labels:
       <<: *no-foreign-watchtower
       mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
+      mediastack.links: "notify"   # the household-side apps that send to it reach it there, and nothing else of the backend
       mediastack.managed: "true"
       mediastack.port: "8000"
       mediastack.desc: "one notification hub for the whole stack"
