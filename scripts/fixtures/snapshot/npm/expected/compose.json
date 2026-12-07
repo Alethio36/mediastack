@@ -481,7 +481,7 @@
         "mediastack.guide.order": "20",
         "mediastack.guide.signin": "your Jellyfin login: the same username and password",
         "mediastack.managed": "true",
-        "mediastack.people": "none",
+        "mediastack.people": "follow",
         "mediastack.port": "5055",
         "mediastack.preset": "standard",
         "mediastack.subdomain": "requests",

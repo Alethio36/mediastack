@@ -47,6 +47,32 @@ nd_person_off() { # nd_person_off TOKEN USER-JSON NAME WHY NOTE — their music 
     else wfail "navidrome: '$3' ($4) still plays music — $out"; fi
 }
 
+# A portal admin's account is made ahead of their first visit, already admin.
+# Its header sign-in takes an existing account by name, as stored, admin flag
+# included; one it makes itself is admin only if it is the very first
+# (server/auth.go, read 6 Dec 2026) — so an admin's first visit was a plain
+# user's until the next sync (Audiobookshelf's alike, found live 6 Dec 2026).
+# Its password is one nobody chose (ND_AUTOGEN): they set their own in
+# Navidrome for their music apps, as anyone does after a first visit.
+nd_admins_ahead() { # nd_admins_ahead TOKEN PORTAL-JSON NAVIDROME-USERS-JSON — each active portal admin allowed Navidrome, with no account there, gets one
+    local tok=$1 pu name body out back stack
+    stack=$(env_get NAVIDROME_ADMIN_USER)
+    while IFS= read -r pu; do
+        name=$(jq -r '.username' <<<"$pu")
+        [[ "${name,,}" == "${stack,,}" ]] && continue
+        jq -e --arg n "${name,,}" 'any(.[]?; (.userName | ascii_downcase) == $n)' <<<"$3" >/dev/null && continue
+        people_may "$pu" navidrome || continue
+        w_would "navidrome: an account for '$name' before their first visit, admin (the portal's $PORTAL_ADMIN group)" || continue
+        body=$(jq -cn --arg n "$name" --arg m "$(jq -r '.name // .username' <<<"$pu")" --arg e "$(jq -r '.email // ""' <<<"$pu")" \
+                      --arg p "$ND_AUTOGEN$(gen_secret 32)" '{userName: $n, name: $m, email: $e, password: $p, isAdmin: true}')
+        out=$(nd_api POST /api/user "$tok" "$body") \
+            || { wfail "navidrome: no account made ahead for '$name' ($(oneline "$out")) — admin at the next sync after their first visit"; continue; }
+        if back=$(nd_api GET /api/user "$tok") && jq -e --arg n "$name" 'any(.[]?; .userName == $n and .isAdmin == true)' <<<"$back" >/dev/null; then
+            people_set navidrome "$name" on
+            ok "navidrome: '$name' has an admin account before their first visit"
+        else wfail "navidrome: it answered for '$name', but no admin account of that name reads back"; fi
+    done < <(jq -c --arg g "$PORTAL_ADMIN" '.results[]? | select(.is_active == true and ([.groups_obj[]?.name] | index($g) != null))' <<<"$2")
+}
 navidrome_people_sync() { # navidrome_people_sync TOKEN — Navidrome's people follow the portal (see the top of this file)
     local tok=$1 portal nd stack u name pu st want has why new rule=1
     portal=$(signin_people) || { wfail "authentik: its people are unreadable — Navidrome's not checked: $(oneline "$portal")"; return 0; }
@@ -101,6 +127,7 @@ navidrome_people_sync() { # navidrome_people_sync TOKEN — Navidrome's people f
             else wfail "navidrome: '$name' (portal account deleted) still plays music — $why"; fi
         fi
     done < <(jq -c '.[]?' <<<"$nd")
+    (( ! rule )) || nd_admins_ahead "$tok" "$portal" "$nd"
     return 0
 }
 

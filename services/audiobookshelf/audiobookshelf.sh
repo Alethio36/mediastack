@@ -41,6 +41,9 @@ abs_oidc_want() { # the sign-in settings mediastack manages in Audiobookshelf (J
         authOpenIDTokenSigningAlgorithm: "RS256",
         authOpenIDButtonText: ("Log in with " + $t),
         authOpenIDAutoRegister: true,
+        # its role from the portal at every sign-in (the claim the portal sends:
+        # its blueprint, scope-abs-role) — an admin is one from the first visit
+        authOpenIDGroupClaim: "mediastack_abs_role",
         # its login page goes straight to the portal; the password form (the
         # root account: the script and the way in with the portal down) stays
         # behind /audiobookshelf/login?autoLaunch=0 — removing "local" instead
@@ -107,16 +110,15 @@ abs_root_unlink() { # the root account is the stack's, never a portal identity �
     return 0
 }
 
-abs_admin_sync() { # portal-linked accounts follow the admin group; the root account (the stack's) is never touched
+abs_admin_sync() { # portal-linked accounts follow the admin group between sign-ins (each sign-in sets it too: its group claim); the root account (the stack's) is never touched
     local tok="$1" out admins u want
     out=$(signin_admins) || { wfail "authentik: the $PORTAL_ADMIN group is unreadable — Audiobookshelf rights not synced: $(oneline "$out")"; return 0; }
     admins=" $(jq -r '[.results[].username] | join(" ")' <<<"$out") "
     out=$(abs_api GET /api/users "$tok") || { wfail "audiobookshelf: users unreadable"; return 0; }
     while IFS= read -r u; do
         [[ -n "$u" ]] || continue
-        if [[ "$admins" == *" $(jq -r '.username' <<<"$u") "* ]]; then want="admin"
-        elif [[ "$(jq -r '.type' <<<"$u")" == guest ]]; then continue   # below user by the operator's choice: kept
-        else want="user"; fi
+        # the portal decides, as its sign-in does (a guest set by hand is user again at the next sign-in)
+        if [[ "$admins" == *" $(jq -r '.username' <<<"$u") "* ]]; then want="admin"; else want="user"; fi
         [[ "$(jq -r '.type' <<<"$u")" == "$want" ]] && continue
         w_would "audiobookshelf: $(jq -r '.username' <<<"$u") becomes $want" || continue
         abs_api PATCH "/api/users/$(jq -r '.id' <<<"$u")" "$tok" "$(jq -cn --arg t "$want" '{type:$t}')" >/dev/null \

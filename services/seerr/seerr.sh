@@ -303,6 +303,61 @@ seerr_wire_steps() { # seerr_wire_steps JAR — sign in, the libraries (first bo
     fi
     seerr_versioncheck_off "$jar"
     seerr_brand_apply   # its title: the household's name (services/seerr/kit.sh)
+    if signin_is authentik; then people_follow_on seerr; seerr_people_follow; fi
+}
+
+# ---- its admins follow the portal (Dec 2026) ----
+# Portal admins are Seerr admins: they approve requests and manage its users.
+# Its ADMIN permission (2) grants every other (server/lib/permissions.ts), so
+# that one bit is kept in step — in wire, every 15 minutes (people-sync), and
+# at once after `access admin`. Its accounts are made from Jellyfin's at a
+# first sign-in, with its default permissions, so a portal admin who has a
+# Jellyfin account and none here gets one ahead (its import from Jellyfin),
+# already admin; one who opens Seerr before Jellyfin ever saw them is admin at
+# the next sync. Only accounts tied to a portal account (by Jellyfin name) are
+# touched; its owner (user 1, the stack's Jellyfin admin) never — and only its
+# owner may grant ADMIN (canMakePermissionsChange): the stack's key is its
+# owner's. Who may sign in stays Jellyfin's, which follows the portal; ending a
+# session already open waits on Seerr (docs/watchlist.md).
+SEERR_ADMIN=2
+seerr_people_follow() { # lib/people.sh: portal admins are Seerr admins, made ahead where Jellyfin knows them
+    local key base portal why users jf ids out u name pu want has perms new id back
+    key=$(env_get SEERR_API_KEY); [[ -n "$key" ]] || { info "seerr: no API key stored yet (wire seerr) — its admins wait"; return 0; }
+    base="$(seerr_url)/api/v1"
+    portal=$(signin_people) || { wfail "authentik: its people are unreadable — Seerr's admins not checked: $(oneline "$portal")"; return 0; }
+    why=$(people_rule_ready) || { wfail "$why — Seerr's admin rights left as they are"; return 0; }
+    users=$(api GET "$base/user?take=1000" "$key") || { wfail "seerr: its users are unreadable: $(oneline "$users")"; return 0; }
+    # ahead: each active portal admin Jellyfin knows, with no account here
+    if jf=$(api GET "$base/settings/jellyfin/users" "$key"); then
+        ids=$(jq -c --argjson s "$users" --argjson j "$jf" --arg g "$PORTAL_ADMIN" '[.results[]?
+            | select(.is_active == true and ([.groups_obj[]?.name] | index($g) != null)) | (.username | ascii_downcase) as $n
+            | select([$s.results[]? | (.jellyfinUsername // "") | ascii_downcase] | index($n) == null)
+            | ($j[]? | select((.username | ascii_downcase) == $n) | .id)]' <<<"$portal")
+        if [[ "$ids" != "[]" ]] && w_would "seerr: an account for $(jq length <<<"$ids") portal admin(s) before their first visit (from Jellyfin)"; then
+            out=$(api POST "$base/user/import-from-jellyfin" "$key" "$(jq -cn --argjson i "$ids" '{jellyfinUserIds: $i}')") \
+                || wfail "seerr: no accounts made ahead ($(oneline "$out")) — admin at the next sync after their first visit"
+            users=$(api GET "$base/user?take=1000" "$key") || { wfail "seerr: its users are unreadable: $(oneline "$users")"; return 0; }
+        fi
+    else wfail "seerr: Jellyfin's users unreadable through it ($(oneline "$jf")) — no accounts made ahead"; fi
+    while IFS= read -r u; do
+        [[ -n "$u" ]] || continue
+        name=$(jq -r '.jellyfinUsername' <<<"$u")
+        pu=$(jq -c --arg n "${name,,}" '[.results[]? | select((.username | ascii_downcase) == $n)][0] // empty' <<<"$portal")
+        [[ -n "$pu" ]] || continue   # not a portal person: theirs
+        want=false
+        jq -e --arg g "$PORTAL_ADMIN" '.is_active == true and ([.groups_obj[]?.name] | index($g) != null)' <<<"$pu" >/dev/null && want=true
+        perms=$(jq -r '.permissions // 0' <<<"$u"); has=false; (( perms & SEERR_ADMIN )) && has=true
+        [[ "$want" == "$has" ]] && continue
+        w_would "seerr: '$name' $( [[ $want == true ]] && echo becomes || echo 'is no longer' ) admin (the portal's $PORTAL_ADMIN group)" || continue
+        if [[ $want == true ]]; then new=$(( perms | SEERR_ADMIN )); else new=$(( perms & ~SEERR_ADMIN )); fi
+        id=$(jq -r '.id' <<<"$u")
+        # it answers 404 for a change it refuses (every refusal is "User not found"): the read-back decides
+        api PUT "$base/user/$id" "$key" "$(jq -c --argjson p "$new" '{username: .username, permissions: $p}' <<<"$u")" >/dev/null || true
+        if back=$(api GET "$base/user/$id" "$key") && [[ "$(jq -r '.permissions' <<<"$back")" == "$new" ]]; then
+            ok "seerr: '$name' $( [[ $want == true ]] && echo 'is admin' || echo 'is no longer admin' )"
+        else wfail "seerr: '$name' admin rights did not hold (only its owner may change an admin: is SEERR_API_KEY its owner's?)"; fi
+    done < <(jq -c '.results[]? | select(.id != 1 and (.jellyfinUsername // "") != "")' <<<"$users")
+    return 0
 }
 
 wire_seerr() {

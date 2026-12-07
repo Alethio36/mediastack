@@ -46,8 +46,9 @@
 #     own household gate (forward auth for its one address)
 #   * Audiobookshelf through OIDC: never matched to an existing account, the
 #     settings read back after a write, a root linked to the portal unlinked
-#     and its password rotated (ends its sessions); admin rights follow
-#     the admin group, a guest outside it stays a guest
+#     and its password rotated (ends its sessions); its role from the portal
+#     at every sign-in (its group claim) and between sign-ins (the sync):
+#     admin for the admin group, user for the rest
 #   * sign-up refuses a username the apps would confuse: the stack's own app
 #     accounts (any case) and an existing person's name in another case
 #   * Kavita: published on 127.0.0.1; its OIDC provider; the stack's admin with
@@ -1156,8 +1157,17 @@ abs_api() { echo "$1 $2 ${4:-}" >> "$T/calls"
     esac; }
 abs_admin_sync tok >/dev/null
 grep -q '^PATCH /api/users/a {"type":"admin"}' "$T/calls" && grep -q '^PATCH /api/users/t {"type":"user"}' "$T/calls" \
-    || fail_ "portal accounts: admins are admin, the rest user"; pass
-! grep -qE '^PATCH /api/users/(r|l|g) ' "$T/calls" || fail_ "the root account, local accounts and a guest outside admins are never touched"; pass
+    && grep -q '^PATCH /api/users/g {"type":"user"}' "$T/calls" \
+    || fail_ "portal accounts: admins are admin, the rest user — a hand-set guest too, as its sign-in sets it (Dec 2026)"; pass
+! grep -qE '^PATCH /api/users/(r|l) ' "$T/calls" || fail_ "the root account and local accounts are never touched"; pass
+# its role at sign-in (Dec 2026): its group claim names the claim the portal's blueprint sends, the
+# blueprint gives every allowed person admin or user (a claim asked for and not sent refuses the sign-in)
+[[ "$(abs_oidc_want | jq -r .authOpenIDGroupClaim)" == mediastack_abs_role ]] \
+    && grep -q '^      scope_name: mediastack_abs_role$' services/authentik/blueprints/mediastack-portal.yaml \
+    && grep -q 'return {"mediastack_abs_role": \["admin" if ak_is_group_member(request.user, name="admin") else "user"\]}' services/authentik/blueprints/mediastack-portal.yaml \
+    && awk '/id: provider-oidc-abs/,/^  # -- OIDC: Kavita/' services/authentik/blueprints/mediastack-portal.yaml | grep >/dev/null '!KeyOf scope-abs-role' \
+    && [[ "$PORTAL_ADMIN" == admin ]] \
+    || fail_ "Audiobookshelf takes its role from the portal's claim at sign-in: admin for the admin group, user for the rest"; pass
 # sign-in settings: read back after the write — a value it skips is a failure, not success
 printf 'STACK_DOMAIN=media.example.com\nAUTHENTIK_ABS_CLIENT_SECRET=ABSSEC\n' > "$ENV_FILE"
 ABS_KEPT='{"authOpenIDMatchExistingBy":"username"}'

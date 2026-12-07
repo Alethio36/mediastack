@@ -47,8 +47,11 @@ username, which the portal refuses to anyone joining.
   `credentials`).
 - Their account is made on their first sign-in, never matched to an existing
   one — a username match would let someone who signs up under root's name
-  sign in as root. Admin rights follow the portal's `admin` group; a guest
-  account you set stays a guest.
+  sign in as root. Its role comes from the portal at every sign-in (admin
+  for the portal's `admin` group, user for everyone else), so an admin is
+  one from their first visit; between sign-ins the 15-minute sync keeps it
+  in step. A guest you set in Audiobookshelf is a user again at their next
+  sign-in: the portal decides.
 - What they can do: listen and download. A household account cannot change,
   delete or upload anything — Audiobookshelf checks on every request.
 - **Who may**: the same rule as Jellyfin (`access tier audiobookshelf`,

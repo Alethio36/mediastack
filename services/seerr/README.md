@@ -27,6 +27,13 @@ Seerr has no logins of its own: everyone signs in with their **Jellyfin**
 account — with the portal, that is their portal username and password
 (Jellyfin checks it). Its owner is the stack's Jellyfin admin.
 
+**Portal admins are Seerr admins** (they approve requests and manage its
+users): its admin permission follows the portal's `admin` group — in
+`wire`, every 15 minutes, and at once after `access admin`. An admin
+Jellyfin already knows gets a Seerr account before their first visit,
+already admin; one who opens Seerr before ever signing in to Jellyfin is
+admin within 15 minutes. Its owner is never changed.
+
 Seerr asks Jellyfin only at sign-in and keeps its own session: someone whose
 Jellyfin access you take away cannot sign in to Seerr again, but a Seerr page
 they already have open keeps working until its session expires — they can

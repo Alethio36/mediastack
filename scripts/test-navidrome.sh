@@ -50,6 +50,11 @@ nd_api() { # METHOD PATH TOKEN [json]
             [[ -n "${ND_EMPTY:-}" ]] && { echo '{"token":"tok-new"}'; return 0; }
             echo '{"error":"Cannot create another first admin"}'; return 1 ;;
         "GET /api/user") cat "$T/nd.json" ;;
+        "POST /api/user")
+            echo "$4" >> "$T/posts"
+            [[ -n "${ND_REFUSE_POST:-}" ]] && { echo '{"error":"refused"}'; return 1; }
+            jq -c --argjson b "$4" --arg i "n$(jq length "$T/nd.json")" '. + [($b | del(.password)) + {id: $i, updatedAt: "now"}]' "$T/nd.json" > "$T/nd.new"
+            mv "$T/nd.new" "$T/nd.json"; echo '{}' ;;
         "GET /api/user/"*) jq -c --arg i "${2##*/}" '.[] | select(.id == $i)' "$T/nd.json" ;;
         "PUT /api/user/"*)
             echo "$4" >> "$T/puts"
@@ -127,6 +132,27 @@ fresh_keep; portal_set "$(portal_user alice true '["admin"]')" "$(portal_user bo
 ND_IGNORE=1 navidrome_people_sync tok-1 > "$T/out"
 [[ "$WIRE_FAILS" == 1 && "$(people_get navidrome bob)" == on ]] && grep -qF "'bob' (portal account deactivated) still plays music — it answered, but the change did not hold" "$T/out" \
     || fail_ "a change that did not hold: a failure, nothing recorded: $(cat "$T/out")"; pass
+
+# a portal admin's account made ahead of their first visit (Dec 2026): its header sign-in takes an
+# existing account by name, as stored; one it makes itself is a plain user's (server/auth.go)
+fresh; rm -f "$T/posts"
+nd_set "$(nd_user 1 admin true)" "$(nd_user 2 Alice true)"
+portal_set "$(portal_user alice true '["frontend","admin"]')" "$(portal_user erin true '["frontend","admin"]')" \
+           "$(portal_user fay true '["frontend"]')" "$(portal_user gus false '["admin"]')"
+WIRE_DRY=1 navidrome_people_sync tok-1 > "$T/out"
+[[ ! -e "$T/posts" ]] && grep -qF "would: navidrome: an account for 'erin' before their first visit" "$T/out" || fail_ "dry: said, nothing made"; pass
+navidrome_people_sync tok-1 > "$T/out"
+[[ "$(wc -l < "$T/posts")" == 1 && "$(jq -r '"\(.userName) \(.isAdmin)"' "$T/posts")" == "erin true" && "$(jq -r .password "$T/posts")" == __NAVIDROME_AUTOGEN__* ]] \
+    && [[ "$(user_field erin isAdmin)" == true && "$(people_get navidrome erin)" == on ]] && grep -qF "'erin' has an admin account before their first visit" "$T/out" \
+    || fail_ "an active admin without an account: one made, admin, a password nobody chose, recorded; not fay (no admin), gus (deactivated), alice (has one) — $(cat "$T/posts" "$T/out")"; pass
+rm -f "$T/posts"; navidrome_people_sync tok-1 > "$T/out"
+[[ ! -e "$T/posts" ]] || fail_ "the next run: nothing made twice"; pass
+fresh; rm -f "$T/posts"; nd_set "$(nd_user 1 admin true)"; portal_set "$(portal_user erin true '["frontend","admin"]')"
+ND_REFUSE_POST=1 navidrome_people_sync tok-1 > "$T/out"
+[[ "$WIRE_FAILS" == 1 && -z "$(people_get navidrome erin)" ]] && grep -qF "no account made ahead for 'erin'" "$T/out" || fail_ "refused: a failure, nothing recorded — $(cat "$T/out")"; pass
+fresh; rm -f "$T/posts"; nd_set "$(nd_user 1 admin true)"; portal_set "$(portal_user erin true '["frontend","admin"]')"
+NO_ADMIN_GROUP=1 navidrome_people_sync tok-1 > "$T/out"
+[[ ! -e "$T/posts" ]] || fail_ "the rule not ready (a group missing): nothing made"; pass
 
 # the portal unreadable: nothing touched
 fresh_keep; signin_people() { echo "HTTP 500"; return 1; }

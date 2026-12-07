@@ -547,8 +547,8 @@ reach a session already open.
     else can get in. The stack's own logins stay the bots' (`set-credentials
     all` leaves akadmin out). `on` adds and saves the person, like a grant;
     `off` removes them and ends their portal sessions (decision 4); both
-    run the apps' follow at once, so Jellyfin, Kavita, Audiobookshelf and
-    Navidrome admin rights change with the group.
+    run the apps' follow at once, so Jellyfin, Kavita, Audiobookshelf,
+    Navidrome and (since Dec 2026) Seerr admin rights change with the group.
 17. **`access portal <user> on|off [--yes]`: authentik's admin screens, the
     owner's choice** (*decided 18 Nov 2026*). The `admin` group is not a
     superuser group (the blueprint, `is_superuser: false`): an authentik
@@ -576,6 +576,19 @@ reach a session already open.
     next person at a shared browser was the last one there. Kavita's provider
     now sends front-channel logout to `/signout-oidc` (proven live); the
     other apps wait upstream (docs/watchlist.md, "Signing out of the portal").
+20. **An admin is one from their first visit** (*decided 6 Dec 2026*). A
+    portal admin's first Audiobookshelf visit made a plain account, admin
+    only at the next sync (found live) — an admin who sees no settings
+    doubts the install. Each app closes it its own way: Jellyfin's LDAP
+    admin filter acts at account creation (already so); Audiobookshelf takes
+    its role from the portal at every sign-in (its group claim; a hand-set
+    guest becomes a user again — the portal decides); Navidrome's account is
+    made ahead, already admin (its header sign-in takes an existing account
+    by name); Seerr joins people-sync for admin rights (its ADMIN bit, by
+    the owner's key; portal admins approve requests) and an admin Jellyfin
+    knows gets a Seerr account ahead — one who opens Seerr before Jellyfin
+    ever saw them waits for the next sync; Kavita (it links a sign-in by
+    email) waits on a live test of an account made ahead.
 
 **Costs:** a change made by hand in authentik reaches open sessions within
 15 minutes (an `access` command: at once); Kavita's open tab until its next

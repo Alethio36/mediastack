@@ -33,7 +33,10 @@ when nothing else works.
 - Navidrome sits behind the portal's *household* gate: everyone in `frontend`
   (and the admins) gets in, and the portal tells Navidrome who they are — it
   makes their account on their first visit. Admin rights follow the portal's
-  `admin` group. `access tier navidrome admin` makes it admins-only.
+  `admin` group; an admin's account is made ahead of their first visit,
+  already admin (with a password nobody chose: they set their own in
+  Navidrome for their music apps, as everyone does). `access tier navidrome
+  admin` makes it admins-only.
 - **Music apps** cannot sign in through the portal (they speak the Subsonic
   API, `/rest/`, which skips the gate). Each person sets a password for them
   once, in Navidrome's own change-password form; the current-password field
