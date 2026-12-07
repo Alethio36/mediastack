@@ -587,8 +587,10 @@ reach a session already open.
     by name); Seerr joins people-sync for admin rights (its ADMIN bit, by
     the owner's key; portal admins approve requests) and an admin Jellyfin
     knows gets a Seerr account ahead — one who opens Seerr before Jellyfin
-    ever saw them waits for the next sync; Kavita (it links a sign-in by
-    email) waits on a live test of an account made ahead. The stack's own
+    ever saw them waits for the next sync; Kavita links a sign-in by email —
+    a pending invited account included (proven live, 7 Dec 2026) — so an
+    admin with an email is invited ahead, renamed to their portal name and
+    given a password nobody holds, which ends the invite link Kavita logs. The stack's own
     accounts (akadmin sits in the admin group) are never made ahead — found
     live when Navidrome made akadmin one.
 
