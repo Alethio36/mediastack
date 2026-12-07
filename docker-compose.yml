@@ -81,6 +81,11 @@ networks:
   mediastack-docker:
     name: mediastack-docker
     internal: true
+  # the notification hub and the household-side apps that send to it: its
+  # configuration locked (services/apprise/hub.sh), all they can do there is send
+  mediastack-notify:
+    name: mediastack-notify
+    internal: true
   # not internal, unlike the networks above: the panel runs its commands by SSH
   # to the host through Docker's gateway (host-gateway), and an internal network
   # has none. Only the panel and the edge join it (lib/networks.tsv).

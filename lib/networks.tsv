@@ -29,4 +29,5 @@ search	link	yes	auto	meilisearch, and JellySearch its one consumer
 authentik-db	link	yes	auto	authentik's database, and authentik and its worker
 docker	link	yes	auto	traefik-socket, and Traefik its one consumer
 panel	link	no	auto	the web panel and the edge: while the portal runs, the panel's identity headers come from the gate alone
+notify	link	yes	auto	the notification hub and the household-side apps that send to it (Audiobookshelf): the hub's configuration locked, they can only send
 scan	link	no	auto	ClamAV alone (the import gate's scanner): it reads what strangers made, so it reaches its signature mirrors and nothing of the stack's

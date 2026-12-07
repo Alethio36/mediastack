@@ -181,6 +181,13 @@ abs_hub_holds() { # CURRENT-JSON -> 0 when its address is the hub's and every ev
 }
 abs_hub() { # TOKEN — its notifications to the hub, read back
     hub_enabled || { info "audiobookshelf: no notification hub (apprise) — it tells no one"; return 0; }
+    # it reaches the hub on the notify link (lib/networks.tsv) — a hub moved
+    # into the VPN is in gluetun's namespace, on the backend alone: out of its
+    # reach unless it is behind the VPN too
+    if [[ "$(vpn_effective "$HUB_SVC" "$(svc_label "$HUB_SVC" mediastack.vpn)")" == true \
+          && "$(vpn_effective audiobookshelf "$(svc_label audiobookshelf mediastack.vpn)")" != true ]]; then
+        info "audiobookshelf: the hub is behind the VPN, out of its reach — its notifications not set (vpn $HUB_SVC off, or vpn audiobookshelf on)"; return 0
+    fi
     local tok="$1" cur api want e ev stream m u def out
     cur=$(abs_api GET /api/notifications "$tok") || { wfail "audiobookshelf: its notification settings unreadable — $(oneline "$cur")"; return 0; }
     want=$(hub_stateless_url); api=$(jq -r '.settings.appriseApiUrl // ""' <<<"$cur")

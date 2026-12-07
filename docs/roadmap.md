@@ -2079,6 +2079,17 @@ all built; what each still leaves open is noted below.
   a file restored alone), the rare or irreplaceable first; a destination
   missing or a run failed tells ops. Builds on the checksum manifests
   (Media monitoring): they say what changed, this keeps a copy.
+- **The hub's own logins** *(6 Dec 2026; not critical)* — the hub runs
+  locked (its configuration is a file mediastack writes; its API stores,
+  shows and changes none), so anything that reaches it can send and nothing
+  more. Its API can also require a login (`APPRISE_AUTH_REQUIRED`): an
+  admin for mediastack, a send-only login per sender — closing "who may
+  send" too (today every container that reaches it can post). The cost:
+  every sender proven to take a login (each arr's Apprise entry, Prowlarr,
+  Seerr's webhook header, Cleanuparr, authentik's webhook, LazyLibrarian and
+  Bazarr through `apprise://user:pass@…`), one more secret for
+  `rotate-secrets` to carry to all of them — and Audiobookshelf cannot: its
+  stateless send would need the admin's password. Revisit with that answer.
 - **Jellyfin's "new in the library" to the household** *(6 Dec 2026)* — it
   needs its Webhook plugin (mediastack installs none it does not own), and
   a season imported is a message per episode unless batched. Seerr already

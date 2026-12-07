@@ -39,6 +39,7 @@ services:
     labels:
       <<: *no-foreign-watchtower
       mediastack.zone: "frontend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
+      mediastack.links: "notify"   # its notifications reach the hub there (locked: it can only send)
       mediastack.managed: "true"
       mediastack.port: "13378"
       mediastack.desc: "audiobook + podcast server with progress sync"

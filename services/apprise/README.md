@@ -23,7 +23,8 @@ changes them later.
 
 Its page: `https://notify.<your domain>`, behind the portal only. It has no
 login of its own, so without the portal its address is refused to everyone
-and its port answers this host alone — `notify` does what its page would.
+and its port answers this host alone. Its configuration is locked (below):
+the page sends, but shows and changes none — `notify` does that.
 
 ## Commands
 
@@ -43,8 +44,12 @@ The ones that touch the hub; every option is in
 
 ## What mediastack sets up
 
-- **Its configuration**: your URLs under one key, mediastack's entries between
-  two marker lines; anything you add outside them in its page is kept.
+- **Its configuration, locked**: the hub's API stores, shows and deletes no
+  configuration, for anyone. An app that reaches it can send and nothing
+  more: never read your streams' webhook URLs, never change where alerts go.
+  mediastack keeps the configuration as a file instead,
+  `config/apprise/mediastack.yml` — your URLs, mediastack's entries between
+  two marker lines; anything you add outside them in that file is kept.
 - **Every arr and Prowlarr** send to it through three entries — their news as
   info, a failing health check as failure, a recovered one as success.
 - **Seerr's events**, routed per stream; **Cleanuparr** to ops; **Wizarr** if
@@ -57,6 +62,10 @@ The ones that touch the hub; every option is in
   heads-up to the household before a restart.
 - **On Discord**: cards in each type's colour, Seerr's with the title's poster;
   the webhook named after the household, with its icon.
+- **Its own network for the household's apps** (`notify`): Audiobookshelf,
+  on the household's side, reaches the hub there and nothing else of the
+  tools behind the portal — with the configuration locked, all it can do is
+  send. Behind the VPN the hub is out of its reach (`wire` says so).
 - **Outside the VPN** by default, so an alert that the tunnel is down still
   gets out, and your downloads' address is never tied to your notification
   account ([docs/vpn-membership.md](../../docs/vpn-membership.md)).
@@ -120,13 +129,19 @@ and Seerr's cards at the next `wire apprise`.
 
 ### Its configuration
 
-The hub's configuration is Apprise's YAML: mediastack's entries sit
-between two marker lines and are rewritten from the streams' URLs (on
-Discord one webhook becomes a few entries — the stream's own messages and
-Seerr's events by outcome, each through a template of mediastack's in the
-hub's folder). `set` and `clear` change only that stream's URLs —
-anything you added in Apprise's UI outside the markers (your own tags) is
-kept. A configuration in Apprise's older text format is converted the
+The hub's configuration is a file, `config/apprise/mediastack.yml`
+(Apprise's YAML; owned by the hub's user, mode 600 — it holds every
+stream's webhook URLs), which the hub reads on every send: an edit counts at
+once. Its API is locked (`APPRISE_CONFIG_LOCK`): it stores, shows and
+deletes none, so the apps that send to it can only send. mediastack's
+entries sit between two marker lines and are rewritten from the streams'
+URLs (on Discord one webhook becomes a few entries — the stream's own
+messages and Seerr's events by outcome, each through a template of
+mediastack's in the hub's folder). `set` and `clear` change only that
+stream's URLs — anything you add to the file outside the markers (your own
+tags) is kept. An install from before the lock (Dec 2026) had its
+configuration in the hub's own store; the first `up` copies it into the
+file and leaves the store as it was, for a rollback. A configuration in Apprise's older text format is converted the
 first time `wire apprise` runs, your own lines entry for entry. A Discord
 webhook's own options (`?avatar=...`) are mediastack's to set; keep your
 own on a URL outside the markers. A notification that fails is recorded: `notify` and `doctor` show
