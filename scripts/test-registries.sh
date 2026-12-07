@@ -114,7 +114,7 @@ broken "a new app with its own login, unlabelled" \
     "mkdir services/newapp && printf 'services:\n  newapp:\n    labels:\n      mediastack.auth: \"native\"\n' > services/newapp/compose.yml" \
     "people sign in to newapp, but it does not say what happens to their accounts"
 broken "none without a reason" \
-    "sed -i 's|mediastack.people: \"none\".*|mediastack.people: \"none\"|' services/seerr/compose.yml" \
+    "sed -i 's|mediastack.people: \"follow\".*|mediastack.people: \"none\"|' services/seerr/compose.yml" \
     "seerr says none without a comment saying why"
 broken "a value that is not one" \
     "sed -i 's|mediastack.people: \"follow\"|mediastack.people: \"follows\"|' services/navidrome/compose.yml" \

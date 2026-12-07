@@ -421,9 +421,9 @@ session already open; that needs a switch Seerr checks on every request.
 [design-access.md](design-access.md), decision 14.
 
 **Revisit when:** a Seerr release can disable a person or end their
-sessions (an admin API, or a state it checks per request) — then it joins
-`people-sync` like Kavita — or ships OIDC, which moves its sign-in onto the
-portal's rule.
+sessions (an admin API, or a state it checks per request) — then its
+`people-sync` part (admin rights only since Dec 2026) takes that on too — or
+ships OIDC, which moves its sign-in onto the portal's rule.
 
 ### Ending a person's Kavita session *(Nov 2026)*
 

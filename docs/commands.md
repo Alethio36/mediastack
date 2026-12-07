@@ -540,7 +540,10 @@ Taking access away ends that person's portal sessions. Jellyfin, Kavita and
 Audiobookshelf sign people in themselves: losing one turns off their account
 there instead (and getting it back turns it on again). Someone who has never
 opened Kavita, Audiobookshelf or Navidrome gets their account there at their
-first visit, with admin rights within 15 minutes (`people-sync`).
+first visit. An admin is one from that first visit in Audiobookshelf (its role
+comes from the portal at every sign-in), Navidrome (their account is made
+ahead) and Seerr (made ahead where Jellyfin knows them); in Kavita, within 15
+minutes (`people-sync`).
 
 **Examples**
 ```
