@@ -493,20 +493,41 @@ grep -qx '      - APPRISE_CONFIG_LOCK=yes' services/apprise/compose.yml && grep 
   [[ ! -e "$f" && "$(hub_cfg_get)" == 'ops=ntfy://y' && "$(hub_cfg_file)" == "$CONFIG_ROOT/apprise/mediastack.cfg" ]] \
       || { echo "text: its .cfg, the .yml gone (one configuration)"; exit 1; }
   hub_cfg_put $'\n  '; [[ -z "$(hub_cfg_file)" ]] && ! hub_configured || { echo "empty: removed"; exit 1; }
-  # an install from before the lock: its hash store adopted once, copied (a rollback finds it)
+  # an install from before the lock: its hash store — gzip inside, whatever its name says (the
+  # hub's api/utils.py; read as text it was binary and became a removal: anzac4, 6 Dec 2026) —
+  # adopted once, decompressed, copied (a rollback finds it); OK only once the file reads back
   h=$CONFIG_ROOT/apprise/63; mkdir -p "$h"; old="$h/667a1d351cf25d1c1f0720bfe879a72a4935071d069d6ce81f4de2.yaml"
-  printf 'urls:\n%s\n  - ntfy://z:\n      tag: ops\n%s\n' "$NOTIFY_MARK_BEGIN" "$NOTIFY_MARK_END" > "$old"
-  out=$(hub_cfg_adopt 2>&1) && [[ "$(hub_cfg_get)" == "$(cat "$old")" && -e "$old" && "$out" == *"now the file"* ]] \
-      || { echo "adopted: $out"; exit 1; }
+  want=$(printf 'urls:\n%s\n  - ntfy://z:\n      tag: ops\n%s' "$NOTIFY_MARK_BEGIN" "$NOTIFY_MARK_END")
+  printf '%s\n' "$want" | gzip > "$old"; cp "$old" "$T/old.gz"
+  out=$(hub_cfg_adopt 2>&1) && [[ "$(hub_cfg_get)" == "$want" ]] && cmp -s "$old" "$T/old.gz" \
+      && [[ "$out" == *"now the file $CONFIG_ROOT/apprise/mediastack.yml "* && "$out" != *"binary"* ]] \
+      || { echo "adopted, decompressed: $out"; exit 1; }
   out=$(hub_cfg_adopt 2>&1) && [[ -z "$out" ]] || { echo "once: $out"; exit 1; }
-  # two stores: the one with mediastack's markers; none or both marked: refused, said how
+  # two stores: the one with mediastack's markers (read through gzip); none marked: refused, said how
   rm -f "$CONFIG_ROOT/apprise/mediastack.yml"; mkdir -p "$CONFIG_ROOT/apprise/ab"
-  printf 'urls:\n  - ntfy://other\n' > "$CONFIG_ROOT/apprise/ab/$(printf '%054d' 0).yaml"
-  hub_cfg_adopt >/dev/null 2>&1 && [[ "$(hub_cfg_get)" == "$(cat "$old")" ]] || { echo "two: ours by its markers"; exit 1; }
-  rm -f "$CONFIG_ROOT/apprise/mediastack.yml"; printf 'urls:\n  - ntfy://z\n' > "$old"
+  printf 'urls:\n  - ntfy://other\n' | gzip > "$CONFIG_ROOT/apprise/ab/$(printf '%054d' 0).yaml"
+  hub_cfg_adopt >/dev/null 2>&1 && [[ "$(hub_cfg_get)" == "$want" ]] || { echo "two: ours by its markers"; exit 1; }
+  rm -f "$CONFIG_ROOT/apprise/mediastack.yml"; printf 'urls:\n  - ntfy://z\n' | gzip > "$old"
   out=$( (hub_cfg_adopt) 2>&1 ) && { echo "two, none ours: refused"; exit 1; }
-  [[ "$out" == *"copy yours to"* && -z "$(hub_cfg_file)" ]] || { echo "said how: $out"; exit 1; } ) > "$T/hc" 2>&1 \
-    || fail_ "the hub's configuration as a file: written 600, read back, one format, removed when empty, an older store adopted once — $(cat "$T/hc")"; pass
+  [[ "$out" == *"copy yours to"* && -z "$(hub_cfg_file)" ]] || { echo "said how: $out"; exit 1; }
+  # a store that is neither gzip nor text: refused, nothing written, the store kept
+  rm -f "$CONFIG_ROOT/apprise/ab/"*; printf 'urls\x01\x02\x1f\x8b binary\x00 data\n' > "$old"; cp "$old" "$T/old.bin"
+  out=$( (hub_cfg_adopt) 2>&1 ) && { echo "binary: refused"; exit 1; }
+  [[ "$out" == *"is not text"* && "$out" == *"nothing changed"* && -z "$(hub_cfg_file)" ]] && cmp -s "$old" "$T/old.bin" \
+      || { echo "binary: said, nothing written, the store kept: $out"; exit 1; }
+  # text but for one NUL (bash would drop it silently, a URL changed): refused
+  printf 'urls:\n  - ntfy://a\x00b\n' > "$old"
+  out=$( (hub_cfg_adopt) 2>&1 ) && { echo "a NUL: refused"; exit 1; }
+  [[ "$out" == *"is not text"* && -z "$(hub_cfg_file)" ]] || { echo "a NUL: said, nothing written: $out"; exit 1; }
+  # a write that did not land (the file not there after it): no OK, said, the store kept
+  printf '%s\n' "$want" | gzip > "$old"
+  out=$( (hub_cfg_put() { :; }; hub_cfg_adopt) 2>&1 ) && { echo "unconfirmed: refused"; exit 1; }
+  [[ "$out" == *"did not read back"* && "$out" != *"now the file"* ]] || { echo "unconfirmed: no OK: $out"; exit 1; }
+  # what is not text never reaches the file, and never removes what is there
+  hub_cfg_put $'urls:\n  - ntfy://keep'
+  out=$( (hub_cfg_put $'\x01\x02\x1f') 2>&1 ) && { echo "put of binary: refused"; exit 1; }
+  [[ "$out" == *"not text"* && "$(hub_cfg_get)" == $'urls:\n  - ntfy://keep' ]] || { echo "put of binary: nothing removed: $out"; exit 1; } ) > "$T/hc" 2>&1 \
+    || fail_ "the hub's configuration as a file: written 600, read back, one format, removed when empty, an older store (gzip) adopted once, binary refused — $(cat "$T/hc")"; pass
 grep -B1 'if hub_enabled; then hub_cfg_adopt; fi' mediastack.sh | grep '# before the hub starts locked' >/dev/null \
     && [[ "$(awk '/^cmd_up\(\)/,/^}/' mediastack.sh | grep -n 'hub_cfg_adopt\|DC up -d' | awk 'NR == 1')" == *hub_cfg_adopt* ]] \
     || fail_ "up adopts an older store before anything starts"; pass

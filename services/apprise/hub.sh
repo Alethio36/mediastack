@@ -96,8 +96,14 @@ hub_templates_sync() { # the templates in the repo, copied into the hub's config
         sudo install -m 644 -o "$(env_get APPRISE_UID)" -g "$(env_get MEDIA_GROUP_GID)" "$f" "$dst/$(basename "$f")"
     done
 }
+hub_cfg_text_ok() { # TEXT -> 0 when it is text (a control character other than tab or line ends: not a configuration)
+    ! LC_ALL=C grep -q $'[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]' <<<"$1"
+}
 hub_cfg_put() { # hub_cfg_put TEXT — store it, YAML or Apprise's text format (empty: remove the configuration)
     local dir ext=cfg other=yml tmp
+    # what is not text is never stored, and never taken for "empty" either: an
+    # unreadable configuration once became a removal (found live, 6 Dec 2026)
+    hub_cfg_text_ok "$1" || die "the hub's configuration given is not text — nothing stored, nothing removed"
     dir=$(hub_cfg_dir)
     if [[ -z "$(grep -v '^[[:space:]]*$' <<<"$1" || true)" ]]; then   # nothing left to store
         sudo rm -f "$dir/$HUB_KEY.yml" "$dir/$HUB_KEY.cfg"; return 0
@@ -110,22 +116,40 @@ hub_cfg_put() { # hub_cfg_put TEXT — store it, YAML or Apprise's text format (
         || { rm -f "$tmp"; die "the hub's configuration could not be written to $dir/$HUB_KEY.$ext"; }
     rm -f "$tmp"; sudo rm -f "$dir/$HUB_KEY.$other"
 }
+hub_store_read() { # FILE -> the configuration a hash-store file holds, as text; rc 1, the reason in its place, when it holds none
+    # The hash store compresses every configuration with gzip whatever its
+    # name says, .yaml or .text (api/utils.py: gzip.open; read live, 6 Dec
+    # 2026 — read as text, it was binary and became "nothing", then a removal)
+    local tmp out
+    tmp=$(mktemp); chmod 600 "$tmp"
+    # shellcheck disable=SC2024  # sudo reads the hub's file; the copy is ours, written as us
+    if sudo gzip -t "$1" 2>/dev/null; then sudo gzip -dc "$1" > "$tmp" 2>/dev/null || { rm -f "$tmp"; echo "$1 does not decompress"; return 1; }
+    else sudo cat "$1" > "$tmp" || { rm -f "$tmp"; echo "$1 is unreadable"; return 1; }; fi
+    # a NUL, or another control character: binary, not a configuration
+    if [[ "$(tr -d '\000' < "$tmp" | wc -c)" != "$(wc -c < "$tmp")" ]]; then rm -f "$tmp"; echo "$1 is not text"; return 1; fi
+    out=$(cat "$tmp"); rm -f "$tmp"
+    hub_cfg_text_ok "$out" && [[ -n "${out//[[:space:]]/}" ]] || { echo "$1 is not text, or empty"; return 1; }
+    printf '%s\n' "$out"
+}
 hub_cfg_adopt() { # an install from before the lock: the configuration the hub's API kept (its hash store) becomes the file, once
-    # Its hash store: <2 hex>/<54 hex>.yaml or .text under the hub's folder
-    # (seen live, 6 Dec 2026). Copied, not moved: a rollback to an older
-    # version finds its store as it was. Ours is the one with mediastack's
-    # markers, or the only one there is.
-    local dir found f pick=""
+    # Its hash store: <2 hex>/<54 hex>.yaml or .text under the hub's folder,
+    # gzip inside (seen live, 6 Dec 2026). Copied, not moved: a rollback to an
+    # older version finds its store as it was. Ours is the one with
+    # mediastack's markers, or the only one there is.
+    local dir found f pick="" text
     dir=$(hub_cfg_dir)
     [[ -z "$(hub_cfg_file)" ]] || return 0
     found=$(sudo find "$dir" -mindepth 2 -maxdepth 2 -regextype posix-extended -regex "$dir/[0-9a-f]{2}/[0-9a-f]{54}\.(yaml|text)" 2>/dev/null || true)
     [[ -n "$found" ]] || return 0
     if [[ "$(wc -l <<<"$found")" == 1 ]]; then pick=$found
     else
-        for f in $found; do sudo grep -qxF -- "$NOTIFY_MARK_BEGIN" "$f" && pick+="${pick:+ }$f"; done
+        for f in $found; do grep -qxF -- "$NOTIFY_MARK_BEGIN" <<<"$(hub_store_read "$f" 2>/dev/null)" && pick+="${pick:+ }$f"; done
         [[ -n "$pick" && "$pick" != *" "* ]] || die "the notification hub keeps several configurations ($(tr '\n' ' ' <<<"$found")) and none, or more than one, is mediastack's — copy yours to $dir/$HUB_KEY.yml (YAML) or $dir/$HUB_KEY.cfg (text), owned by APPRISE_UID, mode 600, then: ./mediastack.sh up"
     fi
-    hub_cfg_put "$(sudo cat "$pick")"
+    text=$(hub_store_read "$pick") || die "the notification hub's configuration could not be read: $text — nothing changed. Its store stays as it was; a restore point holds it too"
+    hub_cfg_put "$text"
+    [[ -n "$(hub_cfg_file)" && "$(hub_cfg_get)" == "$text" ]] \
+        || die "the notification hub's configuration did not read back from $(hub_cfg_dir)/$HUB_KEY.* — its store ($pick) stays as it was"
     ok "notifications: the hub's configuration is now the file $(hub_cfg_file) (its API is locked from now on)"
 }
 
