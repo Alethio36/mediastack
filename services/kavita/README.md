@@ -20,6 +20,11 @@ It reads `data/media/books`, `comics` and `manga`, read-only. **Its libraries
 are yours to add** (Kavita → Settings → Libraries), pointing at `/books`,
 `/comics` and `/manga`.
 
+Ebooks you already have: with LazyLibrarian, drop them in `data/intake/books`
+and run its Import Books — it files them into `data/media/books`
+([its drop folder](../lazylibrarian/README.md#what-mediastack-sets-up)).
+Without it, copy them into `data/media/books` yourself.
+
 ## Signing in
 
 **The stack's admin** (`KAVITA_ADMIN_USER`, its password in `credentials`;
