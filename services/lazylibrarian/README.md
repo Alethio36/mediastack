@@ -44,6 +44,14 @@ The ones that touch LazyLibrarian; every option is in
   Deluge or Transmission), with its login; downloads under the label `books`
   in `data/torrent/books`, picked up there and filed into `data/media/books`
   (ebooks) and `data/media/audiobooks`.
+- **A drop folder for books you bring yourself:** `data/intake/books`, the
+  media group's (copy into it over SSH or a share). In LazyLibrarian,
+  Manage → **Import Books** files what is there into the library — authors
+  added as needed — and leaves what it cannot match where it was. The import
+  *moves* what it files: its "keep original files" switch is left off,
+  because the same switch also keeps every finished download's source
+  behind. A book it will not identify can be pinned by its id in the
+  folder's name (`… LL.(12345)`).
 - These live in its `config.ini`, so they are written while it is stopped —
   only when one differs — and each is read back after its start; its API
   could not set them reliably.
@@ -73,6 +81,7 @@ The ones that touch LazyLibrarian; every option is in
 | its database, `config.ini` (its API key, its download client's login), covers | `config/lazylibrarian/` | yes |
 | downloads in progress | `data/torrent/books/` | no — the data tree |
 | ebooks and audiobooks it filed | `data/media/books/`, `data/media/audiobooks/` | no — the data tree |
+| books dropped for import, not filed yet | `data/intake/books/` | no — the data tree |
 
 ## Known gaps
 

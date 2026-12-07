@@ -31,6 +31,13 @@ ll_api() { # ll_api cmd [k=v ...] -> body; the &cmd= API, apikey-authenticated �
 # then each setting read back through readCFG (it logs no value).
 LL_SAVE=/data/torrent/books   # its downloads: the client saves there under the label 'books', LazyLibrarian picks them up there
 LL_LABEL=books
+# its drop folder: books and audiobooks you bring yourself, filed by its Import Books (its
+# "Alternate Directory", ALTERNATE_DIR in its configdefs.py, read live 6 Dec 2026). Outside
+# media/, so no library scans a half-copied file; on the media's disk, so the import's move is a
+# rename. A move: its "keep original files" (DESTINATION_COPY) is not set — the same switch keeps
+# every finished download's source too (postprocess.py), where a torrent's seeding is KEEP_SEEDING's
+LL_INTAKE=/data/intake/books
+ll_intake_host() { echo "$(env_get DATA_ROOT)/intake/books"; }   # the drop folder, as the host sees it
 ll_ini() { echo "$(env_get CONFIG_ROOT)/lazylibrarian/config.ini"; }
 ll_ini_get() { # ll_ini_get SECTION KEY -> its value in config.ini ("" when unset); key and section as LazyLibrarian writes them (case aside)
     local ini
@@ -59,7 +66,7 @@ ll_dl_settings() { # ll_dl_settings CLIENT -> "SECTION<TAB>key<TAB>value" lines:
 }
 ll_settings() { # ll_settings CLIENT -> every setting wire owns in it, as ll_dl_settings
     ll_dl_settings "$1"
-    printf 'GENERAL\tdownload_dir\t%s\nGENERAL\tebook_dir\t/data/media/books\nGENERAL\taudio_dir\t/data/media/audiobooks\n' "$LL_SAVE"
+    printf 'GENERAL\tdownload_dir\t%s\nGENERAL\tebook_dir\t/data/media/books\nGENERAL\taudio_dir\t/data/media/audiobooks\nGENERAL\talternate_dir\t%s\n' "$LL_SAVE" "$LL_INTAKE"
     # an earlier wire set the per-book folder PATTERN to the library itself: its default again
     [[ "$(ll_ini_get POSTPROCESS ebook_dest_folder)" == /data/media/books ]] && printf 'POSTPROCESS\tebook_dest_folder\t$Author/$Title\n'
     # its telemetry (on by default, first send a day after its start: seen
@@ -248,10 +255,14 @@ wire_lazylibrarian() {
     # filed into the media tree's books and audiobooks
     local dl; dl=$(role_pick download-client)
     [[ -n "$dl" ]] || info "lazylibrarian: no download client runs — its folders set, it sends nothing"
+    # its drop folder, the media group's (as the recycle bin): made on a real run, drift on a dry one
+    if (( WIRE_DRY )); then sudo test -d "$(ll_intake_host)" || w_would "lazylibrarian: make its drop folder $(ll_intake_host)" || true
+    else dir_ensure "$(ll_intake_host)" 2775 "" mediacenter; fi
     ll_settings_apply "$dl" || return 0
     ll_telemetry_said
     if [[ -n "$dl" ]]; then ok "lazylibrarian: sends to $dl (label '$LL_LABEL', $LL_SAVE), files into /data/media/books and /data/media/audiobooks"
     else ok "lazylibrarian: files into /data/media/books and /data/media/audiobooks"; fi
+    ok "lazylibrarian: its drop folder is $(ll_intake_host) — copy books in, then Import Books (Manage) files them; what it cannot match stays"
     info "indexers arrive automatically from Prowlarr (registered in the prowlarr pass)"
 }
 

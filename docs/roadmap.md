@@ -2182,6 +2182,18 @@ all built; what each still leaves open is noted below.
     AppSec web firewall: later options on the same engine, not in the first
     build. A ban at the edge also covers what JellyfinSecurity's IP bans would
     (watchlist), for every app.
+- **Books you bring yourself — the drop folder built, an intake worker a
+  maybe** *(6 Dec 2026, from a review's "audiobook intake worker")*.
+  Built: `wire` makes `data/intake/books` and sets it as LazyLibrarian's
+  Alternate Directory, so its Import Books files what is dropped there (a
+  move: its keep-originals switch also keeps every download's source, so it
+  stays off). *To validate when there is media:* real audiobooks of each
+  kind — a tagged M4B, a folder of MP3s, a badly named one — and ebooks,
+  through the import; what LazyLibrarian cannot match shows what is still
+  missing. *The maybe, decided after:* a check of each file (ffprobe: a
+  truncated download), duplicates refused, and Audiobookshelf's Quick Match
+  through its API once a book is filed — the stack driving the apps it has,
+  not another chain of tools (beets-audible, auto-m4b).
 - **Egress census as a standing check** — *a maybe (6 Dec 2026), from a
   review's "outbound traffic monitoring"*. `scripts/audit-live.sh --census`
   is today a one-off audit read by a person (it found Navidrome's and
