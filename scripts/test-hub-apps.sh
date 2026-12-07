@@ -110,7 +110,8 @@ abs_api() { # METHOD PATH TOKEN [JSON] — its notification API over $ABS
         "PATCH /api/notifications") (( ABS_REFUSE )) && return 1; jq --argjson b "$4" '.settings += $b' "$ABS" > "$t" && mv "$t" "$ABS" ;;
         "POST /api/notifications") jq --argjson b "$4" --arg id "n$(jq '.settings.notifications | length' "$ABS")" \
                                        '.settings.notifications += [$b + {id: $id}]' "$ABS" > "$t" && mv "$t" "$ABS"; cat "$ABS" ;;
-        "PATCH /api/notifications/"*) jq --argjson b "$4" --arg id "${2##*/}" '(.settings.notifications[] | select(.id == $id)) |= . + $b' "$ABS" > "$t" \
+        # as it does: the entry found by the id in the body (the path's is not read), 200 whatever it found
+        "PATCH /api/notifications/"*) jq --argjson b "$4" '(.settings.notifications[] | select(.id == ($b.id // "-"))) |= . + $b' "$ABS" > "$t" \
                                        && mv "$t" "$ABS"; cat "$ABS" ;;
         "GET /api/notifications/"*/test) echo OK ;;
         *) echo "unexpected: $1 $2"; return 1 ;;
