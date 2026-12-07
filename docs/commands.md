@@ -966,4 +966,7 @@ Copies new deletion events into the durable log (hourly, with `audit on`).
 
 With the portal, every 15 minutes: the apps' own accounts follow it —
 Navidrome's music apps stop for anyone no longer allowed in, admin rights in
-Jellyfin, Kavita and Audiobookshelf follow the portal's admin group.
+Jellyfin, Kavita, Audiobookshelf, Navidrome and Seerr follow the portal's admin
+group, and an admin gets a Navidrome (and, where Jellyfin knows them, Seerr)
+account before their first visit. It prints each change, then the apps it
+checked — a run with no changes still names them.

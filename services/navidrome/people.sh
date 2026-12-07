@@ -71,7 +71,7 @@ nd_admins_ahead() { # nd_admins_ahead TOKEN PORTAL-JSON NAVIDROME-USERS-JSON —
             people_set navidrome "$name" on
             ok "navidrome: '$name' has an admin account before their first visit"
         else wfail "navidrome: it answered for '$name', but no admin account of that name reads back"; fi
-    done < <(jq -c --arg g "$PORTAL_ADMIN" '.results[]? | select(.is_active == true and ([.groups_obj[]?.name] | index($g) != null))' <<<"$2")
+    done < <(jq -c --arg g "$PORTAL_ADMIN" ".results[]? | select($PORTAL_PERSON_JQ)"' | select(.is_active == true and ([.groups_obj[]?.name] | index($g) != null))' <<<"$2")
 }
 navidrome_people_sync() { # navidrome_people_sync TOKEN — Navidrome's people follow the portal (see the top of this file)
     local tok=$1 portal nd stack u name pu st want has why new rule=1

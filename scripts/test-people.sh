@@ -100,7 +100,8 @@ ran() { [[ -e "$T/ran" ]] && tr '\n' '|' < "$T/ran"; return 0; }
 fresh; state_set "$PEOPLE_FOLLOWED" "navidrome kavita jellyfin audiobookshelf"
 sync_run
 [[ "$(cat "$T/rc")" == 0 && "$(ran)" == "wait authentik audiobookshelf jellyfin kavita navidrome|follow-audiobookshelf|follow-jellyfin|follow-kavita|follow-navidrome|" ]] \
-    || fail_ "every followed app, after authentik and they are up: $(ran) $(cat "$T/out")"; pass
+    && grep -qF "people-sync: audiobookshelf jellyfin kavita navidrome follow the portal — any change is above" "$T/out" \
+    || fail_ "every followed app, after authentik and they are up; the run says which it checked: $(ran) $(cat "$T/out")"; pass
 SIGNIN_X=wizarr sync_run; [[ "$(cat "$T/rc")" == 0 && -z "$(ran)" ]] || fail_ "without the portal: nothing called"; pass
 HELD=1 sync_run; [[ "$(cat "$T/rc")" == 0 && -z "$(ran)" ]] && grep -q "has the stack — checked again in 15 minutes" "$T/out" || fail_ "maintenance holds the stack: skipped, said: $(cat "$T/out")"; pass
 fresh; sync_run; [[ "$(cat "$T/rc")" == 0 && -z "$(ran)" ]] && grep -q "no app follows the portal yet" "$T/out" || fail_ "nothing followed yet (no wire reached it): nothing called"; pass

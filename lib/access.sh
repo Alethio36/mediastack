@@ -303,7 +303,7 @@ cmd_users() { # the portal's people, as authentik has them
     local out
     out=$(signin_people) || die "authentik refused the user list: $(oneline "$out")"
     { printf 'USERNAME\tNAME\tEMAIL\tGROUPS\tSIGN-IN\n'
-      jq -r '.results[] | select(.type == "internal" and .username != "akadmin" and .username != "mediastack-ldap-search")
+      jq -r ".results[] | select($PORTAL_PERSON_JQ)"'
         | [.username, (.name // "-" | if . == "" then "-" else . end), (.email // "" | if . == "" then "-" else . end),
            ([.groups_obj[]?.name] | if length == 0 then "-" else join(",") end), (if .is_active then "yes" else "off" end)] | @tsv' <<<"$out"
     } | table_print

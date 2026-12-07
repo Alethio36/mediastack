@@ -26,7 +26,7 @@ seerr_url() { echo http://seerr; }
 NO_GROUPS=0
 ak_group_pk() { (( NO_GROUPS )) || echo pk; }
 signin_people() { jq -cn --slurpfile p "$T/portal.ndjson" '{results: $p}'; }
-person() { jq -cn --arg n "$1" --argjson a "$2" --argjson g "$3" '{username: $n, is_active: $a, groups_obj: ($g | map({name: .}))}'; }
+person() { jq -cn --arg n "$1" --argjson a "$2" --argjson g "$3" '{username: $n, type: "internal", is_active: $a, groups_obj: ($g | map({name: .}))}'; }
 portal_set() { printf '%s\n' "$@" > "$T/portal.ndjson"; }
 suser() { jq -cn --argjson i "$1" --arg n "$2" --argjson p "$3" '{id: $i, username: null, jellyfinUsername: (if $n == "" then null else $n end), jellyfinUserId: ("jf-" + $n), permissions: $p}'; }
 seerr_set() { printf '%s\n' "$@" | jq -sc '{results: .}' > "$T/su.json"; }
@@ -56,11 +56,13 @@ writes() { grep -cE '^(PUT|POST) ' "$T/calls" || true; }
 
 # a household: alice (admin, an account), bob (household, admin in Seerr by hand), carol (admin, Jellyfin
 # knows her, no Seerr account), dave (admin, Jellyfin does not know him), gus (admin, deactivated),
-# the owner (user 1) and a local account no portal person has
+# the owner (user 1) and a local account no portal person has; akadmin (the portal's own superuser, in the
+# admin group) and the LDAP search account, both known to Jellyfin: the stack's own, never made ahead
 portal_set "$(person alice true '["frontend","admin"]')" "$(person bob true '["frontend"]')" "$(person carol true '["admin"]')" \
-           "$(person dave true '["admin"]')" "$(person gus false '["admin"]')"
+           "$(person dave true '["admin"]')" "$(person gus false '["admin"]')" "$(person akadmin true '["admin"]')" \
+           "$(person mediastack-ldap-search true '["admin"]')"
 seerr_set "$(suser 1 jfadmin 2)" "$(suser 2 Alice 32)" "$(suser 3 bob 34)" "$(suser 4 gus 2082)" "$(suser 5 tv-room 2)"
-echo '[{"id":"jc","username":"carol"},{"id":"ja","username":"alice"}]' > "$T/jf.json"
+echo '[{"id":"jc","username":"carol"},{"id":"ja","username":"alice"},{"id":"jk","username":"akadmin"},{"id":"jl","username":"mediastack-ldap-search"}]' > "$T/jf.json"
 
 WIRE_DRY=1 run
 [[ "$(writes)" == 0 ]] && grep -q "would: seerr: an account for 1 portal admin(s) before their first visit" "$T/out" \
@@ -71,7 +73,7 @@ WIRE_DRY=0; run
 [[ "$(perm jfadmin) $(perm tv-room)" == "2 2" ]] && ! grep -qE '^PUT /user/(1|5) ' "$T/calls" \
     || fail_ "its owner and an account no portal person has: never touched"; pass
 grep -qxF 'POST /user/import-from-jellyfin {"jellyfinUserIds":["jc"]}' "$T/calls" && [[ -z "$(perm dave)" && "$WIRE_FAILS" == 0 ]] \
-    || fail_ "only carol imported (Jellyfin knows her); dave left to his first visit — $(cat "$T/calls")"; pass
+    || fail_ "only carol imported (Jellyfin knows her); dave left to his first visit; not akadmin nor the LDAP account — $(cat "$T/calls")"; pass
 run; [[ "$(writes)" == 0 ]] || fail_ "the next run: nothing written — $(cat "$T/calls")"; pass
 
 # its owner is never touched, even if a portal person shared its Jellyfin name (the portal refuses the
@@ -94,7 +96,7 @@ printf 'SEERR_API_KEY=K\n' > "$ENV_FILE"
 
 # joined to people-sync: its label, and wire starts following it (with the portal)
 grep -q 'mediastack.people: "follow"' services/seerr/compose.yml || fail_ "Seerr follows the portal (its label)"; pass
-awk '/^seerr_wire_steps\(\)/,/^}/' services/seerr/seerr.sh | grep -xF '    if signin_is authentik; then people_follow_on seerr; seerr_people_follow; fi' >/dev/null \
-    || fail_ "wire seerr starts following and syncs (with the portal)"; pass
+awk '/^seerr_wire_steps\(\)/,/^}/' services/seerr/seerr.sh | grep -xF '    if signin_is authentik; then people_follow_on seerr; seerr_people_follow; ok "seerr: admin rights follow the portal'"'"'s $PORTAL_ADMIN group — any change is above"; fi' >/dev/null \
+    || fail_ "wire seerr starts following and syncs (with the portal), and says so"; pass
 
 echo "test-seerr-people: $checks checks passed"
