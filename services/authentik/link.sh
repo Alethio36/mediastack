@@ -55,7 +55,7 @@ cmd_link_account() {
     [[ -n "$who" ]] || die "usage: link-account <portal-user>"
     signin_is authentik || die "link-account ties local accounts to portal accounts — the portal (authentik) is not enabled"
     [[ -t 0 ]] || die "link-account is interactive — run it at a terminal."
-    [[ "$(c_health "$(svc_cname authentik)")" == healthy ]] || die "authentik is not healthy yet — ./mediastack.sh status authentik"
+    portal_ready
     enc=$(jq -rn --arg u "$who" '$u|@uri')
     out=$(ak_api GET "/core/users/?username=$enc") || die "authentik refused the user lookup: $(oneline "$out")"
     pu=$(jq -c '.results[0] // empty' <<<"$out")

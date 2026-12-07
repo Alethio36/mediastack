@@ -70,7 +70,7 @@ v cmd_set_email ann a@b.c --yes; ok_ "authentik_set_email ann a@b.c 1" "set-emai
 v cmd_set_email ann; no_ "usage: set-email" "set-email with no address: refused"
 v cmd_set_email ann a@b.c --force; no_ "Unknown set-email arg '--force'" "set-email with an unknown option: refused"
 SIGNIN=wizarr v cmd_set_email ann a@b.c; no_ "set-email is for the portal" "set-email without the portal: refused"
-UNHEALTHY=authentik v cmd_set_email ann a@b.c; no_ "authentik is not healthy yet" "set-email, the portal not healthy: refused, named"
+API_WAIT=0 UNHEALTHY=authentik v cmd_set_email ann a@b.c; no_ "authentik is not healthy (waited 0s)" "set-email, the portal not healthy: refused, named"
 
 # ---- signout ----
 v cmd_signout ann; [[ $rc == 0 && "$(calls)" == "jellyfin_signout ann" ]] && grep -q 'portal password' "$T/out" || fail_ "signout: Jellyfin's sign-ins end; with the portal, what still signs in said: $(calls)"; pass
@@ -85,7 +85,7 @@ v cmd_reset_password ann; ok_ "authentik_recover ann" "reset-password with the p
 SIGNIN=wizarr v cmd_reset_password ann; ok_ "wizarr_reset_link ann" "reset-password with Wizarr: Wizarr's link"
 SIGNIN=none v cmd_reset_password ann; no_ "Neither account model is enabled" "reset-password with no account model: refused"
 v cmd_reset_password; no_ "usage: reset-password" "reset-password with no user: refused"
-UNHEALTHY=authentik v cmd_reset_password ann; no_ "authentik is not healthy yet" "reset-password, the portal not healthy: refused"
+API_WAIT=0 UNHEALTHY=authentik v cmd_reset_password ann; no_ "authentik is not healthy (waited 0s)" "reset-password, the portal not healthy: refused"
 SIGNIN=wizarr UNHEALTHY=jellyfin v cmd_reset_password ann; no_ "jellyfin is not healthy yet" "reset-password with Wizarr, Jellyfin not healthy: refused"
 
 # ---- audit ----
@@ -114,7 +114,12 @@ for s in tier grant revoke admin portal; do v cmd_access "$s" a b; ok_ "access_$
 v cmd_access list a b; no_ "usage: access list" "access list with two users: refused"
 v cmd_access frob; no_ "usage:" "access with an unknown action: the usage"
 SIGNIN=wizarr v cmd_access; no_ "access is the portal's" "access without the portal: refused, why said"
-UNHEALTHY=authentik v cmd_access; no_ "authentik is not healthy yet" "access, the portal not healthy: refused"
+API_WAIT=0 UNHEALTHY=authentik v cmd_access; no_ "authentik is not healthy (waited 0s)" "access, the portal not healthy: refused"
+# a portal restarting (a backup stops and starts it) is waited for, saying so, not refused at once (Dec 2026)
+( : > "$T/hc"; c_health() { echo . >> "$T/hc"; (( $(wc -l < "$T/hc") > 7 )) && echo healthy || echo starting; }   # a file: it is called in $( )
+  sleep() { command sleep 1; }; info() { echo "INFO $*"; }
+  out=$(portal_ready 2>&1) && [[ "$out" == *"waiting for authentik to be healthy"* ]] ) \
+    || fail_ "portal_ready waits for a restarting portal, says so, and returns 0 once it is healthy"; pass
 
 # ---- logs ----
 v cmd_logs jellyfin; ok_ "DC logs -f --tail=100 jellyfin" "logs SVC: followed, the last 100 lines"

@@ -16,7 +16,9 @@ A few things hold for all of them:
   `link-account`), since people-sync and `wire` change them too. Commands
   that only read (`status`, `logs`, `doctor`, `credentials`, `access list`,
   `manifest diff`, `audit report` …) run any time, as do the portal's
-  one-off changes (`invite`, `reset-password`, `signout`).
+  one-off changes (`invite`, `reset-password`, `signout`). A command that
+  needs the portal and finds it restarting (a backup stops and starts it)
+  waits up to 90 seconds for it, saying so.
 - **Every failure says its fix.** A command that stops tells you why and what
   to run next; `doctor` does the same for everything at once.
 - **Services** are named as `status` lists them: `jellyfin`, `radarr-4k`,
