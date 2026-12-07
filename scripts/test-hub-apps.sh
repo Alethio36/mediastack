@@ -118,11 +118,12 @@ abs_api() { # METHOD PATH TOKEN [JSON] — its notification API over $ABS
     rm -f "$t"
 }
 abs_fresh() { # its settings as a fresh install has them, and one entry of yours
-    jq -n '{data: {events: [{name: "onPodcastEpisodeDownloaded", defaultTitle: "New {{podcastTitle}} Episode!", defaultBody: "{{episodeTitle}} has been added"},
-                            {name: "onBackupCompleted", defaultTitle: "Backup Completed", defaultBody: "b"},
-                            {name: "onBackupFailed", defaultTitle: "Backup Failed", defaultBody: "f"},
-                            {name: "onRSSFeedFailed", defaultTitle: "RSS Feed Failed", defaultBody: "r"},
-                            {name: "onRSSFeedDisabled", defaultTitle: "RSS Feed Disabled", defaultBody: "d"}]},
+    # its real shape (utils/notifications.js): each event's wording under defaults {title, body}
+    jq -n '{data: {events: [{name: "onPodcastEpisodeDownloaded", defaults: {title: "New {{podcastTitle}} Episode!", body: "{{episodeTitle}} has been added"}, testData: {}},
+                            {name: "onBackupCompleted", defaults: {title: "Backup Completed", body: "b"}, testData: {}},
+                            {name: "onBackupFailed", defaults: {title: "Backup Failed", body: "f"}, testData: {errorMsg: "x"}},
+                            {name: "onRSSFeedFailed", defaults: {title: "RSS Feed Failed", body: "r"}, testData: {}},
+                            {name: "onRSSFeedDisabled", defaults: {title: "RSS Feed Disabled", body: "d"}, testData: {}}]},
             settings: {appriseApiUrl: null, notifications: [{id: "u1", eventName: "onBackupCompleted", urls: ["ntfy://mine"], enabled: true}]}}' > "$ABS"
     rm -f "$STATE_DIR"/*
 }
@@ -140,6 +141,16 @@ abs_fresh
 [[ "$(ADDR=10.9.9.9:8000 ab)" == "fails=0 writes=5" && "$(jq -r .settings.appriseApiUrl "$ABS")" == "http://10.9.9.9:8000/notify" \
    && "$(ours onBackupFailed)" == "apprise://10.9.9.9:8000/mediastack?tags=ops true Backup Failed" ]] && ! grep -q '^POST' "$T/calls" \
     || fail_ "audiobookshelf: the hub moved: its address and each entry follow, none made twice — $(cat "$T/calls")"; pass
+# entries an earlier wire made without wording (their sends empty, refused by the hub: anzac4,
+# 6 Dec 2026): given their wording, nothing made twice; wording you set stays
+ours() { jq -r --arg e "$1" '.settings.notifications[] | select(.eventName == $e and .id != "u1") | "\(.urls | join(",")) \(.enabled) \(.titleTemplate)"' "$ABS"; }
+abs_fresh; ab >/dev/null
+jq '(.settings.notifications[] | select(.id != "u1")) |= (.titleTemplate = null | .bodyTemplate = null)
+    | (.settings.notifications[] | select(.eventName == "onRSSFeedFailed")) |= (.titleTemplate = "Mine" | .bodyTemplate = "my body")' "$ABS" > "$T/a" && mv "$T/a" "$ABS"
+[[ "$(ab)" == "fails=0 writes=3" && "$(ours onBackupFailed)" == "$OPS true Backup Failed" && "$(ours onRSSFeedFailed)" == "$OPS true Mine" ]] \
+    && ! grep -q '^POST' "$T/calls" || fail_ "audiobookshelf: entries without wording given theirs, yours kept — $(cat "$T/calls"; jq -c .settings.notifications "$ABS")"; pass
+abs_fresh; jq '(.data.events[] | select(.name == "onBackupFailed")) |= del(.defaults)' "$ABS" > "$T/a" && mv "$T/a" "$ABS"
+[[ "$(ab)" == fails=1* ]] && grep -q 'no wording for it' "$T/out" || fail_ "audiobookshelf: an event without wording: a failure, never an empty entry — $(cat "$T/out")"; pass
 abs_fresh; jq '.settings.appriseApiUrl = "http://mine:8000/notify"' "$ABS" > "$T/a" && mv "$T/a" "$ABS"
 [[ "$(ab)" == "fails=0 writes=0" ]] && grep -q 'an Apprise address of yours' "$T/out" || fail_ "audiobookshelf: an address of yours: untouched — $(cat "$T/out")"; pass
 abs_fresh; jq 'del(.data.events[] | select(.name == "onRSSFeedDisabled"))' "$ABS" > "$T/a" && mv "$T/a" "$ABS"
