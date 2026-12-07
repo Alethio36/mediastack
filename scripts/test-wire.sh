@@ -190,6 +190,31 @@ WIRE_DRY=0
   sed -i 's/^telemetry_enable = 0/telemetry_enable = True/; s/^versioncheck_interval = 0/versioncheck_interval = 24/' "$ini"
   [[ "$(ll_telemetry_said)" == $'OK lazylibrarian: telemetry turned back on in its UI — untouched\nOK lazylibrarian: update checks (the stack owns updates) turned back on in its UI — untouched' ]] || fail_ "turned back on: said, left: $(ll_telemetry_said)"
   [[ -z "$(ll_settings qbittorrent | ll_settings_stale | grep telemetry)" ]] || fail_ "and not stale" ) || exit 1; pass
+# a book source (Dec 2026): a fresh one has none on, so every search and import finds nothing
+# (anzac4: The Canterville Ghost found and filed only once OpenLibrary was on). OpenLibrary on
+# once when none is, remembered; a source of yours (Hardcover, a Google key) never overridden;
+# all of them off again in its UI: warned, left
+( ok() { echo "OK $*"; }; warn() { echo "WARN $*"; }; wfail() { echo "WFAIL $*"; }; state_del LL_BOOKSOURCE_ON
+  cp "$ini" "$T/ini.src"
+  sed -i '/^ol_api\|^hc_api\|^gb_api/d' "$ini"
+  grep -qx $'API\tol_api\t1' <(ll_settings qbittorrent) || { echo "none on: OpenLibrary turned on"; exit 1; }
+  [[ "$(lla qbittorrent)" == rc=0*fails=0 && "$(sect API | grep ol_api)" == "ol_api = 1" ]] || { echo "written: $(sect API)"; exit 1; }
+  [[ "$(ll_source_said)" == "OK lazylibrarian: a book source is on"* && -n "$(state_get LL_BOOKSOURCE_ON)" ]] || { echo "on: said, remembered: $(ll_source_said)"; exit 1; }
+  sed -i 's/^ol_api = 1/ol_api = False/' "$ini"
+  ! grep -q ol_api <(ll_settings qbittorrent) || { echo "remembered: turned off later, never back on"; exit 1; }
+  [[ "$(ll_source_said)" == "WARN lazylibrarian: no book source is on"* ]] || { echo "off later: warned: $(ll_source_said)"; exit 1; }
+  state_del LL_BOOKSOURCE_ON; sed -i '/^ol_api/d' "$ini"
+  sed -i 's/^\[API\]$/[API]\nhc_api = True/' "$ini"
+  ! grep -q ol_api <(ll_settings qbittorrent) || { echo "Hardcover on: OpenLibrary left off"; exit 1; }
+  sed -i '/^hc_api/d; s/^\[API\]$/[API]\ngb_api = SOMEKEY/' "$ini"
+  ! grep -q ol_api <(ll_settings qbittorrent) || { echo "a Google key: OpenLibrary left off"; exit 1; }
+  sed -i '/^gb_api/d' "$ini"
+  [[ "$(ll_source_said)" == "WFAIL lazylibrarian: its book source did not stay on"* ]] || { echo "written but not there: a failure: $(ll_source_said)"; exit 1; }
+  cp "$T/ini.src" "$ini" ) > "$T/src-out" 2>&1 \
+    || fail_ "LazyLibrarian's book source: OpenLibrary on once when none is, remembered, yours kept, warned when all are off — $(cat "$T/src-out")"; pass
+state_del LL_BOOKSOURCE_ON
+# remembered only if wire says it: without the call a source you turned off would come back at the next wire
+grep -qE '^ +ll_source_said;?$' <(declare -f wire_lazylibrarian) || fail_ "wire_lazylibrarian says (and remembers) its book source"; pass
 [[ "$(printf 'TELEMETRY\ttelemetry_enable\t0\n' | ( ll_ini_get() { :; }; ll_settings_stale ))" == $'TELEMETRY\ttelemetry_enable\t0' ]] \
     || fail_ "left out of config.ini, its telemetry is on (its default): stale"; pass
 ! grep -q 'll_api writeCFG' services/lazylibrarian/lazylibrarian.sh || fail_ "no writeCFG: it logs the value it is given (a password would land in its log)"; pass
