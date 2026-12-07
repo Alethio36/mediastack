@@ -351,11 +351,12 @@ seerr_people_follow() { # lib/people.sh: portal admins are Seerr admins, made ah
         w_would "seerr: '$name' $( [[ $want == true ]] && echo becomes || echo 'is no longer' ) admin (the portal's $PORTAL_ADMIN group)" || continue
         if [[ $want == true ]]; then new=$(( perms | SEERR_ADMIN )); else new=$(( perms & ~SEERR_ADMIN )); fi
         id=$(jq -r '.id' <<<"$u")
-        # it answers 404 for a change it refuses (every refusal is "User not found"): the read-back decides
-        api PUT "$base/user/$id" "$key" "$(jq -c --argjson p "$new" '{username: .username, permissions: $p}' <<<"$u")" >/dev/null || true
+        # its own permissions route (what its settings page sends): PUT /user/<id> also takes the
+        # username, which a Jellyfin account has as null and its schema refuses (400, found live 6 Dec 2026)
+        out=$(api POST "$base/user/$id/settings/permissions" "$key" "$(jq -cn --argjson p "$new" '{permissions: $p}')") || true
         if back=$(api GET "$base/user/$id" "$key") && [[ "$(jq -r '.permissions' <<<"$back")" == "$new" ]]; then
             ok "seerr: '$name' $( [[ $want == true ]] && echo 'is admin' || echo 'is no longer admin' )"
-        else wfail "seerr: '$name' admin rights did not hold (only its owner may change an admin: is SEERR_API_KEY its owner's?)"; fi
+        else wfail "seerr: '$name' admin rights did not hold — Seerr answered: $(oneline "$out")"; fi
     done < <(jq -c '.results[]? | select(.id != 1 and (.jellyfinUsername // "") != "")' <<<"$users")
     return 0
 }
