@@ -11,8 +11,12 @@ A few things hold for all of them:
 - **One change at a time.** A command that changes the stack — starts or
   stops it, or changes `.env` or an app's settings — waits up to two minutes
   while an update, a backup or another such command runs, then refuses and
-  says so; the scheduled jobs wait their turn the same way. Commands that
-  only read (`status`, `logs`, `doctor`, `credentials` …) run any time.
+  says so; the scheduled jobs wait their turn the same way. So does anything
+  that changes people's accounts in the apps (`access`, `set-email`,
+  `link-account`), since people-sync and `wire` change them too. Commands
+  that only read (`status`, `logs`, `doctor`, `credentials`, `access list`,
+  `manifest diff`, `audit report` …) run any time, as do the portal's
+  one-off changes (`invite`, `reset-password`, `signout`).
 - **Every failure says its fix.** A command that stops tells you why and what
   to run next; `doctor` does the same for everything at once.
 - **Services** are named as `status` lists them: `jellyfin`, `radarr-4k`,

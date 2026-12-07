@@ -32,7 +32,7 @@ done; pass
 # ---- what changes the stack takes it ----
 for v in up down enable disable configure set-credentials rotate-secrets wire restore rollback upgrade brand notify \
          set-user-facing traefik-setup trash-sync vpn vpn-apply fix-perms new-service frontdoor-install uninstall leak-test \
-         apply-timer unpin add-mount install; do
+         apply-timer unpin add-mount install link-account set-email; do
     [[ "$(lock_of "$v")" == lock ]] || fail_ "'$v' changes the stack: its registry line takes the lock (got $(lock_of "$v"))"
 done; pass
 # an `own` verb takes it in its own function (a timer's run waits or skips there)
@@ -56,6 +56,29 @@ for _ in $(seq 1 50); do flock -n "$MAINT_LOCK" true || break; sleep 0.1; done  
 out=$( (main down) 2>&1 ) && fail_ "down ran while another run held the lock: $out"
 [[ "$out" == *"refused"* && "$out" != *DOWN-RAN* ]] || fail_ "down is refused, and says so: $out"; pass
 [[ "$( (main status) 2>&1)" == *STATUS-RAN* ]] || fail_ "a read verb runs while the lock is held"; pass
+# the people commands (Dec 2026): access, manifest and audit lock only what writes — people-sync and wire
+# change the same accounts and people state, and two at once lost a record or made one account twice
+(
+  load_env() { :; }; render() { :; }; signin_is() { true; }; c_health() { echo healthy; }; svc_cname() { echo x; }
+  access_list() { echo LIST-RAN; }; access_admin() { echo ADMIN-RAN; }; access_grant() { echo GRANT-RAN; }
+  manifest_diff() { echo DIFF-RAN; }; manifest_take() { echo TAKE-RAN; }; audit_status() { echo STATUS-RAN; }; audit_on() { echo ON-RAN; }
+  [[ "$( (cmd_access list) 2>&1)" == *LIST-RAN* ]] || fail_ "access list reads on while the lock is held"
+  out=$( (cmd_access admin bob on) 2>&1 ) && fail_ "access admin ran while another run held the lock: $out"
+  [[ "$out" == *refused* && "$out" != *ADMIN-RAN* ]] || fail_ "access admin waits, then is refused: $out"
+  [[ "$( (cmd_access grant bob kavita) 2>&1)" != *GRANT-RAN* ]] || fail_ "access grant is refused too"
+  [[ "$( (cmd_manifest diff) 2>&1)" == *DIFF-RAN* ]] || fail_ "manifest diff reads on"
+  [[ "$( (cmd_manifest) 2>&1)" != *TAKE-RAN* ]] || fail_ "a manifest snapshot is refused while the lock is held"
+  [[ "$( (cmd_audit status) 2>&1)" == *STATUS-RAN* ]] || fail_ "audit status reads on"
+  [[ "$( (cmd_audit on) 2>&1)" != *ON-RAN* ]] || fail_ "audit on is refused while the lock is held"
+); pass
+# a state marker is replaced, never truncated in place: a reader without the lock sees old or new,
+# never empty (a new file each time — its inode changes), nothing left beside it, the owner's alone
+(
+  STATE_DIR=$T/state LOCAL_DIR=$T; repo_owned() { :; }
+  state_set FX one; i1=$(stat -c %i "$T/state/FX"); state_set FX two; i2=$(stat -c %i "$T/state/FX")
+  [[ "$(state_get FX)" == two && "$i1" != "$i2" && "$(stat -c %a "$T/state/FX")" == 600 ]] \
+      && [[ -z "$(find "$T/state" -name ".FX.*")" ]] || fail_ "state_set: replaced by a rename, 600, no temp file left ($i1 $i2)"
+); pass
 kill "$holder"; wait "$holder" 2>/dev/null || true; holder=""
 for _ in $(seq 1 50); do flock -n "$MAINT_LOCK" true && break; sleep 0.1; done   # free again
 out=$( (MAINT_LOCKED=0; main down; bash -c 'echo "child sees MAINT_LOCKED=$MAINT_LOCKED"') 2>&1 )

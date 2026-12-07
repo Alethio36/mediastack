@@ -1474,8 +1474,13 @@ cmd_set_user_facing() {
 #          lock  main() takes it before the verb runs (refused after a short
 #                wait while another run holds it) — anything that starts,
 #                stops or changes the stack, .env or the apps' settings
-#          own   the verb takes it itself (a timer's run waits, or skips and says so)
-#          read  never takes it: it reads, or changes nothing the lock guards
+#          own   the verb takes it itself: a timer's run waits or skips and says so,
+#                or only what writes takes it (access list, manifest diff, audit
+#                report read on while another run holds the stack)
+#          read  never takes it: it reads, or makes one self-contained change in the
+#                portal no other run makes (an invitation, a reset, a sign-out) —
+#                whatever touches the apps' accounts or the people state takes the
+#                lock: people-sync and wire make those changes too (Dec 2026)
 VERBS=(
     "help~help [command]~max=1~Other~This list; with a command, its usage, options and examples (docs/commands.md).~read"
     "install~install [--answers FILE] [--domain D] [--services a,b] [--signin X]~free~Setup~Install host dependencies (docker, jq, ...), then configure; with answers given it asks nothing (docs/design-answers.md). Run once.~lock"
@@ -1490,7 +1495,7 @@ VERBS=(
     "update~update [svc] [--to TAG] [--dry-run|--now]~free~Maintain~Container images: backup, pull, apply (toggles + pins respected).~own"
     "apply-timer~apply-timer~none~Maintain~Install/refresh the systemd timers from UPDATE_SCHEDULE, BACKUP_SCHEDULE, MANIFEST_SCHEDULE and DOCTOR_SCHEDULE.~lock"
     "backup~backup [--note TEXT] | verify [TS] | list [svc]~free~Maintain~Take a restore point now (cold); 'verify' checks checksums and archives; 'list' shows every point (kind, note, a service's version). The timer runs 'backup --auto'.~own"
-    "manifest~manifest [--accept|diff [A [B]]|find <text>]~free~Maintain~Snapshot the media library now; 'diff' shows what was lost between snapshots; 'find' says when a path was last seen.~read"
+    "manifest~manifest [--accept|diff [A [B]]|find <text>]~free~Maintain~Snapshot the media library now; 'diff' shows what was lost between snapshots; 'find' says when a path was last seen.~own"
     "restore~restore --service <svc>|--all [--from TS]~free~Maintain~Restore configs + image from a restore point.~lock"
     "rollback~rollback <svc> [--from TS] [--yes]~free~Maintain~Return one service to the image it ran before (its config with it) and pin it there; --from picks a point. Asks first.~lock"
     "unpin~unpin <svc>~max=1~Maintain~Release a pinned service back to normal updates.~lock"
@@ -1502,11 +1507,11 @@ VERBS=(
     "rotate-secrets~rotate-secrets~none~Connect~Give every secret the stack made for itself a new value, rewire what holds it, prove it (docs/design-rotate.md).~lock"
     "reset-password~reset-password <user>~max=1~Connect~Someone locked out: the portal's single-use sign-in link, or with Wizarr its single-use reset link.~read"
     "signout~signout <user>~max=1~Connect~Sign someone out of Jellyfin on every device (each goes to sign-in on its next request); their password is not changed.~read"
-    "access~access [list [user]] | access tier <app> frontend|admin [--yes] | access grant|revoke <user> <app> | access admin <user> on|off | access portal <user> on|off [--yes]~max=4~Connect~Who may open which app behind the portal: list them (or one person's), move an app between the household (frontend) and admins only (admin), give one person one app (grant) and take it back (revoke), make a person an admin (admin on) and take it back (admin off), or let an admin manage the portal itself, authentik's admin screens (portal on|off).~read"
-    "set-email~set-email <user> <address> [--yes]~free~Connect~An admin changes a person's portal email; Kavita follows. A shared address warns and asks (--yes overrides).~read"
+    "access~access [list [user]] | access tier <app> frontend|admin [--yes] | access grant|revoke <user> <app> | access admin <user> on|off | access portal <user> on|off [--yes]~max=4~Connect~Who may open which app behind the portal: list them (or one person's), move an app between the household (frontend) and admins only (admin), give one person one app (grant) and take it back (revoke), make a person an admin (admin on) and take it back (admin off), or let an admin manage the portal itself, authentik's admin screens (portal on|off).~own"
+    "set-email~set-email <user> <address> [--yes]~free~Connect~An admin changes a person's portal email; Kavita follows. A shared address warns and asks (--yes overrides).~lock"
     "users~users~none~Connect~The portal's people: username, name, email, groups, and whether they can sign in.~read"
     "email~email [status|test <address>]~free~Connect~The portal's outgoing email: status, or send a real test message (docs/email.md).~read"
-    "link-account~link-account <portal-user>~max=1~Connect~A person's existing Jellyfin/Kavita/Audiobookshelf accounts become their portal account (history kept).~read"
+    "link-account~link-account <portal-user>~max=1~Connect~A person's existing Jellyfin/Kavita/Audiobookshelf accounts become their portal account (history kept).~lock"
     "notify~notify [status|test [stream|all]|set <stream>|clear <stream>|send <stream> <title> <message> [--type T]]~free~Connect~Notification streams (ops, users): status, test, change or clear a stream's URLs, send your own message.~lock"
     "brand~brand [status|colour <type> <#hex>|default|accent <#hex>|default|icon|logo|background <file>|default|app-icon <svc> <file.png>|default]~free~Connect~The household's kit: the name, icon, logo, background, app icons and colours — show them, or change one (checked, then applied at once to the messages and the portal).~lock"
     "set-user-facing~set-user-facing [<svc> true|false]~max=2~Connect~Show or change which services notify the household on update (the 'users' stream).~lock"
@@ -1514,7 +1519,7 @@ VERBS=(
     "trash-sync~trash-sync [--dry-run]~allow=--dry-run~Connect~Sync TRaSH Guides quality profiles to the arrs (--dry-run previews drift).~lock"
     "support~support [--note TEXT] [--logs SVC,...] [--custom] [--host-events]~free~Check~One text file to send to whoever helps you: the system, settings (no secrets), the stack, reachability, doctor, wire --verify and recent runs — redacted, checked, never sent by itself (--logs, --custom, --host-events add more).~read"
     "doctor~doctor [--scheduled]~allow=--scheduled~Check~Full health/permission/port/backup audit; every failure states its fix (--scheduled: the timer's run — problems go to ops, the run itself succeeds).~read"
-    "audit~audit [status|on|off|report [--since DATE] [--path TEXT]]~free~Check~Deletion attribution (opt-in): who deleted or renamed media; 'report' reads the history, 'status' proves it live.~read"
+    "audit~audit [status|on|off|report [--since DATE] [--path TEXT]]~free~Check~Deletion attribution (opt-in): who deleted or renamed media; 'report' reads the history, 'status' proves it live.~own"
     "leak-test~leak-test [--killswitch|--local]~allow=--killswitch,--local max=1~Check~Prove no VPN'd service can leak; a leak stops them (--killswitch: disruptive proof; --local: no outside party).~lock"
     "vpn~vpn [svc on|off] [--i-know]~max=3~Check~Show or change which services run behind the VPN; apply with: up.~lock"
     "fix-perms~fix-perms [svc]~max=1~Check~Repair ownership of a service's config/cache/transcode folders from the UID map.~lock"
