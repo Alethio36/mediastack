@@ -541,9 +541,9 @@ Audiobookshelf sign people in themselves: losing one turns off their account
 there instead (and getting it back turns it on again). Someone who has never
 opened Kavita, Audiobookshelf or Navidrome gets their account there at their
 first visit. An admin is one from that first visit in Audiobookshelf (its role
-comes from the portal at every sign-in), Navidrome (their account is made
-ahead) and Seerr (made ahead where Jellyfin knows them); in Kavita, within 15
-minutes (`people-sync`).
+comes from the portal at every sign-in), Navidrome and Kavita (their account
+is made ahead; in Kavita, for an admin with an email) and Seerr (made ahead
+where Jellyfin knows them); otherwise within 15 minutes (`people-sync`).
 
 **Examples**
 ```
@@ -967,6 +967,6 @@ Copies new deletion events into the durable log (hourly, with `audit on`).
 With the portal, every 15 minutes: the apps' own accounts follow it —
 Navidrome's music apps stop for anyone no longer allowed in, admin rights in
 Jellyfin, Kavita, Audiobookshelf, Navidrome and Seerr follow the portal's admin
-group, and an admin gets a Navidrome (and, where Jellyfin knows them, Seerr)
-account before their first visit. It prints each change, then the apps it
+group, and an admin gets a Navidrome, a Kavita (with an email) and, where
+Jellyfin knows them, a Seerr account before their first visit. It prints each change, then the apps it
 checked — a run with no changes still names them.

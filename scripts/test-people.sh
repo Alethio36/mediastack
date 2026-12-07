@@ -262,12 +262,19 @@ kav_api() { # a fake Kavita: people in $T/kv.json
     case "$1 $2" in
         "GET /api/users?includePending=true") cat "$T/kv.json" ;;
         "POST /api/account/update") echo "$4" >> "$T/kupd"; [[ -n "${KV_IGNORE:-}" ]] && return 0
-            jq -c --argjson b "$4" 'map(if .id == $b.userId then .roles = $b.roles | .username = $b.username | .email = $b.email else . end)' "$T/kv.json" > "$T/kv.n"; mv "$T/kv.n" "$T/kv.json" ;;
+            jq -c --argjson b "$4" 'map(if .id == $b.userId then .roles = $b.roles | .username = $b.username | .email = $b.email | .identityProvider = $b.identityProvider else . end)' "$T/kv.json" > "$T/kv.n"; mv "$T/kv.n" "$T/kv.json" ;;
+        "GET /api/settings") echo '{"oidcConfig":{"defaultRoles":["Login","Download","Bookmark"],"defaultLibraries":[3],"defaultAgeRestriction":-1,"defaultIncludeUnknowns":true}}' ;;
+        "POST /api/account/invite")   # a pending local account named by its email; the answer carries the invite link
+            echo "$4" >> "$T/kinv"; [[ -n "${KV_INV_REFUSE:-}" ]] && { echo '{"title":"Bad Request"}'; return 1; }
+            jq -c --argjson b "$4" '. + [{id: (100 + length), username: $b.email, email: $b.email, identityProvider: 0, roles: $b.roles,
+                libraries: ($b.libraries | map({id: .})), ageRestriction: null}]' "$T/kv.json" > "$T/kv.n"; mv "$T/kv.n" "$T/kv.json"
+            echo '{"emailLink":"https://books/registration/confirm-email?token=SECRETTOKEN","emailSent":false}' ;;
+        "POST /api/account/reset-password") echo "$4" >> "$T/krp"; [[ -n "${KV_RP_REFUSE:-}" ]] && { echo '{"title":"Bad Request"}'; return 1; }; echo '{}' ;;
         *) echo "unexpected $1 $2" >&2; return 1 ;;
     esac
 }
 roles() { jq -r --arg n "$1" '.[] | select(.username == $n) | .roles | join(",")' "$T/kv.json"; }
-kfresh() { rm -f "$T/kcalls" "$T/kupd" "$T/notified"; WIRE_FAILS=0; WIRE_DRY=0; }
+kfresh() { rm -f "$T/kcalls" "$T/kupd" "$T/kinv" "$T/krp" "$T/notified"; WIRE_FAILS=0; WIRE_DRY=0; }
 fresh; kfresh
 printf '%s\n' "$(kvu 1 kalice '["Login","Admin"]')" "$(kvu 2 kbob '["Login","Download"]')" "$(kvu 3 kcarol '["Login"]')" "$(kvu 4 kdave '["Login","Admin"]')" \
     "$(kvu 5 kerin '["Download"]')" "$(kvu 6 admin '["Login","Admin"]' 0)" | jq -sc . > "$T/kv.json"
@@ -301,6 +308,36 @@ kfresh; KV_IGNORE=1 kav_people_access tok > "$T/out" 2>&1
     || fail_ "a change that did not hold: a failure, nothing recorded: $(cat "$T/out")"; pass
 kfresh; NO_GROUPS=1 kav_people_access tok > "$T/out" 2>&1
 [[ ! -e "$T/kupd" && "$WIRE_FAILS" == 1 ]] && grep -qF "authentik has no 'admin' group" "$T/out" || fail_ "a group missing: nobody touched, a failure says why: $(cat "$T/out")"; pass
+# ---- Kavita: an admin is one from their first visit (decision 20) ----
+# kfay: an admin with an email and no account (made ahead); kgus: an admin without an email; khal: an admin whose
+# email a Kavita account has (theirs: linked at sign-in); kivy: not an admin; kjo: an admin, deactivated;
+# akadmin and the LDAP search account: the stack's own; kalice: an admin with an account
+kpu() { jq -cn --arg n "$1" --arg e "$2" --argjson a "$3" --argjson g "$4" '{username:$n, email:$e, type:"internal", is_active:$a, groups_obj:($g | map({name:.}))}'; }
+kahead() { printf '%s\n' "$(kvu 1 kalice '["Login","Admin"]')" "$(kvu 6 admin '["Login","Admin"]' 0)" \
+    "$(jq -cn '{id:7, username:"hal-old", email:"hal@x.org", identityProvider:0, roles:["Login"], libraries:[], ageRestriction:null}')" | jq -sc . > "$T/kv.json"
+  printf '%s\n' "$(kpu kalice kalice@x.org true '["admin"]')" "$(kpu kfay fay@x.org true '["frontend","admin"]')" "$(kpu kgus "" true '["admin"]')" \
+    "$(kpu khal hal@x.org true '["admin"]')" "$(kpu kivy ivy@x.org true '["frontend"]')" "$(kpu kjo jo@x.org false '["admin"]')" \
+    "$(kpu akadmin ak@x.org true '["admin"]')" "$(kpu mediastack-ldap-search ls@x.org true '["admin"]')" > "$T/portal.ndjson"; }
+kfresh; kahead; TIER="frontend"; WIRE_DRY=1 kav_admins_ahead tok > "$T/out" 2>&1
+[[ ! -e "$T/kinv" && ! -e "$T/kupd" ]] && grep -qF "would: kavita: an account for 'kfay' before their first visit, admin" "$T/out" && [[ "$(grep -c 'would:' "$T/out")" == 1 ]] \
+    || fail_ "dry: kfay alone said, nothing written — $(cat "$T/out")"; pass
+kfresh; kav_admins_ahead tok > "$T/out" 2>&1
+[[ "$(wc -l < "$T/kinv")" == 1 ]] && jq -e '.email == "fay@x.org" and .roles == ["Admin","Bookmark","Download","Login"] and .libraries == [3] and .ageRestriction.ageRating == -1' "$T/kinv" >/dev/null \
+    || fail_ "kfay invited with what a first sign-in gives, plus Admin; nobody else — $(cat "$T/kinv")"; pass
+jq -e '.[] | select(.email == "fay@x.org") | .username == "kfay" and .identityProvider == 1 and (.roles | index("Admin") != null)' "$T/kv.json" >/dev/null \
+    && [[ "$(jq -r .userName "$T/krp")" == kfay && "$(jq -r '.password | length' "$T/krp")" == 32 ]] && grep -qF "'kfay' has an admin account before their first visit" "$T/out" && [[ "$WIRE_FAILS" == 0 ]] \
+    || fail_ "made ahead: renamed kfay, a portal account, admin, a password nobody chose (its invite link ended) — $(cat "$T/out")"; pass
+! grep -q SECRETTOKEN "$T/out" || fail_ "the invite link is never printed"; pass
+grep -qF "'kgus' has no email in the portal" "$T/out" && ! grep -qE "khal|kivy|kjo|akadmin|ldap-search" "$T/out" \
+    || fail_ "no email: said; an email Kavita has (theirs), not an admin, deactivated, the stack's own: nothing — $(cat "$T/out")"; pass
+kfresh; kav_admins_ahead tok > "$T/out" 2>&1; [[ ! -e "$T/kinv" && ! -e "$T/kupd" ]] || fail_ "the next run: nothing made again"; pass
+kfresh; kahead; KV_INV_REFUSE=1 kav_admins_ahead tok > "$T/out" 2>&1
+[[ "$WIRE_FAILS" == 1 && ! -e "$T/kupd" ]] && grep -qF "no account made ahead for 'kfay' — Kavita answered: {\"title\":\"Bad Request\"}" "$T/out" || fail_ "invite refused: a failure with Kavita's answer"; pass
+kfresh; kahead; KV_RP_REFUSE=1 kav_admins_ahead tok > "$T/out" 2>&1
+[[ "$WIRE_FAILS" == 1 ]] && grep -qF "keeps a usable invite link" "$T/out" && ! grep -qF "has an admin account before" "$T/out" || fail_ "the password not set: a failure that says the link still works and what to do"; pass
+kfresh; kahead; printf '%s\n' "$(kpu kfay fay@x.org true '["admin"]')" "$(kpu kfay2 fay@x.org true '["frontend"]')" > "$T/portal.ndjson"; kav_admins_ahead tok > "$T/out" 2>&1
+[[ ! -e "$T/kinv" ]] && grep -qF "another portal account has fay@x.org too" "$T/out" || fail_ "an email two portal accounts share: nothing made, said"; pass
+
 unset -f kav_api
 m=$(grep -E 'DATA_ROOT\}/media/' services/kavita/compose.yml)
 [[ -n "$m" ]] && ! grep -v ':ro$' <<<"$m" >/dev/null || fail_ "Kavita's libraries mounted read-only: no account, an open tab included, changes a book (decision 15): $m"; pass
@@ -362,8 +399,8 @@ part() { # part APP -> its output; the login refused
 [[ "$(part jellyfin)" == *"no API key in .env (JELLYFIN_API_KEY)"*"fails=1" ]] || fail_ "jellyfin with no key: a failure"; pass
 printf 'JELLYFIN_API_KEY=k\n' > "$ENV_FILE"; [[ "$(part jellyfin | tr '\n' ' ')" == "filter access synced fails=0 " ]] || fail_ "jellyfin: its key, then the filter, who may sign in, admin rights: $(part jellyfin)"; pass
 [[ "$(part kavita)" == *"kavita rejected the stored admin login"*"fails=1" && "$(part kavita)" != *synced* ]] || fail_ "kavita refused: a failure, nothing synced"; pass
-[[ "$( ( WIRE_FAILS=0; kav_login() { echo KTOK; }; kav_people_access() { echo "access $1"; }; kav_admin_sync() { echo "synced $1"; }; kavita_people_follow ) | tr '\n' ' ')" == "access KTOK synced KTOK " ]] \
-    || fail_ "kavita: the stack's admin signs in, then who may sign in, then admin rights"; pass
+[[ "$( ( WIRE_FAILS=0; kav_login() { echo KTOK; }; kav_people_access() { echo "access $1"; }; kav_admin_sync() { echo "synced $1"; }; kav_admins_ahead() { echo "ahead $1"; }; kavita_people_follow ) | tr '\n' ' ')" == "access KTOK synced KTOK ahead KTOK " ]] \
+    || fail_ "kavita: the stack's admin signs in, then who may sign in, then admin rights, then admins ahead"; pass
 [[ "$(grep -rh 'kav_api POST /api/account/login' services lib | wc -l)" == 1 ]] || fail_ "Kavita's admin login lives in kav_login alone (wire, doctor, people-sync, link-account, rotation use it)"; pass
 [[ "$( ( WIRE_FAILS=0; abs_login() { echo ATOK; }; abs_people_access() { echo "access $1"; }; abs_admin_sync() { echo "synced $1"; }; audiobookshelf_people_follow ) | tr '\n' ' ')" == "access ATOK synced ATOK " ]] \
     || fail_ "audiobookshelf: root signs in, then who may sign in, then admin rights"; pass

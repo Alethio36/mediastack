@@ -50,7 +50,13 @@ it is the way in when nothing else works.
   later reaches existing people only when you grant it (Settings → Users) —
   `doctor` lists who lacks one; restrictions you set there stay.
 - Kavita's `Admin` role — libraries, settings, people — follows the portal's
-  `admin` group; the household never gets it. Its libraries are mounted
+  `admin` group; the household never gets it. A portal admin with an email
+  gets their account before their first visit, already admin: invited ahead
+  under their portal name (Kavita links a portal sign-in by email), its
+  invite link ended at once by a password nobody holds — Kavita writes that
+  link to its log, and the link would otherwise let its holder set the
+  admin's password. An admin without an email in the portal is admin within
+  15 minutes of their first visit. Its libraries are mounted
   read-only, so nobody can change or delete a book from Kavita.
 - **Who may**: the same rule as Jellyfin (`access tier kavita`, `access
   grant`). Losing it takes their `Login` role away — at once from `access`,
@@ -99,8 +105,9 @@ With the portal:
   back on in its UI, they stay on.
 - **The portal's sign-in** (above), with one Kavita restart when it is first
   set up — the household is told first.
-- **Its people** kept in step with the portal: who may sign in, and admin
-  rights, every 15 minutes and at once after an `access` command on Kavita.
+- **Its people** kept in step with the portal: who may sign in, admin
+  rights, and accounts made ahead for admins — every 15 minutes and at once
+  after an `access` command on Kavita.
 
 ## What stays yours
 

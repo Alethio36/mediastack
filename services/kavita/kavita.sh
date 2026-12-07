@@ -210,11 +210,62 @@ wire_kavita() {
     kav_admin_sync "$tok"
 }
 
-kavita_people_follow() { # lib/people.sh: the stack's admin signs in, then who may sign in, then admin rights
+kavita_people_follow() { # lib/people.sh: the stack's admin signs in, then who may sign in, then admin rights, then admins ahead
     local tok
     tok=$(kav_login) || { wfail "$tok — ./mediastack.sh wire kavita says why"; return 0; }
     kav_people_access "$tok"
     kav_admin_sync "$tok"
+    kav_admins_ahead "$tok"
+}
+
+# An admin is one from their first visit (docs/design-access.md, decision 20).
+# Kavita makes an account only at a sign-in, or by an invite; a portal sign-in
+# links to the account holding the same email (pending invite included: proven
+# live 7 Dec 2026). So each portal admin with an email and no account here is
+# invited ahead — with the roles and libraries a first sign-in gives, plus
+# Admin — then, as link-account does, renamed to their portal name, marked a
+# portal account, and given a password nobody holds. The invite's link (which
+# Kavita also logs) would let whoever has it set that admin's password: the
+# new password is set at once, which ends that token (Identity ties it to the
+# account's security stamp, which a new password renews). An admin without an
+# email: admin at the next sync after their first visit, as before.
+kav_admins_ahead() { # kav_admins_ahead TOKEN
+    local tok=$1 portal users cfg pu name email body out u id back
+    portal=$(signin_people) || { wfail "authentik: its people are unreadable — no Kavita accounts made ahead: $(oneline "$portal")"; return 0; }
+    users=$(kav_api GET "/api/users?includePending=true" "$tok") || { wfail "kavita: users unreadable: $(oneline "$users")"; return 0; }
+    cfg=$(kav_api GET /api/settings "$tok") || { wfail "kavita: its settings are unreadable — no accounts made ahead: $(oneline "$cfg")"; return 0; }
+    while IFS= read -r pu; do
+        name=$(jq -r '.username' <<<"$pu"); email=$(jq -r '.email // ""' <<<"$pu")
+        jq -e --arg n "${name,,}" 'any(.[]; (.username | ascii_downcase) == $n)' <<<"$users" >/dev/null && continue
+        people_may "$pu" kavita || continue
+        if [[ -z "$email" ]]; then info "kavita: '$name' has no email in the portal (Kavita links a sign-in by email) — admin at the next sync after their first visit"; continue; fi
+        jq -e --arg e "${email,,}" 'any(.[]; ((.email // "") | ascii_downcase) == $e)' <<<"$users" >/dev/null && continue   # theirs already: linked at their sign-in
+        [[ "$(jq --arg e "${email,,}" '[.results[]? | select(((.email // "") | ascii_downcase) == $e)] | length' <<<"$portal")" == 1 ]] \
+            || { warn "kavita: no account made ahead for '$name': another portal account has $email too (Kavita would link whichever signs in first)"; continue; }
+        w_would "kavita: an account for '$name' before their first visit, admin (the portal's $PORTAL_ADMIN group)" || continue
+        body=$(jq -c --arg e "$email" --arg a "$KAV_ADMIN_ROLE" '.oidcConfig as $c | {email: $e,
+            roles: ((($c.defaultRoles // []) + [$a]) | unique), libraries: ($c.defaultLibraries // []),
+            ageRestriction: {ageRating: ($c.defaultAgeRestriction // -1), includeUnknowns: ($c.defaultIncludeUnknowns // true)}}' <<<"$cfg")
+        # the answer carries the invite link: never printed, only its failure
+        out=$(kav_api POST /api/account/invite "$tok" "$body") \
+            || { wfail "kavita: no account made ahead for '$name' — Kavita answered: $(oneline "$out")"; continue; }
+        out=""
+        back=$(kav_api GET "/api/users?includePending=true" "$tok") \
+            && u=$(jq -c --arg e "${email,,}" '[.[] | select(((.email // "") | ascii_downcase) == $e)] | first // empty' <<<"$back") && [[ -n "$u" ]] \
+            || { wfail "kavita: it took the invite for '$name', but no account with $email reads back"; continue; }
+        id=$(jq '.id' <<<"$u")
+        out=$(kav_api POST /api/account/update "$tok" "$(kav_account_body "$u" | jq -c --arg n "$name" '.username = $n | .identityProvider = 1')") \
+            || { wfail "kavita: the account made ahead for '$name' (still named $email) was not renamed — Kavita answered: $(oneline "$out"); delete it there (Users) or their invite link stays usable"; continue; }
+        out=$(kav_api POST /api/account/reset-password "$tok" "$(jq -cn --arg n "$name" --arg p "$(gen_secret 32)" '{userName: $n, password: $p}')") \
+            || { wfail "kavita: the account made ahead for '$name' keeps a usable invite link (its password was not set — Kavita answered: $(oneline "$out")); delete it there (Users → $name)"; continue; }
+        if back=$(kav_api GET "/api/users?includePending=true" "$tok") \
+            && jq -e --argjson i "$id" --arg n "$name" --arg a "$KAV_ADMIN_ROLE" \
+                '.[] | select(.id == $i) | .username == $n and .identityProvider == 1 and ([.roles[]?] | index($a) != null)' <<<"$back" >/dev/null; then
+            users=$back
+            ok "kavita: '$name' has an admin account before their first visit (linked by their email at their first sign-in)"
+        else wfail "kavita: it answered for '$name', but no admin portal account of that name reads back"; fi
+    done < <(jq -c --arg g "$PORTAL_ADMIN" ".results[]? | select($PORTAL_PERSON_JQ)"' | select(.is_active == true and ([.groups_obj[]?.name] | index($g) != null))' <<<"$portal")
+    return 0
 }
 
 # who may sign in (docs/design-access.md, decisions 11-12): the portal refuses
