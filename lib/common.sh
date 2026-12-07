@@ -317,7 +317,10 @@ state_set() {
     # URLs), and a file made before files were 600 stayed 644 until written again —
     # the folder closes them all (a code review, Dec 2026)
     [[ -d "$STATE_DIR" ]] || { mkdir -p "$LOCAL_DIR"; ( umask 077; mkdir "$STATE_DIR" ); repo_owned "$LOCAL_DIR" "$STATE_DIR"; }
-    ( umask 077; printf '%s\n' "$2" > "$STATE_DIR/$1" ); chmod 600 "$STATE_DIR/$1"; repo_owned "$STATE_DIR/$1"
+    # written beside it, then renamed over it: a reader (another run, unlocked) sees the old
+    # value or the new, never the empty file between truncate and write (Dec 2026)
+    local tmp; tmp=$(umask 077; mktemp "$STATE_DIR/.$1.XXXXXX")
+    printf '%s\n' "$2" > "$tmp"; chmod 600 "$tmp"; mv -f "$tmp" "$STATE_DIR/$1"; repo_owned "$STATE_DIR/$1"
 }
 state_del() { rm -f "$STATE_DIR/$1"; }
 

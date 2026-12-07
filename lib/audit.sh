@@ -166,6 +166,7 @@ cmd_audit() {
     case "$action" in
         status|on|off)
             (( $# == 0 )) || die "'audit $action' takes no arguments (got: $*)"
+            [[ "$action" == status ]] || maint_lock "audit $action" 0   # its units and rules: never beside up, upgrade or uninstall
             "audit_$action" ;;
         report) audit_report "$@" ;;
         *) die "unknown 'audit' action '$action' (accepts: status, on, off, report)" ;;

@@ -258,7 +258,7 @@ manifest_find() { # manifest_find TEXT — first/last snapshot each matching pat
 # shellcheck disable=SC2120  # arguments arrive via main()'s registry dispatch
 cmd_manifest() {
     case "${1:-}" in
-        ""|--accept) args_max 1 "$@"; manifest_take "$@" ;;
+        ""|--accept) args_max 1 "$@"; maint_lock manifest 0; manifest_take "$@" ;;   # a snapshot: never beside the nightly one
         diff) shift; args_max 2 "$@"; manifest_diff "$@" ;;
         find) shift; [[ $# -eq 1 && -n "$1" ]] || die "usage: manifest find <text>   (one argument; quote it if it has spaces)"
               manifest_find "$1" ;;

@@ -317,6 +317,10 @@ cmd_access() { # access [list [user]] | access tier <app> frontend|admin [--yes]
     signin_is authentik || die "access is the portal's (authentik), and it is not enabled — with Wizarr, each app keeps its own login"
     [[ "$(c_health "$(svc_cname authentik)")" == healthy ]] || die "authentik is not healthy yet — ./mediastack.sh status authentik"
     local sub="${1:-list}"; (( $# )) && shift
+    # a change takes the lock: people-sync (its timer) and wire change the same
+    # accounts and the same people state (local/people) — two at once lost a
+    # record or made one account twice (Dec 2026); a list reads on
+    [[ "$sub" == list ]] || maint_lock "access $sub" 0
     case "$sub" in
         list) (( $# <= 1 )) || die "usage: access list [user]"
               if (( $# )); then access_list_user "$1"; else access_list; fi ;;
