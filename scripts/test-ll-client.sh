@@ -28,6 +28,7 @@ ll_key()      { echo k; }
 ll_login()    { :; }
 role_pick()   { echo "$DL"; }
 ll_settings_apply() { echo "APPLY [$1]" >> "$T/calls"; return "$AP"; }
+dir_ensure()  { :; }   # its drop folder: tested in test-wire
 run() { rm -f "$T/calls"; WIRE_FAILS=0; wire_lazylibrarian > "$T/out" 2>&1 || true; }
 
 for DL in qbittorrent deluge transmission; do

@@ -163,7 +163,7 @@ sect() { sed -n "/^\[$1\]$/,/^\[/p" "$ini" | grep -v '^\[' | grep -v '^$'; }
 [[ "$(sect TORRENT | tr '\n' '|')" == "tor_downloader_qbittorrent = 1|" ]] || fail_ "the client switched on by its own name (the others off: its default, left out): $(sect TORRENT)"; pass
 [[ "$(sect QBITTORRENT | tr '\n' '|')" == "qbittorrent_host = gluetun|qbittorrent_port = 8085|qbittorrent_user = qu|qbittorrent_pass = $LLPW|qbittorrent_label = books|qbittorrent_dir = /data/torrent/books|" ]] \
     || fail_ "qBittorrent's settings, its password as it is: $(sect QBITTORRENT)"; pass
-[[ "$(sect GENERAL | tr '\n' '|')" == "imp_preflang = English|ebook_dir = /data/media/books|download_dir = /data/torrent/books|audio_dir = /data/media/audiobooks|" ]] \
+[[ "$(sect GENERAL | tr '\n' '|')" == "imp_preflang = English|ebook_dir = /data/media/books|download_dir = /data/torrent/books|audio_dir = /data/media/audiobooks|alternate_dir = /data/intake/books|" ]] \
     || fail_ "the library and download folders, set where they are or added to their section: $(sect GENERAL)"; pass
 [[ "$(sect POSTPROCESS | tr '\n' '|')" == 'ebook_dest_folder = $Author/$Title|audiobook_dest_folder = $Author/$Title|' ]] \
     || fail_ "the per-book folder pattern an earlier wire set to the library: its default again: $(sect POSTPROCESS)"; pass
@@ -197,6 +197,22 @@ WIRE_DRY=0
 ( role_pick() { echo deluge; }; svc_enabled() { return 0; }; ll_key() { echo k; }; ll_settings_apply() { echo "APPLY $1"; }; ok() { :; }
   [[ "$(lazylibrarian_dl_login_resync qbittorrent)" == "" && "$(lazylibrarian_dl_login_resync deluge)" == "APPLY deluge" ]] ) \
     || fail_ "a changed login follows into LazyLibrarian for the client it uses only"; pass
+# its drop folder (Dec 2026): a dry run makes nothing and says so; a real one makes it the media
+# group's; a second writes nothing (a settled wire leaves its folders alone)
+( svc_enabled() { return 0; }; wire_gate() { :; }; http_ready() { :; }; ll_key() { echo k; }; ll_login() { :; }
+  role_pick() { echo qbittorrent; }; ll_settings_apply() { :; }; ll_telemetry_said() { :; }; info() { :; }; ok() { echo "OK $*"; }
+  env_get() { [[ "$1" == DATA_ROOT ]] && echo "$T/llroot"; }
+  getent() { [[ "$1 ${2:-}" == "group mediacenter" ]] && echo "mediacenter:x:$(id -g):"; }
+  sudo() { printf '%s\n' "$*" >> "$T/ll-sudo"; "$@"; }
+  WIRE_DRY=1 WIRE_CHANGES=0; out=$(wire_lazylibrarian 2>&1)
+  [[ ! -e "$T/llroot/intake/books" && "$out" == *"make its drop folder $T/llroot/intake/books"* ]] || { echo "dry: $out"; exit 1; }
+  WIRE_DRY=0; out=$(wire_lazylibrarian 2>&1)
+  [[ "$(stat -c %a "$T/llroot/intake/books")" == 2775 && "$out" == *"its drop folder is $T/llroot/intake/books"* ]] || { echo "real: $out $(stat -c %a "$T/llroot/intake/books" 2>&1)"; exit 1; }
+  : > "$T/ll-sudo"; wire_lazylibrarian >/dev/null 2>&1
+  ! grep -q '^install ' "$T/ll-sudo" || { echo "second run wrote: $(cat "$T/ll-sudo")"; exit 1; } ) > "$T/ll-out" 2>&1 \
+    || fail_ "LazyLibrarian's drop folder: drift when dry, made 2775 when real, untouched once there — $(cat "$T/ll-out")"; pass
+grep -qx $'GENERAL\talternate_dir\t/data/intake/books' <(ll_settings qbittorrent) && ! grep -qi destination_copy <(ll_settings qbittorrent) \
+    || fail_ "its import folder is the drop folder, and keep-originals is left alone (it would keep every download's source too)"; pass
 unset -f ll_api svc_host svc_cport
 
 # ---- the summary names every failure by its step, once ----
