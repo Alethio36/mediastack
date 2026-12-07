@@ -133,7 +133,9 @@ The hub's configuration is a file, `config/apprise/mediastack.yml`
 (Apprise's YAML; owned by the hub's user, mode 600 — it holds every
 stream's webhook URLs), which the hub reads on every send: an edit counts at
 once. Its API is locked (`APPRISE_CONFIG_LOCK`): it stores, shows and
-deletes none, so the apps that send to it can only send. mediastack's
+deletes none, so the apps that send to it can only send. It runs four
+workers: a send that comes back through it (Audiobookshelf's) never waits
+on itself, and one slow delivery holds up no other message. mediastack's
 entries sit between two marker lines and are rewritten from the streams'
 URLs (on Discord one webhook becomes a few entries — the stream's own
 messages and Seerr's events by outcome, each through a template of

@@ -38,6 +38,13 @@ services:
       # configuration as a file instead, one per key (services/apprise/hub.sh)
       - APPRISE_CONFIG_LOCK=yes
       - APPRISE_STATEFUL_MODE=simple
+      # its server (uWSGI) runs one worker unless told: a send that comes back
+      # through the hub (Audiobookshelf's, apprise:// to itself) then waits on
+      # itself until a 30 s timeout, and every message behind it waits too
+      # (anzac4, 6 Dec 2026: 30.8 s; four workers: 1.8 s). The master restarts
+      # a worker that dies. uWSGI reads its options from UWSGI_* variables
+      - UWSGI_PROCESSES=4
+      - UWSGI_MASTER=1
     volumes:
       - ${CONFIG_ROOT}/apprise:/config
     labels:

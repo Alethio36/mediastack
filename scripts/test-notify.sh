@@ -481,6 +481,10 @@ grep -A1 'apprise_up_store   # before' mediastack.sh | grep 'leak_gate_up' >/dev
 # reaches it can send, never read the streams' webhook URLs or reroute alerts
 grep -qx '      - APPRISE_CONFIG_LOCK=yes' services/apprise/compose.yml && grep -qx '      - APPRISE_STATEFUL_MODE=simple' services/apprise/compose.yml \
     || fail_ "the hub runs locked, one file per key"; pass
+# more than one worker: a send that comes back through the hub must not wait on itself (30 s, anzac4)
+w=$(sed -n 's/^      - UWSGI_PROCESSES=\([0-9]*\)$/\1/p' services/apprise/compose.yml)
+[[ -n "$w" ]] && (( w >= 2 )) && grep -qx '      - UWSGI_MASTER=1' services/apprise/compose.yml \
+    || fail_ "the hub runs several workers (UWSGI_PROCESSES >= 2) under a master: got '${w:-none}'"; pass
 ! grep -nE '/(get|add|del)/' services/apprise/*.sh || fail_ "nothing of mediastack's uses the hub's configuration API (it is locked)"; pass
 ( CONFIG_ROOT=$T/hubcfg; ENV_FILE=$T/hub.env; printf 'CONFIG_ROOT=%s\nAPPRISE_UID=%s\nMEDIA_GROUP_GID=%s\n' "$CONFIG_ROOT" "$(id -u)" "$(id -g)" > "$ENV_FILE"
   sudo() { "$@"; }; hub_enabled() { :; }; hub_templates_sync() { echo SYNC >> "$T/sync"; }; : > "$T/sync"
