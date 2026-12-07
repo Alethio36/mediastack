@@ -1376,6 +1376,18 @@ agreed first:
     the first one (1–2 Dec 2026) saw an idle stack only, never what
     watching, requesting or signing in sends — compared with it
     (docs/privacy.md), every new flow explained or switched off.
+    *The first days, pushed on purpose (agreed 7 Dec 2026):* the account
+    paths fire a few times a year in a household, so a live run alone
+    would leave them untried — and they are where Dec 2026's live bugs
+    were. With a test person or two, each read back in every app:
+    `access admin <user> on` (admin at their first visit, before any sync);
+    an invite, then every app opened from the portal (one account each,
+    under their portal name); one app's access taken and given back (shut
+    out at once, back with their history); a test person deleted in the
+    portal (each app renames the account, ops gets one card per app); a
+    fresh admin opening Seerr before Jellyfin (admin within 15 minutes, the
+    known gap); a portal sign-out at a shared browser (Kavita's session
+    ends, Audiobookshelf's does not — decision 19). Anything else is a bug.
 
 Until step 14, updates stay "update, then fix": a broken install beats one
 with a known hole. Hidden costs on record: step 5 changes every gated route
