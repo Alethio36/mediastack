@@ -65,7 +65,7 @@ nd_api() { # METHOD PATH TOKEN [json]
     esac
 }
 nd_user() { jq -cn --arg i "$1" --arg n "$2" --argjson a "${3:-false}" '{id:$i, userName:$n, name:$n, email:"", isAdmin:$a, updatedAt:"before"}'; }
-portal_user() { jq -cn --arg n "$1" --argjson a "$2" --argjson g "${3:-[]}" '{username:$n, is_active:$a, groups_obj:($g | map({name:.}))}'; }
+portal_user() { jq -cn --arg n "$1" --argjson a "$2" --argjson g "${3:-[]}" '{username:$n, type:"internal", is_active:$a, groups_obj:($g | map({name:.}))}'; }
 signin_people() { jq -cn --slurpfile p "$T/portal.ndjson" '{results:$p}'; }
 ak_group_pk() { # both groups exist unless a check says not
     [[ "$1" == "$PORTAL_ADMIN" && -z "${NO_ADMIN_GROUP:-}" ]] && echo g-adm
@@ -138,13 +138,14 @@ ND_IGNORE=1 navidrome_people_sync tok-1 > "$T/out"
 fresh; rm -f "$T/posts"
 nd_set "$(nd_user 1 admin true)" "$(nd_user 2 Alice true)"
 portal_set "$(portal_user alice true '["frontend","admin"]')" "$(portal_user erin true '["frontend","admin"]')" \
-           "$(portal_user fay true '["frontend"]')" "$(portal_user gus false '["admin"]')"
+           "$(portal_user fay true '["frontend"]')" "$(portal_user gus false '["admin"]')" \
+           "$(portal_user akadmin true '["admin"]')" "$(portal_user mediastack-ldap-search true '["admin"]')"
 WIRE_DRY=1 navidrome_people_sync tok-1 > "$T/out"
 [[ ! -e "$T/posts" ]] && grep -qF "would: navidrome: an account for 'erin' before their first visit" "$T/out" || fail_ "dry: said, nothing made"; pass
 navidrome_people_sync tok-1 > "$T/out"
 [[ "$(wc -l < "$T/posts")" == 1 && "$(jq -r '"\(.userName) \(.isAdmin)"' "$T/posts")" == "erin true" && "$(jq -r .password "$T/posts")" == __NAVIDROME_AUTOGEN__* ]] \
     && [[ "$(user_field erin isAdmin)" == true && "$(people_get navidrome erin)" == on ]] && grep -qF "'erin' has an admin account before their first visit" "$T/out" \
-    || fail_ "an active admin without an account: one made, admin, a password nobody chose, recorded; not fay (no admin), gus (deactivated), alice (has one) — $(cat "$T/posts" "$T/out")"; pass
+    || fail_ "an active admin without an account: one made, admin, a password nobody chose, recorded; not fay (no admin), gus (deactivated), alice (has one), akadmin or the LDAP account (the stack's own) — $(cat "$T/posts" "$T/out")"; pass
 rm -f "$T/posts"; navidrome_people_sync tok-1 > "$T/out"
 [[ ! -e "$T/posts" ]] || fail_ "the next run: nothing made twice"; pass
 fresh; rm -f "$T/posts"; nd_set "$(nd_user 1 admin true)"; portal_set "$(portal_user erin true '["frontend","admin"]')"

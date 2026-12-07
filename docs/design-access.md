@@ -588,7 +588,9 @@ reach a session already open.
     the owner's key; portal admins approve requests) and an admin Jellyfin
     knows gets a Seerr account ahead — one who opens Seerr before Jellyfin
     ever saw them waits for the next sync; Kavita (it links a sign-in by
-    email) waits on a live test of an account made ahead.
+    email) waits on a live test of an account made ahead. The stack's own
+    accounts (akadmin sits in the admin group) are never made ahead — found
+    live when Navidrome made akadmin one.
 
 **Costs:** a change made by hand in authentik reaches open sessions within
 15 minutes (an `access` command: at once); Kavita's open tab until its next

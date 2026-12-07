@@ -303,7 +303,7 @@ seerr_wire_steps() { # seerr_wire_steps JAR — sign in, the libraries (first bo
     fi
     seerr_versioncheck_off "$jar"
     seerr_brand_apply   # its title: the household's name (services/seerr/kit.sh)
-    if signin_is authentik; then people_follow_on seerr; seerr_people_follow; fi
+    if signin_is authentik; then people_follow_on seerr; seerr_people_follow; ok "seerr: admin rights follow the portal's $PORTAL_ADMIN group — any change is above"; fi
 }
 
 # ---- its admins follow the portal (Dec 2026) ----
@@ -329,7 +329,7 @@ seerr_people_follow() { # lib/people.sh: portal admins are Seerr admins, made ah
     users=$(api GET "$base/user?take=1000" "$key") || { wfail "seerr: its users are unreadable: $(oneline "$users")"; return 0; }
     # ahead: each active portal admin Jellyfin knows, with no account here
     if jf=$(api GET "$base/settings/jellyfin/users" "$key"); then
-        ids=$(jq -c --argjson s "$users" --argjson j "$jf" --arg g "$PORTAL_ADMIN" '[.results[]?
+        ids=$(jq -c --argjson s "$users" --argjson j "$jf" --arg g "$PORTAL_ADMIN" "[.results[]? | select($PORTAL_PERSON_JQ)"'
             | select(.is_active == true and ([.groups_obj[]?.name] | index($g) != null)) | (.username | ascii_downcase) as $n
             | select([$s.results[]? | (.jellyfinUsername // "") | ascii_downcase] | index($n) == null)
             | ($j[]? | select((.username | ascii_downcase) == $n) | .id)]' <<<"$portal")

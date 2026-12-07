@@ -102,6 +102,8 @@ cmd_people_sync() { # the timer's run; a failure goes to ops through the unit's 
     done
     for a in "${ready[@]}"; do "${a//-/_}_people_follow" || true; done   # each counts its own failures (WIRE_FAILS)
     (( ! WIRE_FAILS )) || die "people-sync: $WIRE_FAILS change(s) failed (above)"
+    # said even when nothing changed: a quiet run is evidence it ran (found live, 6 Dec 2026)
+    if (( ${#ready[@]} )); then ok "people-sync: ${ready[*]} follow the portal — any change is above"; fi
 }
 
 people_follow_now() { # people_follow_now SVC — an access command changed who may open it: its people follow now

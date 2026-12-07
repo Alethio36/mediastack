@@ -27,6 +27,12 @@ signin_people() { # -> every portal account (authentik's user-list JSON); rc != 
     ak_api_all "/core/users/"
 }
 
+# jq: true for a person, false for the stack's own accounts (akadmin, authentik's
+# superuser, sits in the admin group; the LDAP search account). Nothing is made
+# ahead for those (found live, 6 Dec 2026: Navidrome made one for akadmin).
+# shellcheck disable=SC2034  # read by lib/access.sh, Navidrome's and Seerr's people code
+PORTAL_PERSON_JQ='(.type == "internal" and .username != "akadmin" and .username != "mediastack-ldap-search")'
+
 # The portal's two groups (docs/design-access.md): the household, and its
 # admins, who have everything the household has and the tools. Renamed from
 # media-users / admins in Nov 2026, in place by the blueprint (which writes
