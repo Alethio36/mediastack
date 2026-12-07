@@ -77,11 +77,16 @@ ll_settings() { # ll_settings CLIENT -> every setting wire owns in it, as ll_dl_
     # and gluetun's (the stack owns updates): 0 is its "disabled" (startup.py,
     # read live 29 Nov 2026), once, the same way
     [[ -n "$(state_get LL_VERSIONCHECK_OFF)" ]] || printf 'SEARCHSCAN\tversioncheck_interval\t0\n'
+    # a book source: a fresh one has none on — OpenLibrary is named (BOOK_API) but
+    # its switch (OL_API) is off, Hardcover's too, Google's key empty (configdefs.py,
+    # read live 6 Dec 2026) — so every search and import finds nothing, silently.
+    # OpenLibrary (no key) turned on once, when none is; remembered (ll_source_said)
+    [[ -n "$(state_get LL_BOOKSOURCE_ON)" ]] || ll_has_source || printf 'API\tol_api\t1\n'
     ll_hub_settings
     return 0
 }
 ll_bool_default() { # ll_bool_default KEY -> a switch's default (what it is while config.ini leaves it out); nothing for a value
-    case "$1" in tor_downloader_*|telemetry_notice_ack|snatch|download) echo 0 ;; telemetry_enable) echo 1 ;; esac
+    case "$1" in tor_downloader_*|telemetry_notice_ack|snatch|download|ol_api|hc_api) echo 0 ;; telemetry_enable) echo 1 ;; esac
 }
 
 # ---- its notifications: two Apprise entries of mediastack's, to the hub ----
@@ -198,6 +203,21 @@ ll_off_said() { # ll_off_said STATE SETTING GROUP OFF-READ WHAT — after ll_set
         wfail "lazylibrarian: $2 reads ${got:-nothing}, not off — inspect: ./mediastack.sh logs lazylibrarian"
     fi
 }
+ll_has_source() { # rc 0 when config.ini turns a book source on: OpenLibrary's or Hardcover's switch, or a Google Books key
+    local v
+    for v in "$(ll_ini_get API ol_api)" "$(ll_ini_get API hc_api)"; do case "$v" in 1|True|true) return 0 ;; esac; done
+    [[ -n "$(ll_ini_get API gb_api)" ]]
+}
+ll_source_said() { # after ll_settings_apply: a book source on (remembered); none on again later (its UI): said, left
+    if ll_has_source; then
+        [[ -n "$(state_get LL_BOOKSOURCE_ON)" ]] || (( WIRE_DRY )) || state_set LL_BOOKSOURCE_ON 1
+        ok "lazylibrarian: a book source is on (searches and imports can find books)"
+    elif [[ -n "$(state_get LL_BOOKSOURCE_ON)" ]]; then
+        warn "lazylibrarian: no book source is on — its searches and imports find nothing. Turn one on in its Config (OpenLibrary needs no key)"
+    elif (( ! WIRE_DRY )); then
+        wfail "lazylibrarian: its book source did not stay on (OL_API) — inspect: ./mediastack.sh logs lazylibrarian"
+    fi
+}
 ll_telemetry_said() {   # its telemetry and its update check: off, remembered
     ll_off_said LL_TELEMETRY_OFF TELEMETRY_ENABLE TELEMETRY "[]" "telemetry"
     ll_off_said LL_VERSIONCHECK_OFF VERSIONCHECK_INTERVAL SEARCHSCAN "[0]" "update checks (the stack owns updates)"
@@ -304,6 +324,7 @@ wire_lazylibrarian() {
     else dir_ensure "$(ll_intake_host)" 2775 "" mediacenter; fi
     ll_settings_apply "$dl" || return 0
     ll_telemetry_said
+    ll_source_said
     if [[ -n "$dl" ]]; then ok "lazylibrarian: sends to $dl (label '$LL_LABEL', $LL_SAVE), files into /data/media/books and /data/media/audiobooks"
     else ok "lazylibrarian: files into /data/media/books and /data/media/audiobooks"; fi
     if hub_enabled; then ok "lazylibrarian: tells the hub — grabs and failures to ops, a book filed to the household (its entries mediastack-ops, mediastack-users; Test: its Settings → Notifications)"

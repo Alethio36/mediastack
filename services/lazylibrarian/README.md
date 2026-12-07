@@ -44,6 +44,12 @@ The ones that touch LazyLibrarian; every option is in
   Deluge or Transmission), with its login; downloads under the label `books`
   in `data/torrent/books`, picked up there and filed into `data/media/books`
   (ebooks) and `data/media/audiobooks`.
+- **A book source:** a fresh LazyLibrarian has none on (OpenLibrary is
+  named, but its switch is off), so every search and import finds nothing,
+  without an error. `wire` turns OpenLibrary on (it needs no key) the first
+  time none is, and remembers: a source you pick instead (Hardcover, a Google
+  Books key) stays yours, and turning them all off later gets a warning, not
+  an override.
 - **A drop folder for books you bring yourself:** `data/intake/books`, the
   media group's (copy into it over SSH or a share). In LazyLibrarian,
   Manage → **Import Books** files what is there into the library — authors

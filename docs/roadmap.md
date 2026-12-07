@@ -2224,6 +2224,14 @@ all built; what each still leaves open is noted below.
   through the import; what LazyLibrarian cannot match shows what is still
   missing. *Built since (6 Dec 2026):* "your book is ready" — LazyLibrarian's
   entry `mediastack-users` tells the household when a book is filed.
+  *Validated (6 Dec 2026) with a LibriVox audiobook* (The Canterville Ghost,
+  MP3s in a folder named "Author - Title"): imported, filed, "Added to
+  Library" on the household's stream — once a book source was on (a fresh
+  LazyLibrarian has none: wire now turns OpenLibrary on). An author new to
+  it is added without his books (`NEWAUTHOR_BOOKS`, off), and the import's
+  own title search still found this one; turn it on only if real imports
+  show books it cannot find that way. Still to see: a tagged M4B, a badly
+  named folder, and ebooks.
   *The maybe, decided after:* a check of each file (ffprobe: a truncated
   download — not in LazyLibrarian's image, where the import gate runs, so it
   needs a home of its own), duplicates and alternate narrations (neither app
