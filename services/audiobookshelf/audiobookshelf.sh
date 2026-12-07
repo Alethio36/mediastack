@@ -167,6 +167,14 @@ wire_audiobookshelf() {
 # alone, and mediastack's entries with it. Its API checks nothing it is given:
 # every entry is read back.
 ABS_HUB_EVENTS=("onPodcastEpisodeDownloaded users" "onBackupFailed ops" "onRSSFeedFailed ops" "onRSSFeedDisabled ops")
+abs_hub_wording() { # CURRENT-JSON EVENT -> {titleTemplate, bodyTemplate}: its own wording for EVENT ("" when it has none)
+    # each event's defaults: {title, body} (utils/notifications.js, read 6 Dec 2026). An entry
+    # with none sends an empty title and body, which the hub refuses ("Payload lacks minimum
+    # requirements": found live, 6 Dec 2026 — wire had read fields it does not have)
+    jq -c --arg e "$2" '[.data.events[]? | select(.name == $e)][0] // empty | .defaults // empty
+        | select((.title | type) == "string" and .title != "" and (.body | type) == "string" and .body != "")
+        | {titleTemplate: .title, bodyTemplate: .body}' <<<"$1"
+}
 abs_hub_mine() { # CURRENT-JSON EVENT -> mediastack's entry for EVENT ("" when none)
     jq -c --arg e "$2" --arg k "$HUB_KEY" \
         '[.settings.notifications[]? | select(.eventName == $e and any(.urls[]?; test("^apprise://[^/]+/" + $k + "\\?tags=(ops|users)$")))][0] // empty' <<<"$1"
@@ -176,7 +184,8 @@ abs_hub_holds() { # CURRENT-JSON -> 0 when its address is the hub's and every ev
     [[ "$(jq -r '.settings.appriseApiUrl // ""' <<<"$1")" == "$(hub_stateless_url)" ]] || return 1
     for e in "${ABS_HUB_EVENTS[@]}"; do
         read -r ev stream <<<"$e"; m=$(abs_hub_mine "$1" "$ev")
-        [[ -n "$m" ]] && jq -e --arg u "$(hub_apprise_url "$stream")" '.urls == [$u] and .enabled == true' <<<"$m" >/dev/null || return 1
+        [[ -n "$m" ]] && jq -e --arg u "$(hub_apprise_url "$stream")" '.urls == [$u] and .enabled == true
+            and ((.titleTemplate // "") != "") and ((.bodyTemplate // "") != "")' <<<"$m" >/dev/null || return 1
     done
 }
 abs_hub() { # TOKEN — its notifications to the hub, read back
@@ -204,14 +213,16 @@ abs_hub() { # TOKEN — its notifications to the hub, read back
     fi
     for e in "${ABS_HUB_EVENTS[@]}"; do
         read -r ev stream <<<"$e"; u=$(hub_apprise_url "$stream"); m=$(abs_hub_mine "$cur" "$ev")
+        # its own wording for the event, as its UI starts a new entry
+        def=$(abs_hub_wording "$cur" "$ev")
+        [[ -n "$def" ]] || { wfail "audiobookshelf: it has no $ev event, or no wording for it (a new version changed it?) — its notifications left as they are"; return 0; }
         if [[ -n "$m" ]]; then
-            jq -e --arg u "$u" '.urls == [$u] and .enabled == true' <<<"$m" >/dev/null && continue
-            out=$(abs_api PATCH "/api/notifications/$(jq -r '.id' <<<"$m")" "$tok" "$(jq -cn --arg u "$u" '{urls: [$u], enabled: true}')") \
+            jq -e --arg u "$u" '.urls == [$u] and .enabled == true and ((.titleTemplate // "") != "") and ((.bodyTemplate // "") != "")' <<<"$m" >/dev/null && continue
+            # pointed at the hub and on; an entry left without wording gets its wording (yours, once set, stays)
+            out=$(abs_api PATCH "/api/notifications/$(jq -r '.id' <<<"$m")" "$tok" "$(jq -c --arg u "$u" --argjson m "$m" \
+                    '{urls: [$u], enabled: true} + (if ($m.titleTemplate // "") == "" or ($m.bodyTemplate // "") == "" then . else {} end)' <<<"$def")") \
                 || { wfail "audiobookshelf: refused its $ev entry — $(oneline "$out")"; return 0; }
         else
-            # its own wording for the event (its notification data), as its UI starts a new entry
-            def=$(jq -c --arg e "$ev" '[.data.events[]? | select(.name == $e)][0] // empty | {titleTemplate: .defaultTitle, bodyTemplate: .defaultBody}' <<<"$cur")
-            [[ -n "$def" ]] || { wfail "audiobookshelf: it has no $ev event (a new version renamed it?) — its notifications left as they are"; return 0; }
             out=$(abs_api POST /api/notifications "$tok" "$(jq -c --arg e "$ev" --arg u "$u" '. + {libraryId: null, eventName: $e, urls: [$u], enabled: true, type: "info"}' <<<"$def")") \
                 || { wfail "audiobookshelf: refused a $ev entry — $(oneline "$out")"; return 0; }
         fi
