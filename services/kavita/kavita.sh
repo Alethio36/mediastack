@@ -208,6 +208,7 @@ wire_kavita() {
     kav_oidc "$tok" || return 0
     people_follow_on kavita
     kav_admin_sync "$tok"
+    kav_admins_ahead "$tok"   # its own call: wire reaches it here, not through kavita_people_follow (found live, 7 Dec 2026)
 }
 
 kavita_people_follow() { # lib/people.sh: the stack's admin signs in, then who may sign in, then admin rights, then admins ahead

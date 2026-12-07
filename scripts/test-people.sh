@@ -401,6 +401,9 @@ printf 'JELLYFIN_API_KEY=k\n' > "$ENV_FILE"; [[ "$(part jellyfin | tr '\n' ' ')"
 [[ "$(part kavita)" == *"kavita rejected the stored admin login"*"fails=1" && "$(part kavita)" != *synced* ]] || fail_ "kavita refused: a failure, nothing synced"; pass
 [[ "$( ( WIRE_FAILS=0; kav_login() { echo KTOK; }; kav_people_access() { echo "access $1"; }; kav_admin_sync() { echo "synced $1"; }; kav_admins_ahead() { echo "ahead $1"; }; kavita_people_follow ) | tr '\n' ' ')" == "access KTOK synced KTOK ahead KTOK " ]] \
     || fail_ "kavita: the stack's admin signs in, then who may sign in, then admin rights, then admins ahead"; pass
+# wire kavita does not go through kavita_people_follow: it makes admins ahead itself, after admin rights
+awk '/^wire_kavita\(\)/,/^}/' services/kavita/kavita.sh | grep -A1 -xF '    kav_admin_sync "$tok"' | grep -E '^    kav_admins_ahead "\$tok"' >/dev/null \
+    || fail_ "wire kavita makes admins ahead too, after admin rights"; pass
 [[ "$(grep -rh 'kav_api POST /api/account/login' services lib | wc -l)" == 1 ]] || fail_ "Kavita's admin login lives in kav_login alone (wire, doctor, people-sync, link-account, rotation use it)"; pass
 [[ "$( ( WIRE_FAILS=0; abs_login() { echo ATOK; }; abs_people_access() { echo "access $1"; }; abs_admin_sync() { echo "synced $1"; }; audiobookshelf_people_follow ) | tr '\n' ' ')" == "access ATOK synced ATOK " ]] \
     || fail_ "audiobookshelf: root signs in, then who may sign in, then admin rights"; pass
