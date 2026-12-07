@@ -280,7 +280,7 @@ cmd_reset_password() { # someone locked out: a single-use link — the portal's 
         wizarr_reset_link "$user"; return 0
     fi
     signin_is authentik || die "Neither account model is enabled — there are no accounts to reset."
-    [[ "$(c_health "$(svc_cname authentik)")" == healthy ]] || die "authentik is not healthy yet — ./mediastack.sh status authentik"
+    portal_ready
     authentik_recover "$user"
 }
 
@@ -299,7 +299,7 @@ cmd_signout() { # someone's Jellyfin sign-ins end on every device (any account m
 cmd_users() { # the portal's people, as authentik has them
     load_env; render
     signin_is authentik || die "the portal (authentik) is not enabled — with Wizarr, people are Jellyfin's own (its dashboard → Users)"
-    [[ "$(c_health "$(svc_cname authentik)")" == healthy ]] || die "authentik is not healthy yet — ./mediastack.sh status authentik"
+    portal_ready
     local out
     out=$(signin_people) || die "authentik refused the user list: $(oneline "$out")"
     { printf 'USERNAME\tNAME\tEMAIL\tGROUPS\tSIGN-IN\n'
@@ -315,12 +315,14 @@ ACCESS_USAGE="access [list [user]]  |  access tier <app> frontend|admin [--yes] 
 cmd_access() { # access [list [user]] | access tier <app> frontend|admin [--yes] | access grant|revoke <user> <app> | access admin <user> on|off | access portal <user> on|off [--yes]
     load_env; render
     signin_is authentik || die "access is the portal's (authentik), and it is not enabled — with Wizarr, each app keeps its own login"
-    [[ "$(c_health "$(svc_cname authentik)")" == healthy ]] || die "authentik is not healthy yet — ./mediastack.sh status authentik"
     local sub="${1:-list}"; (( $# )) && shift
     # a change takes the lock: people-sync (its timer) and wire change the same
     # accounts and the same people state (local/people) — two at once lost a
-    # record or made one account twice (Dec 2026); a list reads on
+    # record or made one account twice (Dec 2026); a list reads on. The lock
+    # comes before the portal's health: the run holding it may have the portal
+    # stopped (a backup), and the change waits that out too (found live, 7 Dec 2026)
     [[ "$sub" == list ]] || maint_lock "access $sub" 0
+    portal_ready
     case "$sub" in
         list) (( $# <= 1 )) || die "usage: access list [user]"
               if (( $# )); then access_list_user "$1"; else access_list; fi ;;
@@ -545,7 +547,7 @@ cmd_set_email() { # an admin changes a person's portal email; Kavita follows; a 
     while (( $# )); do case "$1" in --yes) yes=1; shift ;; -*) die "Unknown set-email arg '$1'" ;; *) args+=("$1"); shift ;; esac; done
     (( ${#args[@]} == 2 )) || die "usage: set-email <user> <address> [--yes]"
     signin_is authentik || die "set-email is for the portal (authentik); it is not enabled."
-    [[ "$(c_health "$(svc_cname authentik)")" == healthy ]] || die "authentik is not healthy yet — ./mediastack.sh status authentik"
+    portal_ready
     authentik_set_email "${args[0]}" "${args[1]}" "$yes"
 }
 

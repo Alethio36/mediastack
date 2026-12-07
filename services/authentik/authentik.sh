@@ -23,6 +23,20 @@ authentik_dir() { echo "$(env_get CONFIG_ROOT)/authentik"; }
 
 authentik_has_db() { sudo test -e "$(authentik_dir)/db/pgdata/PG_VERSION"; }
 
+portal_ready() { # portal_ready — authentik healthy, waited for (API_WAIT) when it is (re)starting; stops saying why
+    # a command that waited for the lock finds the portal restarting (a backup stops and
+    # starts it): it waits for it, as it waited for the lock, rather than stopping at once (Dec 2026)
+    local t0 now said
+    t0=$(date +%s); said=$t0
+    until [[ "$(c_health "$(svc_cname authentik)")" == healthy ]]; do
+        now=$(date +%s)
+        (( now - t0 < API_WAIT )) || die "authentik is not healthy (waited ${API_WAIT}s) — ./mediastack.sh status authentik"
+        sleep 2; now=$(date +%s)
+        if (( now - said >= 5 )); then said=$now; info "waiting for authentik to be healthy ($(( now - t0 ))s)..."; fi
+    done
+    return 0   # healthy — whatever the loop's last test said (a false one returned 1: under set -e, an unhandled stop)
+}
+
 signin_people() { # -> every portal account (authentik's user-list JSON); rc != 0 when unreadable
     ak_api_all "/core/users/"
 }
@@ -565,7 +579,7 @@ authentik_signin_issuer() { # authentik_signin_issuer SVC -> the issuer of a gat
 
 authentik_invite() { # authentik_invite DAYS [ADDRESS] [LINK-ONLY] -> a single-use sign-up link, printed (and emailed to ADDRESS); LINK-ONLY: the link alone
     local days="$1" to="${2:-}" only="${3:-}" flow name exp out pk
-    [[ "$(c_health "$(svc_cname authentik)")" == healthy ]] || die "authentik is not healthy yet — ./mediastack.sh status authentik"
+    portal_ready
     out=$(ak_api GET "/flows/instances/?slug=$AUTHENTIK_JOIN_FLOW") \
         || die "authentik's API refused the sign-up flow lookup: $(head -c200 <<<"$out")"
     flow=$(jq -r '.results[0].pk // empty' <<<"$out")
@@ -1614,7 +1628,7 @@ authentik_credentials() { # credentials (lib/access.sh): the portal's admin — 
 }
 sc_rotate_portal() { # PASS — akadmin, through authentik's API
         svc_enabled authentik || die "authentik is not enabled — there is no portal admin"
-        [[ "$(c_health "$(svc_cname authentik)")" == healthy ]] || die "authentik is not healthy yet — ./mediastack.sh status authentik"
+        portal_ready
         authentik_admin_rotate "$1" || die "the portal's admin password was not rotated (see above)"
         ok "portal admin (akadmin) password rotated — view: ./mediastack.sh credentials"
         # the worker carries it as its first-start value (never applied again):

@@ -70,6 +70,10 @@ out=$( (main down) 2>&1 ) && fail_ "down ran while another run held the lock: $o
   [[ "$( (cmd_manifest) 2>&1)" != *TAKE-RAN* ]] || fail_ "a manifest snapshot is refused while the lock is held"
   [[ "$( (cmd_audit status) 2>&1)" == *STATUS-RAN* ]] || fail_ "audit status reads on"
   [[ "$( (cmd_audit on) 2>&1)" != *ON-RAN* ]] || fail_ "audit on is refused while the lock is held"
+  # the lock before the portal's health: a backup holding it has the portal stopped — the change
+  # waits for the lock, not stopped at once by the health check (found live, 7 Dec 2026)
+  out=$( (c_health() { echo starting; }; API_WAIT=0; cmd_access admin bob on) 2>&1 ) && fail_ "ran: $out"
+  [[ "$out" == *refused* && "$out" != *"not healthy"* ]] || fail_ "access admin meets the lock before the health check: $out"
 ); pass
 # a state marker is replaced, never truncated in place: a reader without the lock sees old or new,
 # never empty (a new file each time — its inode changes), nothing left beside it, the owner's alone
