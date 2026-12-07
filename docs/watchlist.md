@@ -109,6 +109,40 @@ element instead of a transient toast.
 **Reopen only if:** jellyfin-web renders `DisplayMessage` as a persistent
 element. Apprise stays the notification path.
 
+### Intrusion detection in the stack (Suricata, ntopng) *(Dec 2026)*
+
+**Verdict:** not taken (Dec 2026, from a review's "intrusion detection and
+outbound traffic monitoring"; the reviewer's follow-up agreed on the limit).
+A container on the media server sees the server's traffic, not the
+household's: the TV, the phones and the router's other clients pass it by,
+so an IDS here would watch the one machine the stack already describes
+service by service (docs/privacy.md), and its findings would need someone
+to read alerts that are mostly an upstream CDN moving. What the stack's own
+outbound traffic needs is on the roadmap as the egress census (a maybe):
+each service's destinations, judged against the list it should have.
+
+**Reopen if:** a household wants network-wide monitoring and its router or
+a mirror port can feed it — then it is the router's job (OPNsense runs
+Suricata natively), or a profile here fed by that mirror, passive only,
+its alerts through the hub to ops.
+
+### The code review's declined items *(Dec 2026)*
+
+**Verdict:** declined, each for its reason (from a full code-review pass,
+Dec 2026; its other findings were fixed, or are on the roadmap: image pins
+are "versions from the repo").
+- **A parse check of every service file before loading them** — a file that
+  does not parse already stops every command with bash's own message,
+  naming the file and line (tried, Dec 2026); the check would add one
+  sentence for ~130 ms on every command, timers and the panel included.
+- **The awk reader of compose YAML (`yaml_services`)** and **the `~`
+  separator in the command registry** — every file they read is the repo's
+  own, written in the one form CI holds them to.
+- **Splitting `cmd_up`** — 85 lines, one sequence read top to bottom; a split
+  changes no behaviour. Revisit if it grows.
+- **`.env.example` by a relative path** — the script starts with
+  `cd "$SCRIPT_DIR"`, so the path is always the repo's.
+
 ### Deletion attribution in a container
 
 **Verdict:** rejected (Sept 2026) — `audit on` runs auditd on the host.

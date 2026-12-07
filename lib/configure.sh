@@ -61,10 +61,21 @@ roots_apply() { # the folders the questionnaire chose: made, their old contents 
     state_del "$ROOTS_STATE"
 }
 
+dir_entries() { # dir_entries DIR -> how many entries it holds; rc 1, find's reason in its place, when it cannot be read
+    # a folder that cannot be read is not an empty one: read as empty, a move was skipped
+    # unsaid, or its destination taken for free (a code review, Dec 2026)
+    local out err
+    err=$(mktemp)
+    if ! out=$(sudo find "$1" -mindepth 1 -maxdepth 1 -printf . 2>"$err"); then
+        oneline "$(cat "$err")"; rm -f "$err"; return 1
+    fi
+    rm -f "$err"; echo "${#out}"
+}
+
 root_move_apply() { # root_move_apply VAR old new CHOICE — the old folder's contents, as the questionnaire's answer says
-    local var="$1" old="$2" new="$3" choice="$4" n size
+    local var="$1" old="$2" new="$3" choice="$4" n m size
     sudo test -d "$old" || return 0
-    n=$(sudo find "$old" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)
+    n=$(dir_entries "$old") || die "$var: $old cannot be read ($n) — nothing was changed for $var. Check the disk, then run ./mediastack.sh configure again."
     (( n > 0 )) || return 0
     case "$choice" in
         leave|new) env_set "${var}_PREVIOUS" "$old"; info "$old left in place — see doctor"; return 0 ;;
@@ -74,7 +85,8 @@ root_move_apply() { # root_move_apply VAR old new CHOICE — the old folder's co
     esac
     size=$(sudo du -sh "$old" 2>/dev/null | cut -f1)
     # no merge semantics: the new path must be empty, or the move is refused
-    if (( $(sudo find "$new" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l) > 0 )); then
+    m=$(dir_entries "$new") || die "$new cannot be read ($m) — nothing was changed for $var (still $old). Check the disk, then run ./mediastack.sh configure again."
+    if (( m > 0 )); then
         die "$new is not empty — a move needs an empty destination. Nothing was changed for $var (still $old).
   Empty it, or run ./mediastack.sh configure again and pick another path."
     fi
@@ -232,7 +244,8 @@ closing_todo() { # what is proven, what is still yours to do, where things are
     if svc_enabled traefik; then echo "  * the LAN DNS record *.$(env_get STACK_DOMAIN) -> this host — to reach the services by name"; fi
     if svc_enabled npm; then
         # its UI listens on this host alone until its login is yours (services/npm/compose.yml)
-        local p a; p=$(env_get NPM_ADMIN_PORT); p=${p:-81}; a=$(env_get NPM_ADMIN_ADDRESS)
+        local p a; p=$(env_get NPM_ADMIN_PORT);   # its default from the schema (env_get), never a second copy here (a code review, Dec 2026)
+        a=$(env_get NPM_ADMIN_ADDRESS)
         if [[ "$a" == 0.0.0.0 ]]; then l="http://$(host_lan_addr):$p"
         else l="from your computer: ssh -L $p:127.0.0.1:$p $USER@$(host_lan_addr), then http://localhost:$p"; fi
         echo "  * NPM: open it first and set its login (whoever opens it first does), then add your proxy hosts — $l"

@@ -7,9 +7,12 @@
 
 name: mediastack
 
-include:
+include:   # in name order (check-registries holds it)
   - services/apprise/compose.yml
+  - services/audiobookshelf/compose.yml
+  - services/authentik/compose.yml
   - services/bazarr/compose.yml
+  - services/clamav/compose.yml
   - services/cleanuparr/compose.yml
   - services/cloudflared/compose.yml
   - services/deluge/compose.yml
@@ -19,30 +22,27 @@ include:
   - services/gluetun/compose.yml
   - services/jellyfin/compose.yml
   - services/jellysearch/compose.yml
+  - services/kavita/compose.yml
+  - services/lazylibrarian/compose.yml
   - services/lidarr/compose.yml
   - services/meilisearch/compose.yml
+  - services/navidrome/compose.yml
+  - services/npm/compose.yml
+  - services/olivetin/compose.yml
   - services/pihole/compose.yml
   - services/prowlarr/compose.yml
   - services/qbittorrent/compose.yml
-  - services/radarr-4k/compose.yml
   - services/radarr/compose.yml
+  - services/radarr-4k/compose.yml
   - services/recyclarr/compose.yml
   - services/seerr/compose.yml
-  - services/sonarr-anime/compose.yml
   - services/sonarr/compose.yml
+  - services/sonarr-anime/compose.yml
   - services/traefik/compose.yml
-  - services/watchstate/compose.yml
-  - services/navidrome/compose.yml
-  - services/npm/compose.yml
-  - services/audiobookshelf/compose.yml
-  - services/kavita/compose.yml
-  - services/lazylibrarian/compose.yml
   - services/transmission/compose.yml
-  - services/wizarr/compose.yml
-  - services/olivetin/compose.yml
-  - services/authentik/compose.yml
   - services/unbound/compose.yml
-  - services/clamav/compose.yml
+  - services/watchstate/compose.yml
+  - services/wizarr/compose.yml
 
 # Every network the stack makes: lib/networks.tsv says what each is for and
 # who is on it (check-registries holds this block to it). Services join them

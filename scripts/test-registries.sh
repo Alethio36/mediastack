@@ -116,6 +116,16 @@ broken "a new app with its own login, unlabelled" \
 broken "none without a reason" \
     "sed -i 's|mediastack.people: \"follow\".*|mediastack.people: \"none\"|' services/seerr/compose.yml" \
     "seerr says none without a comment saying why"
+# the shared blocks and the include list (a code review, Dec 2026)
+broken "a fragment's log limit drifts" \
+    "sed -i 's/max-file: \\\${LOG_MAX_FILE:-3}/max-file: \\\${LOG_MAX_FILE:-5}/' services/kavita/compose.yml" \
+    "services/kavita/compose.yml's x-logging is not the shared one"
+broken "a managed service loses its armour" \
+    "sed -i '/^x-armour:/,/^\$/d' services/navidrome/compose.yml" \
+    "services/navidrome/compose.yml's x-armour is missing or not the shared one"
+broken "the include list out of order" \
+    "sed -i 's|  - services/apprise/compose.yml|  - services/zzz/compose.yml|' docker-compose.yml" \
+    "docker-compose.yml's include list is not in name order"
 broken "a value that is not one" \
     "sed -i 's|mediastack.people: \"follow\"|mediastack.people: \"follows\"|' services/navidrome/compose.yml" \
     "navidrome says 'follows' — follow, none or source"

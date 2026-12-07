@@ -704,6 +704,8 @@ grep -q 'also sends a device password as a header' lib/access.sh || fail_ "behin
 cidr_has 172.31.250.0/24 172.31.250.2 && ! cidr_has 172.31.250.128/25 172.31.250.2 && cidr_has 10.0.0.0/8 10.200.3.4 \
     || fail_ "cidr_has"; pass
 printf '' > "$ENV_FILE"; [[ -z "$(network_problems)" ]] || fail_ "the defaults agree: $(network_problems)"; pass
+# its pair test compares names bytewise: a locale that collates two names equal skipped their overlap (a code review, Dec 2026)
+awk '/^network_problems\(\)/,/^}/' lib/networks.sh | grep -E '^    local LC_ALL=C ' >/dev/null || fail_ "network_problems compares in the C locale"; pass
 printf 'TRAEFIK_BACKEND_ADDRESS=172.31.250.200\n' > "$ENV_FILE"
 [[ "$(network_problems)" == *"inside MEDIASTACK_BACKEND_IP_RANGE"* ]] || fail_ "Traefik inside the pool is a problem"; pass
 printf 'TRAEFIK_BACKEND_ADDRESS=10.9.9.9\n' > "$ENV_FILE"
