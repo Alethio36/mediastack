@@ -77,10 +77,48 @@ ll_settings() { # ll_settings CLIENT -> every setting wire owns in it, as ll_dl_
     # and gluetun's (the stack owns updates): 0 is its "disabled" (startup.py,
     # read live 29 Nov 2026), once, the same way
     [[ -n "$(state_get LL_VERSIONCHECK_OFF)" ]] || printf 'SEARCHSCAN\tversioncheck_interval\t0\n'
+    ll_hub_settings
     return 0
 }
 ll_bool_default() { # ll_bool_default KEY -> a switch's default (what it is while config.ini leaves it out); nothing for a value
-    case "$1" in tor_downloader_*|telemetry_notice_ack) echo 0 ;; telemetry_enable) echo 1 ;; esac
+    case "$1" in tor_downloader_*|telemetry_notice_ack|snatch|download) echo 0 ;; telemetry_enable) echo 1 ;; esac
+}
+
+# ---- its notifications: two Apprise entries of mediastack's, to the hub ----
+# LazyLibrarian keeps a list of Apprise entries, an [APPRISE_n] section each in
+# config.ini, read at its start (config2.py _load_array_section; fields DISPNAME,
+# SNATCH, DOWNLOAD, URL: configdefs.py, read live 6 Dec 2026). Two are mediastack's,
+# found by their name: grabs and failures to ops (as the arrs' news), a book filed
+# to the household. Yours stay as they are: a new one of ours takes an index no
+# entry uses, or one left empty (no URL, never named).
+LL_HUB_ENTRIES=("mediastack-ops ops 1 0" "mediastack-users users 0 1")   # NAME STREAM SNATCH DOWNLOAD
+ll_apprise_slots() { # -> one index per LL_HUB_ENTRIES entry, in order: where it is, else a free one
+    local ini names="" e
+    ini=$(sudo cat "$(ll_ini)" 2>/dev/null) || ini=""
+    for e in "${LL_HUB_ENTRIES[@]}"; do names+="${e%% *} "; done
+    NAMES="$names" awk '
+        /^\[.*\]$/ { s = toupper(substr($0, 2, length($0) - 2)); i = ""
+                      if (s ~ /^APPRISE_[0-9]+$/) { i = substr(s, 9) + 0; have[i] = 1 }; next }
+        i != "" && index($0, "=") { k = substr($0, 1, index($0, "=") - 1); gsub(/ /, "", k); k = tolower(k)
+                      v = substr($0, index($0, "=") + 1); sub(/^ /, "", v)
+                      if (k == "dispname") name[i] = v; else if (k == "url") url[i] = v }
+        END { n = split(ENVIRON["NAMES"], want, " ")
+              for (w = 1; w <= n; w++) { got[w] = ""; for (j in name) if (name[j] == want[w]) got[w] = j; if (got[w] != "") taken[got[w]] = 1 }
+              for (w = 1; w <= n; w++) { if (got[w] == "") { for (j = 0; ; j++)
+                      if (!(j in taken) && (!(j in have) || (url[j] == "" && (name[j] == "" || name[j] == "Apprise")))) break
+                      got[w] = j; taken[j] = 1 }
+                  print got[w] } }' <<<"$ini"
+}
+ll_hub_settings() { # -> mediastack's Apprise entries, as ll_settings' lines (nothing without the hub)
+    hub_enabled || return 0
+    local slots e n stream sn dl i=0
+    mapfile -t slots < <(ll_apprise_slots)
+    for e in "${LL_HUB_ENTRIES[@]}"; do
+        read -r n stream sn dl <<<"$e"
+        printf 'APPRISE_%s\tdispname\t%s\nAPPRISE_%s\turl\t%s\nAPPRISE_%s\tsnatch\t%s\nAPPRISE_%s\tdownload\t%s\n' \
+            "${slots[i]}" "$n" "${slots[i]}" "$(hub_apprise_url "$stream")" "${slots[i]}" "$sn" "${slots[i]}" "$dl"
+        i=$((i + 1))
+    done
 }
 ll_settings_stale() { # stdin: settings -> the ones config.ini does not hold yet (same form)
     local sec key val cur d
@@ -121,6 +159,12 @@ ll_settings_write() { # ll_settings_write FILE — FILE's settings into config.i
     # says. A switch reads '1' on and '' off (its ConfigBool.get_str; an off
     # one read as a refusal broke every change of client, found live 29 Nov 2026)
     while IFS=$'\t' read -r sec key val; do
+        if [[ "${sec^^}" == APPRISE_* ]]; then
+            # its API reads no list entry (readCFG: CONFIG.get_str(name), the group unread — api.py,
+            # read live 6 Dec 2026): the file, after its start (it rewrites what it loaded when it saves)
+            [[ -z "$(printf '%s\t%s\t%s\n' "$sec" "$key" "$val" | ll_settings_stale)" ]] || bad+="${sec^^}.${key^^} "
+            continue
+        fi
         got=$(ll_api readCFG "name=${key^^}" "group=$sec")
         if [[ -n "$(ll_bool_default "$key")" ]]; then
             if [[ "$val" == 1 ]]; then [[ "$got" == "[1]" ]]; else [[ "$got" == "[]" ]]; fi
@@ -262,6 +306,8 @@ wire_lazylibrarian() {
     ll_telemetry_said
     if [[ -n "$dl" ]]; then ok "lazylibrarian: sends to $dl (label '$LL_LABEL', $LL_SAVE), files into /data/media/books and /data/media/audiobooks"
     else ok "lazylibrarian: files into /data/media/books and /data/media/audiobooks"; fi
+    if hub_enabled; then ok "lazylibrarian: tells the hub — grabs and failures to ops, a book filed to the household (its entries mediastack-ops, mediastack-users; Test: its Settings → Notifications)"
+    else info "lazylibrarian: no notification hub (apprise) — it tells no one"; fi
     ok "lazylibrarian: its drop folder is $(ll_intake_host) — copy books in, then Import Books (Manage) files them; what it cannot match stays"
     info "indexers arrive automatically from Prowlarr (registered in the prowlarr pass)"
 }

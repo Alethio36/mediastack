@@ -213,6 +213,23 @@ WIRE_DRY=0
     || fail_ "LazyLibrarian's drop folder: drift when dry, made 2775 when real, untouched once there — $(cat "$T/ll-out")"; pass
 grep -qx $'GENERAL\talternate_dir\t/data/intake/books' <(ll_settings qbittorrent) && ! grep -qi destination_copy <(ll_settings qbittorrent) \
     || fail_ "its import folder is the drop folder, and keep-originals is left alone (it would keep every download's source too)"; pass
+# its notifications (Dec 2026): mediastack's two Apprise entries written into config.ini
+# beside yours (a switch at its default, off, left out as it does), read back from the file (its
+# API reads no list entry), current on a second run
+cp "$ini" "$T/ini.keep"
+( hub_enabled() { return 0; }; svc_addr() { echo apprise:8000; }
+  printf '\n[APPRISE_0]\ndispname = My phone\nurl = ntfy://x\n' >> "$ini"
+  [[ "$(lla qbittorrent)" == rc=0*fails=0 ]] || { echo "written: $(lla qbittorrent)"; exit 1; }
+  [[ "$(sect APPRISE_0 | tr '\n' '|')" == "dispname = My phone|url = ntfy://x|" ]] || { echo "yours: $(sect APPRISE_0)"; exit 1; }
+  [[ "$(sect APPRISE_1 | tr '\n' '|')" == "dispname = mediastack-ops|url = apprise://apprise:8000/mediastack?tags=ops|snatch = 1|" ]] || { echo "ops: $(sect APPRISE_1)"; exit 1; }
+  [[ "$(sect APPRISE_2 | tr '\n' '|')" == "dispname = mediastack-users|url = apprise://apprise:8000/mediastack?tags=users|download = 1|" ]] || { echo "users: $(sect APPRISE_2)"; exit 1; }
+  [[ -z "$(ll_settings qbittorrent | ll_settings_stale | grep APPRISE)" ]] || { echo "stale after: $(ll_settings qbittorrent | ll_settings_stale)"; exit 1; }
+  # gone from the file after its start (an entry it could not load, saved without): the read-back says so
+  DC() { echo "DC $*" >> "$T/dc"; [[ "$*" != "start lazylibrarian" ]] || sed -i '/^url = apprise:.*tags=users$/d' "$ini"; }
+  sed -i '/^url = apprise:.*tags=users$/d' "$ini"
+  out=$(lla qbittorrent); [[ "$out" == "rc=1 dc=2 fails=1" ]] || { echo "dropped at its start: $out"; exit 1; } ) > "$T/ll-out" 2>&1 \
+    || fail_ "LazyLibrarian's hub entries: written beside yours, read back from config.ini, current after — $(cat "$T/ll-out")"; pass
+cp "$T/ini.keep" "$ini"
 unset -f ll_api svc_host svc_cport
 
 # ---- the summary names every failure by its step, once ----

@@ -43,7 +43,7 @@ The ones that touch Seerr; every option is in
 ./mediastack.sh wire seerr                    # first run, or its arr servers checked again
 ./mediastack.sh wire seerr --verify           # what drifted, changing nothing
 ./mediastack.sh credentials seerr             # its API key, and what it is for
-./mediastack.sh notify test users             # a test to the household — Seerr's own test included
+./mediastack.sh notify test ops               # a test to you — Seerr's own test included
 ./mediastack.sh update seerr                  # its newest image, after a restore point
 ./mediastack.sh rollback seerr                # an update broke it: the image and config it had before
 ./mediastack.sh restore --service seerr       # its config from the newest restore point

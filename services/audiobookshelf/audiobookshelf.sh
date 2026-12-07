@@ -148,11 +148,81 @@ wire_audiobookshelf() {
     (( WIRE_DRY )) && [[ -z "$(env_get ABS_ADMIN_PASSWORD)" ]] && return 0
     tok=$(abs_login) || { wfail "$tok — set up by hand? Put its root login in .env (ABS_ADMIN_USER / ABS_ADMIN_PASSWORD)"; return 0; }
     ok "audiobookshelf: root login works"
+    abs_hub "$tok"
     signin_is authentik || return 0
     abs_oidc "$tok" || return 0
     abs_root_unlink "$tok"
     people_follow_on audiobookshelf
     abs_admin_sync "$tok"
+}
+
+# ---- its notifications: to the hub (Dec 2026) ----
+# Audiobookshelf posts each notification's URL list, title and body to one
+# Apprise address (NotificationManager.sendNotification; its events in
+# utils/notifications.js, read 6 Dec 2026). That address is the hub's plain
+# /notify, and each entry of mediastack's holds one URL, the hub's own for its
+# stream. Its events: a podcast episode downloaded (the household), a backup
+# failed and a podcast feed failing or turned off (ops). It has none for a book
+# added — that comes from LazyLibrarian. An Apprise address of your own is left
+# alone, and mediastack's entries with it. Its API checks nothing it is given:
+# every entry is read back.
+ABS_HUB_EVENTS=("onPodcastEpisodeDownloaded users" "onBackupFailed ops" "onRSSFeedFailed ops" "onRSSFeedDisabled ops")
+abs_hub_mine() { # CURRENT-JSON EVENT -> mediastack's entry for EVENT ("" when none)
+    jq -c --arg e "$2" --arg k "$HUB_KEY" \
+        '[.settings.notifications[]? | select(.eventName == $e and any(.urls[]?; test("^apprise://[^/]+/" + $k + "\\?tags=(ops|users)$")))][0] // empty' <<<"$1"
+}
+abs_hub_holds() { # CURRENT-JSON -> 0 when its address is the hub's and every event's entry of ours sends to its stream
+    local e ev stream m
+    [[ "$(jq -r '.settings.appriseApiUrl // ""' <<<"$1")" == "$(hub_stateless_url)" ]] || return 1
+    for e in "${ABS_HUB_EVENTS[@]}"; do
+        read -r ev stream <<<"$e"; m=$(abs_hub_mine "$1" "$ev")
+        [[ -n "$m" ]] && jq -e --arg u "$(hub_apprise_url "$stream")" '.urls == [$u] and .enabled == true' <<<"$m" >/dev/null || return 1
+    done
+}
+abs_hub() { # TOKEN — its notifications to the hub, read back
+    hub_enabled || { info "audiobookshelf: no notification hub (apprise) — it tells no one"; return 0; }
+    local tok="$1" cur api want e ev stream m u def out
+    cur=$(abs_api GET /api/notifications "$tok") || { wfail "audiobookshelf: its notification settings unreadable — $(oneline "$cur")"; return 0; }
+    want=$(hub_stateless_url); api=$(jq -r '.settings.appriseApiUrl // ""' <<<"$cur")
+    # ours: empty, the hub's now, or the one mediastack set before (the hub moved with the VPN)
+    if [[ -n "$api" && "$api" != "$want" && "$api" != "$(state_get ABS_APPRISE_URL)" ]]; then
+        ok "audiobookshelf: its notifications go to an Apprise address of yours ($api) — untouched"; return 0
+    fi
+    if abs_hub_holds "$cur"; then ok "audiobookshelf: tells the hub (a podcast episode to the household; a failed backup or feed to ops)"; return 0; fi
+    w_would "audiobookshelf: tell the hub (a podcast episode to the household; a failed backup or feed to ops)" || return 0
+    if [[ "$api" != "$want" ]]; then
+        abs_api PATCH /api/notifications "$tok" "$(jq -cn --arg u "$want" '{appriseApiUrl: $u}')" >/dev/null \
+            || { wfail "audiobookshelf: refused the hub as its Apprise address"; return 0; }
+        state_set ABS_APPRISE_URL "$want"
+    fi
+    for e in "${ABS_HUB_EVENTS[@]}"; do
+        read -r ev stream <<<"$e"; u=$(hub_apprise_url "$stream"); m=$(abs_hub_mine "$cur" "$ev")
+        if [[ -n "$m" ]]; then
+            jq -e --arg u "$u" '.urls == [$u] and .enabled == true' <<<"$m" >/dev/null && continue
+            out=$(abs_api PATCH "/api/notifications/$(jq -r '.id' <<<"$m")" "$tok" "$(jq -cn --arg u "$u" '{urls: [$u], enabled: true}')") \
+                || { wfail "audiobookshelf: refused its $ev entry — $(oneline "$out")"; return 0; }
+        else
+            # its own wording for the event (its notification data), as its UI starts a new entry
+            def=$(jq -c --arg e "$ev" '[.data.events[]? | select(.name == $e)][0] // empty | {titleTemplate: .defaultTitle, bodyTemplate: .defaultBody}' <<<"$cur")
+            [[ -n "$def" ]] || { wfail "audiobookshelf: it has no $ev event (a new version renamed it?) — its notifications left as they are"; return 0; }
+            out=$(abs_api POST /api/notifications "$tok" "$(jq -c --arg e "$ev" --arg u "$u" '. + {libraryId: null, eventName: $e, urls: [$u], enabled: true, type: "info"}' <<<"$def")") \
+                || { wfail "audiobookshelf: refused a $ev entry — $(oneline "$out")"; return 0; }
+        fi
+    done
+    cur=$(abs_api GET /api/notifications "$tok") && abs_hub_holds "$cur" \
+        && ok "audiobookshelf: now tells the hub (a podcast episode to the household; a failed backup or feed to ops)" \
+        || wfail "audiobookshelf: its notifications do not read back as set — inspect them in its Settings → Notifications"
+}
+audiobookshelf_notify_test() { # `notify test`: Audiobookshelf sends its own test through the hub — proves Audiobookshelf -> hub -> ops
+    [[ "$(c_state "$(svc_cname audiobookshelf)")" == running ]] && hub_enabled || return 0
+    local tok cur m out
+    tok=$(abs_login) || { fail "audiobookshelf: $tok"; return 1; }
+    cur=$(abs_api GET /api/notifications "$tok") || { fail "audiobookshelf: its notification settings unreadable — $(oneline "$cur")"; return 1; }
+    m=$(abs_hub_mine "$cur" onBackupFailed)
+    [[ -n "$m" ]] || { info "audiobookshelf: no entry of mediastack's yet (wire audiobookshelf sets them up) — its test skipped"; return 0; }
+    out=$(abs_api GET "/api/notifications/$(jq -r '.id' <<<"$m")/test" "$tok") \
+        && ok "audiobookshelf: sent its own test through the hub — it should arrive on ops" \
+        || { fail "audiobookshelf: its test failed — $(oneline "$out")"; return 1; }
 }
 
 audiobookshelf_people_follow() { # lib/people.sh: the root account signs in, then who may sign in, then admin rights

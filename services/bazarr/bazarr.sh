@@ -87,6 +87,7 @@ wire_bazarr() {
     fi
     bazarr_analytics_off "$bkey" "$burl"
     bazarr_login
+    bazarr_hub "$bkey" "$burl"
     local pairs=() t skey
     for t in sonarr radarr; do
         svc_enabled "$t" || continue
@@ -145,6 +146,38 @@ bazarr_analytics_off() { # KEY URL — Bazarr's Google Analytics (an event per s
 }
 
 # ---- rotate-secrets (lib/rotate.sh) ----
+# ---- its notifications: to the hub (Dec 2026) ----
+# Bazarr sends through Apprise itself, from a fixed list of providers (its
+# table_settings_notifier); one of them is "Apprise API" (read live 6 Dec 2026).
+# That row is pointed at the hub's own address, tag ops (subtitles found, as the
+# arrs' news), and read back: its settings API lists the rows (name, enabled, url)
+# and takes one back by name (api/system/settings.py, v1.6.2). A URL there that is
+# not mediastack's is yours, and stays.
+BAZARR_HUB_ROW="Apprise API"
+bazarr_hub_row() { # KEY URL -> that row as JSON ("" when it has none); rc 1, the reason in its place, when unreadable
+    local cur
+    cur=$(scurl -sS -m 20 -H "X-API-KEY: $1" "$2/api/system/settings" 2>&1) || { oneline "$cur"; return 1; }
+    jq -ce --arg n "$BAZARR_HUB_ROW" '[.notifications.providers[]? | select(.name == $n)][0] // ""' <<<"$cur" 2>/dev/null \
+        || { echo "its settings answer is not what Bazarr sends: $(oneline "$cur")"; return 1; }
+}
+bazarr_hub() { # KEY URL — its "Apprise API" notifications to the hub (ops), read back
+    hub_enabled || { info "bazarr: no notification hub (apprise) — it tells no one"; return 0; }
+    local row url want code
+    row=$(bazarr_hub_row "$1" "$2") || { wfail "bazarr: its settings unreadable — $row"; return 0; }
+    [[ "$row" != '""' ]] || { wfail "bazarr: it has no '$BAZARR_HUB_ROW' notification provider (a new version renamed it?) — its notifications not set"; return 0; }
+    want=$(hub_apprise_url ops); url=$(jq -r '.url // ""' <<<"$row")
+    if [[ -n "$url" ]] && ! hub_apprise_ours "$url"; then ok "bazarr: its '$BAZARR_HUB_ROW' notifications send where you set them — untouched"; return 0; fi
+    if [[ "$url" == "$want" && "$(jq -r '.enabled' <<<"$row")" == true ]]; then ok "bazarr: tells the hub (ops: subtitles found)"; return 0; fi
+    w_would "bazarr: tell the hub (ops: subtitles found) through its '$BAZARR_HUB_ROW' notifications" || return 0
+    code=$(scurl -s -m 20 -o /dev/null -w '%{http_code}' -X POST -H "X-API-KEY: $1" \
+           --data-urlencode "notifications-providers=$(jq -cn --arg n "$BAZARR_HUB_ROW" --arg u "$want" '{name: $n, enabled: true, url: $u}')" \
+           "$2/api/system/settings" 2>/dev/null) || true
+    row=$(bazarr_hub_row "$1" "$2") || row=""
+    if [[ "$(jq -r '.url // ""' <<<"$row" 2>/dev/null)" == "$want" && "$(jq -r '.enabled' <<<"$row" 2>/dev/null)" == true ]]; then
+        ok "bazarr: now tells the hub (ops: subtitles found)"
+    else wfail "bazarr: did not take the hub as its '$BAZARR_HUB_ROW' notifications [HTTP $code] — set it in its Settings → Notifications: $want"; fi
+}
+
 bazarr_secrets() { svc_enabled bazarr && [[ -n "$(bazarr_key)" ]] && printf 'bazarr API key\tcompanion\n'; return 0; }
 bazarr_secret_rotate() { # a new key through its settings form; config.yaml follows
     local old new url code

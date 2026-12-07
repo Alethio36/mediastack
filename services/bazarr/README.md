@@ -45,6 +45,8 @@ The ones that touch Bazarr; every option is in
 - **No analytics**: its Google Analytics (an event for every subtitle
   download) off once; turned back on in its UI, it stays on.
 - **Paired with the base Sonarr and Radarr** — their addresses and keys.
+- **Its notifications to the hub** (with the `apprise` profile): its "Apprise
+  API" provider, on ops — subtitles found. A URL of yours there stays.
 
 ## What stays yours
 

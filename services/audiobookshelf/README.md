@@ -99,6 +99,11 @@ With the portal:
   root session, and says so loudly — someone may have signed in as root.
 - **Its people** kept in step with the portal: who may sign in, and admin
   rights, every 15 minutes and at once after an `access` command on it.
+- **Its notifications to the hub** (with the `apprise` profile): its Apprise
+  address the hub's, and an entry per event — a podcast episode downloaded to
+  the household; a failed backup, a feed failing or turned off to ops. It has
+  no event for a book added. An Apprise address of yours stays, and with it
+  mediastack's entries. `notify test` asks its own test through the hub.
 - **Outside the VPN** by default; `vpn audiobookshelf on` moves it in, so
   podcast downloads use the tunnel.
 

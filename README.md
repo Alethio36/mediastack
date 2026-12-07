@@ -400,7 +400,7 @@ does — and `notify` manages them after:
 
 ```
 ./mediastack.sh notify                   # each stream: its services (URLs hidden), last delivered, last failure
-./mediastack.sh notify test [ops|users]  # a test to each stream, plus Seerr's own test through the hub
+./mediastack.sh notify test [ops|users]  # a test to each stream, plus the apps' own (Seerr, Audiobookshelf) on ops
 ./mediastack.sh notify set users         # replace a stream's URLs (hidden input), then test it
 ./mediastack.sh notify clear ops         # remove a stream's URLs
 ./mediastack.sh notify send users "Maintenance tonight" "Jellyfin is down 8-9pm" [--type warning]
