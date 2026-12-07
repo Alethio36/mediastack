@@ -59,7 +59,9 @@
         "APPRISE_STATEFUL_MODE": "simple",
         "PGID": "13000",
         "PUID": "13022",
-        "TZ": "Etc/UTC"
+        "TZ": "Etc/UTC",
+        "UWSGI_MASTER": "1",
+        "UWSGI_PROCESSES": "4"
       },
       "image": "lscr.io/linuxserver/apprise-api:latest",
       "labels": {
