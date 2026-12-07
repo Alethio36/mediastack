@@ -21,6 +21,12 @@ It uses `data/media/audiobooks` and `data/media/podcasts`. **Its libraries are
 yours to add** (Settings → Libraries), pointing at `/audiobooks` and
 `/podcasts`.
 
+Audiobooks you already have: with LazyLibrarian, drop them in
+`data/intake/books` and run its Import Books — it files them into
+`data/media/audiobooks` ([its drop folder](../lazylibrarian/README.md#what-mediastack-sets-up)).
+Without it, upload them in Audiobookshelf or copy them into
+`data/media/audiobooks` yourself.
+
 ## Signing in
 
 **The stack's root account** (`ABS_ADMIN_USER`, its password in `credentials`;

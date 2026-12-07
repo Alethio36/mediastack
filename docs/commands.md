@@ -743,7 +743,8 @@ Checks everything — services, permissions, ports, disk space, backups, the
 VPN, sign-in, every app's own health — and every failure states its fix.
 It includes each arr's and Prowlarr's own health list (on a fresh install,
 "no indexers" until you add some in Prowlarr), room on every disk the stack
-writes to, and runs that never finished. Run it whenever something seems
+writes to, runs that never finished, and — on a host with a public address —
+every app port open to the internet (a FAIL, each named). Run it whenever something seems
 off. The timer runs it daily (`DOCTOR_SCHEDULE`): ops hears its problems when
 they change, and once a week while they stand.
 
