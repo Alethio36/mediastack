@@ -40,7 +40,9 @@ net_members_of() { # net_members_of SVC ZONE BRIDGES LINKS [NAME...] — net_mem
 }
 
 network_problems() { # the fixed networks' ranges and addresses, as .env sets them — one line per problem
-    local n o sub rng osub k a
+    # bytewise: the pair test below takes each pair once only if no two names collate
+    # equal — some locales tie distinct strings, and the overlap went unchecked (a code review, Dec 2026)
+    local LC_ALL=C n o sub rng osub k a
     for n in $(net_fixed); do
         sub=$(env_get "$(net_key "$n" SUBNET)"); rng=$(env_get "$(net_key "$n" IP_RANGE)")
         cidr_has "$sub" "${rng%/*}" || echo "$(net_key "$n" IP_RANGE) ($rng) is not inside $(net_key "$n" SUBNET) ($sub)"

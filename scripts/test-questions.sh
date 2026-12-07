@@ -208,6 +208,22 @@ grep -qx "CACHE_ROOT=$T/a/keep" "$T/a/.env" && grep -q 'configure did not see wh
 apply "CACHE_ROOT	$T/a/other	leave"; (( RC == 0 )) || fail_ "leave applies"
 grep -qx "CACHE_ROOT=$T/a/other" "$T/a/.env" && grep -qx "CACHE_ROOT_PREVIOUS=$T/a/keep" "$T/a/.env" && [[ -f "$T/a/keep/file" ]] \
     || fail_ "leave: the new folder, the old one noted for doctor: $(cat "$T/a/.env")"; pass
+# a folder find cannot read is never taken for an empty one (a code review, Dec 2026)
+sudo() { if [[ "$1" == find && "$2" == "$T/a/unread" ]]; then echo "find: '$2': Input/output error" >&2; return 1; fi; "$@"; }
+mkdir -p "$T/a/unread"; echo z > "$T/a/unread/file"
+printf 'CONFIG_ROOT=%s
+CACHE_ROOT=%s
+' "$T/a/unread" "$T/a/keep" > "$T/a/.env"; before=$(cat "$T/a/.env")
+apply "CONFIG_ROOT	$T/a/new2	move"; (( RC != 0 )) || fail_ "an unreadable folder to move from stops configure"
+[[ "$(cat "$T/a/.env")" == "$before" && -f "$T/a/unread/file" && ! -e "$T/a/new2/file" ]] && grep -qF "$T/a/unread cannot be read (find: '$T/a/unread': Input/output error) — nothing was changed for CONFIG_ROOT" "$T/out" \
+    || fail_ "said with find's reason, nothing moved or recorded: $(cat "$T/out")"; pass
+printf 'CONFIG_ROOT=%s
+CACHE_ROOT=%s
+' "$T/a/new" "$T/a/keep" > "$T/a/.env"; before=$(cat "$T/a/.env")
+apply "CONFIG_ROOT	$T/a/unread	move"; (( RC != 0 )) || fail_ "an unreadable destination stops the move"
+[[ "$(cat "$T/a/.env")" == "$before" && -f "$T/a/new/file" ]] && grep -qF "$T/a/unread cannot be read" "$T/out" && grep -qF "(still $T/a/new)" "$T/out" \
+    || fail_ "never taken for an empty one: nothing moved, said: $(cat "$T/out")"; pass
+sudo() { "$@"; }
 
 # ---- the stack's own logins (lib/logins.sh) ----
 # quick, standard (the first run above): every login of the enabled services, generated, one username
@@ -366,7 +382,7 @@ out=$( ( SCRIPT_DIR=$T/fk ENV_FILE=$T/w/.env; svc_enabled() { false; }; signin_i
 printf '#!/usr/bin/env bash\nexit 0\n' > "$T/fk/mediastack.sh"
 out=$( ( SCRIPT_DIR=$T/fk ENV_FILE=$T/w/.env; svc_enabled() { [[ "$1" == npm ]]; }; signin_is() { false; }; env_get() { case "$1" in NPM_ADMIN_PORT) echo 81 ;; esac; }; host_lan_addr() { echo 10.0.0.5; }; USER=u closing_todo ) 2>&1 )
 [[ "$out" == *"NPM: open it first and set its login"*"ssh -L 81:127.0.0.1:81 u@10.0.0.5, then http://localhost:81"* ]] || fail_ "NPM: its login and proxy hosts are the owner's, reached through a tunnel: $out"; pass
-out=$( ( SCRIPT_DIR=$T/fk ENV_FILE=$T/w/.env; svc_enabled() { [[ "$1" == npm ]]; }; signin_is() { false; }; env_get() { case "$1" in NPM_ADMIN_ADDRESS) echo 0.0.0.0 ;; esac; }; host_lan_addr() { echo 10.0.0.5; }; closing_todo ) 2>&1 )
+out=$( ( SCRIPT_DIR=$T/fk ENV_FILE=$T/w/.env; svc_enabled() { [[ "$1" == npm ]]; }; signin_is() { false; }; env_get() { case "$1" in NPM_ADMIN_ADDRESS) echo 0.0.0.0 ;; NPM_ADMIN_PORT) echo "${ENV_DEFAULT[NPM_ADMIN_PORT]}" ;; esac; }; host_lan_addr() { echo 10.0.0.5; }; closing_todo ) 2>&1 )
 [[ "$out" == *"NPM: open it first"*"http://10.0.0.5:81"* && "$out" != *"ssh -L"* ]] || fail_ "NPM opened to the LAN: its address: $out"; pass
 
 # ---- up asks nothing any more; install carries on into configure ----

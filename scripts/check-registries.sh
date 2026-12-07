@@ -306,5 +306,38 @@ for v in $menu; do
     [[ "$v" == exit || "$verbs" == *" $v "* ]] || { echo "FAIL menu: '$v' is not a verb in the registry (VERBS, mediastack.sh)"; rc=1; }
 done
 
+# the shared blocks: each fragment carries its own (anchors do not cross
+# include:), so 35 copies — each the same as the canonical one below, or one
+# drifts unseen. x-armour where a service is managed (recyclarr, a one-shot
+# run, has none) — a code review, Dec 2026
+anchor() { # anchor FILE NAME -> the block, its own lines: the key and what is indented under it
+    awk -v k="^$2:" '$0 ~ k { p = 1; print; next } p && /^[[:space:]]+[^[:space:]]/ { print; next } p { exit }' "$1"
+}
+want_logging='x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: ${LOG_MAX_FILE:-3}'
+want_armour='x-armour: &no-foreign-watchtower
+  com.centurylinklabs.watchtower.enable: "false"'
+frags=0
+for f in services/*/compose.yml; do
+    frags=$((frags+1))
+    [[ "$(anchor "$f" x-logging)" == "$want_logging" ]] || { echo "FAIL anchors: $f's x-logging is not the shared one (copy it from check-registries)"; rc=1; }
+    got=$(anchor "$f" x-armour)
+    if grep -q 'mediastack.managed: "true"' "$f"; then
+        [[ "$got" == "$want_armour" ]] || { echo "FAIL anchors: $f's x-armour is missing or not the shared one (copy it from check-registries)"; rc=1; }
+    elif [[ -n "$got" && "$got" != "$want_armour" ]]; then
+        echo "FAIL anchors: $f's x-armour is not the shared one (copy it from check-registries)"; rc=1
+    fi
+done
+(( frags )) || { echo "FAIL anchors: no compose fragment found — the service folders were not read"; rc=1; }
+
+# docker-compose.yml's include list: in name order (radarr before radarr-4k),
+# so a new service has one place to go
+inc=$(sed -n '/^include:/,/^$/s|^  - services/\([^/]*\)/compose.yml$|\1|p' docker-compose.yml)
+[[ -n "$inc" ]] || { echo "FAIL include: docker-compose.yml's include list was not read"; rc=1; }
+[[ "$inc" == "$(LC_ALL=C sort <<<"$inc")" ]] || { echo "FAIL include: docker-compose.yml's include list is not in name order — first out of place: $(diff <(echo "$inc") <(LC_ALL=C sort <<<"$inc") | awk '/^< / && !f { print substr($0, 3); f = 1 }')"; rc=1; }
+
 (( rc == 0 )) && echo "OK registries: every listed name has its function under services/"
 exit $rc

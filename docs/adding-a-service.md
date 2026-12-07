@@ -134,7 +134,9 @@ section and those below are the reference it points into.
 
 One service per folder: service `x` lives in `services/x/compose.yml` — no bucket
 files, no judgment calls. Every fragment carries its own `x-logging` and
-`x-armour` anchors (YAML anchors do not cross `include:` boundaries).
+`x-armour` anchors (YAML anchors do not cross `include:` boundaries), copied
+as they are: `check-registries` holds every copy to the same text (x-armour
+in each fragment with a managed service).
 Every service applies `logging: *logging`: Docker's default log is never
 trimmed, so one service without it can fill the disk (`test-render` fails it).
 `x-armour` disables a FOREIGN watchtower on the same host, which would

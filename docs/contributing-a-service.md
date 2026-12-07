@@ -57,8 +57,9 @@ evaluation and the decisions go under "Decisions pending" in
   `.vpntoggle`, `.config` / `.cache` / `.datadirs`, `.auth` and `.tier`
   under the portal, `.people` if people sign in to it, `.errors` if its log
   has levels. VPN off by default for anything that serves people.
-- **Outside the folder:** its `include:` line in `docker-compose.yml`
-  (`test-render` fails a fragment left out).
+- **Outside the folder:** its `include:` line in `docker-compose.yml`, in
+  name order (`test-render` fails a fragment left out, `check-registries`
+  one out of order).
 
 ## 2. Its settings — `services/<name>/env.tsv` and `.env.example`
 
