@@ -218,9 +218,11 @@ abs_hub() { # TOKEN — its notifications to the hub, read back
         [[ -n "$def" ]] || { wfail "audiobookshelf: it has no $ev event, or no wording for it (a new version changed it?) — its notifications left as they are"; return 0; }
         if [[ -n "$m" ]]; then
             jq -e --arg u "$u" '.urls == [$u] and .enabled == true and ((.titleTemplate // "") != "") and ((.bodyTemplate // "") != "")' <<<"$m" >/dev/null && continue
-            # pointed at the hub and on; an entry left without wording gets its wording (yours, once set, stays)
+            # pointed at the hub and on; an entry left without wording gets its wording (yours, once set, stays).
+            # It finds the entry by the id in the BODY, not the path, and answers 200 whatever it found
+            # (NotificationSettings.updateNotification: "not found", nothing changed — found live, 6 Dec 2026)
             out=$(abs_api PATCH "/api/notifications/$(jq -r '.id' <<<"$m")" "$tok" "$(jq -c --arg u "$u" --argjson m "$m" \
-                    '{urls: [$u], enabled: true} + (if ($m.titleTemplate // "") == "" or ($m.bodyTemplate // "") == "" then . else {} end)' <<<"$def")") \
+                    '{id: $m.id, urls: [$u], enabled: true} + (if ($m.titleTemplate // "") == "" or ($m.bodyTemplate // "") == "" then . else {} end)' <<<"$def")") \
                 || { wfail "audiobookshelf: refused its $ev entry — $(oneline "$out")"; return 0; }
         else
             out=$(abs_api POST /api/notifications "$tok" "$(jq -c --arg e "$ev" --arg u "$u" '. + {libraryId: null, eventName: $e, urls: [$u], enabled: true, type: "info"}' <<<"$def")") \
