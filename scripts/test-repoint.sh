@@ -37,7 +37,7 @@ callers() { wire_callers "$1" | tr '\n' ' '; }
 
 # who calls whom
 eq "arr instance"  "$(callers radarr)"  "prowlarr cleanuparr seerr bazarr "; pass
-eq "apprise"       "$(callers apprise)" "apprise authentik cleanuparr seerr "; pass
+eq "apprise"       "$(callers apprise)" "apprise authentik cleanuparr seerr lazylibrarian bazarr audiobookshelf "; pass
 eq "uncalled"      "$(callers kavita)"  ""; pass
 for k in "${!WIRE_CALLERS[@]}"; do
     for r in ${WIRE_CALLERS[$k]}; do
@@ -48,6 +48,11 @@ done; pass
 while read -r t; do
     [[ -n "${WIRE_CALLERS[$t]:-}" ]] || fail_ "wire writes an address for '$t' but WIRE_CALLERS has no entry — a toggle would not re-point its callers"
 done < <(grep -hoE 'svc_(addr|host|cport) [a-z][a-z0-9-]*' lib/wire.sh lib/addr.sh services/*/*.sh | awk '{print $2}' | sort -u); pass
+# the hub's address handed to an app (its Apprise URL, its notify address): that app's role re-points it
+while read -r f; do
+    r=${f#services/}; r=${r%%/*}
+    [[ " ${WIRE_CALLERS[apprise]} " == *" $r "* ]] || fail_ "$f hands an app the hub's address, but WIRE_CALLERS[apprise] has no '$r' — a toggle of the hub would not re-point it"
+done < <(grep -lE 'hub_(notify|apprise|stateless)_url' services/*/*.sh | grep -v '^services/apprise/'); pass
 
 # the marker: added once, only when the side really changes
 vpn_base_json() { echo "$RENDERED_JSON"; }
@@ -71,14 +76,14 @@ touch "$WIRED_FILE"
 repoint_mark apprise; repoint_mark radarr
 : > "$CALLS"
 wire_repoint_pending > "$T/out"
-eq "roles in wire order, once each" "$(tr '\n' ' ' < "$CALLS")" "prowlarr bazarr apprise authentik cleanuparr seerr "; pass
+eq "roles in wire order, once each" "$(tr '\n' ' ' < "$CALLS")" "lazylibrarian prowlarr bazarr apprise authentik cleanuparr seerr audiobookshelf "; pass
 eq "success clears the marker" "$(state_get WIRE_REPOINT)" ""; pass
 
 repoint_mark apprise
 : > "$CALLS"
 set +e; FAIL_ROLES=cleanuparr wire_repoint_pending > "$T/out"; rc=$?; set -e
 [[ $rc == 1 ]] || fail_ "a failed role must fail the step (rc=$rc)"; pass
-eq "every role still attempted" "$(tr '\n' ' ' < "$CALLS")" "apprise authentik cleanuparr seerr "; pass
+eq "every role still attempted" "$(tr '\n' ' ' < "$CALLS")" "lazylibrarian bazarr apprise authentik cleanuparr seerr audiobookshelf "; pass
 eq "failure keeps the marker for the next up" "$(state_get WIRE_REPOINT)" "apprise"; pass
 grep -q 'wire cleanuparr reported failures' "$T/out" || fail_ "the failure must name the role: $(cat "$T/out")"; pass
 

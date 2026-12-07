@@ -64,6 +64,10 @@ The ones that touch LazyLibrarian; every option is in
   comics and audiobooks — a program or a shortcut in it is skipped, and one
   with nothing left is removed and searched again
   ([services/cleanuparr](../cleanuparr/README.md)).
+- **Its notifications to the hub** (with the `apprise` profile): two entries
+  in its Apprise list, `mediastack-ops` (a book grabbed, a download that
+  failed) and `mediastack-users` (a book filed: "your book is ready"). Its own
+  Test button (Settings → Notifications) proves them; its API has no test.
 - **The import gate** (with `enable clamav`): its preprocessor runs the gate
   before each import — every book and audiobook must start as its type does,
   and ClamAV scans the download ([services/clamav](../clamav/README.md)).
@@ -71,7 +75,8 @@ The ones that touch LazyLibrarian; every option is in
 ## What stays yours
 
 - Authors and books it follows, its search and processing settings, its own
-  notifications.
+  notifications (every Apprise entry but mediastack's two, and every other
+  notifier).
 - Its folder naming pattern, once you change it.
 
 ## What it stores where

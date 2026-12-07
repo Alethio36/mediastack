@@ -618,6 +618,8 @@ requests) and **users** (the household: new media, restarts, invites).
 - `notify` / `notify status` — each stream's destinations (shown masked) and
   its last delivery or failure.
 - `notify test [stream|all]` — send a test to one stream, or every stream (`all`, or no stream).
+  With every stream or `ops`, the apps that send to the hub themselves send
+  their own test through it too (Seerr, Audiobookshelf).
 - `notify set <stream>` — change a stream's destination (a Discord webhook,
   pasted as-is, or any Apprise URL).
 - `notify clear <stream>` — remove a stream's destinations.

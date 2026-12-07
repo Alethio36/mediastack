@@ -64,7 +64,7 @@ addr_repoint() { # addr_repoint <what> <stored> <want> -- <command...> — re-po
 # CI (scripts/test-repoint.sh) fails if wire points at a service not listed.
 declare -A WIRE_CALLERS=(
     [qbittorrent]="lazylibrarian"
-    [apprise]="apprise authentik cleanuparr seerr"
+    [apprise]="apprise authentik cleanuparr seerr lazylibrarian bazarr audiobookshelf"
     [arr]="prowlarr cleanuparr seerr bazarr"
     [prowlarr]="prowlarr"
     [lazylibrarian]="prowlarr cleanuparr"

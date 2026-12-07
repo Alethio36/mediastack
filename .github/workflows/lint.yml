@@ -72,6 +72,8 @@ jobs:
         run: scripts/test-matrix.sh
       - name: LazyLibrarian's download client follows the stack's choice (scripts/test-ll-client.sh)
         run: scripts/test-ll-client.sh
+      - name: LazyLibrarian, Bazarr and Audiobookshelf send to the hub, yours untouched (scripts/test-hub-apps.sh)
+        run: scripts/test-hub-apps.sh
       - name: what other apps hold for a service is saved and taken out at disable, put back at enable (scripts/test-unwire.sh)
         run: scripts/test-unwire.sh
       - name: one render per command, not one per helper (scripts/test-render-cache.sh)

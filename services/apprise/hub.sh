@@ -13,6 +13,9 @@
 #   hub_cfg_get                     the stored configuration text (empty when none)
 #   hub_cfg_put TEXT                store it (empty: remove the configuration)
 #   hub_notify_url                  where an app on the stack network posts a message (its address follows the VPN)
+#   hub_apprise_url STREAM          the hub's own Apprise URL for a stream, for an app that speaks Apprise itself
+#   hub_apprise_ours URL            rc 0 when URL is one hub_apprise_url wrote (any address)
+#   hub_stateless_url               the hub's plain /notify, for an app that posts its own URL list
 #   hub_failed_sends HOURS          the sends it could not deliver in that time, by anyone: "addr<TAB>tags" per send
 #
 #   hub_templates_sync              mediastack's Discord templates where the hub reads them (before storing a configuration that names them)
@@ -34,6 +37,14 @@ hub_running() { [[ "$(c_state "$(svc_cname "$HUB_SVC")")" == running ]]; }
 hub_local_url() { svc_local_url "$HUB_SVC"; }
 
 hub_notify_url() { echo "http://$(svc_addr "$HUB_SVC")/notify/$HUB_KEY"; }
+# An app that speaks Apprise itself (LazyLibrarian, Bazarr, Audiobookshelf) sends to an Apprise URL:
+# the hub's own (apprise://, its key, the stream's tag). The message comes back through the hub once
+# and goes out on that stream's URLs, so no stream's URL is ever copied into an app and `notify set`
+# reaches them all. One hop: the hub's apprise:// client counts it (X-Apprise-Recursion-Count,
+# apprise_api.py, read live 6 Dec 2026).
+hub_apprise_url() { echo "apprise://$(svc_addr "$HUB_SVC")/$HUB_KEY?tags=$1"; }   # hub_apprise_url STREAM
+hub_apprise_ours() { [[ "$1" =~ ^apprise://[^/]+/${HUB_KEY}\?tags=(ops|users)$ ]]; }   # an Apprise URL mediastack wrote (any address: the hub's moves with the VPN)
+hub_stateless_url() { echo "http://$(svc_addr "$HUB_SVC")/notify"; }   # where an app posts its own URL list (Audiobookshelf)
 
 hub_configured() {
     hub_enabled && [[ "$(scurl -s -m 5 -o /dev/null -w '%{http_code}' -X POST "$(hub_local_url)/get/$HUB_KEY" 2>/dev/null || echo 000)" == 200 ]]

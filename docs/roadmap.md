@@ -1686,6 +1686,16 @@ hold the test box. The tools are built (Dec 2026); this step uses them.
   retention (`BACKUP_KEEP_*` of a few days), or for longer than the default's
   (~6 months simulated), and judge their trend, not only their limits.
 - **Longer soaks** — `scripts/soak.sh --days 30` and more, beside the drift run.
+- **Failure paths not yet driven live** *(6 Dec 2026, from a review's
+  "failure-recovery testing")*. Covered: the tunnel dropped, the internet
+  down, the portal's database hung, an app crashed (`chaos-live`); an
+  interrupted or repeated install (`settled-live`); a backup without room
+  (refused before it starts); a share unmounted (the add-mount poison
+  layer). Not yet: an update that fails halfway (the image pulled, the app
+  refusing its migrated database) — `rollback` restores image and config
+  together, unproven against a real migration; and `migrate` against a
+  representative existing Jellyfin (users, watch history, favourites,
+  playlists), with nothing else on the host touched.
 
 ### Interruptions wait for people, stack-wide — agreed (30 Nov 2026), after the MVP
 *The gap:* only Jellyfin is asked whether someone is using it (its sessions
@@ -2063,6 +2073,17 @@ all built; what each still leaves open is noted below.
   narrowing below into one "shrink the root surface" goal.
 
 ### Maybe
+- **Selective media backups** *(6 Dec 2026, from a review; after the MVP)* —
+  the media itself is the household's to back up today (README). A library
+  at a time to a destination of its own (restic: incremental, checksummed,
+  a file restored alone), the rare or irreplaceable first; a destination
+  missing or a run failed tells ops. Builds on the checksum manifests
+  (Media monitoring): they say what changed, this keeps a copy.
+- **Jellyfin's "new in the library" to the household** *(6 Dec 2026)* — it
+  needs its Webhook plugin (mediastack installs none it does not own), and
+  a season imported is a message per episode unless batched. Seerr already
+  tells people what they asked for arrived; revisit if the household wants
+  everything new.
 - Transcodes on tmpfs *(look at later, Oct 2026)* — RAM-backed scratch suits
   segments written once, read once and deleted, but after a reboot the
   tmpfs is empty: Docker restarts Jellyfin before `up` re-creates
@@ -2190,10 +2211,16 @@ all built; what each still leaves open is noted below.
   stays off). *To validate when there is media:* real audiobooks of each
   kind — a tagged M4B, a folder of MP3s, a badly named one — and ebooks,
   through the import; what LazyLibrarian cannot match shows what is still
-  missing. *The maybe, decided after:* a check of each file (ffprobe: a
-  truncated download), duplicates refused, and Audiobookshelf's Quick Match
-  through its API once a book is filed — the stack driving the apps it has,
-  not another chain of tools (beets-audible, auto-m4b).
+  missing. *Built since (6 Dec 2026):* "your book is ready" — LazyLibrarian's
+  entry `mediastack-users` tells the household when a book is filed.
+  *The maybe, decided after:* a check of each file (ffprobe: a truncated
+  download — not in LazyLibrarian's image, where the import gate runs, so it
+  needs a home of its own), duplicates and alternate narrations (neither app
+  tells editions apart), its audiobook folder pattern in Audiobookshelf's
+  layout (Author/Series/NN - Title, if its tokens allow), and Audiobookshelf's
+  match through its API once a book is filed, what it cannot match listed to
+  ops as the review queue — the stack driving the apps it has, not another
+  chain of tools (beets-audible, auto-m4b) or a matcher of its own.
 - **Egress census as a standing check** — *a maybe (6 Dec 2026), from a
   review's "outbound traffic monitoring"*. `scripts/audit-live.sh --census`
   is today a one-off audit read by a person (it found Navidrome's and

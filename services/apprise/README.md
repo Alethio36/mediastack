@@ -1,7 +1,8 @@
 # Apprise — the notification hub
 
-Apprise is the stack's one notification hub: every app, and mediastack
-itself, tells it what happened, and it delivers to wherever you choose —
+Apprise is the stack's one notification hub: the apps that can send
+notifications, and mediastack itself, tell it what happened, and it delivers
+to wherever you choose —
 Discord, ntfy, email, Telegram, and a hundred more. Messages go out on two
 streams, by audience: **ops** (you — errors, updates, backups, doctor,
 requests) and **users** (the household — new media, invites, notices about
@@ -31,7 +32,8 @@ The ones that touch the hub; every option is in
 
 ```
 ./mediastack.sh notify                        # each stream: its services (URLs hidden), last delivered, last failure
-./mediastack.sh notify test users             # a test to the household (Seerr's own test included)
+./mediastack.sh notify test                   # a test to each stream, plus the apps' own (Seerr, Audiobookshelf) on ops
+./mediastack.sh notify test users             # a test to the household alone
 ./mediastack.sh notify set ops                # replace a stream's URLs (hidden input), then test it
 ./mediastack.sh notify clear ops              # remove a stream's URLs
 ./mediastack.sh notify send users "Maintenance tonight" "Jellyfin is down 8-9pm"
@@ -47,6 +49,10 @@ The ones that touch the hub; every option is in
   info, a failing health check as failure, a recovered one as success.
 - **Seerr's events**, routed per stream; **Cleanuparr** to ops; **Wizarr** if
   you add its agent ([services/wizarr/README.md](../wizarr/README.md)).
+- **LazyLibrarian, Bazarr and Audiobookshelf**, which send through Apprise
+  themselves: each is given the hub's own address for a stream
+  (`apprise://…/mediastack?tags=ops`), so no stream's URL is copied into an
+  app and `notify set` reaches them too. What each sends: below.
 - **mediastack's own messages**: updates, backups, doctor, a failed timer, a
   heads-up to the household before a restart.
 - **On Discord**: cards in each type's colour, Seerr's with the title's poster;
@@ -79,6 +85,26 @@ success. Only failing checks are sent, not warnings, as the apps default.
 `wire apprise` keeps the three named `mediastack-apprise`,
 `mediastack-apprise-health` and `mediastack-apprise-restored`; the other
 settings in them are yours.
+
+| App | ops (you) | users (the household) |
+|---|---|---|
+| Sonarr, Radarr, Lidarr, Prowlarr | grabs, imports, updates, health | — |
+| Seerr | new requests | what someone asked for is available |
+| LazyLibrarian | a book grabbed, a download that failed | a book filed into the library |
+| Bazarr | subtitles found | — |
+| Audiobookshelf | a backup failed, a podcast feed failing or turned off | a podcast episode downloaded |
+| Cleanuparr | its own events | — |
+| authentik | someone locked out of Jellyfin | — |
+| mediastack | updates, backups, doctor, failed timers | restarts ahead, invites |
+
+**Not sending:** Jellyfin (no notifications without a plugin; Seerr already
+tells people their request arrived), Kavita and Navidrome (none to send).
+Audiobookshelf has no event for a book added: LazyLibrarian's "filed" is the
+one. LazyLibrarian's entries are `mediastack-ops` and `mediastack-users` in its
+Apprise list (its own Test button proves them: its API has none); Bazarr's is
+its "Apprise API" provider; Audiobookshelf's are an entry per event. A URL of
+yours in any of them is left alone, and `wire` re-points mediastack's own when
+the hub moves in or out of the VPN.
 
 ### Your own look
 
