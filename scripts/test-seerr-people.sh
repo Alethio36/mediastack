@@ -42,10 +42,15 @@ api() { # METHOD URL KEY [BODY] — Seerr's API as it behaves
                 | ($j[0][] | select(.id == $i)) as $u
                 | {id: (100 + ($u.username | length)), username: null, jellyfinUsername: $u.username, jellyfinUserId: $i, permissions: 32}]' \
                 "$T/su.json" > "$T/su.new" && mv "$T/su.new" "$T/su.json"; echo '[]' ;;
-        "PUT /user/"*)   # it finds the user by the path's id; a refusal answers 404 and changes nothing
-            (( REFUSE )) && { echo '{"message":"User not found."}'; return 1; }
-            jq -c --argjson i "${p##*/}" --argjson b "$4" '(.results[] | select(.id == $i)) |= (.permissions = $b.permissions)' \
-                "$T/su.json" > "$T/su.new" && mv "$T/su.new" "$T/su.json"; echo '{}' ;;
+        "PUT /user/"*)   # its schema wants a string username; a Jellyfin account's is null (found live)
+            jq -e '.username | type == "string"' <<<"$4" >/dev/null \
+                || { echo '{"message":"request/body/username must be string"}'; return 1; }
+            echo "PUT is not what the sync should use" >&2; return 1 ;;
+        "POST /user/"*"/settings/permissions")   # its permissions route: {permissions} only
+            local i=${p#/user/}; i=${i%%/*}
+            (( REFUSE )) && { echo '{"message":"You do not have permission to grant this level of access"}'; return 1; }
+            jq -c --argjson i "$i" --argjson b "$4" '(.results[] | select(.id == $i)) |= (.permissions = $b.permissions)' \
+                "$T/su.json" > "$T/su.new" && mv "$T/su.new" "$T/su.json"; jq -c '{permissions}' <<<"$4" ;;
         "GET /user/"*) jq -c --argjson i "${p##*/}" '.results[] | select(.id == $i)' "$T/su.json" ;;
         *) echo "unexpected $1 $p" >&2; return 1 ;;
     esac
@@ -70,7 +75,7 @@ WIRE_DRY=1 run
 WIRE_DRY=0; run
 [[ "$(perm Alice) $(perm bob) $(perm gus) $(perm carol)" == "34 32 2080 34" ]] \
     || fail_ "alice admin, bob and gus (deactivated) not, other bits kept; carol imported ahead and admin — $(cat "$T/su.json")"; pass
-[[ "$(perm jfadmin) $(perm tv-room)" == "2 2" ]] && ! grep -qE '^PUT /user/(1|5) ' "$T/calls" \
+[[ "$(perm jfadmin) $(perm tv-room)" == "2 2" ]] && ! grep -qE '^POST /user/(1|5)/' "$T/calls" \
     || fail_ "its owner and an account no portal person has: never touched"; pass
 grep -qxF 'POST /user/import-from-jellyfin {"jellyfinUserIds":["jc"]}' "$T/calls" && [[ -z "$(perm dave)" && "$WIRE_FAILS" == 0 ]] \
     || fail_ "only carol imported (Jellyfin knows her); dave left to his first visit; not akadmin nor the LDAP account — $(cat "$T/calls")"; pass
@@ -83,7 +88,7 @@ run; [[ "$(perm jfadmin)" == 2 && "$(writes)" == 0 ]] || fail_ "its owner (user 
 # a change it refuses (only its owner may change an admin): it answers, nothing changes — a failure
 seerr_set "$(suser 1 jfadmin 2)" "$(suser 2 Alice 32)"; portal_set "$(person alice true '["admin"]')"; echo '[]' > "$T/jf.json"
 REFUSE=1 run
-[[ "$WIRE_FAILS" == 1 && "$(perm Alice)" == 32 ]] && grep -q "is SEERR_API_KEY its owner's" "$T/out" || fail_ "refused: a failure that says why — $(cat "$T/out")"; pass
+[[ "$WIRE_FAILS" == 1 && "$(perm Alice)" == 32 ]] && grep -qF "Seerr answered: {\"message\":\"You do not have permission to grant this level of access\"}" "$T/out" || fail_ "refused: a failure with Seerr's own answer — $(cat "$T/out")"; pass
 REFUSE=0
 # the portal's groups missing (an upgrade mid-rename): nothing moves
 NO_GROUPS=1 run
