@@ -84,7 +84,7 @@ pull a service's config out from under a running point. Both wait while someone 
 would interrupt — watching in Jellyfin; with Traefik, listening in Navidrome or Audiobookshelf, reading in
 Kavita (`UPDATE_DEFER_IF_ACTIVE`, on by default: asked every `UPDATE_DEFER_RETRY_MIN`
 minutes for up to `UPDATE_DEFER_MAX_MIN`, then `UPDATE_DEFER_ACTION` proceeds
-or skips that run). `backup`, `restore` and `rollback` by hand name who is
+or skips that run — at most `UPDATE_DEFER_SKIP_MAX` in a row, each told to ops). `backup`, `restore` and `rollback` by hand name who is
 using what and ask first; `--now` goes ahead.
 
 `upgrade` takes one too, every time, before its `up` applies the new

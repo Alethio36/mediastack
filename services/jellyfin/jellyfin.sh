@@ -104,7 +104,7 @@ jf_restart_pending() { # jf_restart_pending TOKEN — one restart for all this r
 jf_plugins_wanted() { # the plugins this stack's Jellyfin needs, installed together (loaded by one restart, jf_restart_pending's)
     local specs=()
     # Webhook: its only consumer is WatchState (the hub hears Seerr, not Jellyfin)
-    if svc_enabled watchstate; then specs+=("Webhook|71552A5A-5C5C-4350-A2AE-EBE451A30173|WatchState's webhooks need it"); fi
+    if svc_enabled watchstate; then specs+=("Webhook|$JF_WEBHOOK_GUID|WatchState's webhooks need it"); fi
     if signin_is authentik && [[ -n "$(env_get AUTHENTIK_LDAP_TOKEN)" ]]; then specs+=("LDAP Authentication|$JF_LDAP_GUID|portal accounts sign in to Jellyfin"); fi
     (( ${#specs[@]} )) || return 0
     jf_plugins_ensure "$1" "${specs[@]}" || true   # a failure is reported by it
@@ -199,7 +199,7 @@ jellyfin_rights() {
     # deletion allowed in some libraries only: by the libraries' names (their ids mean nothing to a reader)
     libs=$(jf_api GET /Library/VirtualFolders "$tok") || { echo "its libraries are unreadable [HTTP $(jf_code)]"; return 1; }
     libs=$(jq -c '[.[]? | {key: (.ItemId // ""), value: (.Name | ascii_downcase | gsub("[^a-z0-9]+"; "-"))}] | from_entries' <<<"$libs")
-    jq -r --arg p "$JF_LDAP_PROVIDER" --argjson a "$admins" --argjson lib "$libs" '.[] | .Name as $n | .Policy as $o | [$n,
+    jq -r --arg p "$JF_LDAP_PROVIDER" --arg me "$(env_get JELLYFIN_ADMIN_USER)" --argjson a "$admins" --argjson lib "$libs" '.[] | .Name as $n | .Policy as $o | [$n,
         (if $a != null and $o.AuthenticationProviderId == $p then "=" + (if any($a[]; . == ($n | ascii_downcase)) then "admin" else "" end) else "-" end),
         ([ (if $o.IsAdministrator then "admin" else empty end),
            (if $o.EnableContentDeletion then "delete-media" else empty end),
@@ -209,7 +209,10 @@ jellyfin_rights() {
            (if $o.EnableAllFolders then "all-libraries" else empty end),
            (if $o.EnableLiveTvManagement then "live-tv-management" else empty end),
            (if $o.EnableCollectionManagement then "collections" else empty end),
-           (if $o.EnableSubtitleManagement then "subtitles" else empty end)] | sort | join(","))] | @tsv' <<<"$users"
+           (if $o.EnableSubtitleManagement then "subtitles" else empty end),
+           # with the portal: an account that signs in with a password of its own, not the portal one;
+           # a portal account switched to it (a plugin, a change by hand) is said, as any right
+           (if $a != null and $o.AuthenticationProviderId != $p and $n != $me then "own-password" else empty end)] | sort | join(","))] | @tsv' <<<"$users"
 }
 
 jf_ldap_filter_follow() { # TOKEN — the plugin's search filter matches the rule (a tier moved since wire); silent when it does
@@ -536,6 +539,7 @@ wire_jellyfin() {
     jf_known_proxies "$tok"
     jf_plugins_wanted "$tok"
     jf_restart_pending "$tok" || true   # a failure is reported by it
+    jf_plugin_task "$tok"   # its own plugin updater, as JELLYFIN_PLUGIN_UPDATES says (services/jellyfin/plugins.sh)
     jf_ldap "$tok"
     unwire_restore jellyfin   # a live TV source enabled again: its tuner and guide back as they were (lib/unwire.sh)
     jf_livetv "$tok"   # the live-tv role's provider as its tuner and guide (services/jellyfin/livetv.sh)
@@ -659,16 +663,16 @@ jellyfin_doctor() { # doctor: apps — claimed, and the stack key works
     fi
 }
 
-jellyfin_doctor_plugins() { # jellyfin_doctor_plugins KEY — the plugins the stack depends on are loaded; their repository is reachable
+jellyfin_doctor_plugins() { # jellyfin_doctor_plugins KEY — the plugins the stack depends on are loaded, every other one runs; their repository is reachable
     local plist need=() spec name guid why st
-    signin_is authentik && need+=("LDAP Authentication|$JF_LDAP_GUID|portal accounts cannot sign in to Jellyfin")
-    svc_enabled watchstate && need+=("Webhook|71552A5A-5C5C-4350-A2AE-EBE451A30173|WatchState gets no play events from Jellyfin")
-    if (( ${#need[@]} )); then
-        plist=$(jf_api GET /Plugins "$1" 2>/dev/null) || { warn "jellyfin's plugins unreadable [HTTP $(jf_code)] — not checked"; plist=""; }
-        if [[ -n "$plist" ]]; then
+    mapfile -t need < <(jf_plugins_needed)
+    plist=$(jf_api GET /Plugins "$1" 2>/dev/null) || { warn "jellyfin's plugins unreadable [HTTP $(jf_code)] — not checked"; plist=""; }
+    if [[ -n "$plist" ]]; then
+        jellyfin_doctor_plugins_others "$plist"   # every other one too (services/jellyfin/plugins.sh)
+        if (( ${#need[@]} )); then
             for spec in "${need[@]}"; do
                 IFS='|' read -r name guid why <<<"$spec"
-                st=$(jq -r --arg g "$(jf_guid "$guid")" '.[] | select((.Id | ascii_downcase | gsub("-"; "")) == $g) | .Status' <<<"$plist" 2>/dev/null | sed -n 1p)
+                st=$(jf_plugin_status "$plist" "$guid" 2>/dev/null)
                 case "$st" in
                     Active) ok "jellyfin: $name plugin loaded" ;;
                     "")     d_fail "jellyfin: $name plugin is not installed" "$why" "./mediastack.sh wire jellyfin" ;;

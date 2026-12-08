@@ -111,7 +111,7 @@ done
 # hook found only by its service's name (<svc>_provision, _questions,
 # _summary, _gate_sync) with no service of that name is never run, unless
 # something calls it by its own name (gluetun_vpn_questions, vpn_summary)
-hooks='provision|questions|summary|logins|gate_sync|gate_login|login_middleware|people_follow|listen_port|credentials|api_key|doctor|secrets|secret_rotate|update_probe|notify_test|brand_apply|dl_login_resync|doctor_accounts|email_follow|arr_login_follow|link_users|link_candidates|link_conflict|link_plan|link_do|rights'
+hooks='provision|questions|summary|logins|gate_sync|gate_login|login_middleware|people_follow|listen_port|credentials|api_key|doctor|secrets|secret_rotate|update_probe|notify_test|brand_apply|dl_login_resync|doctor_accounts|email_follow|arr_login_follow|link_users|link_candidates|link_conflict|link_plan|link_do|rights|update_ready|update_after'
 while IFS=: read -r file fn; do
     fn=${fn%"()"}
     stem=$(sed -E "s/_($hooks)\$//" <<<"$fn"); dir=${stem//_/-}; [[ "$stem" == arr ]] && dir=_arr

@@ -1389,7 +1389,15 @@ agreed first:
        the portal's templates, what it recreates); every other one says why
        not (`gate-ok:`: a repair, a leak, by request, nobody's use). `--now`
        on any verb.
-    5. **Jellyfin plugins**: watch, guard, update (its section).
+    5. **Jellyfin plugins**: watch, guard, update (its section). *Built 8 Dec
+       2026* (`services/jellyfin/plugins.sh`, the update's `<svc>_update_ready`
+       and `<svc>_update_after` hooks): doctor names every plugin that does
+       not run; a Jellyfin update to a new minor or major waits for LDAP's and
+       Webhook's builds (held: its tag pointed back at what it runs); every
+       plugin's newer build installed by the update run, one restart through
+       the gate, mediastack's put back when it does not load; Jellyfin's own
+       updater off (`JELLYFIN_PLUGIN_UPDATES`). With it, the skip cap
+       (`UPDATE_DEFER_SKIP_MAX`): skip means "not tonight", never "not ever".
     6. **System updates, the user's choice** (its section).
     7. **CrowdSec, an optional service** (Security & access).
     8. **Several library folders per media type** — a design doc first
@@ -1725,6 +1733,23 @@ migration (step 15), built in this order — each reuses the one before
   catalog's previous version, else the restore point's plugin folder),
   anyone else's is told to ops. A plugin that migrated its own data rolls
   back only with Jellyfin's whole config (the restore point).
+- *Built 8 Dec 2026, with these choices:* the shapes from the test box
+  (Jellyfin 12.4): a build's `targetAbi` is the oldest server it loads on, for
+  that major (LDAP 24.0, built for 12.0.0.0, Active on 12.4.0) — so a build for
+  the new server means the same major, not built for a later one; plugins
+  built into the image (`CanUninstall` false) come with its version. The image
+  says its version (`org.opencontainers.image.version`, "12.4"), read after
+  the pull. A held update points the tag back at the running image, so no
+  later `up` applies it; the next update pulls and asks again. The update run
+  updates plugins after the health gate, not with the image's recreate: on a
+  night Jellyfin's image moves too, it restarts twice. The guard is the
+  in-app check of 12a.1 — a portal account switched to a password of its own
+  is a right of its own (`own-password`); the README lists the surfaces.
+  **Not built — a maybe:** the throwaway rehearsal container. The catalog's
+  `targetAbi` catches the known break (an older major's builds), and the
+  put-back after the restart catches a build that claims the version and
+  fails; the rehearsal would add a container's whole lifecycle for what is
+  left.
 
 ### System updates — the user's choice (agreed 7 Dec 2026, step 12a)
 *Widened 7 Dec 2026* from the Docker engine alone (below, kept as the

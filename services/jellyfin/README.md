@@ -124,8 +124,21 @@ Its look:
   (`TRAEFIK_FRONTEND_ADDRESS`) in Known proxies, so sessions and logs show each
   client's own address, not the edge's; taken out again when neither runs.
   Your other entries stay.
-- **Plugins**, only what the stack needs: LDAP Authentication with the portal,
-  Webhook with WatchState.
+- **Plugins it installs**, only what the stack needs: LDAP Authentication with
+  the portal, Webhook with WatchState.
+- **Every plugin watched and updated, yours too** (`JELLYFIN_PLUGIN_UPDATES`,
+  default `mediastack`): the update run installs each plugin's newest build
+  for the server from Jellyfin's catalog and restarts it once — only when
+  nobody is watching (it waits, as the update does). One mediastack needs that
+  does not load afterwards gets its previous build back; one of yours is told
+  to ops. Before Jellyfin itself moves to a new minor or major version, every
+  plugin is looked up for a build for it: LDAP or Webhook without one holds
+  Jellyfin where it is (the portal's sign-in would break — told to ops, asked
+  again at the next update); yours without one is told to ops, and the update
+  goes on. Jellyfin's own "Update Plugins" task is switched off so the two
+  never race and nothing restarts behind the wait: `jellyfin` gives it back
+  (its schedule, waiting for nobody), `off` updates none. A plugin from no
+  repository Jellyfin knows is watched, never updated.
 - **One restart** for everything above that Jellyfin reads only at start
   (plugins, proxies), each read back after it. A restart tells the household
   first (the `users` stream).
@@ -160,7 +173,16 @@ container runs as its own user with no new privileges and no raw sockets.
   Dashboard → Playback → Transcoding.
 - **Metadata language and country**, if not English (US).
 - **Libraries** after they are made: names, settings, merges.
-- **Plugins of your own**: mediastack installs and checks only its two.
+- **Plugins of your own**: which ones, and their settings. mediastack watches
+  and updates them (above), never installs, configures or removes one. A
+  plugin can only collide with the stack through what mediastack sets in
+  Jellyfin — each one reported to ops when something else changes it (the
+  nightly check of in-app changes), never fought: a portal account's sign-in
+  (the LDAP plugin's; one switched to a password of its own is said), its
+  admin right (the portal's admin group), its block of the custom CSS and the
+  sign-in line, its trusted proxy, the transcode path, the LDAP plugin's
+  address and filter, the Webhook destination WatchState gives it. Its media
+  is mounted read-only.
 - **CSS outside the marker lines**, a sign-in line you wrote, Live TV tuner
   and guide settings other than their addresses, the LDAP plugin's settings
   other than where it points and who may sign in.
@@ -192,14 +214,16 @@ the artwork downloads again.
 - **Messages inside Jellyfin** were tried and dropped: its web client shows one
   for about five seconds, too brief to read; notices go through the hub
   instead ([watchlist](../../docs/watchlist.md), "Jellyfin in-app toast").
-- **Plugins you add are not watched yet** — their updates and whether they
-  still load after a Jellyfin update are yours for now
+- **A plugin is not proven to load before an update, only after**: a build
+  that claims the new version but crashes is caught after the restart (LDAP
+  and Webhook put back, yours told), not in a rehearsal first
   ([roadmap](../../docs/roadmap.md), "Jellyfin plugins").
 
 ## Troubleshooting
 
 - `./mediastack.sh doctor` checks it's claimed, that the stack's key works,
-  its plugins are loaded and their repository reachable, its trusted proxy,
+  its plugins are loaded — every one, yours named when it does not run — and
+  their repository reachable, its trusted proxy,
   and transcodes left on the config disk — each with its fix.
 - `./mediastack.sh wire jellyfin` sets it all again; `wire --verify` shows what
   drifted without changing anything.

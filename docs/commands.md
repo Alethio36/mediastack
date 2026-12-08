@@ -224,7 +224,11 @@ that reset settings mediastack owns is reported to ops with the fix, never
 applied unattended. Pinned services stay put. The timer runs it on
 `UPDATE_SCHEDULE`, waiting while someone is using an app it would interrupt;
 by hand it names who and asks first. The household is warned before a
-user-facing app restarts.
+user-facing app restarts. An app can hold its own update after the pull: a
+Jellyfin version that LDAP or Webhook has no build for yet keeps Jellyfin on
+the version it runs (ops told; the next update asks again). After the health
+check, Jellyfin's plugins — every one — get their newest build for the
+server, with one restart (`JELLYFIN_PLUGIN_UPDATES`).
 
 **Options**
 - `svc` — one service only; its restore point covers just it, and only it

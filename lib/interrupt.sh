@@ -174,7 +174,15 @@ INTERRUPT_AGREED=${INTERRUPT_AGREED:-}    # this run already went ahead over the
 INTERRUPT_WAITED=${INTERRUPT_WAITED:-0}   # a timer's run: seconds already waited, across its gates
 export INTERRUPT_NOW INTERRUPT_AGREED INTERRUPT_WAITED
 
-interrupt_gate() { # interrupt_gate WHAT SVC...|everyone — 0: go ahead; 1: not now (said why)
+interrupt_gate() { # interrupt_gate WHAT SVC...|everyone — 0: go ahead; 1: not now (its caller says what it left undone)
+    local rc=0
+    _interrupt_gate "$@" || rc=$?
+    # a timer's run that went ahead ends the run of skips (UPDATE_DEFER_SKIP_MAX)
+    if (( rc == 0 )) && scheduled_run; then state_del "$(interrupt_skip_key "$1")"; fi
+    return "$rc"
+}
+interrupt_skip_key() { local k=${1,,}; echo "skips-${k//[^a-z0-9]/-}"; }   # local/state: the runs of WHAT skipped in a row
+_interrupt_gate() {
     local what=$1; shift
     local affected lines new s who retry max
     affected=$(interrupt_expand "$@")
@@ -197,7 +205,8 @@ interrupt_gate() { # interrupt_gate WHAT SVC...|everyone — 0: go ahead; 1: not
         while [[ -n "$new" ]]; do
             if (( INTERRUPT_WAITED >= max )); then
                 if [[ "$(env_get UPDATE_DEFER_ACTION)" == skip ]]; then
-                    warn "$what: still in use after $(( max / 60 )) min ($who) — SKIPPING this run (UPDATE_DEFER_ACTION=skip)"; return 1
+                    interrupt_skip "$what" "$who" "$max" && return 1
+                    interrupt_agree "$new"; return 0
                 fi
                 warn "$what: still in use after $(( max / 60 )) min ($who) — going ahead (UPDATE_DEFER_ACTION=proceed)"
                 interrupt_agree "$new"; return 0
@@ -212,7 +221,7 @@ interrupt_gate() { # interrupt_gate WHAT SVC...|everyone — 0: go ahead; 1: not
     fi
     if interrupt_can_ask; then
         warn "$what would interrupt: $who"
-        confirm "Go ahead now?" || { info "$what: not now — nothing was interrupted"; return 1; }
+        confirm "Go ahead now?" || return 1
         interrupt_agree "$new"; return 0
     fi
     warn "$what: not now — it would interrupt: $who. Run it again once they have finished, or go ahead anyway on the host: ./mediastack.sh ${CMD:-<command>} … --now"
@@ -220,6 +229,22 @@ interrupt_gate() { # interrupt_gate WHAT SVC...|everyone — 0: go ahead; 1: not
 }
 # someone at a terminal to answer: stdin alone — the run's record takes stdout off the
 # terminal (lib/runs.sh), and a question there was never asked (found live 8 Dec 2026)
+# A skipped run is told to ops, every time; and skip means "not tonight", never
+# "not ever": past UPDATE_DEFER_SKIP_MAX skips in a row, the next one goes ahead.
+interrupt_skip() { # interrupt_skip WHAT WHO WAITED-SECONDS — 0: skipped; 1: too many in a row, go ahead (both said, and told to ops)
+    local what=$1 who=$2 mins=$(( $3 / 60 )) key n cap
+    key=$(interrupt_skip_key "$what"); n=$(state_get "$key"); n=$(( ${n:-0} + 1 )); cap=$(env_get UPDATE_DEFER_SKIP_MAX)
+    if (( n > cap )); then
+        warn "$what: still in use after $mins min ($who) — skipped $(( n - 1 )) time(s) in a row already: going ahead (UPDATE_DEFER_SKIP_MAX=$cap)"
+        notify ops "${what^} went ahead" "Still in use after $mins min ($who), but skipped $(( n - 1 )) time(s) in a row already — it went ahead (\`UPDATE_DEFER_SKIP_MAX=$cap\`)." warning
+        return 1
+    fi
+    state_set "$key" "$n"
+    warn "$what: still in use after $mins min ($who) — SKIPPING this run (UPDATE_DEFER_ACTION=skip; $n of at most $cap in a row)"
+    notify ops "${what^} skipped" "Still in use after $mins min: $who. Skipped ($n of at most $cap in a row — the next one past that goes ahead: \`UPDATE_DEFER_SKIP_MAX\`)." warning
+    return 0
+}
+
 interrupt_can_ask() { [[ -t 0 ]]; }
 interrupt_agree() { # interrupt_agree LINES — this run goes ahead over these: not asked about them again
     local s

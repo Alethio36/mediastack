@@ -6,7 +6,9 @@
 #     (gate-ok: <why>) — as test-inspect-cache holds them to the cache
 #   * the gate: nobody in use goes ahead unasked; --now goes ahead and says
 #     whom it interrupts; a timer's run waits (UPDATE_DEFER_*), then proceeds
-#     or skips, and goes ahead at once with deferral off; at a terminal it
+#     or skips — each skip told to ops, and past UPDATE_DEFER_SKIP_MAX in a
+#     row it goes ahead (a run that goes ahead starts the count again) — and
+#     goes ahead at once with deferral off; at a terminal it
 #     asks — a terminal on stdin, whatever records stdout; anything else (the
 #     panel, a script) is not now, naming --now; who
 #     was agreed to is not asked about again in the run, a new app is
@@ -90,9 +92,21 @@ reset; INTERRUPT_NOW=1; gate "the update" jellyfin
 reset; printf 'UPDATE_DEFER_IF_ACTIVE=false\n' > "$ENV_FILE"; SCHED=0; gate "the scheduled update" everyone
 [[ $GRC == 0 && ! -e "$T/slept" ]] || fail_ "a timer's run, deferral off: at once"; pass
 
-reset; printf 'UPDATE_DEFER_IF_ACTIVE=true\nUPDATE_DEFER_RETRY_MIN=30\nUPDATE_DEFER_MAX_MIN=0\nUPDATE_DEFER_ACTION=skip\n' > "$ENV_FILE"; SCHED=0
+notify() { echo "$1|$2|$4" >> "$T/ops"; }
+reset; printf 'UPDATE_DEFER_IF_ACTIVE=true\nUPDATE_DEFER_RETRY_MIN=30\nUPDATE_DEFER_MAX_MIN=0\nUPDATE_DEFER_ACTION=skip\nUPDATE_DEFER_SKIP_MAX=2\n' > "$ENV_FILE"; SCHED=0; rm -f "$T/ops"
 gate "the scheduled update" everyone
-[[ $GRC == 1 && "$out" == *"SKIPPING this run"* ]] || fail_ "a timer's run past its longest wait, skip: not now, said [$out]"; pass
+[[ $GRC == 1 && "$out" == *"SKIPPING this run"*"1 of at most 2 in a row"* ]] || fail_ "a timer's run past its longest wait, skip: not now, said [$out]"; pass
+[[ "$(cat "$T/ops")" == "ops|The scheduled update skipped|warning" ]] || fail_ "a skip is told to ops, every time [$(cat "$T/ops")]"; pass
+reset; SCHED=0; gate "the scheduled update" everyone
+[[ $GRC == 1 && "$out" == *"2 of at most 2"* ]] || fail_ "a second skip in a row [$out]"; pass
+reset; SCHED=0; rm -f "$T/ops"; gate "the scheduled update" everyone
+[[ $GRC == 0 && "$out" == *"skipped 2 time(s) in a row already: going ahead"* && "$(cat "$T/ops")" == "ops|The scheduled update went ahead|warning" ]] \
+    || fail_ "past UPDATE_DEFER_SKIP_MAX in a row: it goes ahead, ops told [$out]"; pass
+[[ ! -e "$STATE_DIR/$(interrupt_skip_key "the scheduled update")" ]] || fail_ "gone ahead: the run of skips starts again"; pass
+reset; SCHED=0; gate "the scheduled backup" everyone; reset; SCHED=0; INUSE=""; gate "the scheduled backup" everyone; INUSE='jellyfin\talice playing in Jellyfin'
+[[ ! -e "$STATE_DIR/$(interrupt_skip_key "the scheduled backup")" ]] || fail_ "a run that finds nobody in use ends the run of skips"; pass
+reset; sed -i 's/SKIP_MAX=2/SKIP_MAX=0/' "$ENV_FILE"; SCHED=0; gate "the scheduled backup" everyone
+[[ $GRC == 0 ]] || fail_ "UPDATE_DEFER_SKIP_MAX=0: it never skips"; pass
 sed -i 's/=skip/=proceed/' "$ENV_FILE"; reset; SCHED=0; gate "the scheduled update" everyone
 [[ $GRC == 0 && "$out" == *"going ahead (UPDATE_DEFER_ACTION=proceed)"* ]] || fail_ "a timer's run past its longest wait, proceed: it goes ahead [$out]"; pass
 
@@ -106,7 +120,8 @@ inuse_lines() { [[ -z "$INUSE" ]] || printf '%b\n' "$INUSE"; }
 
 # at a terminal: asked
 reset; TTY=0; ANSWER=n; gate "Kavita's restart" kavita
-[[ $GRC == 1 && "$(cat "$T/asked")" == "asked: Go ahead now?" && "$out" == *"would interrupt: alice playing in Jellyfin"* ]] || fail_ "at a terminal it names who and asks; no: not now [$out]"; pass
+[[ $GRC == 1 && "$(cat "$T/asked")" == "asked: Go ahead now?" && "$out" == *"would interrupt: alice playing in Jellyfin"* && "$out" != *"not now"* ]] \
+    || fail_ "at a terminal it names who and asks; no: not now, its caller says what it left undone [$out]"; pass
 reset; TTY=0; ANSWER=y; gate "Kavita's restart" kavita
 [[ $GRC == 0 && "$INTERRUPT_AGREED" == jellyfin ]] || fail_ "at a terminal, yes: it goes ahead, remembering whom it went over"; pass
 rm -f "$T/asked"; gate "Traefik's restart" traefik

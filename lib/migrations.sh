@@ -301,6 +301,7 @@ migrate_env_58_to_59() {
     t=$(vpn_dns_tidy "$v")
     if [[ "$t" != "$v" && -n "$t" ]]; then env_set VPN_DNS_RESOLVERS "$t"; info "VPN_DNS_RESOLVERS: '$v' written as gluetun reads it: '$t'"; fi
 }
+migrate_env_59_to_60() { :; } # UPDATE_DEFER_SKIP_MAX and JELLYFIN_PLUGIN_UPDATES added: their defaults (2; mediastack) stand for existing installs
 migrate_env_57_to_58() {
     # Jellyfin's plain-HTTP port follows the domain like the other apps people
     # sign in to: with the portal its password is everyone's one password, and
