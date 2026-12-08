@@ -16,10 +16,9 @@ entryPoints:
   websecure:
     address: ":443"
 providers:
-  docker:
-    endpoint: "tcp://traefik-socket:2375"   # the proxy, read calls only: never the socket itself
-    exposedByDefault: false
-    network: mediastack-backend   # a frontend app says its own (traefik.docker.network, written by vpn_gen)
+  # the file provider alone: its routes are files the stack writes
+  # (edge_routes_gen) — Traefik reads no Docker API, so a hijacked Traefik
+  # reaches no container's environment
   file:
     directory: /dynamic
     watch: true

@@ -80,10 +80,8 @@ services:
       mediastack.managed: "true"
       mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv)
       mediastack.networks.fixed: "true"   # its network is in this fragment: a fixed address
-      # routers for namespace-shared services: they have no IP of their
-      # own, so their edge identity lives here with their port map
-      traefik.enable: "true"
-      # VPN'd service routers are generated into local/vpn-overlay.yml (vpn_gen)
+      # the services in its namespace have no address of their own: their
+      # routes reach them at gluetun's (Traefik's routes file, edge_routes_gen)
       mediastack.desc: "VPN gateway — all download traffic exits through this tunnel"
       mediastack.preset: "standard"
       mediastack.vpn: "false"      # gluetun IS the vpn, not behind it

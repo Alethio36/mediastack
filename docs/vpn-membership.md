@@ -72,13 +72,13 @@ Toggle-enabled services carry `mediastack.vpntoggle: "true"` and are wired by
 (loaded automatically by every stack command, gitignored):
 
 * **Inside:** `network_mode: "service:gluetun"` plus a gluetun health gate on
-  the service; its host port and Traefik router are published on gluetun,
-  which owns the shared namespace IP — and gluetun's resolv.conf (no host
+  the service; its host port is published on gluetun, which owns the shared
+  namespace IP (its Traefik route reaches it there, from Traefik's routes
+  file) — and gluetun's resolv.conf (no host
   search domain). gluetun's namespace is on the backend: a frontend app moved
   inside shares it with the tools behind the portal (vpn_gen warns), and the
   apps that must reach a provider there (`mediastack.reached_by`) join the
-  backend while it is inside. Only an **enabled** app's port and router are
-  on gluetun: a disabled app's port there would still have to be free on the
+  backend while it is inside. Only an **enabled** app's port is on gluetun: a disabled app's port there would still have to be free on the
   host, so a program of yours on it (a native Transmission on 9091, with the
   stack's off) stopped gluetun and every app behind it (found by the install
   matrix, Nov 2026). So enabling or disabling an app behind the VPN changes

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # services/traefik/edge.sh — the Traefik HTTPS edge: traefik_ensure (auto-run
 # by up; its questions are in questions.sh), traefik_gen (generated static + dynamic config, the gate's
-# middleware), each service's route labels (edge_route_labels, written into
-# the VPN overlay by vpn_gen), and hostname and certificate re-setup (the
+# middleware), each service's routes (edge_routes_gen: a file from the apps'
+# labels, Traefik reading no Docker API), and hostname and certificate re-setup (the
 # traefik-setup verb). Nothing in lib/ writes Traefik's config or labels. Sourced by the entrypoint; relies on
 # lib/common.sh and the entrypoint's service/render/inspect helpers at call
 # time.
@@ -126,10 +126,9 @@ entryPoints:
   websecure:
     address: ":443"
 providers:
-  docker:
-    endpoint: "tcp://traefik-socket:2375"   # the proxy, read calls only: never the socket itself
-    exposedByDefault: false
-    network: mediastack-backend   # a frontend app says its own (traefik.docker.network, written by vpn_gen)
+  # the file provider alone: its routes are files the stack writes
+  # (edge_routes_gen) — Traefik reads no Docker API, so a hijacked Traefik
+  # reaches no container's environment
   file:
     directory: /dynamic
     watch: true
@@ -182,6 +181,7 @@ DYNAMIC
         sudo install -m 600 "$uf" "$croot/traefik/dynamic/user-$(basename "$uf")"; n=$((n+1))
     done
     (( n )) && info "$n user proxy file(s) from custom/proxy.d applied"
+    edge_routes_apply   # the apps' routes (made by vpn_gen)
     ok "traefik config generated ($(traefik_cert_words), domain $domain)"
     # Restarted only for what it reads at start: its static config, and your
     # own certificate's files (it watches no certificate file — found 25 Nov
@@ -361,25 +361,39 @@ cmd_traefik_setup() {
     info "Rename service addresses any time: ./mediastack.sh traefik-setup --hosts"
 }
 
-# ---- each service's routes, as Traefik labels (vpn_gen writes them into the
-# overlay, on gluetun for a VPN'd service, on the service itself otherwise) ----
-edge_enable_label() { echo "${1}traefik.enable: \"true\""; }   # edge_enable_label INDENT — the edge serves this container
+# ---- each service's routes, as Traefik's file provider reads them --------
+# Traefik reads no Docker API (step 12a.2, 7 Dec 2026): a hijacked Traefik
+# would have held every container's environment — most of the stack's
+# secrets — through the read-only proxy it used. Its routes are a file
+# instead, made from the same labels: the routes the stack makes for each
+# app with a mediastack.subdomain (edge_route_labels), and the traefik.*
+# labels a fragment or a drop-in of yours carries. vpn_gen writes it to
+# local/ whenever membership is rendered (edge_routes_gen); up, enable,
+# disable and traefik-setup copy it into Traefik's watched folder
+# (edge_routes_apply) — Traefik loads it there by itself, no restart. A
+# route no longer rides on a container's labels, so a renamed host or the
+# portal's gate never recreates gluetun (its tunnel bounced for it). A
+# stopped app keeps its route: Traefik answers 502 for it, not 404.
+edge_routes_file() { echo "$LOCAL_DIR/edge-routes.yml"; }   # the generated routes, before up copies them
+EDGE_ROUTES_LIVE=traefik/dynamic/10-routes.yml   # under CONFIG_ROOT
 edge_router_name() { echo "$1" | tr -cd 'a-z0-9'; }   # compose svc name -> traefik router name
-edge_route_labels() {   # <indent> <rname> <sub> <cport> <stem> <auth> <bypass> <ownlogin> <inject>  (router/service only)
-    local i="$1" r="$2" sub="$3" cp="$4" stem="$5" auth="${6:-}" bypass="${7:-}" ownlogin="${8:-}" inject="${9:-}"
-    echo "${i}traefik.http.routers.${r}.rule: \"Host(\`\${${stem}_HOST:-${sub}}.\${STACK_DOMAIN:-unset.invalid}\`)\""
-    echo "${i}traefik.http.routers.${r}.entrypoints: \"websecure\""
-    echo "${i}traefik.http.routers.${r}.tls: \"true\""
-    echo "${i}traefik.http.routers.${r}.service: \"${r}\""
-    echo "${i}traefik.http.services.${r}.loadbalancer.server.port: \"${cp}\""
+edge_route_labels() {   # <rname> <sub> <cport> <stem> <auth> <bypass> <ownlogin> <inject> -> its routes as label pairs, KEY<TAB>VALUE, the host resolved as compose would (<STEM>_HOST, else <sub>)
+    local r="$1" sub="$2" cp="$3" stem="$4" auth="${5:-}" bypass="${6:-}" ownlogin="${7:-}" inject="${8:-}" host dom
+    host=$(env_get "${stem}_HOST"); host=${host:-$sub}
+    dom=$(env_get STACK_DOMAIN); dom=${dom:-unset.invalid}
+    printf '%s\t%s\n' "traefik.http.routers.${r}.rule" "Host(\`$host.$dom\`)" \
+        "traefik.http.routers.${r}.entrypoints" websecure \
+        "traefik.http.routers.${r}.tls" true \
+        "traefik.http.routers.${r}.service" "$r" \
+        "traefik.http.services.${r}.loadbalancer.server.port" "$cp"
     # mediastack.auth: gate -> the portal decides who gets through (services/traefik/edge.sh
     # defines mediastack-gate: authentik's check when it runs, a no-op otherwise)
     # mediastack.auth.ownlogin: false -> no login of its own: the portal, or nobody
-    if [[ "$auth" == gate && "$ownlogin" == false ]]; then echo "${i}traefik.http.routers.${r}.middlewares: \"mediastack-portal-only@file\""
+    if [[ "$auth" == gate && "$ownlogin" == false ]]; then printf '%s\t%s\n' "traefik.http.routers.${r}.middlewares" "mediastack-portal-only@file"
     # mediastack.auth.inject: true -> past the gate, Traefik adds the tool's own
     # login (<rname>-login, its <svc>_login_middleware; docs/design-logins.md)
-    elif [[ "$auth" == gate && "$inject" == true ]]; then echo "${i}traefik.http.routers.${r}.middlewares: \"mediastack-gate@file,${r}-login@file\""
-    elif [[ "$auth" == gate ]]; then echo "${i}traefik.http.routers.${r}.middlewares: \"mediastack-gate@file\""; fi
+    elif [[ "$auth" == gate && "$inject" == true ]]; then printf '%s\t%s\n' "traefik.http.routers.${r}.middlewares" "mediastack-gate@file,${r}-login@file"
+    elif [[ "$auth" == gate ]]; then printf '%s\t%s\n' "traefik.http.routers.${r}.middlewares" "mediastack-gate@file"; fi
     # mediastack.auth.bypass: a path that skips the gate — only where each
     # client signs in as its own person (Navidrome's music apps) or nobody
     # needs to (its public shares). Never an API guarded by one key: everyone
@@ -388,11 +402,119 @@ edge_route_labels() {   # <indent> <rname> <sub> <cport> <stem> <auth> <bypass> 
     if [[ "$auth" == gate && -n "$bypass" ]]; then
         local p paths=""
         for p in $bypass; do paths+="${paths:+ || }PathPrefix(\`$p\`)"; done
-        echo "${i}traefik.http.routers.${r}-api.rule: \"Host(\`\${${stem}_HOST:-${sub}}.\${STACK_DOMAIN:-unset.invalid}\`) && ($paths)\""
-        echo "${i}traefik.http.routers.${r}-api.entrypoints: \"websecure\""
-        echo "${i}traefik.http.routers.${r}-api.tls: \"true\""
-        echo "${i}traefik.http.routers.${r}-api.service: \"${r}\""
-        # a route past the gate never carries a username header a client made up
-        echo "${i}traefik.http.routers.${r}-api.middlewares: \"mediastack-strip@file\""
+        printf '%s\t%s\n' "traefik.http.routers.${r}-api.rule" "Host(\`$host.$dom\`) && ($paths)" \
+            "traefik.http.routers.${r}-api.entrypoints" websecure \
+            "traefik.http.routers.${r}-api.tls" true \
+            "traefik.http.routers.${r}-api.service" "$r" \
+            "traefik.http.routers.${r}-api.middlewares" "mediastack-strip@file"   # a route past the gate never carries a username header a client made up
     fi
+}
+
+# Traefik's labels as its file provider reads them: what the stack's own
+# routes use, and nothing else — a label it cannot translate stops the run,
+# naming it (a route quietly missing is worse). Input: SVC<TAB>HOST<TAB>KEY<TAB>VALUE.
+# A router without .service takes its container's one service, as the Docker
+# provider did; a server is the app's address on the stack's networks.
+EDGE_ROUTES_JQ='
+def fail($m): error($m);
+[ split("\n")[] | select(length > 0) | split("\t") | {s: .[0], h: .[1], k: .[2], v: (.[3:] | join("\t"))} ] as $L
+| ($L | map(select(.k | test("^traefik\\.(http|tcp)\\.(routers|services)\\.[^.]+\\.|^traefik\\.http\\.middlewares\\.[^.]+\\.") | not))) as $odd
+| if ($odd | length) > 0 then fail("\($odd[0].s): \($odd[0].k) — a Traefik label the stack cannot turn into its routes file (routers, services and middlewares only)") else . end
+| reduce ($L[] | select(.k | test("^traefik\\.(http|tcp)\\.services\\."))) as $e ({};
+    ($e.k | split(".")) as $p
+    | if ($p | length) == 7 and $p[4] == "loadbalancer" and $p[5] == "server" and $p[6] == "port" then
+        if .[$p[1]].services[$p[3]] != null then fail("\($e.s): the \($p[1]) service \($p[3]) is defined twice") else
+        .[$p[1]].services[$p[3]] = {loadBalancer: {servers: [ if $p[1] == "http" then {url: "http://\($e.h):\($e.v)"} else {address: "\($e.h):\($e.v)"} end ]}}
+        | .owner[$p[1]][$e.s] += [$p[3]] end
+      else fail("\($e.s): \($e.k) — a service setting the stack does not translate (its port only)") end)
+| reduce ($L[] | select(.k | test("^traefik\\.(http|tcp)\\.routers\\."))) as $e (.;
+    ($e.k | split(".")) as $p
+    | if ($p | length) != 5 then fail("\($e.s): \($e.k) — a router setting the stack does not translate") else . end
+    | $p[1] as $proto | $p[3] as $r | $p[4] as $f
+    | if (.by[$proto][$r] // $e.s) != $e.s then fail("the \($proto) router \($r) is defined by both \(.by[$proto][$r]) and \($e.s)") else . end
+    | .by[$proto][$r] = $e.s
+    | if   $f == "rule" then .[$proto].routers[$r].rule = $e.v
+      elif $f == "entrypoints" then .[$proto].routers[$r].entryPoints = ($e.v | split(","))
+      elif $f == "middlewares" then .[$proto].routers[$r].middlewares = ($e.v | split(",") | map(sub("@docker$"; "")))
+      elif $f == "tls" then (if $e.v == "true" then .[$proto].routers[$r].tls = {} else . end)
+      elif $f == "service" then .[$proto].routers[$r].service = $e.v
+      elif $f == "priority" then .[$proto].routers[$r].priority = ($e.v | tonumber)
+      else fail("\($e.s): \($e.k) — a router setting the stack does not translate") end)
+| reduce ($L[] | select(.k | test("^traefik\\.http\\.middlewares\\."))) as $e (.;
+    ($e.k | split(".")) as $p
+    | ({redirectregex: "redirectRegex"}[$p[4]] // fail("\($e.s): \($e.k) — a middleware type the stack does not translate")) as $t
+    | if ($p | length) != 6 then fail("\($e.s): \($e.k) — a middleware setting the stack does not translate") else . end
+    | .http.middlewares[$p[3]][$t][$p[5]] = $e.v)
+| reduce (["http","tcp"][] as $proto | (.[$proto].routers // {}) | keys[] | [$proto, .]) as $x (.;
+    if .[$x[0]].routers[$x[1]].service != null then . else
+      (.owner[$x[0]][.by[$x[0]][$x[1]]] // []) as $own
+      | if ($own | length) == 1 then .[$x[0]].routers[$x[1]].service = $own[0]
+        else fail("\(.by[$x[0]][$x[1]]): its \($x[0]) router \($x[1]) names no service, and its container defines \($own | length) — say which (traefik.\($x[0]).routers.\($x[1]).service)") end end)
+# an app that falls back to another while it is down (mediastack.route.fallback,
+# .health): Traefik asks it at that address, and its routers go through a
+# failover to the other app service (JellySearch to the search of Jellyfin itself)
+| reduce ($fb | to_entries[]) as $x (.;
+    (.owner.http[$x.key] // []) as $own
+    | (.owner.http[$x.value.to] // []) as $to
+    | if ($own | length) != 1 then fail("\($x.key): mediastack.route.fallback needs its one http service (it has \($own | length))")
+      elif ($to | length) != 1 then fail("\($x.key): its fallback, \($x.value.to), has no route — is it enabled?")
+      elif ($x.value.health // "") == "" then fail("\($x.key): mediastack.route.fallback needs mediastack.route.health, the address Traefik asks whether it is up")
+      else . end
+    | "\($own[0])-or-\($to[0])" as $fo
+    | .http.services[$own[0]].loadBalancer.healthCheck = {path: $x.value.health, interval: "10s", timeout: "3s"}
+    | .http.services[$fo] = {failover: {service: $own[0], fallback: $to[0]}}
+    | .http.routers |= with_entries(if .value.service == $own[0] then .value.service = $fo else . end))
+| del(.owner, .by)
+'
+
+edge_routes_json() { # edge_routes_json BASE-JSON ENABLED(,a,b,) -> Traefik's routes for the enabled services (JSON — its file provider reads it as YAML); rc 1 with the reason
+    local bj=$1 on=$2 s cname gname port sub auth bypass ownlogin inject defv host lines="" out fb
+    gname=$(jq -r '.services.gluetun.container_name // "gluetun"' <<<"$bj")   # addr-ok: a container name, resolved on the stack's networks
+    # the apps whose routes the stack makes: a mediastack.subdomain and a VPN switch (vpn_gen's toggles)
+    while IFS=$'\x1f' read -r s cname port sub auth bypass ownlogin inject defv; do
+        [[ -n "$s" ]] || continue
+        host=$cname; [[ "$(vpn_effective "$s" "$defv")" == true ]] && host=$gname
+        lines+=$(edge_route_labels "$(edge_router_name "$s")" "$sub" "$port" "$(uvar "$s")" "$auth" "$bypass" "$ownlogin" "$inject" | sed "s/^/$s"$'\t'"$host"$'\t'"/")$'\n'
+    done < <(jq -r --arg on "$on" '.services | to_entries[] | .value.labels as $l
+        | select($l["mediastack.vpntoggle"] == "true" and ($l["mediastack.subdomain"] // "") != "")
+        | select((.value.profiles // []) as $pr | ($pr | length) == 0 or any($pr[]; . as $p | $on | contains("," + $p + ",")))
+        | [.key, (.value.container_name // .key), $l["mediastack.port"], $l["mediastack.subdomain"], ($l["mediastack.auth"] // ""),
+           ($l["mediastack.auth.bypass"] // ""), ($l["mediastack.auth.ownlogin"] // ""), ($l["mediastack.auth.inject"] // ""), ($l["mediastack.vpn"] // "false")]
+        | join("\u001f")' <<<"$bj")
+    # every other enabled container that asks for routes: its own traefik.* labels (a fragment's, a drop-in of yours)
+    lines+=$(jq -r --arg on "$on" --arg g "$gname" '.services | to_entries[] | .value.labels as $l
+        | select(($l["traefik.enable"] // "") == "true" and $l["mediastack.vpntoggle"] != "true")
+        | select((.value.profiles // []) as $pr | ($pr | length) == 0 or any($pr[]; . as $p | $on | contains("," + $p + ",")))
+        | (if (.value.network_mode // "") == "service:gluetun" then $g else (.value.container_name // .key) end) as $h
+        | .key as $s | $l | to_entries[] | select(.key | startswith("traefik.")) | select(.key != "traefik.enable" and (.key | startswith("traefik.docker.") | not))
+        | [$s, $h, .key, (.value | gsub("\\$\\$"; "$"))] | join("\t")' <<<"$bj")   # compose renders a literal $ as $$ (its own escape); the container got $
+    fb=$(jq -c --arg on "$on" '[.services | to_entries[] | .value.labels as $l | select(($l["mediastack.route.fallback"] // "") != "")
+        | select((.value.profiles // []) as $pr | ($pr | length) == 0 or any($pr[]; . as $p | $on | contains("," + $p + ",")))
+        | {key: .key, value: {to: $l["mediastack.route.fallback"], health: ($l["mediastack.route.health"] // "")}}] | from_entries' <<<"$bj")
+    out=$(jq -S -R -s --argjson fb "$fb" "$EDGE_ROUTES_JQ" <<<"$lines" 2>&1) || { echo "${out#jq: error (at <stdin>:*): }"; return 1; }
+    printf '%s\n' "$out"
+}
+
+edge_routes_gen() { # edge_routes_gen BASE-JSON ENABLED — local/edge-routes.yml, rewritten only when it changed (vpn_gen)
+    local routes tmp f
+    routes=$(edge_routes_json "$1" "$2") || die "Traefik's routes: $routes"
+    tmp=$(mktemp)
+    { echo "# GENERATED by mediastack (edge_routes_gen) — DO NOT EDIT. Traefik's routes, from the apps' labels;"
+      echo "# up copies it into Traefik's watched folder. JSON, which Traefik reads as YAML."
+      printf '%s\n' "$routes"; } > "$tmp"
+    f=$(edge_routes_file)
+    if cmp -s "$tmp" "$f" 2>/dev/null; then rm -f "$tmp"; return 0; fi
+    install -d -m 755 "$LOCAL_DIR"; repo_owned "$LOCAL_DIR"
+    chmod 644 "$tmp"; mv -f "$tmp" "$f"; repo_owned "$f"   # no secrets: names, addresses, rules
+}
+
+edge_routes_apply() { # Traefik's watched folder gets local/edge-routes.yml when it differs (Traefik loads it by itself); Traefik off: none there
+    local croot live f; croot=$(env_get CONFIG_ROOT); live="$croot/$EDGE_ROUTES_LIVE"; f=$(edge_routes_file)
+    if ! svc_enabled traefik || [[ ! -f "$f" ]]; then
+        sudo rm -f "$live"; return 0
+    fi
+    sudo cmp -s "$f" "$live" 2>/dev/null && return 0
+    sudo install -d -m 700 "$croot/traefik" "$croot/traefik/dynamic"
+    sudo install -m 600 "$f" "$live"
+    ok "traefik: its routes updated ($(jq -r '[.http.routers // {}, .tcp.routers // {} | keys[]] | length' <<<"$(grep -v '^#' "$f")") routers; it loads them by itself)"
 }

@@ -50,6 +50,12 @@ services:
       traefik.http.routers.jellysearch.tls: "true"
       traefik.http.routers.jellysearch.priority: "100"
       traefik.http.services.jellysearch.loadbalancer.server.port: "5000"
+      # while it is down, searches go to Jellyfin's own search (Traefik's
+      # failover, services/traefik/edge.sh): Traefik asks it every 10 s at an
+      # address it answers 200 without a sign-in (empty results — proven on
+      # anzac4, 7 Dec 2026; its / is a 404)
+      mediastack.route.fallback: "jellyfin"
+      mediastack.route.health: "/Items?searchTerm=mediastack-health"
       mediastack.desc: "instant, typo-tolerant Jellyfin search"
       mediastack.preset: "standard"
       mediastack.vpn: "false"

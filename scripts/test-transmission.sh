@@ -17,19 +17,19 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 source scripts/testhead.sh
 
 ok() { echo "OK $*"; }; wfail() { WIRE_FAILS=$((WIRE_FAILS + 1)); echo "FAIL $*"; }
+TAB=$'\t'
 
 # ---- the route: the gate, then its login ----
-r=$(edge_route_labels "" transmission torrent 9091 TRANSMISSION gate "" "" true)
-grep -qxF 'traefik.http.routers.transmission.middlewares: "mediastack-gate@file,transmission-login@file"' <<<"$r" \
+r=$(edge_route_labels transmission torrent 9091 TRANSMISSION gate "" "" true)
+grep -qxF "traefik.http.routers.transmission.middlewares${TAB}mediastack-gate@file,transmission-login@file" <<<"$r" \
     || fail_ "inject: the gate first, then transmission-login: $r"; pass
-r=$(edge_route_labels "" qbittorrent qbit 8085 QBITTORRENT gate "" "" "")
-grep -qxF 'traefik.http.routers.qbittorrent.middlewares: "mediastack-gate@file"' <<<"$r" || fail_ "no inject: the gate alone: $r"; pass
-r=$(edge_route_labels "" apprise notify 8000 APPRISE gate "" false true)
-grep -qxF 'traefik.http.routers.apprise.middlewares: "mediastack-portal-only@file"' <<<"$r" || fail_ "no login of its own wins: portal-only: $r"; pass
-r=$(edge_route_labels "" x x 1 X native "" "" true)
+r=$(edge_route_labels qbittorrent qbit 8085 QBITTORRENT gate "" "" "")
+grep -qxF "traefik.http.routers.qbittorrent.middlewares${TAB}mediastack-gate@file" <<<"$r" || fail_ "no inject: the gate alone: $r"; pass
+r=$(edge_route_labels apprise notify 8000 APPRISE gate "" false true)
+grep -qxF "traefik.http.routers.apprise.middlewares${TAB}mediastack-portal-only@file" <<<"$r" || fail_ "no login of its own wins: portal-only: $r"; pass
+r=$(edge_route_labels x x 1 X native "" "" true)
 ! grep -q 'middlewares' <<<"$r" || fail_ "not gated: no middleware, inject or not: $r"; pass
-grep -q '"$ownlogin" "$inject")' services/gluetun/vpn.sh && [[ "$(grep -c '"$ownlogin" "$inject")' services/gluetun/vpn.sh)" == 2 ]] \
-    || fail_ "vpn_gen passes the label on, on gluetun and on the service itself"; pass
+grep -q '"$ownlogin" "$inject"' services/traefik/edge.sh || fail_ "the routes file passes the label on (edge_routes_json)"; pass
 
 # ---- transmission-login: its login while guarded, a no-op otherwise ----
 PLANNED=yes ON=yes

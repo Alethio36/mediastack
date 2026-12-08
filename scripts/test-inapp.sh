@@ -100,13 +100,14 @@ signin_people() { echo '{"results":[{"type":"internal","username":"bob","is_acti
 PORTAL_ADMIN="admin"
 env_set JELLYFIN_API_KEY k; env_set SEERR_API_KEY k; env_set NAVIDROME_ADMIN_USER admin
 
-jf_api() { jq -cn --arg p "$JF_LDAP_PROVIDER" '[
+jf_api() { [[ "$2" == /Library/VirtualFolders ]] && { echo '[{"Name":"Kids Movies","ItemId":"f1"},{"Name":"TV","ItemId":"f2"}]'; return 0; }
+    jq -cn --arg p "$JF_LDAP_PROVIDER" '[
   {Name:"bob", Policy:{AuthenticationProviderId:$p, IsAdministrator:true, EnableContentDeletion:false, EnableContentDownloading:true, EnableAllFolders:true, IsDisabled:true}},
-  {Name:"dan", Policy:{AuthenticationProviderId:$p, IsAdministrator:false, EnableAllFolders:false}},
+  {Name:"dan", Policy:{AuthenticationProviderId:$p, IsAdministrator:false, EnableAllFolders:false, EnableContentDeletion:false, EnableContentDeletionFromFolders:["f1","gone"]}},
   {Name:"admin", Policy:{AuthenticationProviderId:"Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider", IsAdministrator:true, EnableContentDeletion:true}}]'; }
 out=$(jellyfin_rights)
-[[ "$out" == "bob${TAB}=admin${TAB}admin,all-libraries,downloads"$'\n'"dan${TAB}=${TAB}"$'\n'"admin${TAB}-${TAB}admin,delete-media" ]] \
-    || fail_ "jellyfin: its policy's rights, not IsDisabled; a directory user's admin is the portal's, a local one's theirs: [$out]"; pass
+[[ "$out" == "bob${TAB}=admin${TAB}admin,all-libraries,downloads"$'\n'"dan${TAB}=${TAB}delete-media-in-gone,delete-media-in-kids-movies"$'\n'"admin${TAB}-${TAB}admin,delete-media" ]] \
+    || fail_ "jellyfin: its policy's rights, not IsDisabled — deletion in some libraries by their names (an id it cannot name, as it is); a directory user's admin is the portal's, a local one's theirs: [$out]"; pass
 
 seerr_url() { echo http://seerr; }
 api() { echo '{"results":[

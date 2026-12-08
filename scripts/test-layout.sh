@@ -105,7 +105,7 @@ out=$( (user_compose_files) 2>&1 ) && fail_ "a root docker-compose.override.yml 
 # ---- the edge is Traefik's folder: nothing in lib/ writes its config or labels ----
 edge=$(grep -nE 'traefik\.(http|tcp|enable)|traefik\.yml|00-mediastack' mediastack.sh lib/*.sh | grep -v '^[^:]*:[0-9]*:[[:space:]]*#' || true)
 [[ -z "$edge" ]] || fail_ "Traefik config or labels written from lib/ (they belong in services/traefik/): $edge"; pass
-for f in traefik_ensure traefik_gen traefik_gate_middleware edge_route_labels edge_router_name edge_enable_label; do
+for f in traefik_ensure traefik_gen traefik_gate_middleware edge_route_labels edge_router_name edge_routes_json edge_routes_gen edge_routes_apply; do
     grep -qE "^$f\(\)" services/traefik/edge.sh || fail_ "the edge lacks $f (services/traefik/edge.sh)"; pass
 done
 grep -qE '^traefik_doctor\(\)' services/traefik/traefik.sh || fail_ "traefik_doctor is Traefik's (services/traefik/traefik.sh)"; pass

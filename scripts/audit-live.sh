@@ -81,12 +81,11 @@ probe() { # probe HOST PATH [curl args] -> "CODE REDIRECT-HOST SIZE"
     curl -s -o /dev/null --max-time 20 --resolve "$h:443:127.0.0.1" "$@" \
         -w '%{http_code} %{redirect_url} %{size_download}' "https://$h$p" | awk '{ sub(/^https?:\/\//, "", $2); sub(/\/.*/, "", $2); print $1, ($2 == "" ? "-" : $2), $3 }'
 }
-sudo docker ps -q | xargs -r sudo docker inspect > "$D/inspect.json"
-jq -r '.[] | (.Name | ltrimstr("/")) as $c | .Config.Labels as $l | $l | keys[]
-       | select(test("^traefik\\.http\\.routers\\.[^.]+\\.rule$"))
-       | capture("^traefik\\.http\\.routers\\.(?<r>[^.]+)\\.rule$").r as $r
-       | [$c, $r, $l[.], ($l["traefik.http.routers." + $r + ".middlewares"] // "-")] | @tsv' "$D/inspect.json" > "$D/routes.tsv"
-[[ -s "$D/routes.tsv" ]] || say REVIEW "no Traefik routes found on the running containers — no domain, or no Traefik: nothing to sweep"
+# Traefik's routes as it reads them: the file the stack writes (services/traefik/edge.sh), not container labels
+{ sudo cat "$CROOT/traefik/dynamic/10-routes.yml" 2>/dev/null || true; } | grep -v '^#' \
+    | jq -r '(.http.routers // {}) | to_entries[] | [.value.service, .key, .value.rule, ((.value.middlewares // []) | join(",") | if . == "" then "-" else . end)] | @tsv' \
+    > "$D/routes.tsv" 2>/dev/null || true
+[[ -s "$D/routes.tsv" ]] || say REVIEW "no Traefik routes found in its routes file — no domain, or no Traefik: nothing to sweep"
 while IFS=$'\t' read -r c r rule mw; do
     host=$(grep -o 'Host(`[^`]*`)' <<<"$rule" | sed 's/^Host(`//; s/`)$//' | sed -n 1p)
     path=$(grep -o 'PathPrefix(`[^`]*`)' <<<"$rule" | sed 's/^PathPrefix(`//; s/`)$//' | sed -n 1p)

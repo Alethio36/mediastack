@@ -58,8 +58,10 @@ The ones that touch the VPN; every option is in
   `services/gluetun/providers/` ([docs/design-vpn.md](../../docs/design-vpn.md)).
 - **Which apps are inside**: each app's default, changed with `vpn` and
   audited ([docs/vpn-membership.md](../../docs/vpn-membership.md)). Only an
-  enabled app's port and route are published on gluetun, so enabling or
-  disabling one behind the VPN recreates gluetun at the next `up` or update.
+  enabled app's port is published on gluetun, so enabling or disabling one
+  behind the VPN recreates gluetun at the next `up` or update. Its route
+  reaches it at gluetun's address, from Traefik's routes file — never a
+  label on gluetun.
 - **Port forwarding**, where your provider gives a port: the download client
   listens on it (`VPN_PORT_FORWARDING`).
 - **A fixed address** on the stack's network, so no other container's traffic

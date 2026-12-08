@@ -9,6 +9,7 @@ NETWORKS_FILE="$SCRIPT_DIR/lib/networks.tsv"
 NET_PREFIX="mediastack-"   # a network's Docker name: mediastack-<name>
 # what older versions made, removed when found — an entry stays for good: an install from before it may upgrade any day (scripts/test-upgrade-path.sh)
 NET_LEGACY=(mediastack)    # before the zones (29 Nov 2026, H2): one network, now mediastack-backend — removed at the next up
+NET_RETIRED=(mediastack-docker)   # networks the stack no longer makes, nothing restarted for them: Traefik's Docker proxy's (step 12a.2, 7 Dec 2026)
 
 net_rows() { grep -vE '^(#|[[:space:]]*$)' "$NETWORKS_FILE"; }   # name TAB kind TAB internal TAB addresses TAB purpose
 net_names() { net_rows | cut -f1; }
@@ -62,6 +63,16 @@ network_problems() { # the fixed networks' ranges and addresses, as .env sets th
     # two fixed addresses on one network: never the same one
     for n in $(net_fixed); do for k in $(net_addresses "$n"); do printf '%s %s %s\n' "$n" "$(env_get "$k")" "$k"; done; done \
         | sort | awk '{ key = $1 " " $2 } key == prev { print pk " and " $3 " are the same address (" $2 ")" } { prev = key; pk = $3 }'
+    return 0
+}
+
+net_retired_remove() { # after up: a network the stack no longer makes goes; one something outside the stack still uses is said and kept
+    local n
+    for n in "${NET_RETIRED[@]}"; do
+        sudo docker network inspect "$n" >/dev/null 2>&1 || continue
+        if sudo docker network rm "$n" >/dev/null 2>&1; then info "removed the network $n (the stack no longer makes it)"
+        else warn "the network $n is no longer the stack's, but something still uses it — kept: sudo docker network inspect $n"; fi
+    done
     return 0
 }
 

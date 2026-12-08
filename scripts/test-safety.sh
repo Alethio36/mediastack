@@ -17,7 +17,7 @@
 #   ldap       the LDAP route answers the stack network only
 #   authorize  with the portal on, its authorize page is rate-limited per
 #              address — a page retrying a gated call cannot flood authentik
-#   socket     only traefik-socket (the proxy that passes Traefik its read calls) mounts the Docker socket, and read-only
+#   socket     no container mounts the Docker socket (Traefik's routes are a file: step 12a.2)
 #   acme       the certificate server is staging exactly when ACME_ENV says so
 #   panelauth  the panel trusts the gate's identity headers only while the
 #              portal runs, and its network holds nothing but the edge — no
@@ -72,7 +72,6 @@ declare -A DEVICE_OK=(
 declare -A ROOT_OK=(
     [gluetun]="root: it sets up the tunnel, its routes and its firewall"
     [traefik]="root (the official image): it listens on 80 and 443 inside; non-root needs those ports and acme.json's owner moved"
-    [traefik-socket]="root: it reads the Docker socket for Traefik's read calls — every capability dropped (cap_drop: ALL)"
     [pihole]="root at start: it binds DNS (53); FTL then runs as its own pihole user"
     [npm]="root (its s6 init): no non-root mode adopted yet"
     [ersatztv]="root (the image's default): no user option adopted yet"
@@ -179,22 +178,22 @@ rule_gated() {
         | ($all[$pub].ports // [])[] | select(.target == $p and ((.host_ip // "0.0.0.0") != "127.0.0.1"))
         | "\($s): port \(.published) is open to the LAN while the portal guards it (published by \($pub))"' "$(cj "$1")"
 }
-rule_strip() {
+rule_strip() {   # Traefik's routes are a file (services/traefik/edge.sh): every router to a gated app passes the gate, or strips the identity headers
     portal_on "$1" || return 0
-    jq -r '[.services[] | .labels // {} | to_entries[]] as $L
-        | ($L | map(select(.key | test("^traefik\\.http\\.routers\\.[^.]+\\.service$"))) | map({r: (.key | split(".")[3]), svc: .value})) as $routes
-        | ($L | map(select(.key | test("^traefik\\.http\\.routers\\.[^.]+\\.middlewares$"))) | map({key: (.key | split(".")[3]), value: .value}) | from_entries) as $mw
-        | [.services | to_entries[] | select(.value.labels["mediastack.auth"] == "gate") | .key | gsub("[^a-z0-9]"; "")] as $gated
-        | $routes[] | select(.svc as $v | $gated | index($v)) | ($mw[.r] // "") as $m
-        | select(($m | contains("mediastack-gate")) | not) | select(($m | contains("mediastack-portal-only")) | not)   # portal-only chains to the gate
-        | select(($m | contains("mediastack-strip")) | not)
-        | "router \(.r) reaches gated \(.svc) without the gate and without stripping identity headers"' "$(cj "$1")"
+    local f=$1/expected/traefik/dynamic/10-routes.yml
+    [[ -f "$f" ]] || { echo "no routes file ($f): the portal is on, so Traefik must have one"; return 0; }
+    jq -r --slurpfile c "$(cj "$1")" '[$c[0].services | to_entries[] | select(.value.labels["mediastack.auth"] == "gate") | .key | gsub("[^a-z0-9]"; "")] as $gated
+        | (.http.routers // {}) | to_entries[] | {r: .key, svc: .value.service, m: (.value.middlewares // [] | join(","))}
+        | select(.svc as $v | $gated | index($v))
+        | select((.m | contains("mediastack-gate")) | not) | select((.m | contains("mediastack-portal-only")) | not)   # portal-only chains to the gate
+        | select((.m | contains("mediastack-strip")) | not)
+        | "router \(.r) reaches gated \(.svc) without the gate and without stripping identity headers"' <<<"$(grep -v '^#' "$f")"
 }
 rule_trust() {   # a header-trusting app trusts Traefik's address on the side it is reached from (the frontend's for a frontend app: lib/networks.tsv)
     local on=0
     portal_on "$1" && on=1
     jq -r --argjson on "$on" '.services.traefik.networks as $tn | .services | to_entries[] | .key as $s
-        | (.value.labels["traefik.docker.network"] // "mediastack-backend") as $n
+        | (if .value.network_mode == "service:gluetun" or .value.labels["mediastack.zone"] != "frontend" then "mediastack-backend" else "mediastack-frontend" end) as $n
         | (if $on == 1 then "\($tn[$n].ipv4_address)/32" else "" end) as $w
         | (.value.environment // {}) | to_entries[]
         | select(.key | test("TRUSTEDSOURCES|REVERSEPROXYWHITELIST")) | select(.value != $w)
@@ -239,7 +238,7 @@ rule_authorize() {
 }
 rule_socket() {
     jq -r '.services | to_entries[] | .key as $s | (.value.volumes // [])[] | select(.source == "/var/run/docker.sock")
-        | select($s != "traefik-socket" or .read_only != true) | "\($s): mounts the Docker socket (read_only: \(.read_only // false))"' "$(cj "$1")"
+        | "\($s): mounts the Docker socket (read_only: \(.read_only // false))"' "$(cj "$1")"
 }
 rule_acme() {
     local f=$1/expected/traefik/traefik.yml staging=0
@@ -338,7 +337,7 @@ broken() { # broken RULE -> a portal copy (plus the host files) with exactly tha
         torrent)   jq '.services.qbittorrent.network_mode = null' "$c" ;;
         edge)      jq '.services.jellyfin.ports += [{"published":"443","target":8096}]' "$c" ;;
         gated)     jq '(.services.gluetun.ports[] | select(.target == 7878)) |= del(.host_ip)' "$c" ;;
-        strip)     jq '(.services.navidrome.labels["traefik.http.routers.navidrome-api.middlewares"]) = "something-else@file"' "$c" ;;
+        strip)     sed -i 's/"mediastack-strip@file"/"something-else@file"/' "$b/expected/traefik/dynamic/10-routes.yml"; cat "$c" ;;
         trust)     jq '.services.navidrome.environment.ND_EXTAUTH_TRUSTEDSOURCES = "0.0.0.0/0"' "$c" ;;
         dashboard) sed -i 's/middlewares: \[mediastack-gate\]/middlewares: []/' "$b/expected/traefik/dynamic/00-mediastack.yml"; cat "$c" ;;
         ldap)      sed -i 's|sourceRange: \["172.31.251.0/24", "172.31.250.0/24"\]|sourceRange: ["172.31.250.0/24", "0.0.0.0/0"]|' "$b/expected/traefik/dynamic/00-mediastack.yml"; cat "$c" ;;
