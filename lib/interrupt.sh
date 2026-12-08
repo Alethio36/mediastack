@@ -218,7 +218,9 @@ interrupt_gate() { # interrupt_gate WHAT SVC...|everyone — 0: go ahead; 1: not
     warn "$what: not now — it would interrupt: $who. Run it again once they have finished, or go ahead anyway on the host: ./mediastack.sh ${CMD:-<command>} … --now"
     return 1
 }
-interrupt_can_ask() { [[ -t 0 && -t 1 ]]; }   # someone at a terminal to answer
+# someone at a terminal to answer: stdin alone — the run's record takes stdout off the
+# terminal (lib/runs.sh), and a question there was never asked (found live 8 Dec 2026)
+interrupt_can_ask() { [[ -t 0 ]]; }
 interrupt_agree() { # interrupt_agree LINES — this run goes ahead over these: not asked about them again
     local s
     for s in $(cut -f1 <<<"$1"); do

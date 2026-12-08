@@ -7,7 +7,8 @@
 #   * the gate: nobody in use goes ahead unasked; --now goes ahead and says
 #     whom it interrupts; a timer's run waits (UPDATE_DEFER_*), then proceeds
 #     or skips, and goes ahead at once with deferral off; at a terminal it
-#     asks; anything else (the panel, a script) is not now, naming --now; who
+#     asks — a terminal on stdin, whatever records stdout; anything else (the
+#     panel, a script) is not now, naming --now; who
 #     was agreed to is not asked about again in the run, a new app is
 #   * what a restart reaches: Traefik everyone, gluetun its group, the portal
 #     the apps behind its gate, anything else itself — enabled ones only
@@ -59,6 +60,14 @@ sleep() { echo "slept $1" >> "$T/slept"; }
 keep() { eval "$(declare -f "$1" | sed "1s/^$1 /real_$1 /")"; }       # keep NAME: the real one, before a stub replaces it
 restore() { eval "$(declare -f "real_$1" | sed "1s/^real_$1 /$1 /")"; }   # restore NAME: the real one back
 keep interrupt_expand; keep inuse_lines
+
+# ---- at a terminal: stdin is what answers; the run's record takes stdout off it (lib/runs.sh) ----
+{ declare -f interrupt_can_ask; echo 'interrupt_can_ask > "$1"; echo "rc=$?"'; } > "$T/ask.sh"
+if command -v script >/dev/null; then
+    out=$(script -qec "bash $T/ask.sh $T/stdout" /dev/null </dev/null | tr -d '\r')
+    [[ "$out" == *"rc=0"* ]] || fail_ "stdin a terminal, stdout recorded: it asks [$out]"; pass
+fi
+[[ "$(bash "$T/ask.sh" /dev/null </dev/null)" == "rc=1" ]] || fail_ "no terminal on stdin (the panel): it does not ask"; pass
 
 # ---- the gate ----
 INUSE=""
