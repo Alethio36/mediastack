@@ -450,8 +450,9 @@ gone at once (deletion attribution, `audit`, still says who made it).
 
 With authentik, `portal.<domain>` is where your household joins — by
 invitation, `./mediastack.sh invite` — and signs in once for every app:
-Jellyfin (its TV and phone apps too), Audiobookshelf, Kavita and Navidrome take
-the same username and password, and each person's dashboard shows the apps
+Jellyfin (its TV and phone apps too), Audiobookshelf and Kavita take the same
+username and password, Navidrome opens already signed in (its music apps take
+a password each person sets once in it), and each person's dashboard shows the apps
 they may open, with a **Getting started** page first: which app is for what,
 where, and how to sign in. Two groups decide access: `frontend` (everyone who joins) and
 `admin` (you). Each app is for the household or for admins only
@@ -672,7 +673,7 @@ through the same list:
 
 | Feature | What | Uninstall |
 |---|---|---|
-| timers | `/etc/systemd/system/mediastack-*` (updates, manifest, VPN guard) | removed |
+| timers | `/etc/systemd/system/mediastack-*` (updates, backups, the manifest, the VPN guard and leak checks, people-sync, doctor) | removed |
 | web panel | its refresh units, `/etc/sudoers.d/mediastack-frontdoor`, `/usr/local/bin/olivetin-frontdoor`, the `olivetin` user | removed |
 | deletion attribution | `/etc/audit/rules.d/99-mediastack.rules`, its units; auditd itself if mediastack installed it | removed (auditd: asked) |
 | service users | one system user per service, the `mediacenter` group | asked (tier 2) |

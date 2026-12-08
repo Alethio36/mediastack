@@ -504,7 +504,7 @@ from its server data stops the tunnel.
 
 1. **The provider layer and today's fixes** (WireGuard): the folders for
    the eight WireGuard providers and `custom`, `provider.sh`,
-   `vpn_provider_gen`, `gluetun_questions`, the compose fixes, schema 51,
+   `vpn_provider_gen`, `gluetun_vpn_questions`, the compose fixes, schema 51,
    `docs/privacy.md`. Live: NordVPN through the new layer (wire --verify, a
    leak-test PASS, the soak's VPN stage); then one NordVPN server entered as
    `custom` (its station IP and WireGuard public key, from Nord's API — the
