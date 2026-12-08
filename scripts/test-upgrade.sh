@@ -106,6 +106,12 @@ load_env() { :; }; provision() { :; }; vpn_gen() { :; }
 CHANGED=""; PENDING=""; HEAD_NOW=ccc3333dddd4444
 git() { case "$1 ${3:-}" in "diff "*) printf '%s\n' "$CHANGED" ;; "-C rev-parse") echo "$HEAD_NOW" ;; *) return 1 ;; esac; }
 compose_pending() { [[ -z "$PENDING" ]] || printf '%s\n' $PENDING; }
+# the overlay first: provision renders, and an overlay naming a service this
+# version removed stops every render (traefik-socket, found live 7 Dec 2026)
+provision() { echo provision >> "$T/order"; }; vpn_gen() { echo vpn_gen >> "$T/order"; }
+: > "$T/order"; upgrade_finish x >/dev/null
+[[ "$(sed -n 1,2p "$T/order" | tr '\n' ' ')" == "vpn_gen provision " ]] || fail_ "upgrade regenerates the overlay before provision renders: $(tr '\n' ' ' < "$T/order")"; pass
+provision() { :; }; vpn_gen() { :; }
 CHANGED="services/apprise/compose.yml"; PENDING=""
 [[ "$(upgrade_finish x)" == *"nothing to apply"* ]] || fail_ "a comment-only fragment change must not ask for up"; pass
 CHANGED="services/radarr/compose.yml"; PENDING="radarr"
