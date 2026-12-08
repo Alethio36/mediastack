@@ -1398,7 +1398,15 @@ agreed first:
        the gate, mediastack's put back when it does not load; Jellyfin's own
        updater off (`JELLYFIN_PLUGIN_UPDATES`). With it, the skip cap
        (`UPDATE_DEFER_SKIP_MAX`): skip means "not tonight", never "not ever".
-    6. **System updates, the user's choice** (its section).
+    6. **System updates, the user's choice** (its section). *Built 8 Dec 2026*
+       (`lib/system.sh`, `system-updates`): the four levels in the update
+       window after the restore point, before the pulls; reboots their own
+       opt-in, the window's last step through the gate; every outcome to
+       ops. Two choices of the owner's (8 Dec 2026): uninstall rolls nothing
+       back — only the window's own apt file goes, unattended-upgrades and
+       the OS's switch stay, so the host keeps its security updates; and
+       never a dist-upgrade — `full` is `apt-get upgrade`, what is held back
+       for one is told to ops.
     7. **CrowdSec, an optional service** (Security & access).
     8. **Several library folders per media type** — a design doc first
        (Storage layout).
@@ -1769,6 +1777,17 @@ and `uninstall` takes it back. doctor reports pending updates and reboots
 at every level. Hidden costs: a reboot hits whatever else the host runs;
 NFS automounts must come back at boot; Debian and Ubuntu configure
 `unattended-upgrades` differently.
+*Built 8 Dec 2026, on the test box's Debian 13 (apt 3, apt's daily timers,
+no unattended-upgrades):* what waits is read from apt's simulation (its
+`Inst` lines; held back = what only `dist-upgrade` would bring). `os-tool`
+installs unattended-upgrades when missing, writes the OS's own switch
+(`20auto-upgrades`) only when missing, and moves its daily run into the
+window with one file of mediastack's (`52mediastack-updates`:
+`APT::Periodic::Unattended-Upgrade "0"`, no reboot of its own, every origin
+with `SYSTEM_UPDATES_ORIGINS=all`) — removed by uninstall or another level,
+the OS's own run takes over again. With `off`, ops hears of waiting security
+updates only when nothing else installs them. The engine's move restarts the
+daemon: the run waits for it (2 minutes) before the pulls.
 
 #### The Docker engine in the update window — agreed (Nov 17 2026); now the `docker` level
 *Found live (17 Nov 2026, anzac4):* an `apt upgrade` run by hand just after a

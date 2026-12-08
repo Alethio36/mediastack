@@ -79,7 +79,7 @@ _doctor_environment() {
     [[ -z "$stray" ]] && ok "repo state files belong to the repo owner" \
         || d_fail "not owned by the repo owner: $stray" "the CLI (running as you) cannot update them" \
                   "sudo chown -R $(stat -c '%U:%G' "$SCRIPT_DIR") ${stray% }"
-
+    system_doctor   # who updates this host, what waits (lib/system.sh)
 }
 
 # A run's own working files while it runs (lib/runs.sh) — its .end, its lock

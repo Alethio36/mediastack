@@ -1151,6 +1151,10 @@ cmd_update() {
         hr "Update: restore point first"
         backup_take update ""
     fi
+    # the host's own updates (SYSTEM_UPDATES), inside this downtime and before
+    # the pulls: a Docker engine upgrade restarts the daemon, and the recreate,
+    # leak gate and rewire below follow it (lib/system.sh)
+    if [[ -z "$one" ]]; then system_update_step; fi
 
     update_pull_apply
     update_health
@@ -1181,6 +1185,8 @@ cmd_update() {
 
     # ops still hears what changed when trash-sync failed; the run fails after it
     if (( ${#changed[@]} )); then update_summary "${changed[@]}"; fi
+    # the last step: a reboot the host asked for, when SYSTEM_REBOOT=on (lib/system.sh)
+    if [[ -z "$one" ]]; then system_reboot_last; fi
     [[ "$UPDATE_SYNC" != FAILED ]] || exit 1
 }
 

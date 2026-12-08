@@ -37,7 +37,7 @@ Each section below starts with the command's usage line, as `help` prints it:
 
 - **Setup:** [install](#install) · [configure](#configure) · [add-mount](#add-mount)
 - **Run:** [up](#up) · [down](#down) · [enable](#enable) · [disable](#disable) · [status](#status) · [logs](#logs)
-- **Maintain:** [update](#update) · [apply-timer](#apply-timer) · [backup](#backup) · [manifest](#manifest) · [restore](#restore) · [rollback](#rollback) · [unpin](#unpin) · [upgrade](#upgrade)
+- **Maintain:** [update](#update) · [system-updates](#system-updates) · [apply-timer](#apply-timer) · [backup](#backup) · [manifest](#manifest) · [restore](#restore) · [rollback](#rollback) · [unpin](#unpin) · [upgrade](#upgrade)
 - **Connect:** [wire](#wire) · [invite](#invite) · [credentials](#credentials) · [set-credentials](#set-credentials) · [rotate-secrets](#rotate-secrets) · [reset-password](#reset-password) · [signout](#signout) · [access](#access) · [set-email](#set-email) · [users](#users) · [email](#email) · [link-account](#link-account) · [notify](#notify) · [brand](#brand) · [set-user-facing](#set-user-facing) · [traefik-setup](#traefik-setup) · [trash-sync](#trash-sync)
 - **Check:** [support](#support) · [doctor](#doctor) · [audit](#audit) · [leak-test](#leak-test) · [vpn](#vpn) · [fix-perms](#fix-perms)
 - **Other:** [help](#help) · [new-service](#new-service) · [frontdoor-install](#frontdoor-install) · [uninstall](#uninstall) · [menu](#menu)
@@ -243,6 +243,41 @@ server, with one restart (`JELLYFIN_PLUGIN_UPDATES`).
 ./mediastack.sh update
 ./mediastack.sh update jellyfin
 ./mediastack.sh update sonarr --to 4.0.14     # and pinned there: ./mediastack.sh unpin sonarr
+```
+
+### system-updates
+`system-updates [off|docker|os-tool|full] [--reboot on|off]`
+
+Who updates the host itself — off by default. With no arguments: what is
+set, whether the OS updates itself, what waits (security updates among it,
+packages held back for a dist-upgrade) and whether a reboot is wanted. Each
+level runs in the update window, after its restore point and before the
+image pulls, under the same lock and waiting for whoever is using an app:
+
+- `off` — nothing; with nothing else updating the host, ops is told when
+  security updates wait.
+- `docker` — the Docker engine's packages (its upgrade restarts the daemon,
+  and the stack with it: the update's recreate and leak gate follow).
+- `os-tool` — `docker`, and the OS's own unattended-upgrades (installed if
+  missing): security updates, or every package with
+  `SYSTEM_UPDATES_ORIGINS=all` in `.env` (then this again). Its daily run
+  moves into the window.
+- `full` — `apt-get upgrade`, every package, your config files kept, held
+  packages left alone; never a dist-upgrade or a release upgrade: what needs
+  one is told to ops, yours to run.
+
+`--reboot on`: a reboot the host asks for is the window's last step; `off`
+(the default) tells ops instead. Past `docker`, or with reboots on, every
+warning is shown first and you are asked (a terminal only). Every outcome —
+upgraded, skipped (apt busy), refused (dpkg half-configured), held back, a
+reboot — is told to ops. apt only (Debian, Ubuntu). Uninstall rolls nothing
+back: what was upgraded stays, and so does the OS's own security run.
+
+**Examples**
+```
+./mediastack.sh system-updates
+./mediastack.sh system-updates docker
+./mediastack.sh system-updates os-tool --reboot on
 ```
 
 ### apply-timer

@@ -424,6 +424,7 @@ cmd_nuke() {
     ok "systemd units removed"
     audit_teardown yes
     footprint_remove leakcheck
+    footprint_remove system   # system-updates: its glue only — nothing upgraded is rolled back, the OS keeps its own security updates
     footprint_mounts_list
     sudo docker ps -aq --filter "label=com.docker.compose.project=mediastack" \
         | xargs -r sudo docker rm -f -v >/dev/null   # gate-ok: nuke, the end you typed out
@@ -476,12 +477,14 @@ cmd_uninstall() {
     hr "Uninstall (tiered)"
     echo "Tier 1: remove containers + docker network + the deletion-attribution watch"
     echo "        + leak-test's tools if mediastack installed them (configs, data, users kept)"
+    echo "        + system-updates' own setting (nothing upgraded is rolled back; the OS keeps its own security updates)"
     confirm "Proceed with tier 1?" || return 0
     DC down --remove-orphans --volumes; ok "containers removed (anonymous volumes included)"   # gate-ok: uninstall, by request
     systemd_units_teardown
     frontdoor_teardown
     audit_off
     footprint_remove leakcheck
+    footprint_remove system   # system-updates: its glue only — nothing upgraded is rolled back, the OS keeps its own security updates
     echo; echo "Mounts added by add-mount (each kept unless you say otherwise):"
     footprint_mounts_offer
     echo; echo "Tier 2: remove the service system users + group"
