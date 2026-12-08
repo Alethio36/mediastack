@@ -918,6 +918,41 @@ update_apply() { # update_apply [--restore] TARGET... — apply the pulled image
     UPDATE_GCHG=$gchg
 }
 
+# An app's own word on a pulled image, before it is applied: <svc>_update_ready
+# (in its folder) — rc 1 holds it, its reason on stdout. A held app keeps what it
+# runs: its tag points back at that image (the new one is pruned), so no later
+# up applies it either; the next update pulls and asks again.
+UPDATE_HELD=()   # "svc: why" held this run
+update_holds() { # (targets changed) — the held ones leave targets, with their shard
+    local s why img keep=() held=() m
+    for s in "${targets[@]}"; do
+        declare -F "${s//-/_}_update_ready" >/dev/null || continue
+        why=$("${s//-/_}_update_ready") && continue
+        # a version asked for by name (--to) is not quietly kept from you: refused, said
+        [[ -z "$to_tag" ]] || die "update: $s $to_tag is refused — $why. Nothing applied; the pin to $to_tag stays until: ./mediastack.sh unpin $s"
+        img=$(sudo docker inspect -f '{{.Image}}' "$(svc_cname "$s")" 2>/dev/null) \
+            && sudo docker tag "$img" "$(svc_image "$s")" \
+            || die "update: $s is held ($why), but its tag could not be pointed back at the image it runs — nothing applied. Inspect: sudo docker images"
+        warn "$s: held at ${before[$s]:-what it runs} — $why. The next update asks again."
+        UPDATE_HELD+=("$s: $why"); changed+=("$s: held at ${before[$s]:-what it runs} — $why")
+        held+=("$s"); for m in $(svc_members "$s"); do held+=("$m"); done
+    done
+    (( ${#held[@]} )) || return 0
+    for s in "${targets[@]}"; do [[ " ${held[*]} " == *" $s "* ]] || keep+=("$s"); done
+    targets=("${keep[@]}")
+    notify ops "Update held" "$(printf -- '- %s\n' "${UPDATE_HELD[@]}")"$'\n'"Each keeps what it runs; the next update checks again." warning
+}
+
+# An app's own step after the health gate: <svc>_update_after (in its folder),
+# on a full update or its own — it adds to changed and bad (Jellyfin: its plugins)
+update_after_hooks() { # (one changed bad)
+    local s
+    for s in $(svc_enabled_managed); do
+        declare -F "${s//-/_}_update_after" >/dev/null || continue
+        "${s//-/_}_update_after"
+    done
+}
+
 update_probes_failed() { # -> each enabled app whose own check after an update failed, one per line: <svc>_update_probe, in its folder
     local s
     for s in $(svc_enabled_managed); do
@@ -1019,6 +1054,8 @@ update_pull_apply() { # (one to_tag targets) -> before before_d; a --to pinned, 
     # a new gluetun that no longer knows the provider is refused before anything
     # is recreated: the running tunnel stays as it is (services/gluetun/provider.sh)
     if [[ " ${targets[*]} " == *" gluetun "* ]]; then vpn_provider_ready update; fi
+    update_holds   # a new image an app says will not run its own parts (Jellyfin's plugins) is not applied
+    (( ${#targets[@]} )) || { ok "Nothing applied — every update is held (above)."; return 0; }
     hr "Applying"
     # recreating gluetun builds a new namespace and compose does not recreate
     # its borrowers whose own config is unchanged: update_apply re-joins the
@@ -1097,7 +1134,10 @@ cmd_update() {
     if (( ! dry )); then leak_gate_refuse "update"; fi
     update_targets || return 0
     if (( dry )); then update_dry_report; return 0; fi
-    update_gate || return 0
+    if ! update_gate; then
+        scheduled_run || info "update: nothing was stopped — run it again once they have finished, or go ahead anyway: ./mediastack.sh update${one:+ $one} --now"
+        return 0
+    fi
     update_household_start
 
     # Targeted single-service update (not gluetun) → scoped pre-update point:
@@ -1114,6 +1154,7 @@ cmd_update() {
 
     update_pull_apply
     update_health
+    update_after_hooks   # an app's own step (Jellyfin: every plugin's newer build, one restart through the gate)
     edge_pages_state ""   # applied: an app still down is down for another reason
 
     echo; hr "Update summary"

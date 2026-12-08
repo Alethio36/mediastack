@@ -98,7 +98,7 @@ signin_is() { [[ "$1" == authentik ]]; }
 signin_admins() { echo '{"results":[{"username":"Bob"}]}'; }
 signin_people() { echo '{"results":[{"type":"internal","username":"bob","is_active":true,"groups_obj":[{"name":"admin"}]},{"type":"internal","username":"cat","is_active":false,"groups_obj":[{"name":"admin"}]},{"type":"internal","username":"dan","is_active":true,"groups_obj":[]},{"type":"internal","username":"akadmin","is_active":true,"groups_obj":[{"name":"admin"}]}]}'; }
 PORTAL_ADMIN="admin"
-env_set JELLYFIN_API_KEY k; env_set SEERR_API_KEY k; env_set NAVIDROME_ADMIN_USER admin
+env_set JELLYFIN_API_KEY k; env_set SEERR_API_KEY k; env_set NAVIDROME_ADMIN_USER admin; env_set JELLYFIN_ADMIN_USER admin
 
 jf_api() { [[ "$2" == /Library/VirtualFolders ]] && { echo '[{"Name":"Kids Movies","ItemId":"f1"},{"Name":"TV","ItemId":"f2"}]'; return 0; }
     jq -cn --arg p "$JF_LDAP_PROVIDER" '[

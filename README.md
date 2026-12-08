@@ -350,10 +350,16 @@ counts only, no record of who played what). At a terminal you are told who
 and asked; from the panel the command does nothing and says so; `--now` on
 any command goes ahead anyway. Scheduled updates and backups defer instead
 (`UPDATE_DEFER_IF_ACTIVE`, on by default; `UPDATE_DEFER_MAX_MIN` caps the
-wait, then `UPDATE_DEFER_ACTION` proceeds or skips the run). One that goes
+wait, then `UPDATE_DEFER_ACTION` proceeds or skips the run — never more than
+`UPDATE_DEFER_SKIP_MAX` runs in a row, default 2, each skip told to ops). One that goes
 ahead while someone is in a user-facing app tells the household and pauses
 `NOTIFY_GRACE` seconds (default 30; `0` = no pause) first. Without Traefik
 (or through an app's own port) only Jellyfin is asked.
+
+**Jellyfin's plugins**, every one — yours too — are updated by the update run
+(their newest build for the server, one restart, waiting for nobody to be
+watching), and a Jellyfin update that LDAP or Webhook has no build for yet is
+held, told to ops ([services/jellyfin/README.md](services/jellyfin/README.md)).
 
 **Release channels.** A clone follows `stable`, the default branch, and
 `upgrade` pulls whatever branch is checked out. `unstable` gets every change
