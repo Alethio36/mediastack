@@ -114,6 +114,15 @@ With the portal:
   ([watchlist](../../docs/watchlist.md), "Navidrome LDAP").
 - **Navidrome has no "disabled" state**: someone taken off keeps their
   account, with a password nobody knows, rather than a switched-off one.
+- **An account made between two syncs, for someone gone from the portal
+  before the next, stays.** Navidrome makes an account at a person's first
+  visit and knows it is a portal person's at the next sync; gone from the
+  portal before then (invited and deleted within 15 minutes, or a portal put
+  back to an older point), people-sync cannot tell it from one made by hand
+  and leaves it ("not tied to a portal account"). It cannot be opened — its
+  pages are the portal's, and no music-app password was ever set — so
+  removing it by hand (Settings → Users) is tidy, not urgent. Found by the
+  restore drill, Dec 2026.
 - **An install from before the stack made its admin** has its first visitor
   as admin; `wire navidrome` says how to add the stack's.
 

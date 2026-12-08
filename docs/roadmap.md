@@ -171,8 +171,17 @@ validation, notifications, SSO). Before `migrate` moves the first household:
    Traefik and the panel:* a host rebuilt from a restore point alone, by
    [disaster-recovery.md](disaster-recovery.md) (rewritten from the drill);
    the portal, its accounts and every app's settings came back, and the drill's
-   13 findings are fixed. Not yet live: `restore --service authentik` on its
-   own, Kavita and Audiobookshelf.
+   13 findings are fixed. *Done (7 Dec 2026), the single-service drill:* the
+   portal alone, then Kavita, Audiobookshelf, Navidrome and Seerr each put back
+   to one point on anzac4, and Kavita to before a `set-credentials`. Five
+   findings, fixed: a portal at an older point no longer shuts out everyone it
+   gained since (people-sync holds removals — `--release`); `restore` puts back
+   the stack's own `.env` logins and secrets with the configs, then runs wire
+   (a restored app held the old password, `.env` the new); Seerr's own
+   sign-in off (a door around the portal, labelled with its name); a shard
+   member's pin names `unpin <shard>`; an account Navidrome makes between two
+   syncs, for someone gone from the portal before the next, is a known gap
+   (services/navidrome/README.md).
 6. The README as a chapter-style tutorial for every technical level, and a
    small built-in page with local how-tos and a household quick-start.
 7. Then `migrate` (below, under Project health).
@@ -1335,8 +1344,7 @@ agreed first:
     is the design, not yet proven live: no matrix pass covers the tunnel —
     to cover in step 13.
 13. **Validation** — soak stages 2 (synthetic media) and 3 (mishaps); the
-    dependency layers below; Wizarr sign-in live; `restore --service
-    authentik`, Kavita and Audiobookshelf restores; the household's own preset
+    dependency layers below; Wizarr sign-in live; the household's own preset
     from an answers file; and soak stage 5 (from step 3, added 24 Nov 2026):
     each preset live from a fresh install — standard, Deluge-only,
     Jellyfin-only, Wizarr, no Traefik.

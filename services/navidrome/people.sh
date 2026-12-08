@@ -118,6 +118,7 @@ navidrome_people_sync() { # navidrome_people_sync TOKEN — Navidrome's people f
             nd_person_off "$tok" "$u" "$name" "portal account deactivated" \
                 "their portal account was deactivated. Reactivated, they set a new password in Navidrome."
         else   # deleted from the portal
+            people_removal_held navidrome "$name" && continue   # a portal restore, not a deletion: the operator decides
             new="removed-$name-$(date +%Y%m%d)"
             w_would "navidrome: '$name' (portal account deleted) loses their music apps; the account becomes '$new' (history kept, the name free for someone new)" || continue
             if why=$(nd_user_change "$tok" "$u" '.password = $p | .isAdmin = false | .userName = $n' --arg p "$ND_AUTOGEN$(gen_secret 32)" --arg n "$new"); then

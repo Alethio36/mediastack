@@ -338,6 +338,26 @@ kfresh; kahead; KV_RP_REFUSE=1 kav_admins_ahead tok > "$T/out" 2>&1
 kfresh; kahead; printf '%s\n' "$(kpu kfay fay@x.org true '["admin"]')" "$(kpu kfay2 fay@x.org true '["frontend"]')" > "$T/portal.ndjson"; kav_admins_ahead tok > "$T/out" 2>&1
 [[ ! -e "$T/kinv" ]] && grep -qF "another portal account has fay@x.org too" "$T/out" || fail_ "an email two portal accounts share: nothing made, said"; pass
 
+# ---- after a portal restore, removals are held (the restore drill, 7 Dec 2026) ----
+# kdave is missing from the portal — restored to before them, not deleted: nothing removed until the operator says
+kfresh; printf '%s\n' "$(kvu 1 kalice '["Login","Admin"]')" "$(kvu 4 kdave '["Login","Admin"]')" "$(kvu 6 admin '["Login","Admin"]' 0)" | jq -sc . > "$T/kv.json"
+printf '%s\n' "$(pu kalice true '["admin"]')" > "$T/portal.ndjson"; people_set kavita kdave ""
+PEOPLE_HELD=(); people_hold_set 20261207-154009 > "$T/hold" 2>&1
+TIER="frontend"; kav_people_access tok > "$T/out" 2>&1
+[[ "$(roles kdave)" == "Login,Admin" && ! -e "$T/kupd" && "$WIRE_FAILS" == 0 ]] && grep -qF "kavita: 'kdave' is not in the portal — not removed: the portal was restored (to 20261207-154009" "$T/out" \
+    && grep -qF "people-sync --release" "$T/out" && grep -qF "the portal is back at 20261207-154009" "$T/hold" \
+    || fail_ "held: kdave untouched, nothing written, said with the way to release: $(cat "$T/out")"; pass
+people_hold_report; people_hold_report
+[[ "$(grep -c '^ops|' "$T/notified")" == 1 ]] && grep -qF "it no longer has kdave" "$T/notified" || fail_ "ops hears the held people once, by name: $(cat "$T/notified" 2>/dev/null)"; pass
+( load_env() { :; }; render() { :; }; signin_is() { true; }; maint_try_lock() { return 1; }; cmd_people_sync --release ) > "$T/out" 2>&1
+[[ -z "$(state_get PEOPLE_REMOVAL_HOLD)$(state_get PEOPLE_HOLD_SAID)" ]] && grep -qF "removals released" "$T/out" || fail_ "--release lifts the hold: $(cat "$T/out")"; pass
+kfresh; PEOPLE_HELD=(); kav_people_access tok > "$T/out" 2>&1
+[[ "$(roles "removed-kdave-$D")" == "" ]] && grep -qF "'kdave' can no longer sign in (portal account deleted)" "$T/out" || fail_ "released: the removal goes ahead: $(cat "$T/out")"; pass
+for f in services/audiobookshelf/audiobookshelf.sh services/jellyfin/jellyfin.sh services/kavita/kavita.sh services/navidrome/people.sh; do
+    grep -qE '^ +people_removal_held [a-z]+ "\$name" && continue' "$f" || fail_ "$f holds its removals after a portal restore"
+done; pass
+grep -q 'people_hold_set "$from"' <(awk '/^cmd_restore\(\)/,/^}/' lib/backup.sh) || fail_ "restoring the portal sets the hold"; pass
+
 unset -f kav_api
 m=$(grep -E 'DATA_ROOT\}/media/' services/kavita/compose.yml)
 [[ -n "$m" ]] && ! grep -v ':ro$' <<<"$m" >/dev/null || fail_ "Kavita's libraries mounted read-only: no account, an open tab included, changes a book (decision 15): $m"; pass

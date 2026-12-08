@@ -200,7 +200,14 @@ update takes first. A full
 pre-update point. A restore starts what it restored as `update` applies
 images — the VPN group through the leak gate, a restored gluetun proven
 before its group re-joins; a service that is not enabled is restored, not
-started. Full `update` (all services) and `update gluetun` still take
+started. Before anything starts, what the stack wrote in `.env` for the
+restored services (their logins and secrets) goes back to the point's copy of
+`.env` — the restored app holds those, and a newer password in `.env` left
+wire unable to sign in (the restore drill, Dec 2026); your own settings stay.
+After, `wire` sets the apps up again around what came back. Restoring the
+portal (`authentik`) puts it back to before anyone it gained since: their app
+accounts are held, not removed, until you invite them again or run
+`./mediastack.sh people-sync --release`. Full `update` (all services) and `update gluetun` still take
 the full stop-the-world restore point into the GFS pool as before.
 
 ### A backup that is cut off

@@ -583,7 +583,9 @@ pin_service() { # pin_service svc image_ref
         printf '  %s:\n    image: %s\n' "$1" "$2" >> "$PINS_FILE"
     fi
     repo_owned "$PINS_FILE"
-    ok "$1 pinned to $2 (updates hold; release with: ./mediastack.sh unpin $1)"
+    # a member names its shard: unpin releases the shard whole (the restore drill, 7 Dec 2026)
+    local p; p=$(svc_label "$1" mediastack.shard); p=${p:-$1}
+    ok "$1 pinned to $2 (updates hold; release with: ./mediastack.sh unpin $p)"
 }
 
 cmd_unpin() { # a shard is unpinned whole (named by its primary or any member)
@@ -607,6 +609,35 @@ cmd_unpin() { # a shard is unpinned whole (named by its primary or any member)
     # recorded only: the next update applies it — its restore point, the gate,
     # a changed gluetun's proofs (a compose up here skipped all of them)
     ok "Unpinned ${removed[*]} — back on the floating tags. Next 'update' includes them."
+}
+
+restore_keys_back() { # restore_keys_back POINT-DIR SVC... — what the stack wrote in .env for each (its env.tsv rows, writer script) as the point had it
+    # the restored apps hold the point's logins and secrets: with newer ones in .env
+    # (set-credentials, rotate-secrets since) wire could not sign in, and the error
+    # blamed a hand setup (the restore drill, 7 Dec 2026). Only the stack's own
+    # values: what you chose stays as it is now. Named, never printed.
+    local dir=$1 penv s f key writer praw craw back=(); shift
+    penv=$(mktemp); chmod 600 "$penv"
+    # shellcheck disable=SC2024  # root reads the point's copy; the redirect is to our own 600 temp file, as meant
+    if ! sudo cat "$dir/env" > "$penv" 2>/dev/null; then
+        rm -f "$penv"
+        warn "this restore point holds no copy of .env — the stack's own logins stay as .env has them now (one the restored app refuses: ./mediastack.sh set-credentials <it>)"
+        return 0
+    fi
+    for s in "$@"; do
+        f="$SCRIPT_DIR/services/$s/env.tsv"; [[ -f "$f" ]] || continue
+        while IFS=$'\t' read -r key _ _ writer _; do
+            [[ "$writer" == script && "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || continue
+            praw=$(grep "^$key=" "$penv" | tail -n 1) || true
+            [[ -n "$praw" ]] || continue   # a key newer than the point: .env's stands
+            craw=$(grep "^$key=" "$ENV_FILE" | tail -n 1) || true
+            [[ "$praw" != "$craw" ]] || continue
+            env_set "$key" "$(env_decode "${praw#*=}")"
+            back+=("$key")
+        done < <(grep -vE '^(#|[[:space:]]*$)' "$f")
+    done
+    rm -f "$penv"
+    if (( ${#back[@]} )); then ok "back in .env as the point had them (the restored apps hold these): ${back[*]}"; fi
 }
 
 cmd_restore() {
@@ -672,6 +703,12 @@ cmd_restore() {
         done
         if svc_enabled "$s"; then start+=("$s"); elif (( got )); then idle+=("$s"); fi
     done
+    # before anything starts: a restored database starts with the password it was made with
+    # shellcheck disable=SC2086  # $targets: service names, one word each
+    restore_keys_back "$broot/$from" $targets
+    # the portal at an older point: anyone it gained since is missing, not deleted — their
+    # removal from the apps waits for the operator (lib/people.sh, the restore drill)
+    if [[ " $targets " == *" authentik "* ]] && signin_is authentik; then people_hold_set "$from"; fi
     RENDERED_JSON=""
     (( ${#idle[@]} == 0 )) || info "${idle[*]} not enabled — restored, not started (./mediastack.sh enable <service> starts one)"
     if (( all_svcs )); then
@@ -685,6 +722,12 @@ cmd_restore() {
         # one service: as update applies an image — the VPN group through the
         # leak gate, a restored gluetun proven by the full run before its group re-joins
         update_apply "${rflag[@]}" "${start[@]}"
+    fi
+    # the apps set up again as this version sets them: the restored one's settings, and what
+    # talks to it — keys it holds from the point, a client secret the portal holds now
+    if (( ${#start[@]} )) || (( all_svcs )); then
+        info "setting the apps up again around what came back (wire)"
+        ( cmd_wire ) || { fail "restored and started, but wire reported failures (above) — fix them, then: ./mediastack.sh wire"; exit 1; }
     fi
     ok "Restore done. Verify with: ./mediastack.sh status"
 }

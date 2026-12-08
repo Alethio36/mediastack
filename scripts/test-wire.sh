@@ -357,8 +357,8 @@ ks() { # ks DRY STORED -> SEERR_API_KEY after, fails=N
 ( seerr_api() { [[ "$2" == /settings/public ]] && echo '{"initialized":true}'; return 0; }
   env_get() { echo set; }; w_would() { return 0; }; ok() { :; }; WIRE_DRY=0
   seerr_sign_in() { :; }; seerr_arrs() { :; }; seerr_hub_agent() { :; }; seerr_brand_apply() { :; }
-  seerr_key_store() { echo KEYSTORE; }; seerr_versioncheck_off() { echo VCOFF; }   # its own test: test-phone-home.sh
-  [[ "$(seerr_wire_steps /tmp/jar)" == $'KEYSTORE\nVCOFF' ]] ) \
+  seerr_key_store() { echo KEYSTORE; }; seerr_versioncheck_off() { echo VCOFF; }; seerr_locallogin_off() { echo LLOFF; }   # their own tests: test-phone-home.sh
+  [[ "$(seerr_wire_steps /tmp/jar)" == $'KEYSTORE\nVCOFF\nLLOFF' ]] ) \
     || fail_ "an initialised Seerr has its key checked on every wire, not only at its first"; pass
 
 # ---- an arr's key in Cleanuparr follows the arr (found live Nov 2026: a new

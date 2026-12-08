@@ -430,17 +430,18 @@ DC() { echo "DC $*" >> "$R/log"; }
 pin_service() { :; }
 lt_flows_forget() { echo "forget $1" >> "$R/log"; }
 eval 'update_apply() { echo "apply $*" >> "$R/log"; }'
+cmd_wire() { echo "WIRE" >> "$R/log"; }; restore_keys_back() { :; }   # their own tests: test-restore-point.sh
 ENABLED="gluetun qbittorrent jellyfin"
 : > "$R/log"; as_run cmd_restore --service qbittorrent --from 20261101-030000
-[[ "$(paste -sd'|' "$R/log")" == "DC stop qbittorrent|apply qbittorrent" ]] \
-    || fail_ "restore a VPN'd service: stopped, restored, started as update applies (the gate) — no compose up of its own ($(paste -sd'|' "$R/log"))"; pass
+[[ "$(paste -sd'|' "$R/log")" == "DC stop qbittorrent|apply qbittorrent|WIRE" ]] \
+    || fail_ "restore a VPN'd service: stopped, restored, started as update applies (the gate) — no compose up of its own — then wire ($(paste -sd'|' "$R/log"))"; pass
 : > "$R/log"; as_run cmd_restore --service gluetun --from 20261101-030000
-[[ "$(paste -sd'|' "$R/log")" == "DC stop gluetun|forget 172.31.250.3|apply --restore gluetun" ]] \
+[[ "$(paste -sd'|' "$R/log")" == "DC stop gluetun|forget 172.31.250.3|apply --restore gluetun|WIRE" ]] \
     || fail_ "restore gluetun: its tracked connections forgotten, then applied as a changed gluetun ($(paste -sd'|' "$R/log"))"; pass
 eval 'cmd_up() { echo "UP" >> "$R/log"; }'
 : > "$R/log"; as_run cmd_restore --all --from 20261101-030000; out=$OUT
-[[ "$(paste -sd'|' "$R/log")" == "DC stop deluge|DC stop gluetun|forget 172.31.250.3|DC stop jellyfin|DC stop qbittorrent|UP" ]] \
-    || fail_ "restore --all: every point restored, then the stack started as up starts it — its checks, the gate (found live Nov 2026) ($(paste -sd'|' "$R/log"))"; pass
+[[ "$(paste -sd'|' "$R/log")" == "DC stop deluge|DC stop gluetun|forget 172.31.250.3|DC stop jellyfin|DC stop qbittorrent|UP|WIRE" ]] \
+    || fail_ "restore --all: every point restored, then the stack started as up starts it — its checks, the gate (found live Nov 2026) — then wire ($(paste -sd'|' "$R/log"))"; pass
 [[ "$out" == *"deluge not enabled — restored, not started"* ]] || fail_ "a disabled service with an archive: restored, not started, and said — $out"; pass
 printf 'gluetun g:1\n' > "$R/b/20261101-030000/images.lock"; svc_managed() { printf '%s\n' gluetun lidarr; }
 as_run cmd_restore --all --from 20261101-030000; out=$OUT

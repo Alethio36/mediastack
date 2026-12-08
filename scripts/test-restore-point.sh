@@ -428,4 +428,26 @@ out=$(wiz '5\nevery day\n5\n*-*-01 03:00\n\n\n\n'); [[ "$out" == *"'every day' i
     || fail_ "an update's probes: each app's own, the failed ones named"; pass
 [[ "$(awk '/^cmd_update\(\)/,/^}/' lib/backup.sh | grep -c 'jellysearch' || true)" == 0 ]] || fail_ "cmd_update names no app's probe: each lives in its folder"; pass
 
+# ---- restore puts back what the stack wrote in .env for the restored services (the restore drill, 7 Dec 2026) ----
+# the restored app holds the point's login; .env a newer one (set-credentials since): wire could not sign in
+( K=$T/keys; mkdir -p "$K/repo/services/kv" "$K/pt"; SCRIPT_DIR=$K/repo ENV_FILE=$K/.env
+  sudo() { "$@"; }; ok() { echo "OK $*"; }; warn() { echo "WARN $*"; }
+  printf '%s\n' "# kv's rows" $'KV_ADMIN_PASSWORD\tsecret\tok\tscript\t-\task\tits admin' $'KV_ADMIN_USER\ttext\tok\tscript\t-\t-\tits admin' \
+      $'KV_PORT\tport\tok\tyou\t-\t-\tits port' $'KV_TOKEN\tsecret\tok\tscript\t-\t-\tnewer than the point' > "$K/repo/services/kv/env.tsv"
+  printf '%s\n' 'KV_ADMIN_PASSWORD="old pass\$1"' 'KV_ADMIN_USER=admin' 'KV_PORT=1111' 'OTHER=keep' > "$K/pt/env"
+  printf '%s\n' 'KV_ADMIN_PASSWORD=newpass' 'KV_ADMIN_USER=admin' 'KV_PORT=2222' 'KV_TOKEN=t2' 'OTHER=mine' > "$K/.env"
+  out=$(restore_keys_back "$K/pt" kv 2>&1)
+  [[ "$(grep '^KV_ADMIN_PASSWORD=' "$K/.env")" == 'KV_ADMIN_PASSWORD="old pass\$1"' ]] || fail_ "the stack's login back as the point had it, byte for byte: $(cat "$K/.env")"
+  [[ "$(grep -c '^KV_ADMIN_PASSWORD=' "$K/.env")" == 1 ]] || fail_ "one line for the key, never a second: $(cat "$K/.env")"
+  grep -qx 'KV_PORT=2222' "$K/.env" && grep -qx 'KV_TOKEN=t2' "$K/.env" && grep -qx 'OTHER=mine' "$K/.env" \
+      || fail_ "what you chose, a key newer than the point and another service's stay as .env has them: $(cat "$K/.env")"
+  [[ "$out" == *"KV_ADMIN_PASSWORD"* && "$out" != *KV_ADMIN_USER* && "$out" != *"old pass"* && "$out" != *newpass* ]] \
+      || fail_ "named, never printed — and only what changed: $out"
+  rm "$K/pt/env"; before=$(cat "$K/.env"); out=$(restore_keys_back "$K/pt" kv 2>&1)
+  [[ "$(cat "$K/.env")" == "$before" && "$out" == *"holds no copy of .env"* ]] || fail_ "a point with no .env copy: nothing changed, said: $out"
+); pass
+grep -q 'restore_keys_back "$broot/$from" $targets' <(awk '/^cmd_restore\(\)/,/^}/' lib/backup.sh) \
+    && [[ "$(awk '/^cmd_restore\(\)/,/^}/' lib/backup.sh | grep -n 'restore_keys_back\|update_apply "\|cmd_up$' | sed -n 1p)" == *restore_keys_back* ]] \
+    || fail_ "restore puts the keys back before anything starts"; pass
+
 echo "OK restore-point: $checks checks"

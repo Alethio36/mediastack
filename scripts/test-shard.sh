@@ -97,6 +97,10 @@ as_run cmd_unpin idp-worker; out=$OUT
 [[ "$(cat "$PINS_FILE")" == $'services:\n  radarr:\n    image: r:1' ]] || fail_ "unpin by a member releases the whole shard, nothing else: $(cat "$PINS_FILE")"; pass
 [[ ! -e "$P/log" && "$out" == *"Unpinned idp idp-db idp-worker"*"Next 'update'"* ]] \
     || fail_ "unpin only records — no compose call (the next update applies it, through its restore point and gates); every pin named: $out / $(cat "$P/log" 2>/dev/null)"; pass
+# a member's pin names the shard to release: unpin <primary> frees them all (the restore drill, 7 Dec 2026)
+sudo() { "$@"; }
+out=$(pin_service idp-db y:2); [[ "$out" == *"idp-db pinned to y:2"*"release with: ./mediastack.sh unpin idp)"* ]] || fail_ "a member names its shard: $out"; pass
+out=$(pin_service radarr r:2); [[ "$out" == *"release with: ./mediastack.sh unpin radarr)"* ]] || fail_ "a service alone names itself: $out"; pass
 
 # ---- the update summary sees an image change without a version label ----
 [[ -z "$(update_change db "" r@sha256:aaaa "" r@sha256:aaaa)" ]] || fail_ "same digest: no change"; pass
