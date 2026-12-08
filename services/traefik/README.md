@@ -55,9 +55,12 @@ The ones that touch Traefik; every option is in
 - **The gate** on every admin tool while the portal runs; every route past a
   gate strips the portal's identity headers, so nobody can send them
   themselves.
-- **The Docker socket, never itself**: Traefik reads the stack's containers
-  through `traefik-socket`, a proxy that passes read calls only — the socket is
-  root on the host, and Traefik faces the internet.
+- **No Docker API at all**: its routes are a file the stack writes from the
+  apps' labels (`local/edge-routes.yml`, copied into its watched folder by
+  `up`), not read from Docker — the socket is root on the host, and even a
+  read-only view of it hands out every container's settings, most of the
+  stack's secrets; Traefik faces the internet. A stopped app keeps its route:
+  Traefik answers 502 for it.
 - **Fixed addresses** on the stack's networks, which the apps that trust it
   (Jellyfin, Navidrome, qBittorrent, Dispatcharr, WatchState) check.
 - **Your own routes** in `custom/proxy.d/` — a NAS, a printer — kept, and in

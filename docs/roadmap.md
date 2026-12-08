@@ -1360,8 +1360,15 @@ agreed first:
        showed the script's calls and a person's both recorded as an admin,
        told apart by the user agent — the script's now says `mediastack/`.
     2. **Traefik's routes from files** — no Docker API at all (Security &
-       access, "Traefik without the Docker socket").
-    3. **Error pages** — on 1's routes (Maybe, "Static pages", superseded).
+       access, "Traefik without the Docker socket"). *Built 7 Dec 2026*
+       (`edge_routes_json`/`_gen`/`_apply`, services/traefik/edge.sh): every
+       route from the same labels, the socket proxy and its network gone.
+       Found on the way: compose renders a literal `$` in a label as `$$`
+       (Pi-hole's redirect would have broken); JellySearch's fallback to
+       Jellyfin's own search when it is down (the Docker provider dropped its
+       route) needs Traefik's failover — see the section. With it: a
+       Jellyfin right given on some libraries only is reported (12a.1's gap).
+    3. **Error pages** — on 2's routes (Maybe, "Static pages", superseded).
     4. **Interruptions wait for people**, stack-wide (its section).
     5. **Jellyfin plugins**: watch, guard, update (its section).
     6. **System updates, the user's choice** (its section).

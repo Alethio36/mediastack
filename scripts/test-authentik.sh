@@ -330,10 +330,10 @@ AK_ON=1; mw=$(traefik_gate_middleware)
 [[ "$mw" == *$'mediastack-portal-only:\n      chain:\n        middlewares: [mediastack-gate]'* ]] || fail_ "with authentik: portal-only is the gate"; pass
 AK_ON=; mw=$(traefik_gate_middleware)
 [[ "$mw" == *$'mediastack-portal-only:\n      ipAllowList:\n        sourceRange: ["127.0.0.1/32"]'* ]] || fail_ "without authentik: portal-only refuses everyone through Traefik"; pass
-r=$(edge_route_labels "" apprise notify 8000 APPRISE gate "" false)
-[[ "$r" == *'routers.apprise.middlewares: "mediastack-portal-only@file"'* && "$r" != *mediastack-gate@file* ]] || fail_ "no login of its own: the route takes portal-only: $r"; pass
-r=$(edge_route_labels "" sonarr sonarr 8989 SONARR gate "" "")
-[[ "$r" == *'routers.sonarr.middlewares: "mediastack-gate@file"'* ]] || fail_ "its own login: the gate, as before: $r"; pass
+r=$(edge_route_labels apprise notify 8000 APPRISE gate "" false)
+[[ "$r" == *"routers.apprise.middlewares"$'\t'"mediastack-portal-only@file"* && "$r" != *mediastack-gate@file* ]] || fail_ "no login of its own: the route takes portal-only: $r"; pass
+r=$(edge_route_labels sonarr sonarr 8989 SONARR gate "" "")
+[[ "$r" == *"routers.sonarr.middlewares"$'\t'"mediastack-gate@file"* ]] || fail_ "its own login: the gate, as before: $r"; pass
 
 # the provider is ADDED to the built-in outpost, never replacing what is there;
 # akadmin joins admins once (the cards: the next block)

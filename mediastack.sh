@@ -865,6 +865,7 @@ cmd_up()   {
     gate_timers_ensure   # and the leak checks: local every 5 minutes (the VPN group's supervisor), full hourly, the host's address daily
     svc_enabled authentik && authentik_release_record
     sudo rm -f "$STOP_MARKER"   # everything is up: a cut-off backup's marker is settled
+    net_retired_remove   # a network the stack no longer makes, its containers gone with --remove-orphans above
     ok "Stack started."
     # a VPN toggle moved a service: re-point what calls it. A failure is said
     # there and kept for the next up; the rest of up still runs, the forwarded
@@ -1011,6 +1012,7 @@ cmd_disable() {
     vpn_gen
     [[ "$ov" == "$(cat "$OVERLAY_FILE" 2>/dev/null || true)" ]] \
         || info "gluetun stops publishing $svc's port at the next ./mediastack.sh up or update (gluetun is recreated then, and the apps behind the VPN restart with it)"
+    edge_routes_apply   # its routes leave Traefik now (they no longer go with its container)
     if [[ "$svc" == authentik ]]; then
         gate_bind_sync; vpn_gen; RENDERED_JSON=""
         # Traefik's gate follows: without it every gated route kept asking the

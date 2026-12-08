@@ -66,17 +66,19 @@ It walks every routed service (discovered from the fragments' own labels,
 so new services appear automatically), validates names, refuses
 collisions, and Enter keeps the current value. Equivalent by hand:
 `<SERVICE>_HOST` in `.env` (e.g. `SEERR_HOST=watch`). Either way, apply
-with `up`; the wildcard certificate covers any name, and renaming a
-VPN'd service recreates gluetun (brief tunnel bounce).
+with `up`; the wildcard certificate covers any name. No container is
+recreated for it.
 
-Routers for VPN'd services live as labels on gluetun (they share its
-network namespace and have no IP of their own); standalone services carry
-their own labels. A container's labels change only with the container, so
-anything that changes those routes — enabling Traefik (the domain fills in
-`Host(...)`), a new domain, a renamed VPN'd service, the portal's gate —
-recreates gluetun: a brief tunnel bounce, after which the VPN'd services
-re-join it through the leak gate's full checks. Proxy config is therefore code: reproduced by `up`,
-versioned in git, nothing to re-click after a reinstall.
+Traefik reads no Docker API: its routes are a file, `local/edge-routes.yml`,
+written from the apps' labels whenever the stack renders them and copied
+into Traefik's watched folder by `up`, `enable` and `disable` (Traefik loads
+it by itself, no restart). A VPN'd service is reached at gluetun's address
+(they share its network namespace); every other at its own. A route no
+longer rides on a container's labels, so a new domain, a renamed host or the
+portal's gate changes the file, never gluetun — no tunnel bounce. A stopped
+app keeps its route and Traefik answers 502 for it. Proxy config is
+therefore code: reproduced by `up`, versioned in git, nothing to re-click
+after a reinstall.
 
 ## Proxying something that isn't in the stack
 

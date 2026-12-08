@@ -123,12 +123,13 @@ echo ":: 6. every web interface declares who logs it in; gated routes carry the 
 # only the enabled ones': that rule is checked at the end of this section)
 RENDERED_JSON=""; render; vpn_gen "$(jq -r '.services | keys | join(",")' <<<"$RENDERED_JSON")"
 RENDERED_JSON=""; render
+ROUTES=$(grep -v '^#' "$(edge_routes_file)")   # Traefik's routes: a file vpn_gen writes, not labels (services/traefik/edge.sh)
 bad=$(jq -r '.services | to_entries[] | select(.value.labels["mediastack.subdomain"] != null)
     | select((.value.labels["mediastack.auth"] // "") | IN("gate","native","open") | not) | .key' <<<"$RENDERED_JSON")
 [[ -z "$bad" ]] || t_fail "web interfaces without mediastack.auth (gate|native|open): $bad"
 for s in $(jq -r '.services | to_entries[] | select(.value.labels["mediastack.subdomain"] != null) | .key' <<<"$RENDERED_JSON"); do
     r=$(edge_router_name "$s"); auth=$(jq -r --arg s "$s" '.services[$s].labels["mediastack.auth"]' <<<"$RENDERED_JSON")
-    mw=$(jq -r --arg k "traefik.http.routers.$r.middlewares" '[.services[].labels[$k] // empty] | join(",")' <<<"$RENDERED_JSON")
+    mw=$(jq -r --arg r "$r" '.http.routers[$r].middlewares // [] | join(",")' <<<"$ROUTES")
     own=$(jq -r --arg s "$s" '.services[$s].labels["mediastack.auth.ownlogin"] // ""' <<<"$RENDERED_JSON")
     if [[ "$own" == false ]]; then
         [[ "$auth" == gate ]] || t_fail "$s has no login of its own, so it must be gated (got: $auth)"
@@ -152,12 +153,12 @@ bad=$(grep -lE 'mediastack\.auth\.bypass: *"[^"]*/api' services/*/compose.yml ||
 for s in $(jq -r '.services | to_entries[] | select(.value.labels["mediastack.auth.bypass"] != null) | .key' <<<"$RENDERED_JSON"); do
     [[ "$(jq -r --arg s "$s" '.services[$s].labels["mediastack.auth"]' <<<"$RENDERED_JSON")" == gate ]] || t_fail "$s: a gate bypass on a service that is not gated"
     r=$(edge_router_name "$s")
-    rule=$(jq -r --arg k "traefik.http.routers.$r-api.rule" '[.services[].labels[$k] // empty][0] // ""' <<<"$RENDERED_JSON")
+    rule=$(jq -r --arg r "$r-api" '.http.routers[$r].rule // ""' <<<"$ROUTES")
     for p in $(jq -r --arg s "$s" '.services[$s].labels["mediastack.auth.bypass"]' <<<"$RENDERED_JSON"); do
         [[ "$rule" == *"PathPrefix(\`$p\`)"* ]] || t_fail "$s: its $r-api router does not cover $p (got: $rule)"
     done
     # past the gate: no gate — and never a username header a client made up
-    [[ "$(jq -r --arg k "traefik.http.routers.$r-api.middlewares" '[.services[].labels[$k] // empty] | join(",")' <<<"$RENDERED_JSON")" == "mediastack-strip@file" ]] \
+    [[ "$(jq -r --arg r "$r-api" '.http.routers[$r].middlewares // [] | join(",")' <<<"$ROUTES")" == "mediastack-strip@file" ]] \
         || t_fail "$s: its API router must carry mediastack-strip (and not the gate)"
 done
 # while the portal guards them (MEDIASTACK_GATE_BIND=127.0.0.1:), a gated
@@ -214,8 +215,10 @@ vpn_gen; RENDERED_JSON=""; render
 gp=" $(jq -r '[.services.gluetun.ports[]?.target | tostring] | join(" ")' <<<"$RENDERED_JSON") "
 [[ "$gp" == *" 8085 "* ]] || t_fail "qbittorrent is enabled and behind the VPN: its port must be on gluetun (has:$gp)"
 [[ "$gp" != *" 6767 "* ]] || t_fail "bazarr is not enabled: its port must not be on gluetun (has:$gp)"
-jq -e '[.services.gluetun.labels | keys[] | select(startswith("traefik.http.routers.bazarr"))] | length == 0' <<<"$RENDERED_JSON" >/dev/null \
-    || t_fail "bazarr is not enabled: no route of its on gluetun"
+jq -e '.http.routers.bazarr == null' <<<"$(grep -v '^#' "$(edge_routes_file)")" >/dev/null \
+    || t_fail "bazarr is not enabled: no route of its"
+jq -e '[.services[].labels // {} | keys[] | select(startswith("traefik.http.routers.") and (. | test("bazarr|qbittorrent")))] | length == 0' <<<"$RENDERED_JSON" >/dev/null \
+    || t_fail "no route rides on a container's labels (gluetun's least: a rename would bounce the tunnel)"
 jq -e '.services.bazarr.network_mode == "service:gluetun"' <<<"$RENDERED_JSON" >/dev/null \
     || t_fail "bazarr's own stanza is written either way: enabled later, it joins gluetun"
 echo "OK every web interface declares mediastack.auth; the gate is on exactly the gated routes"
@@ -242,8 +245,7 @@ echo "OK $(jq '.services | length' <<<"$RENDERED_JSON") services cap their logs"
 
 echo ":: 9. a one-consumer data store: on an internal network with its consumer alone"
 for pair in "mediastack-authentik-db|authentik-db|authentik authentik-db authentik-worker" \
-            "mediastack-search|meilisearch|jellysearch meilisearch" \
-            "mediastack-docker|traefik-socket|traefik traefik-socket"; do
+            "mediastack-search|meilisearch|jellysearch meilisearch"; do
     IFS='|' read -r net store members <<<"$pair"
     [[ "$(jq -r --arg n "$net" '.networks[$n].internal' <<<"$RENDERED_JSON")" == true ]] \
         || t_fail "$net must be internal: the data store on it has no route out"
@@ -252,7 +254,7 @@ for pair in "mediastack-authentik-db|authentik-db|authentik authentik-db authent
     got=$(jq -r --arg n "$net" '[.services | to_entries[] | select((.value.networks // {}) | has($n)) | .key] | sort | join(" ")' <<<"$RENDERED_JSON")
     [[ "$got" == "$members" ]] || t_fail "$net joins exactly $members (got: $got)"
 done
-echo "OK authentik-db, meilisearch, traefik-socket: internal networks, their consumers alone"
+echo "OK authentik-db, meilisearch: internal networks, their consumers alone"
 
 echo ":: 10. the zones (lib/networks.tsv): every container on its labels' networks, none on compose's default"
 RENDERED_JSON=""; render

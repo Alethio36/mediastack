@@ -378,11 +378,6 @@ gluetun_control_key() { # the control server's closing key: made once (its compo
     [[ -n "$(env_get GLUETUN_CONTROL_APIKEY)" ]] || env_set GLUETUN_CONTROL_APIKEY "$(gen_secret 32)"
 }
 
-net_route_label() { # net_route_label ZONE INDENT -> the label telling Traefik which network reaches it (none for the backend: Traefik's default)
-    [[ -n "$1" && "$1" != backend ]] || return 0
-    printf '%straefik.docker.network: "%s%s"\n' "$2" "$NET_PREFIX" "$1"
-}
-
 # vpn_gen [PROFILES] — PROFILES (comma-separated): the services to publish on
 # gluetun, default COMPOSE_PROFILES (enable passes the set it is about to write).
 # Only an enabled app behind the VPN has its port and routes on gluetun: every
@@ -423,17 +418,17 @@ vpn_gen() {
     local NET_KNOWN
     # shellcheck disable=SC2034  # read by net_members_of, called below (dynamic scope): it checks names against it, in bash
     NET_KNOWN=" $(net_names | paste -sd' ') "
-    # Build the three sections up front so empty ones can be omitted (an empty
-    # `ports:`/`labels:` mapping is invalid YAML) and traefik.enable is emitted
-    # exactly once per container (never duplicated as a mapping key).
-    local gports="" glabels="" stanzas="" s kind stem cport sub rname defv eff hp auth bypass ownlogin inject zone bridges links reach torrent arrtype c
+    # Build the sections up front so empty ones can be omitted (an empty
+    # `ports:` mapping is invalid YAML). Routes are not here: they are a file
+    # of Traefik's (edge_routes_gen, below), never a container's labels.
+    local gports="" stanzas="" s kind stem cport sub defv eff hp auth ownlogin zone bridges links reach torrent arrtype c
     local -A bridged=()   # a consumer that joins the backend to reach a provider behind the VPN -> those providers
     # hostport=false => traefik-only, no host port published (serving apps
     # whose container port would collide on the host, e.g. :80 vs Traefik).
     # Default true preserves direct host access for the acquisition apps.
-    while IFS=$'\x1f' read -r s kind cport sub defv hp auth bypass ownlogin inject zone bridges links reach torrent arrtype; do
+    while IFS=$'\x1f' read -r s kind cport sub defv hp auth _ ownlogin _ zone bridges links reach torrent arrtype; do   # the gate's bypass and inject: the routes file's (edge_routes_json)
         [[ "$kind" == toggle ]] || continue
-        stem=$(uvar "$s"); rname=$(edge_router_name "$s")
+        stem=$(uvar "$s")
         # no login of its own: its port is this host's only, portal or not
         [[ "$ownlogin" == false && "$hp" != false ]] && hp=local
         [[ -n "$cport" ]] || die "vpn: $s carries no mediastack.port label"
@@ -447,7 +442,6 @@ vpn_gen() {
             done
             if [[ "$on" == *",$s,"* ]]; then   # enabled: published on gluetun (see above)
                 [[ "$hp" != false ]] && gports+="$(vpn_port_line "$stem" "$cport" "$auth" "$hp")"$'\n'
-                glabels+="$(edge_route_labels "      " "$rname" "$sub" "$cport" "$stem" "$auth" "$bypass" "$ownlogin" "$inject")"$'\n'
             fi
             stanzas+="  ${s}:"$'\n'"    network_mode: \"service:gluetun\""$'\n'
             stanzas+="    depends_on:"$'\n'"      gluetun:"$'\n'"        condition: service_healthy"$'\n'   # addr-ok: a YAML key, no address
@@ -461,9 +455,7 @@ vpn_gen() {
             # Its networks: its labels' (lib/networks.sh)
             stanzas+="  ${s}:"$'\n'"    networks: [$(net_members_of "$s" "$zone" "$bridges" "$links")]"$'\n'"    dns_search: [\".\"]"$'\n'
             [[ "$hp" != false ]] && stanzas+="    ports:"$'\n'"$(vpn_port_line "$stem" "$cport" "$auth" "$hp")"$'\n'
-            stanzas+="    labels:"$'\n'"      mediastack.vpn: \"false\""$'\n'"$(edge_enable_label "      ")"$'\n'
-            c=$(net_route_label "$zone" "      "); [[ -z "$c" ]] || stanzas+="$c"$'\n'
-            stanzas+="$(edge_route_labels "      " "$rname" "$sub" "$cport" "$stem" "$auth" "$bypass" "$ownlogin" "$inject")"$'\n'
+            stanzas+="    labels:"$'\n'"      mediastack.vpn: \"false\""$'\n'
         fi
         # an app that imports downloads, while ClamAV is on: the import gate and ClamAV's folder (services/clamav)
         c=$(clamav_overlay_volumes "$s" "$arrtype" "$on")
@@ -480,8 +472,6 @@ vpn_gen() {
         else
             stanzas+="  ${s}:"$'\n'"    networks: [$(net_members_of "$s" "$zone" "$bridges" "$links")]"$'\n'
         fi
-        c=$(net_route_label "$zone" "      ")
-        [[ -z "$c" ]] || stanzas+="    labels:"$'\n'"$c"$'\n'
     done <<<"$rows"
     # in gluetun's namespace by their own fragment (no toggle): the gate starts
     # them too — but a part of the tunnel (Unbound) restarts with gluetun
@@ -495,12 +485,10 @@ vpn_gen() {
         echo "# source of truth: <SVC>_VPN in .env, default the fragment's mediastack.vpn),"
         echo "# and every service's networks, from its labels (lib/networks.tsv)."
         echo "services:"
-        # gluetun only appears when at least one service is VPN'd; traefik.enable
-        # is already set on the base gluetun service, so it is not repeated here.
-        if [[ -n "$gports" || -n "$glabels" ]]; then
+        # gluetun only appears when an enabled service behind the VPN publishes a port
+        if [[ -n "$gports" ]]; then
             echo "  gluetun:"   # addr-ok: the overlay's YAML key for the gluetun service, no address
-            [[ -n "$gports"  ]] && { echo "    ports:";  printf '%s' "$gports"; }
-            [[ -n "$glabels" ]] && { echo "    labels:"; printf '%s' "$glabels"; }
+            echo "    ports:"; printf '%s' "$gports"
         fi
         printf '%s' "$stanzas"
         unbound_overlay_stanza   # its config's hash: a changed config recreates it (services/unbound)
@@ -514,6 +502,7 @@ vpn_gen() {
     else
         rm -f "$tmp"
     fi
+    edge_routes_gen "$bj" "$on"   # Traefik's routes, from the same labels (services/traefik/edge.sh)
 }
 
 vpn_list() {

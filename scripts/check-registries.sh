@@ -260,10 +260,11 @@ for f in services/*/compose.yml; do
     s=${f#services/}; s=${s%/compose.yml}
     echo "FAIL guide: $s is user-facing, but the portal's Getting started page has nothing to say about it — label it mediastack.guide (what it is for, to the household) and mediastack.guide.signin (how they sign in; {portal}: the portal's name)"; rc=1
 done
-# the Docker socket is root on the host (:ro does not narrow its API): one
-# container holds it, the proxy that passes Traefik its read calls (H1)
+# the Docker socket is root on the host (:ro does not narrow its API), and
+# even a read-only proxy hands out every container's environment (inspect):
+# no container holds it — Traefik's routes are a file (H1; step 12a.2)
 while IFS='|' read -r s; do
-    [[ "$s" == traefik-socket ]] || { echo "FAIL privileges: $s mounts the Docker socket — root on this host to whoever takes it over; reach the Docker API through a proxy that allows only what it needs (traefik-socket's way)"; rc=1; }
+    echo "FAIL privileges: $s mounts the Docker socket — root on this host to whoever takes it over, and every container's secrets through inspect; the stack's containers reach no Docker API"; rc=1
 done < <(awk '
         /^services:/ { ins = 1; next }
         /^[^ #]/ { svc = ""; ins = 0; next }

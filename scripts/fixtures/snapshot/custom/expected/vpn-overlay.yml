@@ -9,31 +9,6 @@ services:
       - "${MEDIASTACK_GATE_BIND:-}${QBITTORRENT_PORT:-8085}:8085"
       - "${MEDIASTACK_GATE_BIND:-}${RADARR_PORT:-7878}:7878"
       - "${MEDIASTACK_GATE_BIND:-}${SONARR_PORT:-8989}:8989"
-    labels:
-      traefik.http.routers.prowlarr.rule: "Host(`${PROWLARR_HOST:-prowlarr}.${STACK_DOMAIN:-unset.invalid}`)"
-      traefik.http.routers.prowlarr.entrypoints: "websecure"
-      traefik.http.routers.prowlarr.tls: "true"
-      traefik.http.routers.prowlarr.service: "prowlarr"
-      traefik.http.services.prowlarr.loadbalancer.server.port: "9696"
-      traefik.http.routers.prowlarr.middlewares: "mediastack-gate@file"
-      traefik.http.routers.qbittorrent.rule: "Host(`${QBITTORRENT_HOST:-qbit}.${STACK_DOMAIN:-unset.invalid}`)"
-      traefik.http.routers.qbittorrent.entrypoints: "websecure"
-      traefik.http.routers.qbittorrent.tls: "true"
-      traefik.http.routers.qbittorrent.service: "qbittorrent"
-      traefik.http.services.qbittorrent.loadbalancer.server.port: "8085"
-      traefik.http.routers.qbittorrent.middlewares: "mediastack-gate@file"
-      traefik.http.routers.radarr.rule: "Host(`${RADARR_HOST:-radarr}.${STACK_DOMAIN:-unset.invalid}`)"
-      traefik.http.routers.radarr.entrypoints: "websecure"
-      traefik.http.routers.radarr.tls: "true"
-      traefik.http.routers.radarr.service: "radarr"
-      traefik.http.services.radarr.loadbalancer.server.port: "7878"
-      traefik.http.routers.radarr.middlewares: "mediastack-gate@file"
-      traefik.http.routers.sonarr.rule: "Host(`${SONARR_HOST:-sonarr}.${STACK_DOMAIN:-unset.invalid}`)"
-      traefik.http.routers.sonarr.entrypoints: "websecure"
-      traefik.http.routers.sonarr.tls: "true"
-      traefik.http.routers.sonarr.service: "sonarr"
-      traefik.http.services.sonarr.loadbalancer.server.port: "8989"
-      traefik.http.routers.sonarr.middlewares: "mediastack-gate@file"
   apprise:
     networks: [mediastack-backend, mediastack-notify]
     dns_search: ["."]
@@ -41,13 +16,6 @@ services:
       - "127.0.0.1:${APPRISE_PORT:-8000}:8000"
     labels:
       mediastack.vpn: "false"
-      traefik.enable: "true"
-      traefik.http.routers.apprise.rule: "Host(`${APPRISE_HOST:-notify}.${STACK_DOMAIN:-unset.invalid}`)"
-      traefik.http.routers.apprise.entrypoints: "websecure"
-      traefik.http.routers.apprise.tls: "true"
-      traefik.http.routers.apprise.service: "apprise"
-      traefik.http.services.apprise.loadbalancer.server.port: "8000"
-      traefik.http.routers.apprise.middlewares: "mediastack-portal-only@file"
   audiobookshelf:
     networks: [mediastack-frontend, mediastack-notify]
     dns_search: ["."]
@@ -55,13 +23,6 @@ services:
       - "${MEDIASTACK_DOMAIN_BIND:-}${AUDIOBOOKSHELF_PORT:-13378}:13378"
     labels:
       mediastack.vpn: "false"
-      traefik.enable: "true"
-      traefik.docker.network: "mediastack-frontend"
-      traefik.http.routers.audiobookshelf.rule: "Host(`${AUDIOBOOKSHELF_HOST:-audiobooks}.${STACK_DOMAIN:-unset.invalid}`)"
-      traefik.http.routers.audiobookshelf.entrypoints: "websecure"
-      traefik.http.routers.audiobookshelf.tls: "true"
-      traefik.http.routers.audiobookshelf.service: "audiobookshelf"
-      traefik.http.services.audiobookshelf.loadbalancer.server.port: "13378"
   bazarr:
     network_mode: "service:gluetun"
     depends_on:
@@ -85,13 +46,6 @@ services:
       - "${MEDIASTACK_GATE_BIND:-}${DISPATCHARR_PORT:-9191}:9191"
     labels:
       mediastack.vpn: "false"
-      traefik.enable: "true"
-      traefik.http.routers.dispatcharr.rule: "Host(`${DISPATCHARR_HOST:-iptv}.${STACK_DOMAIN:-unset.invalid}`)"
-      traefik.http.routers.dispatcharr.entrypoints: "websecure"
-      traefik.http.routers.dispatcharr.tls: "true"
-      traefik.http.routers.dispatcharr.service: "dispatcharr"
-      traefik.http.services.dispatcharr.loadbalancer.server.port: "9191"
-      traefik.http.routers.dispatcharr.middlewares: "mediastack-gate@file,dispatcharr-login@file"
   hello:
     networks: [mediastack-backend]
     dns_search: ["."]
@@ -99,12 +53,6 @@ services:
       - "${HELLO_PORT:-8081}:8081"
     labels:
       mediastack.vpn: "false"
-      traefik.enable: "true"
-      traefik.http.routers.hello.rule: "Host(`${HELLO_HOST:-hello}.${STACK_DOMAIN:-unset.invalid}`)"
-      traefik.http.routers.hello.entrypoints: "websecure"
-      traefik.http.routers.hello.tls: "true"
-      traefik.http.routers.hello.service: "hello"
-      traefik.http.services.hello.loadbalancer.server.port: "8081"
   lazylibrarian:
     network_mode: "service:gluetun"
     depends_on:
@@ -191,44 +139,28 @@ services:
     networks: [mediastack-backend]
   cloudflared:
     networks: [mediastack-edge]
-    labels:
-      traefik.docker.network: "mediastack-edge"
   ersatztv:
     networks: [mediastack-backend, mediastack-livetv]
   jellyfin:
     networks: [mediastack-frontend, mediastack-livetv]
-    labels:
-      traefik.docker.network: "mediastack-frontend"
   jellysearch:
     networks: [mediastack-frontend, mediastack-search]
-    labels:
-      traefik.docker.network: "mediastack-frontend"
   kavita:
     networks: [mediastack-frontend]
-    labels:
-      traefik.docker.network: "mediastack-frontend"
   meilisearch:
     networks: [mediastack-search]
   navidrome:
     networks: [mediastack-frontend]
-    labels:
-      traefik.docker.network: "mediastack-frontend"
   olivetin:
     networks: [mediastack-panel]
   pihole:
     networks: [mediastack-backend]
   seerr:
     networks: [mediastack-frontend, mediastack-backend]
-    labels:
-      traefik.docker.network: "mediastack-frontend"
-  traefik-socket:
-    networks: [mediastack-docker]
   watchstate:
     networks: [mediastack-backend, mediastack-frontend]
   wizarr:
     networks: [mediastack-frontend]
-    labels:
-      traefik.docker.network: "mediastack-frontend"
   flaresolverr:
     restart: "no"
   recyclarr:

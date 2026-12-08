@@ -185,14 +185,18 @@ jellyfin_people_follow() { # lib/people.sh: the sign-in filter, who may sign in,
 # shellcheck disable=SC2034  # read by name (lib/inapp.sh, inapp_rights_managed)
 JELLYFIN_RIGHTS_MANAGED="admin"
 jellyfin_rights() {
-    local tok users admins
+    local tok users admins libs
     tok=$(env_get JELLYFIN_API_KEY); [[ -n "$tok" ]] || { echo "no API key in .env (JELLYFIN_API_KEY)"; return 1; }
     admins=$(inapp_portal_admins) || { echo "$admins"; return 1; }
     users=$(jf_api GET /Users "$tok") || { echo "its users are unreadable [HTTP $(jf_code)]"; return 1; }
-    jq -r --arg p "$JF_LDAP_PROVIDER" --argjson a "$admins" '.[] | .Name as $n | .Policy as $o | [$n,
+    # deletion allowed in some libraries only: by the libraries' names (their ids mean nothing to a reader)
+    libs=$(jf_api GET /Library/VirtualFolders "$tok") || { echo "its libraries are unreadable [HTTP $(jf_code)]"; return 1; }
+    libs=$(jq -c '[.[]? | {key: (.ItemId // ""), value: (.Name | ascii_downcase | gsub("[^a-z0-9]+"; "-"))}] | from_entries' <<<"$libs")
+    jq -r --arg p "$JF_LDAP_PROVIDER" --argjson a "$admins" --argjson lib "$libs" '.[] | .Name as $n | .Policy as $o | [$n,
         (if $a != null and $o.AuthenticationProviderId == $p then "=" + (if any($a[]; . == ($n | ascii_downcase)) then "admin" else "" end) else "-" end),
         ([ (if $o.IsAdministrator then "admin" else empty end),
            (if $o.EnableContentDeletion then "delete-media" else empty end),
+           (if $o.EnableContentDeletion then empty else ($o.EnableContentDeletionFromFolders // [])[] | "delete-media-in-" + ($lib[.] // .) end),
            (if $o.EnableContentDownloading then "downloads" else empty end),
            (if $o.EnableRemoteAccess then "remote-access" else empty end),
            (if $o.EnableAllFolders then "all-libraries" else empty end),
