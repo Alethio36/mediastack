@@ -3,7 +3,8 @@
 # test-jf-plugin-updates.sh — Jellyfin's plugins watched, guarded, updated
 # (services/jellyfin/plugins.sh, step 12a.5), with the shapes Jellyfin 12.4's
 # API gave on the test box (8 Dec 2026):
-#   * the plan: built-in plugins left out; the newest catalog build for the
+#   * the plan: a catalog of any size (Jellyfin's is hundreds of KB: past one
+#     argument's limit, found live); built-in plugins left out; the newest catalog build for the
 #     server — the same major, not built for a later one; none for a new
 #     major; "-" for one no repository knows
 #   * before a Jellyfin update to a new minor or major: one mediastack needs
@@ -60,6 +61,10 @@ eq "the newest build for 12.4: same major, not built for a later one; built-in o
     "$(cut -d$'\x1f' -f1,3,5,7 --output-delimiter=' ' <<<"$plan" | sort | paste -sd'|')" "Fanart 13.0.0.0 14.0.0.0 Fanart|LDAP-Auth 24.0.0.0 24.1.0.0 LDAP Authentication"; pass
 eq "a new major: no build for it" "$(jf_plugin_plan "$(plugins 24.0.0.0 Active)" "$CATALOG" 13.0.0 | cut -d$'\x1f' -f5)" ""; pass
 eq "a repository nobody knows" "$(jf_plugin_plan "$(plugins 24.0.0.0 Active)" '[]' 12.4.0 | cut -d$'\x1f' -f5)" "-"; pass
+# a catalog as large as Jellyfin's (hundreds of KB): past what one argument may hold (found live 8 Dec 2026)
+big=$(jq -c --arg pad "$(head -c 2000 /dev/zero | tr '\0' x)" '. + [range(400) | {name: "p\(.)", guid: "g\(.)", overview: $pad, versions: [{version: "1.0.0.0", targetAbi: "12.0.0.0"}]}]' <<<"$CATALOG")
+(( ${#big} > 600000 )) || fail_ "the large catalog is large (${#big})"
+eq "a catalog of ${#big} bytes" "$(jf_plugin_plan "$(plugins 24.0.0.0 Active)" "$big" 12.4.0 | cut -d$'\x1f' -f5)" 24.1.0.0; pass
 jf_newer 24.1.0.0 24.0.0.0 && ! jf_newer 24.0.0.0 24.0.0.0 && ! jf_newer 9.0.0.0 10.0.0.0 || fail_ "versions compared as versions"; pass
 
 # ---- before a Jellyfin update ----
