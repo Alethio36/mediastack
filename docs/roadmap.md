@@ -1353,7 +1353,12 @@ agreed first:
        undone: drift in what mediastack set in every app it wires (`wire
        --verify` already finds it), admin and permission changes in every app
        with accounts (people-sync's baseline), authentik's event rule for who
-       did it where the app can say (Security & access).
+       did it where the app can say (Security & access). *Built 7 Dec 2026*
+       (`lib/inapp.sh`, each app's `<svc>_rights`, the blueprint's
+       `mediastack-inapp-change`): the settings nightly after the scheduled
+       backup, the rights in every people-sync run and nightly; the spike
+       showed the script's calls and a person's both recorded as an admin,
+       told apart by the user agent — the script's now says `mediastack/`.
     2. **Traefik's routes from files** — no Docker API at all (Security &
        access, "Traefik without the Docker socket").
     3. **Error pages** — on 1's routes (Maybe, "Static pages", superseded).
@@ -2579,7 +2584,7 @@ all built; what each still leaves open is noted below.
   `mediastack_jellyfin_lockout` (once per person per 6 hours); a notification
   rule matches it (an expression policy — the event matcher chooses only
   authentik's own actions) and posts it through the hub to `ops`, shaped as
-  the hub's message. The transport is wire's (`wire_authentik_lockout_alerts`,
+  the hub's message. The transport is wire's (`wire_authentik_alerts`,
   via `hub_notify_url`): it follows the hub's VPN move, and without a hub the
   rule sends nothing.
 - **The panel signs people in through the portal** — *shipped (Oct 2026)*.

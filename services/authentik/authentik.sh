@@ -227,9 +227,14 @@ authentik_portal() { echo "https://$(svc_subdomain authentik).$(env_get STACK_DO
 authentik_url()    { svc_local_url authentik; }   # where the script goes
 
 AUTHENTIK_STAGE_WAIT=90   # seconds: saving a stage took 22s on a first start (Nov 2026), past ak_api's 20
+# Every call the script makes to authentik's API says it is mediastack's: the
+# alert on changes made in the portal's admin screens leaves these out (its
+# events record the user agent — the spike, 7 Dec 2026: the script's calls and
+# a person's both log in as an admin, the agent tells them apart)
+AK_AGENT="mediastack/script"
 ak_api() { # ak_api METHOD PATH [json] -> body on stdout; rc from HTTP (authentik's API, as the script's token); API_TIMEOUT=N for one slow call
     local m="$1" p="$2" b="${3:-}" out code
-    out=$(scurl -sS -m "${API_TIMEOUT:-20}" -X "$m" -H "Authorization: Bearer $(env_get AUTHENTIK_API_TOKEN)" \
+    out=$(scurl -sS -m "${API_TIMEOUT:-20}" -A "$AK_AGENT" -X "$m" -H "Authorization: Bearer $(env_get AUTHENTIK_API_TOKEN)" \
           -H "Content-Type: application/json" ${b:+-d "$b"} -w '\n%{http_code}' "$(authentik_url)/api/v3$p" 2>&1) \
         || { local rc=$?; if api_timed_out "$rc"; then api_unanswered "$m" "${API_TIMEOUT:-20}"; else echo "$out"; fi; return 1; }
     code=${out##*$'\n'}; echo "${out%$'\n'*}"
@@ -601,7 +606,7 @@ authentik_invite_email() { # authentik_invite_email INVITATION-PK ADDRESS — au
     # script's http://127.0.0.1 address. Its subject is authentik's own.
     local pk="$1" to="$2" host out code
     host=$(authentik_portal); host=${host#https://}
-    out=$(scurl -sS -m 20 -X POST -H "Authorization: Bearer $(env_get AUTHENTIK_API_TOKEN)" -H "Content-Type: application/json" \
+    out=$(scurl -sS -m 20 -A "$AK_AGENT" -X POST -H "Authorization: Bearer $(env_get AUTHENTIK_API_TOKEN)" -H "Content-Type: application/json" \
           -H "Host: $host" -H "X-Forwarded-Proto: https" \
           -d "$(jq -cn --arg a "$to" '{email_addresses:[$a], template:"mediastack-invitation.html"}')" \
           -w $'\n%{http_code}' "$(authentik_url)/api/v3/stages/invitation/invitations/$pk/send_email/" 2>&1) \
@@ -875,7 +880,7 @@ wire_authentik() {
     wire_authentik_show_password
     wire_authentik_web_tokens
     wire_authentik_app_password_lifetime
-    wire_authentik_lockout_alerts
+    wire_authentik_alerts
     wire_authentik_gate   # the panel's config follows the portal's groups in wire_panel, wire's last step
     authentik_brand_apply   # the household's kit on the portal (services/authentik/kit.sh)
 }
@@ -913,39 +918,44 @@ AUTHENTIK_SIGNIN_STAGE=default-authentication-identification   # authentik's own
 
 AUTHENTIK_SIGNIN_PASSWORD=default-authentication-password   # authentik's own sign-in password step
 
-wire_authentik_lockout_alerts() { # a Jellyfin lockout tells ops: the rule's transport is the hub, at its address now
-    local out rule mapping tr cur want body
-    out=$(ak_api GET "/events/rules/?name=mediastack-jellyfin-lockout") || { wfail "authentik: its notification rules are unreadable: $(oneline "$out")"; return 0; }
+wire_authentik_alerts() { # the portal's alerts reach ops through the hub: a Jellyfin lockout; a change made in its admin screens (lib/inapp.sh)
+    authentik_hub_alert mediastack-jellyfin-lockout mediastack-hub-ops "a Jellyfin lockout tells ops"
+    authentik_hub_alert mediastack-inapp-change mediastack-hub-ops-changes "a change made in the portal's admin screens tells ops"
+}
+
+authentik_hub_alert() { # authentik_hub_alert RULE MAPPING WHAT — the blueprint's RULE posts to the hub, shaped by MAPPING, through a transport of that name at the hub's address now
+    local name=$1 mname=$2 what=$3 out rule mapping tr cur want body
+    out=$(ak_api GET "/events/rules/?name=$name") || { wfail "authentik: its notification rules are unreadable: $(oneline "$out")"; return 0; }
     rule=$(jq -r '.results[0].pk // empty' <<<"$out")
-    [[ -n "$rule" ]] || { wfail "authentik: the lockout-alert rule is missing — the portal setup did not apply (./mediastack.sh up, then wire authentik)"; return 0; }
+    [[ -n "$rule" ]] || { wfail "authentik: the rule $name is missing — the portal setup did not apply (./mediastack.sh up, then wire authentik)"; return 0; }
     if ! hub_enabled; then
-        [[ "$(jq -r '.results[0].transports | length' <<<"$out")" == 0 ]] && { info "authentik: lockout alerts off — no notification hub ($HUB_SVC)"; return 0; }
-        w_would "authentik: stop lockout alerts (no notification hub)" || return 0
-        ak_api PATCH "/events/rules/$rule/" '{"transports":[]}' >/dev/null && info "authentik: lockout alerts off — no notification hub ($HUB_SVC)" \
-            || wfail "authentik rejected turning lockout alerts off"
+        [[ "$(jq -r '.results[0].transports | length' <<<"$out")" == 0 ]] && { info "authentik: off — $what, but there is no notification hub ($HUB_SVC)"; return 0; }
+        w_would "authentik: stop the alert: $what (no notification hub)" || return 0
+        ak_api PATCH "/events/rules/$rule/" '{"transports":[]}' >/dev/null && info "authentik: off — $what, but there is no notification hub ($HUB_SVC)" \
+            || wfail "authentik rejected turning off its alert: $what"
         return 0
     fi
     want=$(hub_notify_url)
-    out=$(ak_api GET "/propertymappings/notification/?name=mediastack-hub-ops") || { wfail "authentik: its webhook mappings are unreadable: $(oneline "$out")"; return 0; }
+    out=$(ak_api GET "/propertymappings/notification/?name=$mname") || { wfail "authentik: its webhook mappings are unreadable: $(oneline "$out")"; return 0; }
     mapping=$(jq -r '.results[0].pk // empty' <<<"$out")
-    [[ -n "$mapping" ]] || { wfail "authentik: the hub's message mapping is missing — the portal setup did not apply"; return 0; }
-    out=$(ak_api GET "/events/transports/?name=mediastack-hub-ops") || { wfail "authentik: its notification transports are unreadable: $(oneline "$out")"; return 0; }
+    [[ -n "$mapping" ]] || { wfail "authentik: the hub's message mapping $mname is missing — the portal setup did not apply"; return 0; }
+    out=$(ak_api GET "/events/transports/?name=$mname") || { wfail "authentik: its notification transports are unreadable: $(oneline "$out")"; return 0; }
     tr=$(jq -r '.results[0].pk // empty' <<<"$out"); cur=$(jq -r '.results[0].webhook_url // empty' <<<"$out")
-    body=$(jq -cn --arg u "$want" --arg m "$mapping" '{name:"mediastack-hub-ops", mode:"webhook", webhook_url:$u, webhook_mapping_body:$m, send_once:true}')
+    body=$(jq -cn --arg n "$mname" --arg u "$want" --arg m "$mapping" '{name:$n, mode:"webhook", webhook_url:$u, webhook_mapping_body:$m, send_once:true}')
     if [[ -z "$tr" ]]; then
-        w_would "authentik: a Jellyfin lockout tells ops (through the hub at $(addr_of "$want"))" || return 0
-        out=$(ak_api POST /events/transports/ "$body") || { wfail "authentik rejected the hub transport: $(oneline "$out")"; return 0; }
+        w_would "authentik: $what (through the hub at $(addr_of "$want"))" || return 0
+        out=$(ak_api POST /events/transports/ "$body") || { wfail "authentik rejected the hub transport $mname: $(oneline "$out")"; return 0; }
         tr=$(jq -r '.pk' <<<"$out")
     elif [[ "$cur" != "$want" ]]; then
-        w_would "authentik: re-point lockout alerts to the hub at $(addr_of "$want") (was $(addr_of "$cur"))" || return 0
-        out=$(ak_api PATCH "/events/transports/$tr/" "$body") || { wfail "authentik rejected re-pointing the hub transport: $(oneline "$out")"; return 0; }
+        w_would "authentik: re-point its alert to the hub at $(addr_of "$want") (was $(addr_of "$cur")): $what" || return 0
+        out=$(ak_api PATCH "/events/transports/$tr/" "$body") || { wfail "authentik rejected re-pointing the hub transport $mname: $(oneline "$out")"; return 0; }
     fi
-    out=$(ak_api GET "/events/rules/$rule/") || { wfail "authentik: the lockout-alert rule is unreadable: $(oneline "$out")"; return 0; }
+    out=$(ak_api GET "/events/rules/$rule/") || { wfail "authentik: the rule $name is unreadable: $(oneline "$out")"; return 0; }
     if [[ "$(jq -c '.transports' <<<"$out")" != "[\"$tr\"]" ]]; then
-        w_would "authentik: attach the hub to the lockout-alert rule" || return 0
-        out=$(ak_api PATCH "/events/rules/$rule/" "$(jq -cn --arg t "$tr" '{transports:[$t]}')") || { wfail "authentik rejected attaching the hub: $(oneline "$out")"; return 0; }
+        w_would "authentik: attach the hub to the rule $name" || return 0
+        out=$(ak_api PATCH "/events/rules/$rule/" "$(jq -cn --arg t "$tr" '{transports:[$t]}')") || { wfail "authentik rejected attaching the hub to $name: $(oneline "$out")"; return 0; }
     fi
-    ok "authentik: a Jellyfin lockout tells ops (through the hub at $(addr_of "$want"))"
+    ok "authentik: $what (through the hub at $(addr_of "$want"))"
 }
 
 wire_authentik_show_password() { # a show-password button at sign-in, set once: turned off in authentik's UI, it stays off

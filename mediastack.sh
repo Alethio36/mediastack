@@ -107,6 +107,8 @@ source "$SCRIPT_DIR/lib/lifecycle.sh"
 source "$SCRIPT_DIR/lib/access.sh"
 # shellcheck source=lib/people.sh
 source "$SCRIPT_DIR/lib/people.sh"
+# shellcheck source=lib/inapp.sh
+source "$SCRIPT_DIR/lib/inapp.sh"
 # shellcheck source=lib/rotate.sh
 source "$SCRIPT_DIR/lib/rotate.sh"
 # shellcheck source=lib/newservice.sh

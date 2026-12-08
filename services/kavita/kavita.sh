@@ -219,6 +219,22 @@ kavita_people_follow() { # lib/people.sh: the stack's admin signs in, then who m
     kav_admins_ahead "$tok"
 }
 
+# lib/inapp.sh: every account's roles — but Login, which is who may sign in
+# (the portal's rule, kav_people_access, reported by people-sync). A portal
+# account's (identityProvider 1) Admin follows the portal's admin group
+# (kav_admin_sync); the stack's own admin and local accounts are theirs.
+# shellcheck disable=SC2034  # read by name (lib/inapp.sh, inapp_rights_managed)
+KAVITA_RIGHTS_MANAGED="admin"
+kavita_rights() {
+    local tok admins users
+    tok=$(kav_login) || { echo "$tok"; return 1; }
+    admins=$(inapp_portal_admins) || { echo "$admins"; return 1; }
+    users=$(kav_api GET "/api/users?includePending=true" "$tok") || { echo "its users are unreadable: $(oneline "$users")"; return 1; }
+    jq -r --argjson a "$admins" '.[] | .username as $n | [$n,
+        (if $a != null and .identityProvider == 1 then "=" + (if any($a[]; . == ($n | ascii_downcase)) then "admin" else "" end) else "-" end),
+        ([.roles[]? | select(. != "Login") | ascii_downcase | gsub(" "; "-")] | unique | join(","))] | @tsv' <<<"$users"
+}
+
 # An admin is one from their first visit (docs/design-access.md, decision 20).
 # Kavita makes an account only at a sign-in, or by an invite; a portal sign-in
 # links to the account holding the same email (pending invite included: proven

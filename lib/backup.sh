@@ -34,6 +34,7 @@ cmd_backup() {
     if (( auto )); then
         [[ -z "$note" ]] || die "backup --auto is the timer's run — it takes no note"
         backup_scheduled
+        inapp_nightly   # what changed in the apps themselves, told to ops (lib/inapp.sh)
     else
         backup_take manual "$note"
     fi

@@ -828,7 +828,7 @@ entries:
   # 6 hours). This rule matches it (an expression policy: the event matcher
   # chooses only authentik's own actions) and posts it to the notification
   # hub, shaped as the hub's message. The transport — the hub's address — is
-  # wire's (wire_authentik_lockout_alerts): it follows the hub's VPN move,
+  # wire's (wire_authentik_alerts): it follows the hub's VPN move,
   # and a blueprint re-apply would overwrite it.
   - model: authentik_events.notificationwebhookmapping
     id: mapping-hub-ops
@@ -862,5 +862,77 @@ entries:
     identifiers:
       policy: !KeyOf policy-lockout-event
       target: !KeyOf rule-jellyfin-lockout
+    attrs:
+      order: 0
+
+  # -- a change made in the portal's admin screens tells ops ---------------
+  # Informational (docs/roadmap.md, step 12a.1): who added, changed or deleted
+  # what, never undone. Left out: authentik's own work (a blueprint applied, a
+  # task: no request), mediastack's calls (their agent says mediastack/ —
+  # AK_AGENT), authentik's outposts, people using the portal (sign-up, a reset,
+  # their own settings: the flow executor), a person's own account, tokens,
+  # sessions and sign-in devices. One message per person and object every 10
+  # minutes: an editor saved five times is one change. The transport is wire's,
+  # as the lockout's (wire_authentik_alerts).
+  - model: authentik_events.notificationwebhookmapping
+    id: mapping-hub-ops-changes
+    identifiers:
+      name: mediastack-hub-ops-changes
+    attrs:
+      expression: |
+        ev = notification.event
+        m = ev.context.get("model") or {}
+        who = (ev.user or {}).get("username") or "someone"
+        did = {"model_created": "added", "model_updated": "changed", "model_deleted": "deleted"}.get(ev.action, ev.action)
+        what = str(m.get("model_name") or "an object") + " '" + str(m.get("name") or m.get("pk") or "?") + "'"
+        body = who + " " + did + " " + what + " in the portal's admin screens (from " + str(ev.client_ip or "an unknown address") + "). mediastack leaves it as it is; what its own setup owns, the next wire or an upgrade may set back (the nightly settings check says so)."
+        if m.get("model_name") == "group":
+            body = body + " A group changed by hand ends nobody's portal session: ./mediastack.sh access does."
+        return {
+            "title": "Mediastack: changed in the portal",
+            "body": body,
+            "tag": "ops",
+            "type": "info",
+            "format": "markdown",
+        }
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-inapp-change
+    identifiers:
+      name: mediastack-inapp-change
+    attrs:
+      expression: |
+        ev = request.context["event"]
+        if ev.action not in ("model_created", "model_updated", "model_deleted"):
+            return False
+        http = ev.context.get("http_request") or {}
+        path = str(http.get("path") or "")
+        agent = str(http.get("user_agent") or "")
+        who = ev.user or {}
+        if not path or agent.startswith("mediastack/") or agent.startswith("goauthentik.io/") or str(who.get("username") or "").startswith("ak-outpost"):
+            return False
+        if path.startswith("/api/v3/flows/executor/"):
+            return False
+        m = ev.context.get("model") or {}
+        app = str(m.get("app") or "")
+        kind = str(m.get("model_name") or "")
+        if kind.endswith("device") or (app, kind) in (("authentik_core", "token"), ("authentik_core", "authenticatedsession")):
+            return False
+        if (app, kind) == ("authentik_core", "user") and str(m.get("pk")) == str(who.get("pk")):
+            return False
+        from datetime import timedelta
+        from authentik.events.models import Event
+        return not Event.objects.filter(action__in=["model_created", "model_updated", "model_deleted"], user__pk=who.get("pk"),
+            context__model__pk=m.get("pk"), created__gte=ev.created - timedelta(minutes=10), created__lt=ev.created).exists()
+  - model: authentik_events.notificationrule
+    id: rule-inapp-change
+    identifiers:
+      name: mediastack-inapp-change
+    attrs:
+      severity: notice
+      destination_group: !KeyOf group-admin
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-inapp-change
+      target: !KeyOf rule-inapp-change
     attrs:
       order: 0

@@ -254,6 +254,25 @@ audiobookshelf_people_follow() { # lib/people.sh: the root account signs in, the
     abs_admin_sync "$tok"
 }
 
+# lib/inapp.sh: every account's type and permissions — but isActive, which is
+# who may sign in (the portal's rule, abs_people_access, reported by
+# people-sync). A portal-linked account's type follows the portal's admin
+# group, admin or user (abs_admin_sync: a guest becomes user again); the root
+# account (the stack's) and local accounts are theirs.
+# shellcheck disable=SC2034  # read by name (lib/inapp.sh, inapp_rights_managed)
+AUDIOBOOKSHELF_RIGHTS_MANAGED="admin guest"
+audiobookshelf_rights() {
+    local tok admins users
+    tok=$(abs_login) || { echo "$tok"; return 1; }
+    admins=$(inapp_portal_admins) || { echo "$admins"; return 1; }
+    users=$(abs_api GET /api/users "$tok") || { echo "its users are unreadable"; return 1; }
+    jq -r --argjson a "$admins" '.users[] | .username as $n | [$n,
+        (if $a != null and .hasOpenIDLink == true and .type != "root" then "=" + (if any($a[]; . == ($n | ascii_downcase)) then "admin" else "" end) else "-" end),
+        ([ (if .type == "root" then "owner" elif .type == "admin" then "admin" elif .type == "guest" then "guest" else empty end),
+           (.permissions // {} | to_entries[] | select(.value == true) | .key
+              | gsub("(?<c>[A-Z])"; "-" + (.c | ascii_downcase)))] | sort | join(","))] | @tsv' <<<"$users"
+}
+
 # who may sign in (docs/design-access.md, decisions 11-12): the portal refuses
 # a sign-in first (Audiobookshelf's card is its OIDC application, bound by the
 # rule). An account the portal no longer lets open it is made inactive, which

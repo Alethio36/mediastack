@@ -440,7 +440,7 @@ by_wire() { # by_wire DRY BY-RC -> "applied|none fails=N ok-lines why"
       authentik_applied_by_this_worker() { return "$BYRC"; }
       authentik_blueprint_apply() { echo applied > "$T/app"; echo successful; }
       c_state() { echo exited; }; ok() { echo "OK $*"; }
-      wire_authentik_identity() { :; }; wire_authentik_avatars() { :; }; wire_authentik_recovery() { :; }; wire_authentik_show_password() { :; }; wire_authentik_web_tokens() { :; }; wire_authentik_app_password_lifetime() { :; }; wire_authentik_lockout_alerts() { :; }
+      wire_authentik_identity() { :; }; wire_authentik_avatars() { :; }; wire_authentik_recovery() { :; }; wire_authentik_show_password() { :; }; wire_authentik_web_tokens() { :; }; wire_authentik_app_password_lifetime() { :; }; wire_authentik_alerts() { :; }
       wire_authentik_gate() { :; }
       rm -f "$T/app"; WIRE_DRY=$1 BYRC=$2 WIRE_FAILS=0
       wire_authentik > "$T/wout" 2>&1   # not in $( ): WIRE_FAILS is counted in this shell
@@ -491,7 +491,7 @@ first_start() { # first_start DRY DISCOVERED -> what wire_authentik did: "gate|n
     ( ak_api() { [[ "$1 $2" == "GET /admin/settings/" ]] && echo '{"base_url":"https://portal.media.example.com"}' || echo '{}'; }
       authentik_blueprint_status() { echo ""; }
       authentik_blueprint_discovered() { echo waited > "$T/waited"; echo "$DISC"; }
-      wire_authentik_gate() { echo gate > "$T/gated"; }; wire_authentik_avatars() { :; }; wire_authentik_recovery() { :; }; wire_authentik_show_password() { :; }; wire_authentik_web_tokens() { :; }; wire_authentik_app_password_lifetime() { :; }; wire_authentik_lockout_alerts() { :; }   # their own sections below
+      wire_authentik_gate() { echo gate > "$T/gated"; }; wire_authentik_avatars() { :; }; wire_authentik_recovery() { :; }; wire_authentik_show_password() { :; }; wire_authentik_web_tokens() { :; }; wire_authentik_app_password_lifetime() { :; }; wire_authentik_alerts() { :; }   # their own sections below
       rm -f "$T/waited" "$T/gated"; WIRE_DRY=$1 DISC=$2 WIRE_FAILS=0
       wire_authentik >/dev/null 2>&1
       echo "$(cat "$T/gated" 2>/dev/null || echo nogate) fails=$WIRE_FAILS $(cat "$T/waited" 2>/dev/null || echo nowait)" )
@@ -515,7 +515,7 @@ first_pass() { # first_pass STATUS-AFTER-THE-WAIT -> "forced|waited-only fails=N
       authentik_blueprint_instance() { echo '{"last_applied_hash":""}'; }
       authentik_first_pass_wait() { echo "$AFTER"; }
       authentik_blueprint_apply() { echo forced > "$T/forced"; echo successful; }
-      wire_authentik_identity() { :; }; wire_authentik_avatars() { :; }; wire_authentik_recovery() { :; }; wire_authentik_show_password() { :; }; wire_authentik_web_tokens() { :; }; wire_authentik_app_password_lifetime() { :; }; wire_authentik_lockout_alerts() { :; }
+      wire_authentik_identity() { :; }; wire_authentik_avatars() { :; }; wire_authentik_recovery() { :; }; wire_authentik_show_password() { :; }; wire_authentik_web_tokens() { :; }; wire_authentik_app_password_lifetime() { :; }; wire_authentik_alerts() { :; }
       wire_authentik_gate() { echo gate > "$T/gated"; }
       rm -f "$T/forced" "$T/gated"; WIRE_DRY=0 AFTER=$1 WIRE_FAILS=0
       wire_authentik >/dev/null 2>&1
@@ -1934,7 +1934,7 @@ lk() { # lk HUB(1|0) TRANSPORT_URL('' = none) DRY -> the authentik API writes, o
         esac; }
       hub_enabled() { (( LK_HUB )); }; svc_addr() { echo "apprise:8000"; }
       LK_HUB=$1 LK_URL=$2 WIRE_DRY=$3; : > "$T/lk-calls"
-      wire_authentik_lockout_alerts >/dev/null 2>&1 )
+      authentik_hub_alert mediastack-jellyfin-lockout mediastack-hub-ops "a Jellyfin lockout tells ops" >/dev/null 2>&1 )
     grep -vE '^GET ' "$T/lk-calls" || true
 }
 w=$(lk 1 "" 0)
@@ -1947,6 +1947,70 @@ grep -q '^PATCH /events/transports/T1/ .*"webhook_url":"http://apprise:8000/noti
 grep -q '^PATCH /events/rules/R1/ {"transports":\[\]}' <<<"$(lk 0 "" 0)" || fail_ "no hub: the rule's transports are emptied (no send to nowhere)"; pass
 grep -q 'hub_notify_url' services/authentik/authentik.sh && ! grep -q '/notify/mediastack' services/authentik/authentik.sh \
     || fail_ "authentik posts to the hub through the hub interface (hub_notify_url), not a written-out address"; pass
+
+# ---- a change made in the portal's admin screens tells ops (lib/inapp.sh) ----
+bp=services/authentik/blueprints/mediastack-portal.yaml
+out=$( authentik_hub_alert() { echo "$1 $2"; }; wire_authentik_alerts )
+[[ "$out" == "mediastack-jellyfin-lockout mediastack-hub-ops"$'\n'"mediastack-inapp-change mediastack-hub-ops-changes" ]] \
+    || fail_ "wire attaches the hub to both rules, each with its own message: $out"; pass
+grep -q 'target: !KeyOf rule-inapp-change' <<<"$(grep -A1 'policy: !KeyOf policy-inapp-change' "$bp")" \
+    || fail_ "the change rule is bound to its policy"; pass
+grep -q -- '-A "$AK_AGENT"' <<<"$(sed -n '/^ak_api() {/,/^}/p' services/authentik/authentik.sh)" && [[ "$AK_AGENT" == mediastack/* ]] \
+    || fail_ "the script's authentik calls say they are mediastack's (the rule leaves them out)"; pass
+# the policy, run against events as authentik records them (the spike, 7 Dec 2026)
+pexpr=$(awk '/name: mediastack-inapp-change$/{f=1} f && /^      expression: \|$/{g=1; next} g && /^  - /{exit} g{sub(/^        /, ""); print}' "$bp")
+mexpr=$(awk '/name: mediastack-hub-ops-changes$/{f=1} f && /^      expression: \|$/{g=1; next} g && /^  - /{exit} g{sub(/^        /, ""); print}' "$bp")
+[[ "$pexpr" == *'agent.startswith("mediastack/")'* && "$mexpr" == *'changed in the portal'* ]] || fail_ "the change rule's policy and message are in the blueprint"; pass
+change_says() { # change_says ACTION USER-JSON MODEL-JSON HTTP-JSON [RECENT] -> notify|quiet, then the message when notified
+    python3 - "$1" "$2" "$3" "$4" "${5:-0}" "$pexpr" "$mexpr" <<'PY'
+import sys, json, types, datetime
+action, user, model, http, recent, pexpr, mexpr = sys.argv[1], json.loads(sys.argv[2]), json.loads(sys.argv[3]), json.loads(sys.argv[4]), sys.argv[5] == "1", sys.argv[6], sys.argv[7]
+ctx = {"model": model}
+if http: ctx["http_request"] = http
+ev = types.SimpleNamespace(action=action, user=user, context=ctx, client_ip="192.168.69.103", created=datetime.datetime(2026, 12, 8, 3, 34))
+asked = []
+class EvQ:
+    def __init__(s, kw): s.kw = kw
+    def exists(s): asked.append(s.kw); return recent
+mods = {"authentik": types.ModuleType("authentik"), "authentik.events": types.ModuleType("authentik.events"), "authentik.events.models": types.ModuleType("authentik.events.models")}
+mods["authentik.events.models"].Event = type("E", (), {"objects": types.SimpleNamespace(filter=lambda **kw: EvQ(kw))})
+sys.modules.update(mods)
+env = {"request": types.SimpleNamespace(context={"event": ev})}
+exec("def _f():\n" + "\n".join("    " + l for l in pexpr.splitlines()), env)
+if not env["_f"]():
+    print("quiet"); sys.exit(0)
+assert asked and asked[0]["user__pk"] == user.get("pk") and asked[0]["context__model__pk"] == model.get("pk"), asked
+menv = {"notification": types.SimpleNamespace(event=ev)}
+exec("def _m():\n" + "\n".join("    " + l for l in mexpr.splitlines()), menv)
+msg = menv["_m"]()
+assert msg["tag"] == "ops" and msg["type"] == "info", msg
+print("notify"); print(msg["body"])
+PY
+}
+RULE='{"pk":"9","app":"authentik_events","name":"mediastack-jellyfin-lockout","model_name":"notificationrule"}'
+GROUP='{"pk":"6","app":"authentik_core","name":"admin","model_name":"group"}'
+BROWSER='{"path":"/api/v3/events/rules/9/","method":"PUT","user_agent":"Mozilla/5.0 (Windows NT 10.0) Firefox/161.0"}'
+out=$(change_says model_updated '{"pk":11,"username":"alethio"}' "$RULE" "$BROWSER")
+[[ "$out" == notify$'\n'"alethio changed notificationrule 'mediastack-jellyfin-lockout' in the portal's admin screens (from 192.168.69.103)."* ]] \
+    || fail_ "a person's edit in the screens: told, who, what, from where (the spike's browser save): $out"; pass
+[[ "$(change_says model_updated '{"pk":1,"username":"akadmin"}' "$RULE" '{"path":"/api/v3/events/rules/9/","method":"PATCH","user_agent":"mediastack/script"}')" == quiet ]] \
+    || fail_ "mediastack's own calls (its agent): quiet"; pass
+[[ "$(change_says model_updated '{"pk":1,"username":"akadmin"}' "$RULE" "$BROWSER")" == notify* ]] \
+    || fail_ "akadmin in a browser is a person, not the script: told"; pass
+[[ "$(change_says model_updated '{"pk":1,"username":"akadmin"}' "$RULE" '{}')" == quiet ]] || fail_ "authentik's own work (a blueprint applied, a task: no request): quiet"; pass
+[[ "$(change_says model_created '{"pk":20,"username":"newbie"}' '{"pk":20,"app":"authentik_core","name":"newbie","model_name":"user"}' '{"path":"/api/v3/flows/executor/mediastack-enrollment/","user_agent":"Mozilla/5.0"}')" == quiet ]] \
+    || fail_ "someone signing up (the flow executor): quiet"; pass
+[[ "$(change_says model_updated '{"pk":11,"username":"alethio"}' '{"pk":11,"app":"authentik_core","name":"alethio","model_name":"user"}' "$BROWSER")" == quiet ]] \
+    || fail_ "a person's own account: quiet"; pass
+[[ "$(change_says model_created '{"pk":11,"username":"alethio"}' '{"pk":"t","app":"authentik_core","name":"phone","model_name":"token"}' "$BROWSER")" == quiet ]] \
+    || fail_ "an app password (a token): quiet"; pass
+[[ "$(change_says model_updated '{"pk":3,"username":"ak-outpost-abc"}' '{"pk":"o","app":"authentik_outposts","name":"ldap","model_name":"outpost"}' '{"path":"/api/v3/outposts/instances/o/","user_agent":"goauthentik.io/outpost/2026.8"}')" == quiet ]] \
+    || fail_ "authentik's outposts: quiet"; pass
+[[ "$(change_says model_updated '{"pk":11,"username":"alethio"}' "$RULE" "$BROWSER" 1)" == quiet ]] \
+    || fail_ "the same person and object in the last 10 minutes: one message, not one per save"; pass
+out=$(change_says model_updated '{"pk":11,"username":"alethio"}' "$GROUP" '{"path":"/api/v3/core/groups/6/add_user/","method":"POST","user_agent":"Mozilla/5.0"}')
+[[ "$out" == *"A group changed by hand ends nobody's portal session"* ]] || fail_ "a group changed by hand: says it ended no session (access does): $out"; pass
+[[ "$(change_says login '{"pk":11,"username":"alethio"}' '{}' "$BROWSER")" == quiet ]] || fail_ "anything but a change (a sign-in): quiet"; pass
 
 # ---- tiers: .env's <SVC>_TIER over the service's mediastack.tier label over its kind ----
 tr_() { ( E=$2 L=$3 G=$4; env_get() { [[ "$1" == "$(uvar "$S")_TIER" ]] && echo "$E"; return 0; }

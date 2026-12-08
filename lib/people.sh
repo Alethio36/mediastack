@@ -132,6 +132,8 @@ cmd_people_sync() { # the timer's run; a failure goes to ops through the unit's 
         [[ " $VERDICT_BAD " == *" $a "* ]] && continue
         ready+=("$a")
     done
+    # before the follows: a right changed in an app against the portal is seen, and said, before it is set back
+    inapp_rights_check
     for a in "${ready[@]}"; do "${a//-/_}_people_follow" || true; done   # each counts its own failures (WIRE_FAILS)
     people_hold_report
     (( ! WIRE_FAILS )) || die "people-sync: $WIRE_FAILS change(s) failed (above)"

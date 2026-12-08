@@ -393,7 +393,7 @@ A whole machine lost: [docs/disaster-recovery.md](docs/disaster-recovery.md).
 
 The `apprise` profile gives the stack one notification hub with two streams,
 routed by audience: **ops** (you — errors, the update pipeline, backups,
-doctor, incoming requests) and **users** (the household — new media, invites,
+doctor, incoming requests, what was changed in the apps themselves) and **users** (the household — new media, invites,
 notices before a restart). `configure` asks one URL per stream — a Discord
 channel's webhook works as-is; any [Apprise URL](https://github.com/caronc/apprise/wiki)
 does — and `notify` manages them after:
