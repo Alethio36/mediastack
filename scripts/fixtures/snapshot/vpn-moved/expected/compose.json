@@ -90,7 +90,7 @@
       "image": "ghcr.io/advplyr/audiobookshelf:latest",
       "labels": {
         "com.centurylinklabs.watchtower.enable": "false",
-        "mediastack.activity": "/api/session/ /hls/",
+        "mediastack.activity": "/audiobookshelf/api/session/ /audiobookshelf/hls/ /api/session/ /hls/",
         "mediastack.auth": "native",
         "mediastack.cache": "true",
         "mediastack.config": "true",

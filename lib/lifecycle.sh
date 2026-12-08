@@ -192,6 +192,13 @@ script_behind_tell_ops() { # the update run: ops hears of new mediastack commits
 upgrade_finish() { # upgrade_finish <commit before the pull> — run by the pulled script
     local before="$1" changed pending
     upgrade_keep_env         # .env as the old code left it — before load_env migrates it
+    # an upgrade that did not finish kept the .env of the version applied before
+    # it: the way back is to that version, not to the one that stopped (found
+    # live 8 Dec 2026: it named the half-applied commit)
+    if (( UPGRADE_KEPT_EARLIER )); then
+        local applied; applied=$(state_get "$APPLIED_STATE")
+        if git cat-file -e "${applied:-none}^{commit}" 2>/dev/null; then before=$applied; fi
+    fi
     load_env                 # schema migrations: this code knows the new ones
     # the overlay from the pulled fragments FIRST: a stale one breaks every render,
     # provision's included (see cmd_up) — the old overlay named traefik-socket,
@@ -267,11 +274,12 @@ applied_warn() { # at a terminal, before a command: say the gap, and the one com
 
 UPGRADE_POINT=""                            # the point's folder, once taken
 UPGRADE_OLD_ENV=""                          # where the old .env is kept: in the point, or still in local/
+UPGRADE_KEPT_EARLIER=0                      # 1: the kept .env is from before an upgrade that did not finish
 upgrade_keep_env() {
     [[ -f "$ENV_FILE" ]] || return 0
     # one kept already: an upgrade that did not finish (put off while someone was
     # using an app, or stopped) — the .env from before it is still the way back's
-    if [[ -f "$UPGRADE_KEEP" ]]; then info "the .env kept before an upgrade that did not finish stays the way back's"; return 0; fi
+    if [[ -f "$UPGRADE_KEEP" ]]; then info "the .env kept before an upgrade that did not finish stays the way back's"; UPGRADE_KEPT_EARLIER=1; return 0; fi
     mkdir -p "$LOCAL_DIR"; repo_owned "$LOCAL_DIR"
     { ( umask 077; cp "$ENV_FILE" "$UPGRADE_KEEP" ) && repo_owned "$UPGRADE_KEEP"; } \
         || die "upgrade: could not keep a copy of .env at $UPGRADE_KEEP — nothing migrated yet"
