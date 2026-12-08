@@ -43,6 +43,16 @@ system_pending() { apt-get -s upgrade 2>/dev/null | system_inst_parse; }   # wha
 system_kept_back() { # what only a dist-upgrade would bring (new or removed packages): never mediastack's to do
     comm -13 <(system_pending | cut -f1 | sort) <(apt-get -s dist-upgrade 2>/dev/null | system_inst_parse | cut -f1 | sort)
 }
+# What changed is dpkg's own record, before and after — never apt's preview: a
+# kernel's security update is a new package, which `apt-get upgrade`'s preview
+# never lists, and unattended-upgrades installs anyway (found live 8 Dec 2026:
+# "nothing to upgrade", then a reboot wanted for linux-image-6.12.121)
+system_installed() { # -> NAME<TAB>VERSION of every installed package, sorted
+    dpkg-query -W -f='${db:Status-Abbrev}\t${Package}\t${Version}\n' 2>/dev/null | awk -F'\t' '$1 ~ /^ii/ { print $2 "\t" $3 }' | LC_ALL=C sort
+}
+system_changes() { # BEFORE AFTER (system_installed's) -> NAME<TAB>OLD<TAB>NEW for each moved or new ("-": new)
+    LC_ALL=C join -t $'\t' -a 2 -e - -o 0,1.2,2.2 <(printf '%s\n' "$1" | sed '/^$/d') <(printf '%s\n' "$2" | sed '/^$/d') | awk -F'\t' '$2 != $3'
+}
 system_security() { awk -F'\t' 'tolower($4) ~ /security/' <<<"$1"; }   # PENDING -> its security updates
 system_lists_age() { # days since apt last fetched its lists ("?" when it never did)
     local t; t=$(find /var/lib/apt/lists -maxdepth 1 -type f -name '*Packages*' -printf '%T@\n' 2>/dev/null | sort -n | tail -1)
@@ -63,7 +73,7 @@ system_tell_once() { # system_tell_once KEY TITLE BODY TYPE — ops told when BO
 # ---- the update window's step: before the image pulls, a full update only ----
 SYSTEM_REBOOT_WANTED=""   # the packages that asked for a reboot this run ("" none)
 system_update_step() { # (changed — cmd_update's) the host's updates as SYSTEM_UPDATES says; every outcome told to ops
-    local level why before after up kept out rc=0 eng0 eng1 audit
+    local level why before snap0 snap1 up kept out rc=0 eng0 eng1 audit
     level=$(env_get SYSTEM_UPDATES)
     if [[ "$level" == off ]]; then system_report; return 0; fi
     why=$(system_apt_why); [[ -z "$why" ]] || { warn "host updates: $why"; notify ops "Host updates not run" "SYSTEM_UPDATES=$level, but $why." failure; return 0; }
@@ -79,7 +89,7 @@ system_update_step() { # (changed — cmd_update's) the host's updates as SYSTEM
         warn "host updates: apt could not read its lists — skipped tonight: $(oneline "$out")"
         notify ops "Host updates skipped" "apt could not read its package lists: \`$(oneline "$out")\`" warning
         changed+=("host: not updated — apt's lists unreadable (skipped tonight)"); return 0; }
-    before=$(system_pending); eng0=$(sudo docker version -f '{{.Server.Version}}' 2>/dev/null || true)
+    before=$(system_pending); snap0=$(system_installed); eng0=$(sudo docker version -f '{{.Server.Version}}' 2>/dev/null || true)
     case "$level" in
         docker)  system_docker_upgrade "$before" || rc=$? ;;
         os-tool) system_docker_upgrade "$before" || rc=$?
@@ -97,10 +107,10 @@ system_update_step() { # (changed — cmd_update's) the host's updates as SYSTEM
             changed+=("host: updates failed (ops told)")
         fi
     fi
-    after=$(system_pending)
-    up=$(comm -23 <(cut -f1 <<<"$before" | sort) <(cut -f1 <<<"$after" | sort) | sed '/^$/d')
+    snap1=$(system_installed)
+    up=$(system_changes "$snap0" "$snap1")
     if [[ -n "$up" ]]; then
-        changed+=("host: $(wc -l <<<"$up") package(s) upgraded — $(paste -sd' ' <<<"$up" | cut -c1-300)")
+        changed+=("host: $(wc -l <<<"$up") package(s) upgraded or installed — $(awk -F'\t' '{ printf "%s%s %s", (NR > 1 ? ", " : ""), $1, ($2 == "-" ? "(new) " $3 : $2 " -> " $3) }' <<<"$up" | cut -c1-400)")
         eng1=$(sudo docker version -f '{{.Server.Version}}' 2>/dev/null || true)
         if [[ -n "$eng0" && "$eng1" != "$eng0" ]]; then
             changed+=("docker engine: $eng0 -> ${eng1:-?} (the daemon restarted: the update's recreate and leak gate follow)")
@@ -173,7 +183,8 @@ cmd_system_updates() {
         --reboot) [[ "${2:-}" =~ ^(on|off)$ ]] || die "--reboot takes on or off"; reboot=$2; shift 2 ;;
         *) die "usage: system-updates [off|docker|os-tool|full] [--reboot on|off]" ;;
     esac; done
-    if [[ -z "$level$reboot" ]]; then system_show; return 0; fi
+    if [[ -z "$level$reboot" ]]; then system_show; return 0; fi   # reading: no lock, nothing waited for
+    maint_lock system-updates 0   # a change: never while an update or a backup has the stack
     level=${level:-$(env_get SYSTEM_UPDATES)}; reboot=${reboot:-$(env_get SYSTEM_REBOOT)}
     if [[ "$level" != off ]]; then why=$(system_apt_why); [[ -z "$why" ]] || die "$why"; fi
     system_choice_warn "$level" "$reboot"
