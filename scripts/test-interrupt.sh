@@ -15,7 +15,8 @@
 #     others ignored; a sample records the first count, a rise (or counting
 #     again after Traefik restarted) as now, no change as before; "in use"
 #     within ACTIVITY_WINDOW only; who is named — Jellyfin's people, the
-#     others by app
+#     others by app; counters that cannot be read are said aside, never
+#     taken for someone in use
 #   * the household's notice only when a user-facing app is reached, its
 #     pause only when someone was using it
 #   * up's gate sees the running containers compose recreates: a definition
@@ -163,6 +164,13 @@ activity_read() { echo "activity-navidrome-api 30"; }
 svc_label() { [[ "$1 $2" == "navidrome mediastack.activity" ]] && echo "/rest/stream"; return 0; }
 jellyfin_playing() { echo "alice, bob"; }
 eq "who is using what" "$(inuse_lines jellyfin navidrome kavita | paste -sd'|')" $'jellyfin\talice, bob playing in Jellyfin|navidrome\tsomeone in Navidrome (0 min ago)'; pass
+# counters unreadable (Traefik before its new config loads, found live 8 Dec 2026: the
+# warning was read as someone in use, and the upgrade refused): said on stderr, nobody counted
+activity_read() { echo "Traefik's counters are unreadable: connection refused"; return 1; }
+jellyfin_playing() { :; }; rm -f "$STATE_DIR"/activity-*
+lines=$(inuse_lines navidrome 2>"$T/err")
+[[ -z "$lines" && "$(cat "$T/err")" == *"cannot tell who uses the apps behind Traefik"* ]] || fail_ "unreadable counters: nobody in use, said aside [$lines]"; pass
+INTERRUPT_NOW=0 INTERRUPT_AGREED="" interrupt_gate "the upgrade" navidrome >/dev/null 2>&1 || fail_ "unreadable counters and nobody in Jellyfin: the gate goes ahead"; pass
 unset -f svc_enabled svc_cname sudo svc_label jellyfin_playing
 
 # ---- the household's notice ----

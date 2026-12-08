@@ -160,7 +160,8 @@ inuse_lines() { # inuse_lines SVC... -> "SVC<TAB>who" for each that someone is u
         [[ -n "$(svc_label "$s" mediastack.activity)" ]] && svc_enabled traefik || continue
         if (( ! sampled )); then
             sampled=1
-            why=$(activity_sample) || warn "cannot tell who uses the apps behind Traefik — $why"
+            # said on stderr: what this prints is read as who is using what
+            why=$(activity_sample) || warn "cannot tell who uses the apps behind Traefik — $why (only Jellyfin is asked)" >&2
         fi
         t=$(activity_recent "$s") || continue
         printf '%s\t%s\n' "$s" "someone in ${s^} ($(( t / 60 )) min ago)"
