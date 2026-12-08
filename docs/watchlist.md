@@ -430,6 +430,10 @@ Not seen: an app reached without Traefik, and Dispatcharr's streams (its
 paths are not proven yet). Each path is proven live: the first guesses missed
 twice (8 Dec 2026) — Navidrome's web player streams from getTranscodeStream,
 Audiobookshelf's web player lives under its base path, /audiobookshelf/.
+A player that fetches a whole track in one request is counted at its start: a
+track longer than 10 minutes then reads as unused (a song rarely is; an
+audiobook chapter played as music was, on the test box). A paused video in
+Jellyfin counts as watching — its session holds the film.
 
 *30 Nov 2026 — a way round, agreed for after the MVP:* not the apps' own
 reports but what Traefik counts on the paths that mean someone is consuming
