@@ -138,6 +138,22 @@ navidrome_people_follow() { # lib/people.sh: the stack's admin signs in, then th
     navidrome_people_sync "$tok"
 }
 
+# lib/inapp.sh: every account's admin right — Navidrome has no other. A portal
+# person's follows the portal (active and in its admin group); the stack's own
+# admin and accounts not tied to the portal are theirs.
+# shellcheck disable=SC2034  # read by name (lib/inapp.sh, inapp_rights_managed)
+NAVIDROME_RIGHTS_MANAGED="admin"
+navidrome_rights() {
+    local tok people users
+    tok=$(nd_login) || { echo "the stack's admin does not sign in: $(oneline "$tok")"; return 1; }
+    people=$(inapp_portal_people) || { echo "$people"; return 1; }
+    users=$(nd_api GET /api/user "$tok") || { echo "its users are unreadable: $(oneline "$users")"; return 1; }
+    jq -r --argjson pp "$people" --arg stack "$(env_get NAVIDROME_ADMIN_USER)" '.[]? | .userName as $n | [$n,
+        (if $pp != null and ($n | ascii_downcase) != ($stack | ascii_downcase) and ($pp | has($n | ascii_downcase))
+         then "=" + (if $pp[$n | ascii_downcase] then "admin" else "" end) else "-" end),
+        (if .isAdmin then "admin" else "" end)] | @tsv' <<<"$users"
+}
+
 support_navidrome() { # support: who the portal is followed for, and whether the stack's admin signs in
     local tok
     sp_running navidrome || return 0

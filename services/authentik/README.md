@@ -85,6 +85,12 @@ The ones that touch the portal; every option is in
 - **Its look**: the household's name, logo, icon, background and accent
   (`brand`).
 - **Email**, optional ([docs/email.md](../../docs/email.md)).
+- **Two alerts to ops**, through the notification hub: a Jellyfin sign-in
+  locked for someone, and a change made in its admin screens — who added,
+  changed or deleted what, from where, once per person and object every 10
+  minutes. Informational: nothing is undone. Left out: mediastack's own calls
+  (they say so), authentik's own work, people signing up, resetting a password
+  or changing their own account, app passwords and sessions.
 
 ## In depth
 
@@ -254,7 +260,9 @@ people reach them signed in through the portal, which carries the look.
 
 - Anything you do in its own admin screens that mediastack does not manage:
   your own applications, flows, policies — and a logo, icon or colour you set
-  there, which `brand` then leaves alone.
+  there, which `brand` then leaves alone. ops hears of each change (above);
+  one to something mediastack owns may be set back by the next `wire` or an
+  upgrade, and the nightly settings check says which.
 
 ## What it stores where
 

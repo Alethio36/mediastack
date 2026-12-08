@@ -97,6 +97,7 @@ Define only those it needs; nothing lists them:
 | `<name>_gate_login` | `disable authentik`: its own login back before the ports reopen |
 | `<name>_login_middleware` | a route that adds its login past the gate (`mediastack.auth.inject`) |
 | `<name>_people_follow` | `people-sync` / `access`, for `mediastack.people: follow` |
+| `<name>_rights` | `people-sync` and the nightly run, for an app with accounts of its own: each account's rights, so a change made in the app reaches ops (`lib/inapp.sh` says the format) |
 | `<name>_listen_port` | port forwarding, for a torrent client |
 
 **CI:** `check-registries` fails a hook outside its service's folder, one

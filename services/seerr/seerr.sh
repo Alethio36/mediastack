@@ -385,6 +385,26 @@ seerr_people_follow() { # lib/people.sh: portal admins are Seerr admins, made ah
     return 0
 }
 
+# lib/inapp.sh: every account's permissions, by name (server/lib/permissions.ts,
+# develop, 25 Nov 2026). A portal person's admin follows the portal
+# (seerr_people_follow); its owner (id 1) and the rest are theirs. ADMIN grants
+# every other, so an admin's list is what was ticked besides it.
+# shellcheck disable=SC2034  # read by name (lib/inapp.sh, inapp_rights_managed)
+SEERR_RIGHTS_MANAGED="admin"
+SEERR_PERMISSIONS='[["admin",2],["manage-settings",4],["manage-users",8],["manage-requests",16],["request",32],["vote",64],["auto-approve",128],["auto-approve-movies",256],["auto-approve-tv",512],["request-4k",1024],["request-4k-movies",2048],["request-4k-tv",4096],["request-advanced",8192],["view-requests",16384],["auto-approve-4k",32768],["auto-approve-4k-movies",65536],["auto-approve-4k-tv",131072],["request-movies",262144],["request-tv",524288],["manage-issues",1048576],["view-issues",2097152],["create-issues",4194304],["auto-request",8388608],["auto-request-movies",16777216],["auto-request-tv",33554432],["view-recent",67108864],["view-watchlists",134217728],["manage-blocklist",268435456],["view-blocklist",1073741824]]'
+seerr_rights() {
+    local key people users
+    key=$(env_get SEERR_API_KEY); [[ -n "$key" ]] || { echo "no API key stored yet (wire seerr)"; return 1; }
+    people=$(inapp_portal_people) || { echo "$people"; return 1; }
+    users=$(api GET "$(seerr_url)/api/v1/user?take=1000" "$key") || { echo "its users are unreadable: $(oneline "$users")"; return 1; }
+    # jq has no bitwise and: a bit is set when floor(p / bit) is odd
+    jq -r --argjson pp "$people" --argjson bits "$SEERR_PERMISSIONS" '.results[]? | (.jellyfinUsername // .displayName // .email // ("#" + (.id | tostring))) as $n
+        | (.permissions // 0) as $p | [$n,
+        (if $pp != null and .id != 1 and (.jellyfinUsername // "") != "" and ($pp | has($n | ascii_downcase))
+         then "=" + (if $pp[$n | ascii_downcase] then "admin" else "" end) else "-" end),
+        ([$bits[] | select((($p / .[1]) | floor) % 2 == 1) | .[0]] | sort | join(","))] | @tsv' <<<"$users"
+}
+
 wire_seerr() {
     hr "wire: seerr"
     svc_enabled seerr || { info "seerr not enabled — skipped"; return 0; }

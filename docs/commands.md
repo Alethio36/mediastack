@@ -253,7 +253,10 @@ config (20–40 seconds) and starts again. Old points are pruned by the
 `BACKUP_KEEP_*` policy (by default the last 7, one a week for 4 weeks, one a
 month for 6 months). The timer takes one daily: skipped after an update's
 restore point under 6 hours old, waiting for a running update, and waiting
-while someone is watching in Jellyfin.
+while someone is watching in Jellyfin. After it, the timer's run checks what
+changed in the apps themselves and tells ops, once for each change: what
+mediastack set that an app no longer holds (`wire --verify`'s drift — the next
+`wire` puts it back), and each account's rights (as `people-sync` does).
 
 **Sub-commands**
 - `backup [--note TEXT]` — a point now, with a note saying why.
@@ -981,6 +984,15 @@ Jellyfin, Kavita, Audiobookshelf, Navidrome and Seerr follow the portal's admin
 group, and an admin gets a Navidrome, a Kavita (with an email) and, where
 Jellyfin knows them, a Seerr account before their first visit. It prints each change, then the apps it
 checked — a run with no changes still names them.
+
+Before the apps follow, each app with accounts of its own (Jellyfin, Seerr,
+Kavita, Audiobookshelf, Navidrome) is compared with what the stack saw last:
+a right changed in the app's own screens — an admin made there, a delete
+permission ticked — is printed and told to ops, once. One the portal decides
+(admin) that moved against it says people-sync sets it back; one moved its
+way (`access`, the group) is not a change made in the app. Informational:
+nothing else is undone. Without the portal, the nightly run (`backup`)
+compares them.
 
 After `restore` puts the portal back to an older point, anyone it gained
 since is missing from it — not deleted. Their app accounts are held, not
