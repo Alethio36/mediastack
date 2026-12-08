@@ -38,15 +38,16 @@ wait_verdict() { if [[ -n "${BAD:-}" ]]; then VERDICT_BAD=$BAD; VERDICT_WHY[$BAD
 prowlarr_indexers_retest() { step retest; }; update_probes_failed() { :; }
 authentik_release_record() { :; }; update_verify_wiring() { step verify; }
 update_trash_sync() { step trash-sync; UPDATE_SYNC="done"; }; update_summary() { step "summary $*"; }
+system_update_step() { step host; }; system_reboot_last() { step reboot; }   # lib/system.sh: a full update only
 run() { rm -f "$T"/steps "$T"/version-* "$T"/digest-*; ( cmd_update "$@" ) > "$T/out" 2>&1; echo "rc=$?" >> "$T/steps"; paste -sd'|' "$T/steps"; }
 
 [[ "$(run --dry-run)" == "rc=0" ]] && grep -F "jellyfin: would pull img/jellyfin:latest (currently 1.0)" "$T/out" >/dev/null \
     || fail_ "--dry-run: each target and what it would pull, nothing taken: $(run --dry-run) $(cat "$T/out")"; pass
-want="lock update|gate|household: Mediastack maintenance|point full update|DC pull jellyfin sonarr radarr|apply jellyfin sonarr radarr|retest|ok All updated services healthy.|household: Mediastack maintenance complete|verify|trash-sync|summary jellyfin: 1.0 -> 2.0 sonarr: 1.0 -> 2.0 radarr: 1.0 -> 2.0|rc=0"
-got=$(run); got=$(sed -E 's/summary .*\|rc=0$/SUMMARY|rc=0/' <<<"$got")
-[[ "$got" == "${want%%|summary*}|SUMMARY|rc=0" ]] || fail_ "a full update, step by step:
+want="lock update|gate|household: Mediastack maintenance|point full update|host|DC pull jellyfin sonarr radarr|apply jellyfin sonarr radarr|retest|ok All updated services healthy.|household: Mediastack maintenance complete|verify|trash-sync|summary jellyfin: 1.0 -> 2.0 sonarr: 1.0 -> 2.0 radarr: 1.0 -> 2.0|rc=0"
+got=$(run); got=$(sed -E 's/summary .*\|reboot\|rc=0$/SUMMARY|reboot|rc=0/' <<<"$got")
+[[ "$got" == "${want%%|summary*}|SUMMARY|reboot|rc=0" ]] || fail_ "a full update, step by step — the host's updates after the point, the reboot last:
  got:  $got
- want: ${want%%|summary*}|SUMMARY|rc=0"; pass
+ want: ${want%%|summary*}|SUMMARY|reboot|rc=0"; pass
 [[ "$(run sonarr)" == "lock update|gate|point scoped sonarr|DC pull sonarr|apply sonarr|retest|ok All updated services healthy.|verify|trash-sync|"*"|rc=0" ]] \
     || fail_ "one service: a scoped point, no household notice (not user-facing): $(run sonarr)"; pass
 got=$(BAD=sonarr run)

@@ -29,8 +29,9 @@ FOOTPRINT_PREFIXES=(
     "$SYSTEMD_DIR/mediastack-" /etc/sudoers.d/mediastack- /usr/local/bin/olivetin-
     /etc/audit/rules.d/99-mediastack "$FSTAB" "$CIFS_CRED_PREFIX" /var/log/audit
     /etc/apt/keyrings /etc/apt/sources.list.d/docker
+    /etc/apt/apt.conf.d/52mediastack- /etc/apt/apt.conf.d/20auto-upgrades
 )
-FOOTPRINT_FEATURES=(timers panel audit mounts users deps leakcheck)
+FOOTPRINT_FEATURES=(timers panel audit mounts users deps leakcheck system)
 
 # the packages `install` added because they were missing — only these are
 # purged on uninstall; one you already had stays yours. Inside the repo, so
@@ -88,6 +89,12 @@ fp_users() {
 fp_deps() { # what `install` added for docker; other packages are named in the inventory text
     printf 'deps\tfile\t/etc/apt/keyrings/docker.asc\tkeep\n'
     printf 'deps\tfile\t/etc/apt/sources.list.d/docker.list\tkeep\n'
+}
+
+fp_system() { # system-updates (lib/system.sh): only its own glue goes — upgrades, the OS's switch and unattended-upgrades stay (the host keeps its security updates)
+    printf 'system\tfile\t%s\tremove\n' "$SYSTEM_UU_OVERRIDE"
+    printf 'system\tfile\t%s\tkeep\n' "$SYSTEM_UU_AUTO"
+    printf 'system\tpkg\tunattended-upgrades\tkeep\n'
 }
 
 fp_leakcheck() { # the host tools leak-test reads the traffic with (services/gluetun/leak.sh: LEAK_TOOLS)

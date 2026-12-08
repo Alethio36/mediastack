@@ -361,6 +361,16 @@ ahead while someone is in a user-facing app tells the household and pauses
 watching), and a Jellyfin update that LDAP or Webhook has no build for yet is
 held, told to ops ([services/jellyfin/README.md](services/jellyfin/README.md)).
 
+**The host itself** is yours by default (`SYSTEM_UPDATES=off`): doctor and
+ops say what waits — security updates, a reboot it wants — and nothing is
+installed. `./mediastack.sh system-updates docker|os-tool|full` brings it into
+the update window, after the restore point, under the same lock and waiting
+for people: the Docker engine alone; that and the OS's own unattended-upgrades
+(security updates); or the whole `apt-get upgrade`. Past `docker` it warns
+first and asks. Never a dist-upgrade or a release upgrade — what needs one is
+told to ops; reboots are their own choice (`--reboot on`). Every outcome goes
+to ops. apt hosts only (Debian, Ubuntu) ([commands](docs/commands.md#system-updates)).
+
 **Release channels.** A clone follows `stable`, the default branch, and
 `upgrade` pulls whatever branch is checked out. `unstable` gets every change
 first (for testing it: `git checkout -b unstable origin/unstable`, then
@@ -689,6 +699,7 @@ through the same list:
 | service users | one system user per service, the `mediacenter` group | asked (tier 2) |
 | `add-mount` | an `/etc/fstab` entry (marked `# mediastack add-mount`), `/etc/mediastack-cifs-*` for SMB, the mountpoint | offered one at a time, default No |
 | `install` | Docker's apt source and key, the packages it installed | kept — your host may use them |
+| `system-updates` | with `os-tool`: `/etc/apt/apt.conf.d/52mediastack-updates` (its update window runs unattended-upgrades); unattended-upgrades and `20auto-upgrades` if they were missing | the window's file removed — nothing upgraded is rolled back, and unattended-upgrades and its switch are kept: the OS goes on with its own security updates |
 
 CI fails a change that writes anywhere else outside the repo.
 
