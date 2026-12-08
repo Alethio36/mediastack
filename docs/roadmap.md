@@ -182,8 +182,9 @@ validation, notifications, SSO). Before `migrate` moves the first household:
    member's pin names `unpin <shard>`; an account Navidrome makes between two
    syncs, for someone gone from the portal before the next, is a known gap
    (services/navidrome/README.md).
-6. The README as a chapter-style tutorial for every technical level, and a
-   small built-in page with local how-tos and a household quick-start.
+6. *Done (30 Nov and 1 Dec 2026, MVP step 12):* the README as a
+   chapter-style tutorial for every technical level, and a small built-in
+   page with local how-tos and a household quick-start.
 7. Then `migrate` (below, under Project health).
 
 #### The MVP plan — decided Nov 9 2026
@@ -1343,6 +1344,26 @@ agreed first:
     *Open:* Cloudflared's routing (HTTPS to Traefik, the origin server name)
     is the design, not yet proven live: no matrix pass covers the tunnel —
     to cover in step 13.
+12a. **Before validation: the post-MVP review** (*agreed 7 Dec 2026*) — eight
+    items pulled forward from "after the MVP", because each touches every
+    route, the update path or the media paths, and step 13 should validate
+    them once rather than be redone. Each section below has its scope; in
+    this order:
+    1. **ops told of changes made in the apps** — informational, never
+       undone: drift in what mediastack set in every app it wires (`wire
+       --verify` already finds it), admin and permission changes in every app
+       with accounts (people-sync's baseline), authentik's event rule for who
+       did it where the app can say (Security & access).
+    2. **Traefik's routes from files** — no Docker API at all (Security &
+       access, "Traefik without the Docker socket").
+    3. **Error pages** — on 1's routes (Maybe, "Static pages", superseded).
+    4. **Interruptions wait for people**, stack-wide (its section).
+    5. **Jellyfin plugins**: watch, guard, update (its section).
+    6. **System updates, the user's choice** (its section).
+    7. **CrowdSec, an optional service** (Security & access).
+    8. **Several library folders per media type** — a design doc first
+       (Storage layout).
+    Weeks of work, not days: it moves step 13 out by a month or more.
 13. **Validation** — soak stages 2 (synthetic media) and 3 (mishaps); the
     dependency layers below; Wizarr sign-in live; the household's own preset
     from an answers file; and soak stage 5 (from step 3, added 24 Nov 2026):
@@ -1628,6 +1649,12 @@ arrive on their own, as with watchtower, but validated first.
   Estimated ~300 lines with tests for pins, Renovate, tags and the walk.
 
 ### Jellyfin plugins — watch every one, guard what mediastack owns, manage none (agreed 30 Nov 2026)
+*7 Dec 2026: step 12a.* Plugin updates are checked every night on their own,
+not only when Jellyfin's image moves: plugins alone take one restart; with a
+new image too, both share it. Either way only when no one is watching
+(the interruption gate, step 12a.4), else the next window, ops told why.
+wire's own plugin restarts go through the same gate. The guard's warnings
+use step 12a.1's in-app changes, not a mechanism of their own.
 The plugin world is too varied and too opinionated to manage: no curated
 "top plugins" tier (weighed with Jellyfin Enhanced, which would qualify —
 per-major manifests, a dependency chain, Seerr settings wire knows — and
@@ -1668,7 +1695,26 @@ migration (step 15), built in this order — each reuses the one before
   anyone else's is told to ops. A plugin that migrated its own data rolls
   back only with Jellyfin's whole config (the restore point).
 
-### The Docker engine in the update window — agreed (Nov 17 2026), after the MVP
+### System updates — the user's choice (agreed 7 Dec 2026, step 12a)
+*Widened 7 Dec 2026* from the Docker engine alone (below, kept as the
+`docker` level): `SYSTEM_UPDATES=off|docker|os-tool|full`, off by default.
+`docker` — the engine's packages in the update window (below). `os-tool` —
+mediastack turns on the OS's own `unattended-upgrades` (security by default,
+everything as an option) and moves its daily run into the stack's update
+window under the maintenance lock: one downtime. `full` — mediastack runs
+the host's whole upgrade itself: keeps the host's own config files (no
+prompt), leaves held packages alone, refuses a half-configured dpkg and
+says so. A reboot the host asks for: a separate opt-in, in the window,
+through the interruption gate, the VPN proven again after the boot.
+Anything past `docker` warns before its y/n that it reaches outside
+mediastack, onto a host that is the owner's (the rule of 1 Oct and 17 Nov
+2026, relaxed by choice); every host change is in the footprint registry
+and `uninstall` takes it back. doctor reports pending updates and reboots
+at every level. Hidden costs: a reboot hits whatever else the host runs;
+NFS automounts must come back at boot; Debian and Ubuntu configure
+`unattended-upgrades` differently.
+
+#### The Docker engine in the update window — agreed (Nov 17 2026); now the `docker` level
 *Found live (17 Nov 2026, anzac4):* an `apt upgrade` run by hand just after a
 boot moved Docker 29.9.3 → 29.10.0; the package restarted the daemon under the
 stack, gluetun came back on another server, and the leak gate's boot run
@@ -1717,7 +1763,8 @@ hold the test box. The tools are built (Dec 2026); this step uses them.
   representative existing Jellyfin (users, watch history, favourites,
   playlists), with nothing else on the host touched.
 
-### Interruptions wait for people, stack-wide — agreed (30 Nov 2026), after the MVP
+### Interruptions wait for people, stack-wide — agreed (30 Nov 2026); before validation (step 12a, 7 Dec 2026)
+Built before plugin updates and system updates, which both wait on it.
 *The gap:* only Jellyfin is asked whether someone is using it (its sessions
 API, `jellyfin_sessions_active`), and only the update and backup timers ask
 (`defer_while_streaming`). Someone listening in Navidrome or Audiobookshelf, or
@@ -1928,7 +1975,27 @@ watchlist, "Deferring for other apps' sessions").
     transcodes in Jellyfin (IPTV formats rarely direct-play everywhere), one
     more database to back up, and 3.7 GiB of image.
 
-### Storage layout — decided (Sept 2026), after the MVP
+### Storage layout — decided (Sept 2026); library folders before validation (step 12a, 7 Dec 2026)
+*7 Dec 2026, the layout proposed (a design doc settles it):* each kind keeps
+its main folder (`DATA_ROOT/media/<kind>`) — one folder, nothing changes —
+and extra folders, each with a short name chosen once (the arrs store full
+paths), appear at the same path in every app of that kind
+(`/data/media/movies-disk2`; Jellyfin `/media/movies-disk2`), so no app maps
+paths. An extra folder on DATA_ROOT's drive is a sub-folder with no mount of
+its own (a separate mount breaks hardlinks even on one filesystem); one on
+another drive is its own mount, imports there copied. The arrs get a root
+folder each, Jellyfin a location in that kind's library, Kavita,
+Audiobookshelf and Navidrome a folder; the manifest, deletion auditing and
+the checksums walk every folder; doctor checks each drive's space. Kept in a
+file of the owner's (`custom/`), not `.env` — room for options per folder
+(its own Jellyfin library, say), in the format the backup destinations use
+(below): one parser and one checker for both. Books, comics, audiobooks and
+podcasts get the folder-name keys the arr kinds have. To settle: an arr's
+one recycle bin (a delete on a second drive copies into the first's — warn,
+not split), a missing mount never written into (add-mount's poison layer),
+the format. Found on the way: Navidrome mounts `media/music` whatever
+`MEDIA_DIR_MUSIC` says (Lidarr follows it) — fixed with this work, a render
+reproducing it first.
 - **No mergerfs in the tooling** — pooling drives is a host storage decision,
   beyond this project. The stack already works on top of a pool the user sets
   up themselves (`DATA_ROOT` pointed at it); the README may later say which
@@ -1944,6 +2011,19 @@ watchlist, "Deferring for other apps' sessions").
   Not needed for the first migration (that household matches oldhost's single
   data root), so it comes after the MVP.
   *Nov 9 2026:* stays after the MVP — for a household with media on several folders or drives.
+
+### Backups to other places — agreed (7 Dec 2026), details to follow
+Today a restore point lives in `BACKUP_ROOT` alone (a NAS mount there is
+encouraged), and media is never backed up. The direction: an automated
+backup that copies configs (the restore points) or media — the user's
+choice, each on its own — to one or more destinations, over the protocols a
+household has (scp/ssh, rsync, NFS, SMB and the like), configured as code: the
+destinations, what goes to each and when, in a file the user keeps, checked
+like `.env`. Open, to settle in its design: encryption (wanted, Nov 2026, for
+an off-site copy), retention at each destination, how a copy is proven
+restorable, and how it relates to the selective media backups under Maybe.
+Its file shares one format, parser and checker with the library folders'
+(Storage layout) — decided there first.
 
 ### End-user experience
 - **VPN depth** — *done (step 8, 23 Nov 2026)*: a folder per provider,
@@ -2125,6 +2205,16 @@ all built; what each still leaves open is noted below.
 - JellySearch + Meilisearch as one shard *(to discuss)* — Meilisearch only serves
   JellySearch, but it is its own fragment today; merging changes existing
   installs' profiles.
+- *Superseded (7 Dec 2026) by step 12a's error pages, on Traefik's file
+  routes:* a route stays when its app stops, so the error middleware turns
+  its 502/503/504 into a page in the household's look (keeping the code),
+  with what is happening from a state file the update, backup, restore and
+  `up` write ("Jellyfin is updating — started 3:02"); a catch-all for an
+  unknown name (404). Not 401 (it would break the dashboard's browser
+  password prompt), not API routes (`-api`, Navidrome's `/rest`), not an
+  app's own 404. Traefik only; with an Internet-facing edge, no app named.
+  **Maybe:** Traefik kept up through a backup's 20–40 s stop (the live
+  `acme.json` copy below), so a page shows then too.
 - Static pages through the proxy *(designed, parked Oct 2026 — too small to
   focus on before shipping)* — "updating / starting", "backup in progress"
   and "this page does not exist" instead of Traefik's bare 404. Today a
@@ -2158,6 +2248,9 @@ all built; what each still leaves open is noted below.
   container in health state *starting* also loses its route.
 
 ### Security & access
+- *Both items below merged (7 Dec 2026) into step 12a's "ops told of changes
+  made in the apps" — every app mediastack manages, its admin settings
+  above all; informational, never undone.*
 - **A permission changed in Seerr tells ops** *(found live 24 Nov 2026,
   after step 9)*. Seerr has no event for it — its notifications are
   requests and issues only (`Notification` in Seerr's
@@ -2183,8 +2276,16 @@ all built; what each still leaves open is noted below.
   session. Spike first: whether authentik's events tell `wire`'s token
   calls (akadmin's token) from someone using the screens; if not, `wire`
   records its own run windows and the warning skips them.
-- **Traefik without the Docker socket** *(recommended, Oct 2026 — after the
-  rollout, before a household relies on the Internet-facing edge)*. Traefik
+- **Traefik without the Docker socket** *(recommended, Oct 2026; step 12a,
+  7 Dec 2026)*. *Status:* the socket left Traefik on 28 Nov 2026 (step 11,
+  H1: `traefik-socket`, a read-only proxy) — the hole below stays, since the
+  proxy must pass inspects. Approved: routes from files, the proxy, its
+  network and the Docker provider gone; nothing else reads them (checked 7
+  Dec 2026: only the tests). The generator takes every rendered `traefik.*`
+  label (the fragments', the overlay's, the drop-ins'). Found on the way: a
+  route change no longer recreates gluetun (a VPN'd app's routes are labels
+  on it today, so a rename bounces the tunnel). The text below is from Oct
+  2026, when Traefik mounted the socket itself. Traefik
   mounts `/var/run/docker.sock:ro` to read routes from labels; `:ro` covers
   the socket file, not the API, so Traefik holds the whole Docker API — root
   on the host — and it is the one container the Internet reaches.
@@ -2204,7 +2305,16 @@ all built; what each still leaves open is noted below.
     exactly, the gate middleware included); a stopped service's route stays
     and answers 502 instead of vanishing; a route only appears through
     mediastack (no labels added by hand at runtime).
-- **Edge protection: CrowdSec** *(after the MVP, Nov 2026)*. Nothing today
+- **Edge protection: CrowdSec** *(after the MVP, Nov 2026; an optional
+  service in step 12a, 7 Dec 2026)*. `enable crowdsec` shows every warning
+  before its y/n — what it shares and the local-only switch, locking
+  yourself out (the household's addresses allowlisted), that its worth
+  depends on how the stack is reached — and asks how: straight from the
+  Internet (the address trusted), through Cloudflare's tunnel (Cloudflare's
+  client-address header trusted from Cloudflare's addresses alone), or the
+  LAN only (warned it does little). Its Traefik plugin shipped locally, not
+  fetched from plugins.traefik.io at each start; the captcha only with an
+  hCaptcha or Turnstile key, bans otherwise. Traefik only. Nothing today
   looks at addresses: the Jellyfin throttle is per person (every LDAP bind
   reaches authentik from Traefik's address), so a guesser spreading over many
   names, scanners probing every app and known-bad addresses go unseen. Only
@@ -2526,9 +2636,16 @@ all built; what each still leaves open is noted below.
   * Not chosen: Jellyfin inside gluetun's namespace — playback would then die
     with the tunnel, and a leak-test stop would take streaming down.
   *Nov 9 2026:* the design stands, as a user switch (`METADATA_VIA_VPN=on|off`, configure and the answers file; doctor checks either way); after the MVP.
-- **Network segmentation** *(after MVP, Oct 2026 — hardening, not a hole)*.
-  Every container shares one network (`mediastack`), so a compromised one
-  can reach every other's API. The easy part is done (Nov 2026): a data store
+- **Network segmentation** *(after MVP, Oct 2026 — hardening, not a hole;
+  a maybe, 7 Dec 2026)*. *Status:* the zones are done (step 11, H2: edge,
+  frontend, backend, and links for authentik's database, search, live TV,
+  the socket proxy), so what is left buys little. Two small wins, to check
+  first: Seerr and WatchState join a whole zone to reach an app or two —
+  Seerr's backend bridge reaches Apprise's login-less API, which may hand
+  back the webhook URLs — narrow links instead; and Apprise reached only
+  through its `notify` link. *Below, Oct–Nov 2026:* every container shared
+  one network (`mediastack`), so a compromised one could reach every
+  other's API. The easy part is done (Nov 2026): a data store
   with exactly one consumer sits on its own `internal` network with it alone —
   authentik's database (`mediastack-authentik-db`) and Meilisearch
   (`mediastack-search`); test-render pins both.
