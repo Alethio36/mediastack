@@ -193,8 +193,11 @@ upgrade_finish() { # upgrade_finish <commit before the pull> — run by the pull
     local before="$1" changed pending
     upgrade_keep_env         # .env as the old code left it — before load_env migrates it
     load_env                 # schema migrations: this code knows the new ones
+    # the overlay from the pulled fragments FIRST: a stale one breaks every render,
+    # provision's included (see cmd_up) — the old overlay named traefik-socket,
+    # which this version removed, and the upgrade stopped there (found live, 7 Dec 2026)
+    vpn_gen >/dev/null
     provision >/dev/null || true
-    vpn_gen >/dev/null       # the overlay from the pulled fragments — a stale one breaks every render (see cmd_up)
     changed=$(git diff --name-only "$before..HEAD") || die "upgrade: cannot compare $before with HEAD"
     # what the pull changes in the running stack — images are never part of
     # an upgrade, so they are never mentioned here (that's: update, nightly)
