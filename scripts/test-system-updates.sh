@@ -10,6 +10,9 @@
 #     for; the engine's move said
 #   * full: apt-get upgrade (config files kept), never dist-upgrade; held
 #     back told to ops once
+#   * what changed read from dpkg's record, before and after — a new package
+#     (a kernel's security update) included, which apt's preview never lists
+#     (found live 8 Dec 2026)
 #   * every outcome told to ops: upgraded (the summary), apt busy (skipped),
 #     dpkg half-configured (refused), apt's lists unreadable, not an apt host
 #   * a reboot wanted: told to ops when it is yours; with reboots on, the
@@ -67,6 +70,10 @@ system_auto_on() { return 1; }
 # ---- docker: the engine's packages only ----
 printf 'SYSTEM_UPDATES=docker\nSYSTEM_REBOOT=off\n' > "$ENV_FILE"
 echo 29.9.3 > "$T/engine"; AUDIT=""; UPD_RC=0; INS_RC=0; INS_OUT=""
+# dpkg's record (what is installed), which the stubs below change as apt would
+printf 'ii \tdocker-ce\t5:29.9.3-1~debian.13~trixie\nii \tlibssl3t64\t3.5.1-1\nii \ttzdata\t2025a-1\nii \tlinux-image-amd64\t6.12.38-1\nrc \told-gone\t1.0\n' > "$T/dpkg"
+dpkg-query() { cat "$T/dpkg"; }
+dpkg_set() { awk -F'\t' -v n="$1" -v v="$2" 'BEGIN { OFS = "\t" } $2 == n { $3 = v; f = 1 } { print } END { if (!f) print "ii ", n, v }' "$T/dpkg" > "$T/x"; mv "$T/x" "$T/dpkg"; }
 sudo() { case "$1 $2" in
     "dpkg --audit") printf '%s' "$AUDIT" ;;
     "docker version") cat "$T/engine" ;;
@@ -76,9 +83,11 @@ sudo() { case "$1 $2" in
         case "$*" in
             *" update") return "$UPD_RC" ;;
             *"install --only-upgrade"*) [[ $INS_RC == 0 ]] || { echo "$INS_OUT"; return "$INS_RC"; }
-                grep -v docker-ce "$T/sim-up" > "$T/x" || true; mv "$T/x" "$T/sim-up"; echo 29.10.0 > "$T/engine" ;;
+                grep -v docker-ce "$T/sim-up" > "$T/x" || true; mv "$T/x" "$T/sim-up"; echo 29.10.0 > "$T/engine"
+                dpkg_set docker-ce 5:29.10.0-1~debian.13~trixie ;;
             *" upgrade") [[ $INS_RC == 0 ]] || { echo "$INS_OUT"; return "$INS_RC"; }
-                grep -vxFf "$T/sim-up" "$T/sim-dist" > "$T/x" || true; mv "$T/x" "$T/sim-dist"; : > "$T/sim-up" ;;
+                grep -vxFf "$T/sim-up" "$T/sim-dist" > "$T/x" || true; mv "$T/x" "$T/sim-dist"
+                while IFS=$'\t' read -r n _ v _; do [[ -n "$n" ]] && dpkg_set "$n" "$v"; done < <(system_inst_parse < "$T/sim-up"); : > "$T/sim-up" ;;
         esac ;;
     *) echo "sudo $*" >> "$T/sudo" ;;
 esac; }
@@ -86,7 +95,8 @@ run() { rm -f "$T/ops" "$T/apt"; changed=(); system_update_step > "$T/out" 2>&1;
 run
 grep -q 'install --only-upgrade docker-ce$' "$T/apt" && ! grep -qE ' upgrade$' "$T/apt" || fail_ "docker: the engine's packages alone, --only-upgrade [$(cat "$T/apt")]"; pass
 grep -q 'DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold' "$T/apt" || fail_ "apt waits for its lock, keeps config files"; pass
-[[ "${changed[*]}" == *"host: 1 package(s) upgraded — docker-ce"*"docker engine: 29.9.3 -> 29.10.0"* ]] || fail_ "the upgrade and the engine's move said [${changed[*]}]"; pass
+[[ "${changed[*]}" == *"host: 1 package(s) upgraded or installed — docker-ce 5:29.9.3-1~debian.13~trixie -> 5:29.10.0-1~debian.13~trixie"*"docker engine: 29.9.3 -> 29.10.0"* ]] \
+    || fail_ "the upgrade and the engine's move said [${changed[*]}]"; pass
 
 # ---- full: apt-get upgrade, never dist-upgrade; held back told ----
 printf 'SYSTEM_UPDATES=full\nSYSTEM_REBOOT=off\n' > "$ENV_FILE"
@@ -95,11 +105,27 @@ Inst tzdata [2025a-1] (2025b-0+deb13u1 Debian:13.2/stable [all])'; up "$SIM_UP";
 Inst linux-image-amd64 [6.12.38-1] (6.12.41-1 Debian:13.2/stable [amd64])"
 run
 grep -qE ' upgrade$' "$T/apt" && ! grep -q 'dist-upgrade\|full-upgrade' "$T/apt" || fail_ "full: apt-get upgrade, never a dist-upgrade [$(cat "$T/apt")]"; pass
-[[ "${changed[*]}" == *"host: 2 package(s) upgraded — libssl3t64 tzdata"* ]] || fail_ "what was upgraded, for the summary [${changed[*]}]"; pass
+[[ "${changed[*]}" == *"host: 2 package(s) upgraded or installed — libssl3t64 3.5.1-1 -> 3.5.1-1+deb13u1, tzdata 2025a-1 -> 2025b-0+deb13u1"* ]] || fail_ "what was upgraded, for the summary [${changed[*]}]"; pass
+
 [[ "$(cat "$T/ops")" == "Host: packages held back|warning" ]] || fail_ "held back for a dist-upgrade: told [$(cat "$T/ops")]"; pass
 up 'Inst tzdata [2025a-1] (2025b-0+deb13u1 Debian:13.2/stable [all])'; dist "$(cat "$T/sim-up")
 Inst linux-image-amd64 [6.12.38-1] (6.12.41-1 Debian:13.2/stable [amd64])"; run
 [[ ! -e "$T/ops" ]] || fail_ "the same held-back list: not told again [$(cat "$T/ops")]"; pass
+
+# os-tool: unattended-upgrades installs a new kernel package, which apt-get upgrade's preview never lists (found live 8 Dec 2026)
+printf 'SYSTEM_UPDATES=os-tool\nSYSTEM_REBOOT=off\nSYSTEM_UPDATES_ORIGINS=security\n' > "$ENV_FILE"
+up ""; dist ""
+eval "$(declare -f sudo | sed '1s/^sudo /sudo_full /')"   # the full level's stub, back after this
+sudo() { case "$1 $2" in
+    "dpkg --audit") : ;; "docker version") cat "$T/engine" ;;
+    "env DEBIAN_FRONTEND=noninteractive") echo "$*" >> "$T/apt"; [[ "$*" != *unattended-upgrade ]] || { dpkg_set linux-image-6.12.121+deb13-amd64 6.12.121-1; dpkg_set linux-image-amd64 6.12.121-1; } ;;
+    *) echo "sudo $*" >> "$T/sudo" ;;
+esac; }
+run
+grep -q 'unattended-upgrade$' "$T/apt" || fail_ "os-tool: unattended-upgrades run in the window [$(cat "$T/apt")]"; pass
+[[ "${changed[*]}" == *"host: 2 package(s) upgraded or installed — linux-image-6.12.121+deb13-amd64 (new) 6.12.121-1, linux-image-amd64 6.12.38-1 -> 6.12.121-1"* ]] \
+    || fail_ "a new kernel package, which no preview listed: said, for ops [${changed[*]}]"; pass
+printf 'SYSTEM_UPDATES=full\nSYSTEM_REBOOT=off\n' > "$ENV_FILE"; eval "$(declare -f sudo_full | sed '1s/^sudo_full /sudo /')"
 
 # ---- every outcome told ----
 up 'Inst tzdata [2025a-1] (2025b-0+deb13u1 Debian:13.2/stable [all])'; dist "$(cat "$T/sim-up")"
