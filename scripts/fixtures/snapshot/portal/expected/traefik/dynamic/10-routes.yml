@@ -19,7 +19,7 @@
           "mediastack-errors@file"
         ],
         "priority": 37,
-        "rule": "Host(`audiobooks.media.example.com`) && (PathPrefix(`/api/session/`) || PathPrefix(`/hls/`))",
+        "rule": "Host(`audiobooks.media.example.com`) && (PathPrefix(`/audiobookshelf/api/session/`) || PathPrefix(`/audiobookshelf/hls/`) || PathPrefix(`/api/session/`) || PathPrefix(`/hls/`))",
         "service": "audiobookshelf",
         "tls": {}
       },
@@ -43,7 +43,7 @@
           "mediastack-strip@file"
         ],
         "priority": 83,
-        "rule": "Host(`music.media.example.com`) && (PathPrefix(`/rest/stream`) || PathPrefix(`/rest/download`))",
+        "rule": "Host(`music.media.example.com`) && (PathPrefix(`/rest/stream`) || PathPrefix(`/rest/download`) || PathPrefix(`/rest/getTranscodeStream`))",
         "service": "navidrome",
         "tls": {}
       },

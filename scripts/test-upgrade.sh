@@ -186,6 +186,19 @@ as_run upgrade_finish "$before"
 [[ "$OUT" != *"Upgrade complete"* ]] || fail_ "no point: no verdict, nothing said to apply"; pass
 eq "no point: the copy stays where the message says" "$(cat "$UPGRADE_KEEP")" $'ENV_SCHEMA=57\nOLD=1'; pass
 
+# an upgrade that did not finish (put off while someone was using an app): its
+# kept .env stays, and the way back is to the version applied before it — not
+# the one that stopped (found live 8 Dec 2026)
+POINT_FAILS=0; backup_take() { mkdir -p "$B/$PT"; : > "$B/$PT/SHA256SUMS"; }
+fresh; printf 'ENV_SCHEMA=56\nOLDER=1\n' > "$UPGRADE_KEEP"; state_set applied eee5555fff6666
+git() { case "$1 ${3:-}" in "diff "*) printf '%s\n' "$CHANGED" ;; "-C rev-parse") echo "$HEAD_NOW" ;; "cat-file eee5555fff6666^{commit}") return 0 ;; *) return 1 ;; esac; }
+as_run upgrade_finish "$before"
+[[ "$OUT" == *"stays the way back's"* && "$OUT" == *"reset --hard eee5555fff6666"* && "$OUT" != *"reset --hard $before"* ]] \
+    || fail_ "an unfinished upgrade's .env: kept, and the way back names the version applied: $OUT"; pass
+eq "the point holds the older .env" "$(cat "$B/$PT/env.pre-upgrade")" $'ENV_SCHEMA=56\nOLDER=1'; pass
+git() { case "$1 ${3:-}" in "diff "*) printf '%s\n' "$CHANGED" ;; "-C rev-parse") echo "$HEAD_NOW" ;; *) return 1 ;; esac; }
+state_del applied
+
 # ---- applied: what the point stopped is started by up, on this version
 # Restarted as they were, the old containers met the new leak gate's rules
 # (found live, 2 Dec 2026: gluetun held for IPv6 until up recreated it).
