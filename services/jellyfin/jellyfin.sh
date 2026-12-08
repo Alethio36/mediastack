@@ -260,6 +260,7 @@ jf_people_access() { # jf_people_access TOKEN — directory users follow the rul
             continue
         fi
         if [[ -z "$pu" ]]; then   # deleted from the portal: off, then renamed — even one an admin had disabled (the name is the risk)
+            people_removal_held jellyfin "$name" && continue   # a portal restore, not a deletion: the operator decides
             new="removed-$name-$(date +%Y%m%d)"
             w_would "jellyfin: '$name' (portal account deleted) is disabled, signed out and kept as '$new' — their history stays, the name free for someone new" || continue
             if [[ "$(jq -r '.Policy.IsDisabled' <<<"$u")" != true ]]; then jf_person_off "$tok" "$u" "$name" "portal account deleted" || continue; fi

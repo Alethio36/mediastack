@@ -296,6 +296,7 @@ abs_people_access() { # abs_people_access TOKEN — portal-linked accounts follo
             continue
         fi
         if [[ -z "$pu" ]]; then   # deleted from the portal: off, then renamed — even one an admin had turned off (the name is the risk)
+            people_removal_held audiobookshelf "$name" && continue   # a portal restore, not a deletion: the operator decides
             new="removed-$name-$(date +%Y%m%d)"
             w_would "audiobookshelf: '$name' (portal account deleted) is turned off and kept as '$new' — their listening stays, the name free for someone new" || continue
             if ! out=$(abs_person_set "$tok" "$u" "$(jq -cn --arg n "$new" '{isActive:false, username:$n}')" \

@@ -594,6 +594,15 @@ reach a session already open.
     accounts (akadmin sits in the admin group) are never made ahead — found
     live when Navidrome made akadmin one.
 
+21. **A portal put back holds removals** (*decided 7 Dec 2026, the restore
+    drill*). A portal restored to an older point has lost everyone it gained
+    since; read as deletions, their accounts were shut out and renamed in
+    every app within 15 minutes, with only ops cards to say so. `restore`
+    sets a hold: people-sync follows the portal in everything else, names
+    the people it would remove, tells ops once, and removes them only after
+    `people-sync --release` — a recovery never locks people out on its own,
+    and a real deletion still lands once the operator says.
+
 **Costs:** a change made by hand in authentik reaches open sessions within
 15 minutes (an `access` command: at once); Kavita's open tab until its next
 reload; one more record per app of whom the stack turned off; six apps, so

@@ -1536,7 +1536,7 @@ VERBS=(
     "unit-failed~unit-failed <unit>~max=1~Internal~Tell ops a scheduled or boot run failed (systemd's OnFailure hook).~read"
     "frontdoor-refresh~frontdoor-refresh~none~Internal~Regenerate the panel's config and entity files.~read"
     "audit-extract~audit-extract~none~Internal~Copy new deletion events from auditd's rotating log into the durable log (hourly timer).~read"
-    "people-sync~people-sync~none~Internal~With the portal: the apps' own accounts follow it (every 15 minutes) — Navidrome's music apps stop for anyone it no longer lets open Navidrome; Jellyfin, Kavita and Audiobookshelf admin rights follow its admin group.~own"
+    "people-sync~people-sync [--release]~allow=--release~Internal~With the portal: the apps' own accounts follow it (every 15 minutes) — Navidrome's music apps stop for anyone it no longer lets open Navidrome; Jellyfin, Kavita and Audiobookshelf admin rights follow its admin group.~own"
 )
 
 verb_entry() { # verb_entry <verb> -> its registry line, rc 1 if unknown

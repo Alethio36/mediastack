@@ -82,9 +82,41 @@ people_apps_now() { # -> the followed apps that are enabled and running
     return 0
 }
 
+# ---- after a portal restore: removals held (the restore drill, 7 Dec 2026) ----
+# A portal put back to an older point has lost everyone it gained since — nobody
+# deleted them. Read as deletions, their accounts were shut out and renamed in
+# every app within 15 minutes, with only ops cards to say so. restore sets the
+# hold; everything else follows as ever; a removal waits for the operator:
+# ./mediastack.sh people-sync --release (once the portal holds who it should).
+PEOPLE_HELD=()
+people_removal_held() { # people_removal_held APP NAME — rc 0 while removals are held: the caller skips it, this says so
+    local since; since=$(state_get PEOPLE_REMOVAL_HOLD)
+    [[ -n "$since" ]] || return 1
+    PEOPLE_HELD+=("$2")
+    warn "$1: '$2' is not in the portal — not removed: the portal was restored ($since). Invite them again, or, once the portal is as it should be: ./mediastack.sh people-sync --release"
+}
+people_hold_report() { # after a run: the people held, to ops — once for each list
+    local list
+    (( ${#PEOPLE_HELD[@]} )) || return 0
+    list=$(printf '%s\n' "${PEOPLE_HELD[@]}" | sort -u | paste -sd ' ')
+    [[ "$list" != "$(state_get PEOPLE_HOLD_SAID)" ]] || return 0
+    notify ops "People held after a portal restore" "The portal was put back to an older point ($(state_get PEOPLE_REMOVAL_HOLD)): it no longer has $list. Their app accounts are untouched until you choose — invite them again, or, if they were meant to go: ./mediastack.sh people-sync --release" warning
+    state_set PEOPLE_HOLD_SAID "$list"
+}
+people_hold_set() { # people_hold_set POINT — restore put the portal back: removals wait (above)
+    state_set PEOPLE_REMOVAL_HOLD "to $1, on $(date '+%-d %b %H:%M')"; state_del PEOPLE_HOLD_SAID
+    warn "the portal is back at $1: anyone it gained since is missing from it. Their app accounts are held, not removed — people-sync lists them; ./mediastack.sh people-sync --release lets removals go ahead"
+}
+
 cmd_people_sync() { # the timer's run; a failure goes to ops through the unit's failure hook
     load_env; render
     signin_is authentik || return 0   # nothing to follow
+    if [[ "${1:-}" == --release ]]; then
+        if [[ -n "$(state_get PEOPLE_REMOVAL_HOLD)" ]]; then
+            state_del PEOPLE_REMOVAL_HOLD; state_del PEOPLE_HOLD_SAID
+            ok "people-sync: removals released — anyone the portal no longer has is removed from the apps now"
+        else ok "people-sync: no removals were held"; fi
+    fi
     # a backup, an update or up has the stack (and may have stopped these): the next run is 15 minutes away
     maint_try_lock || { info "people-sync: an update, a backup or up has the stack — checked again in 15 minutes"; return 0; }
     local apps=() a ready=()
@@ -101,6 +133,7 @@ cmd_people_sync() { # the timer's run; a failure goes to ops through the unit's 
         ready+=("$a")
     done
     for a in "${ready[@]}"; do "${a//-/_}_people_follow" || true; done   # each counts its own failures (WIRE_FAILS)
+    people_hold_report
     (( ! WIRE_FAILS )) || die "people-sync: $WIRE_FAILS change(s) failed (above)"
     # said even when nothing changed: a quiet run is evidence it ran (found live, 6 Dec 2026)
     if (( ${#ready[@]} )); then ok "people-sync: ${ready[*]} follow the portal — any change is above"; fi
@@ -117,5 +150,6 @@ people_follow_now() { # people_follow_now SVC — an access command changed who 
     "${s//-/_}_people_follow" || true
     (( ! WIRE_FAILS )) || die "access: the portal changed, but $s's accounts did not follow ($WIRE_FAILS failure(s) above) — people-sync tries again within 15 minutes"
     # said even when nothing above changed: people-sync may have got there first (found live, 18 Nov 2026)
+    people_hold_report
     ok "access: $s's own accounts follow the portal — any change to them is above"
 }

@@ -314,6 +314,7 @@ kav_people_access() { # kav_people_access TOKEN — portal accounts follow the r
             continue
         fi
         if [[ -z "$pu" ]]; then   # deleted from the portal: shut out, then renamed with an email nobody can sign up with
+            people_removal_held kavita "$name" && continue   # a portal restore, not a deletion: the operator decides
             new="removed-$name-$(date +%Y%m%d)"
             w_would "kavita: '$name' (portal account deleted) cannot sign in, kept as '$new' — their reading stays, the name and email free for someone new" || continue
             if ! out=$(kav_person_set "$tok" "$u" ".roles = [.roles[] | select(. != \"$lr\" and . != \"$KAV_ADMIN_ROLE\")] | .username = \"$new\" | .email = \"$new@removed.invalid\"" \

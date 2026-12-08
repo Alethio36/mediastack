@@ -49,6 +49,20 @@ vc() { # vc VERSIONCHECK [DONE] -> "fails=N|its POST|state"
 o=$(DRY=1 vc true); [[ "$o" == 'fails=0|none|-' ]] && grep -q 'would: seerr: stop its version check' "$T/out" || fail_ "seerr: a dry run says it, writes nothing: $o"; pass
 KEEP=no; [[ "$(vc true)" == 'fails=1|{"versionCheck":false}|-' ]] && grep -q 'still checks for new versions' "$T/out" || fail_ "seerr: answered but not kept: a failure, nothing remembered: $(vc true)"; KEEP=yes; pass
 grep -q 'seerr_versioncheck_off "$jar"' <(awk '/^seerr_wire_steps\(\)/,/^}/' services/seerr/seerr.sh) || fail_ "wire seerr runs it, on a fresh Seerr and an initialised one"; pass
+# its own sign-in (Seerr-only accounts, around the portal): off once, the same way (the restore drill, 7 Dec 2026)
+ll() { # ll LOCALLOGIN [DONE] -> "fails=N|its POST|state"
+    ( WIRE_FAILS=0; WIRE_DRY=${DRY:-0}; rm -f "$T/post" "$T/state-SEERR_LOCALLOGIN_OFF"; [[ -z "${2:-}" ]] || echo 1 > "$T/state-SEERR_LOCALLOGIN_OFF"
+      echo "{\"applicationTitle\":\"Film Club\",\"localLogin\":$1,\"mediaServerLogin\":true}" > "$T/main"
+      seerr_locallogin_off jar > "$T/out" 2>&1
+      echo "fails=$WIRE_FAILS|$(cat "$T/post" 2>/dev/null || echo none)|$(cat "$T/state-SEERR_LOCALLOGIN_OFF" 2>/dev/null || echo -)" )
+}
+[[ "$(ll true)" == 'fails=0|{"localLogin":false}|1' ]] && [[ "$(jq -c '[.localLogin, .mediaServerLogin]' "$T/main")" == '[false,true]' ]] \
+    || fail_ "seerr: its own sign-in off, only that key sent, Jellyfin's sign-in kept: $(ll true)"; pass
+[[ "$(ll true 1)" == 'fails=0|none|1' ]] && grep -q 'turned on in its UI — untouched' "$T/out" || fail_ "seerr: its own sign-in turned back on in its UI: untouched: $(ll true 1)"; pass
+[[ "$(ll false)" == 'fails=0|none|1' ]] || fail_ "seerr: its own sign-in already off: no write: $(ll false)"; pass
+o=$(DRY=1 ll true); [[ "$o" == 'fails=0|none|-' ]] && grep -q 'would: seerr: turn off its own sign-in' "$T/out" || fail_ "seerr: a dry run says it, writes nothing: $o"; pass
+KEEP=no; [[ "$(ll true)" == 'fails=1|{"localLogin":false}|-' ]] && grep -q 'still offers its own sign-in' "$T/out" || fail_ "seerr: answered but not kept: a failure: $(ll true)"; KEEP=yes; pass
+grep -q 'seerr_locallogin_off "$jar"' <(awk '/^seerr_wire_steps\(\)/,/^}/' services/seerr/seerr.sh) || fail_ "wire seerr turns its own sign-in off"; pass
 grep -qx '      - NPM_CONFIG_UPDATE_NOTIFIER=false' services/seerr/compose.yml || fail_ "seerr: npm's update check off (its image starts with npm start)"; pass
 
 # ---- Dispatcharr: its plugin catalogue ----

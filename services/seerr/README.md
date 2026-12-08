@@ -25,7 +25,11 @@ Its addresses:
 
 Seerr has no logins of its own: everyone signs in with their **Jellyfin**
 account — with the portal, that is their portal username and password
-(Jellyfin checks it). Its owner is the stack's Jellyfin admin.
+(Jellyfin checks it). Its owner is the stack's Jellyfin admin. Seerr's own
+email-and-password accounts — which neither the portal nor Jellyfin knows, a
+door around both — are turned off by `wire`: their button wore the household's
+name, so it read like the portal's (found by the restore drill, Dec 2026).
+Turned back on in its settings, it stays on.
 
 **Portal admins are Seerr admins** (they approve requests and manage its
 users): its admin permission follows the portal's `admin` group — in

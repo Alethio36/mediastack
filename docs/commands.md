@@ -301,7 +301,12 @@ each folder.
 `restore --service <svc>|--all [--from TS]`
 
 Puts configs (and the image they ran with) back from a restore point. The
-service's current config is set aside first, not deleted.
+service's current config is set aside first, not deleted. What the stack
+itself wrote in `.env` for the restored services — their logins and secrets,
+which the restored apps hold as the point had them — goes back to the point's
+values too (named, never printed); what you chose there stays as it is. Then
+`wire` sets the apps up again around what came back. Restoring the portal
+(`authentik`) holds people-sync's removals: see [people-sync](#people-sync).
 
 **Options**
 - `--service <svc>` — one service, from the newest point that has it (an
@@ -968,7 +973,7 @@ Regenerates the web panel's buttons and lists.
 Copies new deletion events into the durable log (hourly, with `audit on`).
 
 ### people-sync
-`people-sync`
+`people-sync [--release]`
 
 With the portal, every 15 minutes: the apps' own accounts follow it —
 Navidrome's music apps stop for anyone no longer allowed in, admin rights in
@@ -976,3 +981,9 @@ Jellyfin, Kavita, Audiobookshelf, Navidrome and Seerr follow the portal's admin
 group, and an admin gets a Navidrome, a Kavita (with an email) and, where
 Jellyfin knows them, a Seerr account before their first visit. It prints each change, then the apps it
 checked — a run with no changes still names them.
+
+After `restore` puts the portal back to an older point, anyone it gained
+since is missing from it — not deleted. Their app accounts are held, not
+removed: each run names them, and ops hears the list once. Invite them again,
+or, once the portal holds who it should, `--release` lets the removals go
+ahead.

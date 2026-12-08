@@ -69,6 +69,29 @@ seerr_versioncheck_off() { # JAR — its version check off once (the stack owns 
     state_set SEERR_VERSIONCHECK_OFF 1; ok "seerr: version check stopped (the stack owns updates)"
 }
 
+seerr_locallogin_off() { # JAR — its own sign-in off once (accounts only Seerr knows): turned back on in its UI, it stays on
+    # Two ways in: "Login with Jellyfin" (Jellyfin checks the password — the
+    # portal's rule holds there) and Seerr's own email-and-password accounts,
+    # which neither the portal nor Jellyfin knows: a door around both. Its
+    # button wears the application title — the household's name, so it read
+    # like the portal's sign-in (the restore drill, 7 Dec 2026). The stack signs
+    # in through Jellyfin (seerr_sign_in), so nothing of ours needs it.
+    local jar="$1" cur out
+    cur=$(seerr_api GET /settings/main "$jar") || { wfail "seerr: its main settings are unreadable [HTTP $(seerr_code)] — its own sign-in not checked"; return 0; }
+    case "$(jq -r '.localLogin' <<<"$cur" 2>/dev/null)" in
+        false) [[ -n "$(state_get SEERR_LOCALLOGIN_OFF)" ]] || (( WIRE_DRY )) || state_set SEERR_LOCALLOGIN_OFF 1
+               ok "seerr: people sign in with their Jellyfin (portal) login only — no Seerr-only accounts"; return 0 ;;
+        true)  [[ -z "$(state_get SEERR_LOCALLOGIN_OFF)" ]] || { ok "seerr: its own sign-in was turned on in its UI — untouched (Seerr-only accounts skip the portal)"; return 0; } ;;
+        *)     wfail "seerr: its own sign-in setting is unreadable: $(oneline "$cur")"; return 0 ;;
+    esac
+    w_would "seerr: turn off its own sign-in (Seerr-only accounts — the portal and Jellyfin know nothing of them)" || return 0
+    out=$(seerr_api POST /settings/main "$jar" '{"localLogin":false}') \
+        || { wfail "seerr refused to turn off its own sign-in [HTTP $(seerr_code)]: $(oneline "$out")"; return 0; }
+    cur=$(seerr_api GET /settings/main "$jar") || { wfail "seerr: its main settings are unreadable after the change [HTTP $(seerr_code)]"; return 0; }
+    [[ "$(jq -r '.localLogin' <<<"$cur")" == false ]] || { wfail "seerr answered but still offers its own sign-in"; return 0; }
+    state_set SEERR_LOCALLOGIN_OFF 1; ok "seerr: its own sign-in turned off — people sign in with their Jellyfin (portal) login"
+}
+
 # ---- wire seerr's steps: wire_seerr (below) runs them with one cookie jar;
 # each returns 1 after its own wfail when the rest cannot go on ----
 seerr_sign_in() { # seerr_sign_in JAR INITIALISED — the jellyfin admin signs in (seerr's owner); the hostname sent only while seerr has none
@@ -302,6 +325,7 @@ seerr_wire_steps() { # seerr_wire_steps JAR — sign in, the libraries (first bo
         ok "seerr initialised — users sign in with their jellyfin logins"
     fi
     seerr_versioncheck_off "$jar"
+    seerr_locallogin_off "$jar"
     seerr_brand_apply   # its title: the household's name (services/seerr/kit.sh)
     if signin_is authentik; then people_follow_on seerr; seerr_people_follow; ok "seerr: admin rights follow the portal's $PORTAL_ADMIN group — any change is above"; fi
 }
