@@ -82,7 +82,7 @@ wire_transmission() {
     if transmission_login_live; then
         ok "transmission: login from .env works"
     elif w_would "transmission: recreate it so it takes its login from .env"; then
-        DC up -d transmission >/dev/null 2>&1 || { wfail "transmission: recreate failed — apply with: ./mediastack.sh up"; return 0; }
+        DC up -d transmission >/dev/null 2>&1 || { wfail "transmission: recreate failed — apply with: ./mediastack.sh up"; return 0; }   # gate-ok: a download client — nobody's use
         http_ready transmission "$(transmission_url)" '^(401|409)$' || return 0
         transmission_login_live && ok "transmission: login from .env works (recreated)" \
             || { wfail "transmission does not take the login from .env after a recreate — inspect: logs transmission"; return 0; }
@@ -112,7 +112,7 @@ sc_rotate_transmission() { # PASS — its login (applied by recreating it) + eve
         svc_enabled transmission || { info "transmission not enabled — skipped"; return 0; }
         [[ -n "$(env_get TRANSMISSION_USER)" ]] || die "Transmission has no login yet — set it up first: ./mediastack.sh wire transmission"
         env_set TRANSMISSION_PASSWORD "$pass"
-        DC up -d transmission >/dev/null 2>&1 || die "Transmission recreate failed — apply with: ./mediastack.sh up"
+        DC up -d transmission >/dev/null 2>&1 || die "Transmission recreate failed — apply with: ./mediastack.sh up"   # gate-ok: a download client — nobody's use
         http_ready transmission "$(transmission_url)" '^(401|409)$' || die "Transmission did not come back — inspect: logs transmission"
         transmission_login_live || die "Transmission does not take the new password — inspect: logs transmission"
         ok "Transmission password rotated and verified (container recreated)"

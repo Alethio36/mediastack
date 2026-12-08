@@ -88,14 +88,19 @@ wanted=$( svc_enabled() { [[ $1 == watchstate ]]; }; signin_is() { [[ $1 == auth
 [[ "$wanted" == "ENSURE 2" ]] || fail_ "both plugins in one call, so one restart loads them ($wanted)"; pass
 # ---- Jellyfin restarts once for all it reads at start (the audit, 26 Nov 2026: a first wire
 #      restarted it for its proxies, the Webhook plugin and the LDAP plugin, a household notice each) ----
-jr=$( ( DC() { echo "DC $*" >> "$T/jr"; }; jf_ready() { :; }; is_user_facing() { return 0; }
-        notify_interruption() { echo NOTICE >> "$T/jr"; }; jf_known_proxies() { echo "PROXIES-READBACK" >> "$T/jr"; }
+jr=$( ( DC() { echo "DC $*" >> "$T/jr"; }; jf_ready() { :; }; interrupt_gate() { :; }
+        interrupt_notice() { echo NOTICE >> "$T/jr"; }; jf_known_proxies() { echo "PROXIES-READBACK" >> "$T/jr"; }
         jf_api() { echo '[{"Id":"71552a5a5c5c4350a2aeebe451a30173"},{"Id":"958aad6637844d2ab89aa7b6fab6e25c"}]'; }
         rm -f "$T/jr"; JF_RESTART_FOR=("its proxies" "plugins (Webhook LDAP Authentication)"); JF_PROXIES_CHANGED=1
         JF_PLUGINS_LOADED=("Webhook|71552A5A-5C5C-4350-A2AE-EBE451A30173" "LDAP Authentication|958aad66-3784-4d2a-b89a-a7b6fab6e25c")
         jf_restart_pending tok >/dev/null 2>&1; cat "$T/jr"
         jf_restart_pending tok >/dev/null 2>&1; echo "again:$(wc -l < "$T/jr")" ) )
 [[ "$jr" == $'NOTICE\nDC restart jellyfin\nPROXIES-READBACK\nagain:3' ]] || fail_ "one notice, one restart, the proxies read back; nothing left for a second call: $jr"; pass
+# someone watching, not now: no restart, nothing read back, the next wire's to do (lib/interrupt.sh)
+jr=$( ( DC() { echo "DC $*" >> "$T/jr"; }; interrupt_gate() { return 1; }; interrupt_notice() { echo NOTICE >> "$T/jr"; }
+        rm -f "$T/jr"; JF_RESTART_FOR=("its proxies"); JF_PROXIES_CHANGED=1; JF_PLUGINS_LOADED=("Webhook|x")
+        rc=0; jf_restart_pending tok > "$T/jo" 2>&1 || rc=$?; out=$(cat "$T/jo"); echo "rc $rc|${#JF_RESTART_FOR[@]}${#JF_PLUGINS_LOADED[@]}${JF_PROXIES_CHANGED:-0}|$(cat "$T/jr" 2>/dev/null)|$out" ) )
+[[ "$jr" == "rc 0|000||WARN jellyfin: its proxies take effect at its next restart"* ]] || fail_ "someone watching: no restart, its next wire does it: $jr"; pass
 [[ "$(grep -c 'DC restart jellyfin' services/jellyfin/jellyfin.sh)" == 1 && "$(grep -c 'jf_restart_pending' <(awk '/^wire_jellyfin\(\)/,/^}/' services/jellyfin/jellyfin.sh))" == 1 ]] \
     || fail_ "jellyfin is restarted in one place only (jf_restart_pending), called once in wire"; pass
 

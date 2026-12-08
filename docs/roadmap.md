@@ -1380,7 +1380,15 @@ agreed first:
        stale overlay rewrites it once instead of failing; the printed way back
        from an upgrade removes Traefik's generated files. Found by its test:
        bash 5.2 reads a bare `&` in a substitution's replacement as the match.
-    4. **Interruptions wait for people**, stack-wide (its section).
+    4. **Interruptions wait for people**, stack-wide (its section). *Built 7
+       Dec 2026* (`lib/interrupt.sh`, `mediastack.activity` on Navidrome,
+       Audiobookshelf and Kavita, `scripts/test-interrupt.sh`): one gate
+       before every restart, recreate and stop — `up` (what compose would
+       recreate), update, backup, restore, upgrade, the networks' move, a
+       root's move, Traefik's restart, `wire`'s restarts (Jellyfin, Kavita,
+       the portal's templates, what it recreates); every other one says why
+       not (`gate-ok:`: a repair, a leak, by request, nobody's use). `--now`
+       on any verb.
     5. **Jellyfin plugins**: watch, guard, update (its section).
     6. **System updates, the user's choice** (its section).
     7. **CrowdSec, an optional service** (Security & access).
@@ -1830,6 +1838,15 @@ watchlist, "Deferring for other apps' sessions").
 - **Limits, said where it applies**: it sees only what passes through
   Traefik — without a domain (the standard pick), with NPM, or an app's own
   LAN port, only Jellyfin is asked, as today.
+- *Built as agreed (7 Dec 2026), with these choices:* the paths go on copies
+  of the route that takes them (`activity-<svc>`, one priority above it),
+  made in the routes file (12a.2) rather than by `vpn_gen`'s labels. Traefik's
+  counters on its loopback, read with `docker exec`. The portal reaches the
+  apps behind its gate, not every app: its LDAP outpost and worker reach
+  sign-ins, nobody's use. Meilisearch is not counted: a search falls back to
+  Jellyfin's own while JellySearch is down (12a.2). Without a terminal (the
+  panel) a command that would interrupt someone does nothing and says so.
+  Not counted yet: Dispatcharr's streams (its paths unproven).
 
 ### Decisions pending
 - **Updating mediastack itself** — *`notify` done (step 7, 19 Nov 2026);

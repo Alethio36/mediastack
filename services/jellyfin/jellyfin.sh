@@ -75,9 +75,16 @@ jf_plugins_ensure() { # jf_plugins_ensure TOKEN "Name|GUID|why"... — install w
 jf_restart_pending() { # jf_restart_pending TOKEN — one restart for all this run changed that Jellyfin reads at start, then each read back
     local tok="$1" plist plugins spec name guid rc=0
     (( ${#JF_RESTART_FOR[@]} )) || return 0
-    info "jellyfin reads $(printf '%s, ' "${JF_RESTART_FOR[@]}" | sed 's/, $//') at start — restarting it once..."
+    local for; for=$(printf '%s, ' "${JF_RESTART_FOR[@]}" | sed 's/, $//')
+    # whoever is watching is asked about first (lib/interrupt.sh); not now: it all waits for the next wire
+    if ! interrupt_gate "Jellyfin's restart (it reads $for at start)" jellyfin; then
+        warn "jellyfin: $for take effect at its next restart — ./mediastack.sh wire jellyfin once they have finished"
+        JF_RESTART_FOR=() JF_PLUGINS_LOADED=() JF_PROXIES_CHANGED=""
+        return 0
+    fi
+    info "jellyfin reads $for at start — restarting it once..."
     JF_RESTART_FOR=()
-    is_user_facing jellyfin && notify_interruption "Jellyfin maintenance" "Jellyfin is restarting briefly for maintenance — back in a moment."
+    interrupt_notice "Jellyfin maintenance" "Jellyfin is restarting briefly for maintenance — back in a moment." jellyfin
     DC restart jellyfin >/dev/null 2>&1 || { wfail "jellyfin restart failed — restart it, then re-run wire jellyfin"; return 1; }
     jf_ready || return 1
     if (( ${#JF_PLUGINS_LOADED[@]} )); then
@@ -665,7 +672,7 @@ jellyfin_doctor_plugins() { # jellyfin_doctor_plugins KEY — the plugins the st
                 case "$st" in
                     Active) ok "jellyfin: $name plugin loaded" ;;
                     "")     d_fail "jellyfin: $name plugin is not installed" "$why" "./mediastack.sh wire jellyfin" ;;
-                    *)      d_fail "jellyfin: $name plugin is $st, not loaded" "$why" "sudo docker restart $(svc_cname jellyfin) — still not Active: reinstall it in Dashboard -> Plugins" ;;   # cache-ok: a command shown, not run
+                    *)      d_fail "jellyfin: $name plugin is $st, not loaded" "$why" "sudo docker restart $(svc_cname jellyfin) — still not Active: reinstall it in Dashboard -> Plugins" ;;   # cache-ok: a command shown, not run. gate-ok: the same
                 esac
             done
         fi
@@ -749,13 +756,11 @@ jellyfin_link_do() { # TOKEN CANDIDATE PORTAL-USER
     ok "jellyfin: '$who' signs in with the portal password from now on (same account: history kept)"
 }
 
-jellyfin_sessions_active() {
-    local key host; key=$(env_get JELLYFIN_API_KEY); host=$(jf_url)
-    [[ -n "$key" ]] || return 1
-    local n
-    n=$(scurl -fsS --max-time 5 -H "$(jf_auth_hdr "$key")" "$host/Sessions" 2>/dev/null \
-        | jq '[.[] | select(.NowPlayingItem != null)] | length' 2>/dev/null || echo 0)
-    (( n > 0 ))
+jellyfin_playing() { # the names of the people playing something in Jellyfin now, comma-separated ("" when none, or it cannot be asked) — the interruption gate's (lib/interrupt.sh)
+    local key; key=$(env_get JELLYFIN_API_KEY)
+    [[ -n "$key" ]] || return 0
+    scurl -fsS --max-time 5 -H "$(jf_auth_hdr "$key")" "$(jf_url)/Sessions" 2>/dev/null \
+        | jq -r '[.[] | select(.NowPlayingItem != null) | (.UserName // "someone")] | unique | join(", ")' 2>/dev/null || true
 }
 
 support_jellyfin() { # support: its version, plugins, transcoding, libraries and the proxies it trusts

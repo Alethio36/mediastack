@@ -148,7 +148,7 @@ apprise_up_store() { # up: configure's URLs to the hub as soon as it answers, be
 apprise_brand_apply() { # the kit (lib/brand.sh) reaches the running hub: its colours, mediastack's entries, the Discord senders
     # the colours of mediastack's own messages are the hub's start-up setting
     # (compose.yml): compose recreates it when they changed, and leaves it be when not
-    DC up -d --no-deps "$HUB_SVC" >/dev/null || die "the notification hub did not start again — see compose's message above; ./mediastack.sh logs $HUB_SVC"
+    DC up -d --no-deps "$HUB_SVC" >/dev/null || die "the notification hub did not start again — see compose's message above; ./mediastack.sh logs $HUB_SVC"   # gate-ok: the notification hub — nobody's use is counted in it
     http_ready "$HUB_SVC" "$(hub_local_url)/status" '^2' || die "the notification hub did not answer after its restart — ./mediastack.sh logs $HUB_SVC"
     # the colours of Seerr's cards are in mediastack's entries: rewritten from the kit
     local cur want

@@ -15,6 +15,16 @@ entryPoints:
           scheme: https
   websecure:
     address: ":443"
+  # the counters the interruption gate reads (lib/interrupt.sh): Traefik's own
+  # loopback, never published — read through docker exec, no app can ask
+  metrics:
+    address: "127.0.0.1:8082"   # addr-ok: Traefik's own loopback, read from inside its container
+metrics:
+  prometheus:
+    entryPoint: metrics
+    addRoutersLabels: true      # per router: an app's activity-<svc> route is its count
+    addEntryPointsLabels: false
+    addServicesLabels: false
 providers:
   # the file provider alone: its routes are files the stack writes
   # (edge_routes_gen) — Traefik reads no Docker API, so a hijacked Traefik

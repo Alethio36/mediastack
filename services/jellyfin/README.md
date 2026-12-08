@@ -138,16 +138,17 @@ Its look:
   matched by the folder on disk, never by name, so renaming or merging
   libraries in Jellyfin is safe. Jellyfin sees the media read-only.
 - **The stack's API key** (app `mediastack`, `JELLYFIN_API_KEY`): what `doctor`,
-  the update run's "is anyone watching" check, `people-sync` and Wizarr use.
+  the interruption gate's "is anyone watching" check, `people-sync` and Wizarr use.
 - **The household's look** (`brand`): the accent in its web client's custom
   CSS, between two marker lines; your background behind its sign-in form; with
   the portal, a line under the form saying the password is the portal's. Its
   logo stays Jellyfin's.
 
 Around it: with JellySearch on, searches on Jellyfin's address go to it
-instead (instant, typo-tolerant; nothing to set). Updates and backups wait
-while someone is watching (`UPDATE_DEFER_IF_ACTIVE`), and an update that
-restarts Jellyfin pauses `NOTIFY_GRACE` seconds for a viewer first. The
+instead (instant, typo-tolerant; nothing to set). Anything that would restart
+it — an update, a backup, `wire`'s restart for its plugins — waits while
+someone is watching (asked at a terminal, deferred by a timer), and one that
+goes ahead anyway pauses `NOTIFY_GRACE` seconds for a viewer first. The
 container runs as its own user with no new privileges and no raw sockets.
 
 ## What stays yours
@@ -191,10 +192,6 @@ the artwork downloads again.
 - **Messages inside Jellyfin** were tried and dropped: its web client shows one
   for about five seconds, too brief to read; notices go through the hub
   instead ([watchlist](../../docs/watchlist.md), "Jellyfin in-app toast").
-- **Only Jellyfin is asked whether anyone is watching** before an update or a
-  backup: someone listening in Navidrome or Audiobookshelf, or reading in
-  Kavita, is interrupted ([watchlist](../../docs/watchlist.md), "Deferring for
-  other apps' sessions").
 - **Plugins you add are not watched yet** — their updates and whether they
   still load after a Jellyfin update are yours for now
   ([roadmap](../../docs/roadmap.md), "Jellyfin plugins").

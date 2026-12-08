@@ -257,6 +257,7 @@ printf 'BACKUP_ROOT=%s/sk\nUPDATE_DEFER_IF_ACTIVE=false\n' "$T" > "$ENV_FILE"; m
 MAINT_LOCK=$T/maint.lock; MAINT_WAIT=1; MAINT_SHORT_WAIT=1; load_env() { :; }; warn() { echo "WARN $*"; }; ok() { echo "OK $*"; }; info() { :; }
 notify() { echo "NOTIFY $2"; }
 backup_take() { echo "TAKE $1"; }
+scheduled_run() { return 0; }; interrupt_expand() { echo jellyfin; }; inuse_lines() { :; }   # a timer's run; who is using what: nobody yet
 sched() { ( MAINT_LOCKED=0; backup_scheduled ) 2>&1; }
 ago() { date -d "-$1 hours" +%Y%m%d-%H%M%S; }
 mkdir -p "$T/sk/$(ago 2)"; [[ "$(sched)" == *"is 2h old and covers every service — this scheduled backup is skipped"* ]] || fail_ "a full point 2h old: skipped"; pass
@@ -285,13 +286,13 @@ MAINT_WAIT=5; ( exec 8<"$MAINT_LOCK"; flock 8; sleep 1 ) & holder=$!; sleep 0.3
 [[ "$(sched)" == *"TAKE scheduled"* ]] || fail_ "a timer's run waits for the lock, then runs"; pass
 wait "$holder"; MAINT_WAIT=1
 printf 'BACKUP_ROOT=%s/sk\nUPDATE_DEFER_IF_ACTIVE=true\nUPDATE_DEFER_MAX_MIN=0\nUPDATE_DEFER_ACTION=skip\n' "$T" > "$ENV_FILE"
-jellyfin_sessions_active() { return 0; }
-out=$(sched); [[ "$out" == *"SKIPPING this backup run"* && "$out" != *TAKE* ]] || fail_ "streaming past the longest wait, action skip: skipped: $out"; pass
+inuse_lines() { printf 'jellyfin\talice playing in Jellyfin\n'; }
+out=$(sched); [[ "$out" == *"the scheduled backup: still in use"*"SKIPPING this run"* && "$out" != *TAKE* ]] || fail_ "in use past the longest wait, action skip: skipped: $out"; pass
 sed -i 's/UPDATE_DEFER_ACTION=skip/UPDATE_DEFER_ACTION=proceed/' "$ENV_FILE"
-[[ "$(sched)" == *"proceeding anyway"*"TAKE scheduled"* ]] || fail_ "action proceed: runs"; pass
+[[ "$(sched)" == *"going ahead (UPDATE_DEFER_ACTION=proceed)"*"TAKE scheduled"* ]] || fail_ "action proceed: runs"; pass
 ( cmd_backup --auto --note x ) >/dev/null 2>&1 && fail_ "--auto takes no note"; pass
 grep -q 'maint_lock "the scheduled update" "$MAINT_WAIT"' lib/backup.sh && grep -q 'maint_lock update 0' lib/backup.sh \
-    && grep -q 'defer_while_streaming update' <(awk '/^cmd_update\(\)/,/^}/' lib/backup.sh) || fail_ "update holds the same lock and deferral"; pass
+    && grep -q 'update_gate' <(awk '/^cmd_update\(\)/,/^}/' lib/backup.sh) || fail_ "update holds the same lock and gate"; pass
 grep -q 'maint_lock backup 0' <(awk '/^backup_take\(\)/,/^}/' lib/backup.sh) || fail_ "every restore point takes the lock (update's is re-entry)"; pass
 # wire talks to the apps an update or backup stops and recreates: it refuses
 # while one runs (found live: a wire --verify during the 04:00 update)

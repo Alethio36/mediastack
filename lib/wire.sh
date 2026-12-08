@@ -113,6 +113,11 @@ wire_apply_settings() { # wire_apply_settings "PENDING-BEFORE" — recreate what
         if ! grep -qx "$s" <<<"$1"; then new+=("$s"); fi
     done <<<"$after"
     (( ${#new[@]} )) || return 0
+    # whoever is using one is asked about first (lib/interrupt.sh); not now: up applies them later
+    if ! interrupt_gate "recreating ${new[*]} (wire changed settings they read only at start)" "${new[@]}"; then
+        warn "wire changed settings ${new[*]} read only at start — applied by: ./mediastack.sh up, once they have finished"
+        return 0
+    fi
     info "wire changed settings these read only at start — recreating: ${new[*]}"
     local out
     out=$(DC up -d "${new[@]}" 2>&1) || wfail "recreating ${new[*]} failed — compose: $(oneline "$out") — apply with: ./mediastack.sh up"

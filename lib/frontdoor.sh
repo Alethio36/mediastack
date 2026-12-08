@@ -260,8 +260,9 @@ fd_panel_restart() { # the panel's sign-in settings load only at its start (Oliv
     [[ "$(c_state "$(svc_cname olivetin)")" == running ]] || return 0
     # shellcheck disable=SC2034  # the inspect cache lives in the entrypoint (CACHE RULE at c_inspect)
     INSPECT_JSON=""
+    # gate-ok: the admin panel — nobody's use is counted in it
     sudo docker restart "$(svc_cname olivetin)" >/dev/null && ok "restarted the panel: its new settings load at start" \
-        || warn "the panel's new settings need a restart: sudo docker restart $(svc_cname olivetin)"
+        || warn "the panel's new settings need a restart: sudo docker restart $(svc_cname olivetin)"   # gate-ok: a command shown, not run
 }
 
 # ---- frontdoor-install's steps: cmd_frontdoor_install (below) runs them in

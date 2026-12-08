@@ -68,7 +68,7 @@ authentik_rotate_ldap_token() { # the LDAP outpost's token: a new key on the sam
     # health, which shows the process runs, not that it connected (the audit, 26 Nov 2026)
     local seen new_ seen_before
     seen_before=$(ak_outpost_seen "$pk") || seen_before=""
-    DC up -d --no-deps authentik-ldap >/dev/null 2>&1 || { fail "authentik: the LDAP outpost did not start again — ./mediastack.sh logs authentik-ldap"; return 2; }
+    DC up -d --no-deps authentik-ldap >/dev/null 2>&1 || { fail "authentik: the LDAP outpost did not start again — ./mediastack.sh logs authentik-ldap"; return 2; }   # gate-ok: the LDAP outpost — sign-ins pause for seconds, nobody's use
     for _ in $(seq 1 45); do
         seen=$(ak_outpost_seen "$pk") || seen=""
         new_=$(LC_ALL=C comm -13 <(printf '%s\n' "$seen_before") <(printf '%s\n' "$seen") | grep . || true)

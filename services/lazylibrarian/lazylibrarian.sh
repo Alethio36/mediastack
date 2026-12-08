@@ -139,7 +139,7 @@ ll_settings_write() { # ll_settings_write FILE — FILE's settings into config.i
     local spec="$1" f own mode tmp sec key val got bad=""
     f=$(ll_ini)
     sudo test -f "$f" || { wfail "lazylibrarian: no $f yet — it writes one at its first start; re-run: ./mediastack.sh wire lazylibrarian"; return 1; }
-    DC stop lazylibrarian >/dev/null 2>&1 || { wfail "lazylibrarian: could not stop it to write its settings"; return 1; }
+    DC stop lazylibrarian >/dev/null 2>&1 || { wfail "lazylibrarian: could not stop it to write its settings"; return 1; }   # gate-ok: LazyLibrarian — nobody reads or listens in it
     own=$(sudo stat -c %u:%g "$f"); mode=$(sudo stat -c %a "$f"); tmp=$(mktemp)
     # each setting replaced where it is, else added at the end of its section
     # (the section made when missing); values from the spec file, not argv
@@ -236,7 +236,7 @@ ll_api_enable() { # ll_api_enable [KEY] — api_enabled + KEY (a new one when no
     f="$(env_get CONFIG_ROOT)/lazylibrarian/config.ini"
     sudo test -f "$f" || { wfail "lazylibrarian: no $f yet — it writes one at its first start; re-run: ./mediastack.sh wire lazylibrarian"; return 1; }
     key=${1:-$(rotate_hex)}   # 32 hex, as it mints its own
-    DC stop lazylibrarian >/dev/null 2>&1 || { wfail "lazylibrarian: could not stop it to write its API key"; return 1; }
+    DC stop lazylibrarian >/dev/null 2>&1 || { wfail "lazylibrarian: could not stop it to write its API key"; return 1; }   # gate-ok: LazyLibrarian — nobody reads or listens in it
     own=$(sudo stat -c %u:%g "$f")
     # the key in sed's script on stdin (-f -): sudo logs its command line
     printf '/^api_enabled *=/d\n/^api_key *=/d\n/^\\[GENERAL\\]$/a api_enabled = 1\\\napi_key = %s\n' "$key" | sudo sed -i -f - "$f"
@@ -270,7 +270,7 @@ ll_login() {
     fi
     if [[ -n "$u" ]]; then w_would "lazylibrarian: its page asks for the arr login ('$u')" || return 0
     else w_would "lazylibrarian: drop its own login — the portal guards it" || return 0; fi
-    DC stop lazylibrarian >/dev/null 2>&1 || { wfail "lazylibrarian: could not stop it to write its login"; return 1; }
+    DC stop lazylibrarian >/dev/null 2>&1 || { wfail "lazylibrarian: could not stop it to write its login"; return 1; }   # gate-ok: LazyLibrarian — nobody reads or listens in it
     own=$(sudo stat -c %u:%g "$f"); mode=$(sudo stat -c %a "$f"); tmp=$(mktemp)
     # awk takes the login from its environment: no quoting of what the password holds
     sudo cat "$f" | U="$u" P="$p" awk '

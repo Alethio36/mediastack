@@ -206,6 +206,11 @@ upgrade_finish() { # upgrade_finish <commit before the pull> — run by the pull
     local portal=0 tooling=0
     svc_enabled authentik && grep -qE '^services/authentik/(blueprints|templates)/' <<<"$changed" && portal=1
     grep -qE '^(mediastack\.sh|lib/|services/[^/]+/[^/]+\.sh$)' <<<"$changed" && tooling=1
+    # the restore point stops everything: whoever is using an app is asked about
+    # first (lib/interrupt.sh). Not now: the kept .env stays the way back's, and
+    # upgrade finishes this version when run again
+    interrupt_gate "the upgrade" everyone \
+        || die "upgrade: this version's code is pulled, nothing of it is applied — run ./mediastack.sh upgrade again once they have finished (it finishes this one), or go ahead anyway: ./mediastack.sh upgrade --now"
     upgrade_restore_point "$before"
     if upgrade_apply "$before"; then
         ok "Upgrade applied: a restore point, then up ($( [[ -n "$pending" ]] && echo "it changed: $(paste -sd' ' <<<"$pending")" || echo "nothing to recreate" ))."
@@ -264,6 +269,9 @@ UPGRADE_POINT=""                            # the point's folder, once taken
 UPGRADE_OLD_ENV=""                          # where the old .env is kept: in the point, or still in local/
 upgrade_keep_env() {
     [[ -f "$ENV_FILE" ]] || return 0
+    # one kept already: an upgrade that did not finish (put off while someone was
+    # using an app, or stopped) — the .env from before it is still the way back's
+    if [[ -f "$UPGRADE_KEEP" ]]; then info "the .env kept before an upgrade that did not finish stays the way back's"; return 0; fi
     mkdir -p "$LOCAL_DIR"; repo_owned "$LOCAL_DIR"
     { ( umask 077; cp "$ENV_FILE" "$UPGRADE_KEEP" ) && repo_owned "$UPGRADE_KEEP"; } \
         || die "upgrade: could not keep a copy of .env at $UPGRADE_KEEP — nothing migrated yet"
@@ -410,7 +418,7 @@ cmd_nuke() {
     footprint_remove leakcheck
     footprint_mounts_list
     sudo docker ps -aq --filter "label=com.docker.compose.project=mediastack" \
-        | xargs -r sudo docker rm -f -v >/dev/null
+        | xargs -r sudo docker rm -f -v >/dev/null   # gate-ok: nuke, the end you typed out
     # shellcheck disable=SC2034  # the inspect cache lives in the entrypoint (CACHE RULE at c_inspect)
     INSPECT_JSON=""
     ok "containers removed (with their anonymous volumes)"
@@ -461,7 +469,7 @@ cmd_uninstall() {
     echo "Tier 1: remove containers + docker network + the deletion-attribution watch"
     echo "        + leak-test's tools if mediastack installed them (configs, data, users kept)"
     confirm "Proceed with tier 1?" || return 0
-    DC down --remove-orphans --volumes; ok "containers removed (anonymous volumes included)"
+    DC down --remove-orphans --volumes; ok "containers removed (anonymous volumes included)"   # gate-ok: uninstall, by request
     systemd_units_teardown
     frontdoor_teardown
     audit_off

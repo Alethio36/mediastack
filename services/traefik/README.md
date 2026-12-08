@@ -71,6 +71,17 @@ The ones that touch Traefik; every option is in
   Served by `traefik-pages`, a read-only web server as its own unprivileged
   user, on a network with Traefik alone. None during a backup's 20–40 s stop
   (Traefik stops too), with NPM, or without a domain.
+- **Who is using which app**, counted: an app's streaming, playback or
+  reading paths (`mediastack.activity` — Navidrome, Audiobookshelf, Kavita)
+  are a router of their own, and Traefik counts their requests, per router
+  only — no access log, no record of who played what. The counters are on
+  its own loopback (a `metrics` entrypoint), never published; the stack reads
+  them through `docker exec` every 5 minutes (`mediastack-activity.timer`)
+  and before anything restarts an app, which then waits for — or asks about —
+  whoever used it in the last 10 minutes. `doctor` warns when one has counted
+  nothing for a week (a wrong path counts nothing, silently). A restart of
+  Traefik itself asks about everyone first; one put off is done by the next
+  `up`.
 - **Fixed addresses** on the stack's networks, which the apps that trust it
   (Jellyfin, Navidrome, qBittorrent, Dispatcharr, WatchState) check.
 - **Your own routes** in `custom/proxy.d/` — a NAS, a printer — kept, and in

@@ -109,6 +109,8 @@ source "$SCRIPT_DIR/lib/access.sh"
 source "$SCRIPT_DIR/lib/people.sh"
 # shellcheck source=lib/inapp.sh
 source "$SCRIPT_DIR/lib/inapp.sh"
+# shellcheck source=lib/interrupt.sh
+source "$SCRIPT_DIR/lib/interrupt.sh"
 # shellcheck source=lib/rotate.sh
 source "$SCRIPT_DIR/lib/rotate.sh"
 # shellcheck source=lib/newservice.sh
@@ -556,7 +558,7 @@ uid_handover() {
     for s in $pending; do
         uid=$(env_get "$(uvar "$s")_UID"); [[ -n "$uid" ]] || continue
         cn=$(svc_cname "$s")
-        [[ "$(c_state "$cn")" == running ]] && { sudo docker stop "$cn" >/dev/null || die "could not stop $cn for its ownership handover — stop it by hand and re-run up"; }
+        [[ "$(c_state "$cn")" == running ]] && { sudo docker stop "$cn" >/dev/null || die "could not stop $cn for its ownership handover — stop it by hand and re-run up"; }   # gate-ok: up asked first (its gate is before this)
         INSPECT_JSON=""
         local d; for d in "$croot/$s" "$cache/$s"; do
             [[ -d "$d" ]] || continue
@@ -748,7 +750,7 @@ reconcile_disabled() {
     for s in $(svc_shard $(svc_disabled_managed)); do
         cn=$(svc_cname "$s")
         if [[ $(c_state "$cn") != absent ]]; then
-            sudo docker rm -f -v "$cn" >/dev/null; INSPECT_JSON=""
+            sudo docker rm -f -v "$cn" >/dev/null; INSPECT_JSON=""   # gate-ok: you disabled it
             info "removed container for disabled service: $s"
         fi
     done
@@ -837,6 +839,11 @@ cmd_up()   {
     # PUID cannot write into that. `enable` and `configure` provision; `up`
     # after an upgrade that added a mount, or after a root moved, did not.
     provision >/dev/null
+    # who is using what this up recreates is asked before anything stops (lib/interrupt.sh)
+    local re; re=$(up_recreates)
+    # shellcheck disable=SC2086  # a word list
+    [[ -z "$re" ]] || interrupt_gate "up (it recreates $(paste -sd' ' <<<"$re"))" $re \
+        || die "up: nothing was restarted — run it again once they have finished, or go ahead anyway: ./mediastack.sh up --now"
     uid_handover
     state_del "$EDGE_PAGES_STATE"   # up ends whatever an update or restore that stopped left the edge pages saying
     traefik_ensure
@@ -887,6 +894,7 @@ cmd_up()   {
     vpn_reattach_guard   # fail-closed: no service may run pinned to a dead gluetun
     vpnguard_ensure      # (re)install the boot/daemon guard unit
     gate_timers_ensure   # and the leak checks: local every 5 minutes (the VPN group's supervisor), full hourly, the host's address daily
+    activity_timer_ensure   # who is using what, from Traefik's counters, every 5 minutes (lib/interrupt.sh)
     svc_enabled authentik && authentik_release_record
     sudo rm -f "$STOP_MARKER"   # everything is up: a cut-off backup's marker is settled
     net_retired_remove   # a network the stack no longer makes, its containers gone with --remove-orphans above
@@ -911,7 +919,7 @@ cmd_down() {
     # --volumes: only anonymous volumes exist in this stack (VOLUME directives
     # in upstream images); all real state is in bind mounts, so this is safe
     # and stops orphaned-volume creep on every stop/start cycle.
-    DC down --volumes
+    DC down --volumes   # gate-ok: down is the stop you asked for
     state_set "$DOWN_STATE" "$(date '+%F %H:%M %Z')"
     ok "Stack stopped (configs and data untouched). Scheduled jobs are paused until: ./mediastack.sh up"
 }
@@ -1042,7 +1050,7 @@ cmd_disable() {
         # Traefik's gate follows: without it every gated route kept asking the
         # authentik that just went, and answered 500 (found live 18 Nov 2026)
         traefik_ensure
-        DC up -d --remove-orphans >/dev/null && ok "gated tools recreated with their LAN ports and their own logins"
+        DC up -d --remove-orphans >/dev/null && ok "gated tools recreated with their LAN ports and their own logins"   # gate-ok: a repair — with the portal gone, its gated apps answer 500 until recreated
     fi
     if (( purge )); then ok "'$svc' disabled; its container was removed."
     else ok "'$svc' disabled; its container was removed (config kept, still backed up)."; fi
@@ -1562,6 +1570,7 @@ VERBS=(
     "questionnaire~questionnaire [--fresh] [--answers FILE] | --for SVC...~free~Internal~configure's questions (--for: those of the services enable brings), in their own process: they record answers in .env and nothing else (exit 0 done, 130 cancelled, 3 no terminal, 4 the answers file's problems).~read"
     "host-identity~host-identity~none~Internal~Refresh the record of this host's own address that leak-test compares against (daily timer).~read"
     "unit-failed~unit-failed <unit>~max=1~Internal~Tell ops a scheduled or boot run failed (systemd's OnFailure hook).~read"
+    "activity~activity~none~Internal~Read Traefik's counters of who is using which app (every 5 minutes): what the interruption gate asks besides Jellyfin.~read"
     "frontdoor-refresh~frontdoor-refresh~none~Internal~Regenerate the panel's config and entity files.~read"
     "audit-extract~audit-extract~none~Internal~Copy new deletion events from auditd's rotating log into the durable log (hourly timer).~read"
     "people-sync~people-sync [--release]~allow=--release~Internal~With the portal: the apps' own accounts follow it (every 15 minutes) — Navidrome's music apps stop for anyone it no longer lets open Navidrome; Jellyfin, Kavita and Audiobookshelf admin rights follow its admin group.~own"
@@ -1603,6 +1612,11 @@ main() {
     local entry
     entry=$(verb_entry "$cmd") || { fail "Unknown command '$cmd'"; echo; cmd_help; exit 1; }
     local spec; IFS='~' read -r _ _ spec _ <<<"$entry"
+    # --now, any verb: go ahead even while someone is using what it would
+    # interrupt (lib/interrupt.sh) — taken out here, so no verb reads it
+    local a rest=()
+    for a in "$@"; do if [[ "$a" == --now ]]; then INTERRUPT_NOW=1; else rest+=("$a"); fi; done
+    set -- "${rest[@]}"
     args_check "$spec" "$@"
     # install brings jq and checks it itself; every other verb trusts jq -e
     if [[ "$cmd" != help && "$cmd" != install ]]; then

@@ -84,6 +84,7 @@ backups and the update pipeline like any shipped service.
 | `mediastack.people: "follow\|none\|source"` | **required on every app people sign in to** (`mediastack.auth: native`, or a household gate's `mediastack.auth.group`): what happens to their accounts there. `follow` — they follow the portal (who may sign in, admin rights, a deleted person renamed): bring `<svc>_people_follow` in your folder, and `people-sync` and `access` pick it up (Jellyfin, Kavita, Audiobookshelf, Navidrome). `none` — nothing to follow, with a comment on the same line saying why (Seerr: its people are Jellyfin's). `source` — it is where people come from (authentik, Wizarr). CI fails an app without it, a `follow` without its function and a function without `follow` (scripts/check-registries.sh) |
 | `mediastack.access.of: "app"` | (an app with its own login that signs people in through another app) its dashboard card follows that app's rule — Seerr's follows Jellyfin's |
 | `mediastack.auth.ownlogin: "false"` | (with `mediastack.auth: gate`) the app has no login of its own: served only through the portal — without one, its route is refused to everyone and its host port listens on 127.0.0.1 only (Apprise). Leave it off an app with a login (it keeps LAN access, guarded by that login, when there is no portal) |
+| `mediastack.activity: "<path> <path>…"` | the paths that mean someone is *consuming* (streaming, a player's playback sync, a reader's pages) — not just connected: an open tab polls all day. Each goes on a router of its own (`activity-<svc>`) that Traefik counts; anything that would restart the app first asks whoever used it in the last 10 minutes (lib/interrupt.sh). Prove each path live: `doctor` warns when one has counted nothing for a week |
 | `mediastack.route.fallback: "<svc>"` + `mediastack.route.health: "<path>"` | while this app is down, its routes go to another app's service (JellySearch's searches to Jellyfin's own): Traefik asks it at the path every 10 s — one it answers 200 without a sign-in |
 | `mediastack.shard.readonly: "true"` | (a shard member) it writes nothing of the shard's — every mount read-only — so it may run as its own user rather than the primary's (Traefik's pages). CI holds the read-only half |
 | `traefik.http.routers.*` labels | HTTPS hostname — native Traefik labels, which the stack turns into Traefik's routes file (Traefik reads no Docker API: docs/edge.md). What it turns: a router's rule, entry points, TLS, middlewares, service and priority; a service's port; a `redirectregex` middleware. Anything else stops the command, naming the label |
@@ -261,7 +262,7 @@ of a service's `env.tsv` whose writer is `script` is either a login's password
 [design-rotate.md](design-rotate.md)), or named in `ROTATE_NOT` with why and
 what to do. `scripts/test-rotate.sh` fails CI on one that is none of these. A verb that
 needs one service's code at one spot calls it by name — `<name>_<what>`
-(`jellyfin_sessions_active` in the update, `link_<app>_*` in link-account).
+(`jellyfin_playing` in the interruption gate, `link_<app>_*` in link-account).
 
 **What its image would make root's, it makes first — a hook found by
 name.** An image whose start script runs as root and creates files or

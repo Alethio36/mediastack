@@ -498,7 +498,7 @@ vpn_endpoint_move() { # the endpoint's name points elsewhere: gluetun recreated 
     notify ops "VPN server moved" "$(vpn_endpoint_host) now answers at **$new** (was $VPN_ENDPOINT_OLD): gluetun recreated onto it; the VPN'd services restart through the leak gate." warning
     gluetun_recreate_prepare || { fail "stopping gluetun and its VPN'd services for the move failed — see compose's message above"; return 1; }
     vpn_gen
-    DC up -d --no-deps gluetun >/dev/null || { fail "recreating gluetun onto $new failed — see compose's message above"; return 1; }
+    DC up -d --no-deps gluetun >/dev/null || { fail "recreating gluetun onto $new failed — see compose's message above"; return 1; }   # gate-ok: a repair — its firewall lets out only the old address, which answers no more
     wait_verdict --recover gluetun || { fail "gluetun ${VERDICT_WHY[gluetun]} after the move — the VPN'd services stay stopped"; return 1; }
     (( ${#group[@]} )) || return 0
     vpn_start_group "${group[@]}" || return 1

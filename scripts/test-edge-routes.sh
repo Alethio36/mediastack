@@ -17,6 +17,10 @@
 #   * a label it cannot translate, a router two apps define, a router that
 #     names no service on a container with two: refused, by name — never a
 #     route quietly missing
+#   * an app's activity paths (mediastack.activity): a copy of the route that
+#     takes them, one priority above it (activity-<svc>, -api past the gate),
+#     for enabled apps; a path on no route of its, or two behind the gate on
+#     two of its routes, refused
 #   * the file is rewritten only when it changes; apply copies it into
 #     Traefik's watched folder, and none is left there with Traefik off
 #
@@ -119,6 +123,26 @@ out=$(bad '.services.pihole.labels["traefik.udp.routers.x.rule"] = "y"')
 [[ "$out" == *"traefik.udp.routers.x.rule"*"cannot turn into its routes file"* ]] || fail_ "a family it does not make (UDP): refused: $out"; pass
 out=$(bad '.services.pihole.labels["traefik.http.middlewares.x.basicauth.users"] = "u:p"')
 [[ "$out" == *"a middleware type the stack does not translate"* ]] || fail_ "a middleware type it does not make: refused: $out"; pass
+
+# ---- an app's activity paths: routers Traefik counts (lib/interrupt.sh) ----
+ab=$(jq '.services.navidrome.labels["mediastack.activity"] = "/rest/stream /rest/download"
+    | .services.apprise.labels["mediastack.activity"] = "/api/x/"' <<<"$bj")
+ra=$(edge_routes_json "$ab" "$ON")
+[[ "$(jq -c '.http.routers["activity-navidrome-api"] | [.rule, .middlewares, .service, .priority]' <<<"$ra")" \
+    == '["Host(`music.example.com`) && (PathPrefix(`/rest/stream`) || PathPrefix(`/rest/download`))",["mediastack-strip@file"],"navidrome",50]' ]] \
+    || fail_ "a path past the gate: on the -api route's copy, one priority above it [$(jq -c '.http.routers["activity-navidrome-api"]' <<<"$ra")]"; pass
+[[ "$(jq -c '.http.routers["activity-apprise"] | [.rule, .middlewares, .priority]' <<<"$ra")" \
+    == '["Host(`notify.example.com`) && (PathPrefix(`/api/x/`))",["mediastack-errors@file","mediastack-portal-only@file"],27]' ]] \
+    || fail_ "a path on the bare Host route: its copy, its middlewares and the edge pages [$(jq -c '.http.routers["activity-apprise"]' <<<"$ra")]"; pass
+[[ "$(jq -r '.http.routers | keys | map(select(startswith("activity"))) | join(" ")' <<<"$(edge_routes_json "$ab" "${ON/,navidrome,/,}")")" == activity-apprise ]] \
+    || fail_ "only enabled apps get one"; pass
+[[ "$(jq -r '.http.routers | keys | map(select(startswith("activity-navidrome"))) | join(" ")' <<<"$(edge_routes_json "$(jq '.services.navidrome.labels["mediastack.activity"] = "/rest/stream /web/"' <<<"$bj")" "$ON")")" \
+    == "activity-navidrome activity-navidrome-api" ]] || fail_ "a path past the gate and one behind it: a router each"; pass
+out=$(bad '.services.navidrome.labels["mediastack.activity"] = "/x/a /y" | .services.navidrome.labels["traefik.http.routers.navidrome-x.rule"] = "Host(`music.example.com`) && PathPrefix(`/x/`)"
+    | .services.navidrome.labels["traefik.http.routers.navidrome-x.service"] = "navidrome"')
+[[ "$out" == *"navidrome: its mediastack.activity paths fall on two routes"* ]] || fail_ "paths on two of its routes behind the gate: refused: $out"; pass
+out=$(bad '.services.jellysearch.labels["mediastack.activity"] = "/x"')
+[[ "$out" == *"jellysearch: its mediastack.activity path /x is on no route of its"* ]] || fail_ "a path no route of its takes: refused: $out"; pass
 
 # ---- the file, and Traefik's copy ----
 edge_routes_gen "$bj" "$ON"

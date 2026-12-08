@@ -11,6 +11,42 @@
       }
     },
     "routers": {
+      "activity-audiobookshelf": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "middlewares": [
+          "mediastack-errors@file"
+        ],
+        "priority": 37,
+        "rule": "Host(`audiobooks.media.example.com`) && (PathPrefix(`/api/session/`) || PathPrefix(`/hls/`))",
+        "service": "audiobookshelf",
+        "tls": {}
+      },
+      "activity-kavita": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "middlewares": [
+          "mediastack-errors@file"
+        ],
+        "priority": 32,
+        "rule": "Host(`books.media.example.com`) && (PathPrefix(`/api/reader/image`) || PathPrefix(`/api/reader/pdf`) || PathPrefix(`/api/reader/progress`) || PathPrefix(`/api/book/`) || PathPrefix(`/api/opds/`))",
+        "service": "kavita",
+        "tls": {}
+      },
+      "activity-navidrome-api": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "middlewares": [
+          "mediastack-strip@file"
+        ],
+        "priority": 83,
+        "rule": "Host(`music.media.example.com`) && (PathPrefix(`/rest/stream`) || PathPrefix(`/rest/download`))",
+        "service": "navidrome",
+        "tls": {}
+      },
       "apprise": {
         "entryPoints": [
           "websecure"

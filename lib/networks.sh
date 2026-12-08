@@ -89,6 +89,9 @@ $bad"
     [[ -n "$moved$legacy" ]] || return 0
     [[ -z "$moved" ]] || warn "the stack's networks move to their ranges ($moved) so Traefik keeps its addresses — a one-time restart of every container"
     [[ -z "$legacy" ]] || warn "the stack's one network ($legacy) splits into zones — edge, frontend, backend (lib/networks.tsv) — a one-time restart of every container"
+    # every container restarts: whoever is using an app is asked about first (lib/interrupt.sh)
+    interrupt_gate "the networks' move" everyone \
+        || die "the networks were not moved, nothing was restarted — run up again once they have finished (or: ./mediastack.sh up --now)"
     DC down --remove-orphans >/dev/null
     for old in $legacy; do
         sudo docker network rm "$old" >/dev/null || die "could not remove the old network $old — a container outside the stack is still on it: sudo docker network inspect $old"

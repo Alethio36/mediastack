@@ -91,6 +91,9 @@ root_move_apply() { # root_move_apply VAR old new CHOICE — the old folder's co
   Empty it, or run ./mediastack.sh configure again and pick another path."
     fi
     if [[ -n "$(c_inspect_all; jq -r '.[] | select(.State.Status=="running") | .Name' <<<"$INSPECT_JSON")" ]]; then
+        # the whole stack stops: whoever is using an app is asked about first (lib/interrupt.sh)
+        interrupt_gate "moving $var" everyone \
+            || die "nothing was moved — $var still points at $old. Run configure again once they have finished (or with --now)"
         info "stopping the stack for a consistent move..."; DC stop >/dev/null
     fi
     if [[ "$(fsdev_of "$old")" == "$(fsdev_of "$new")" ]]; then

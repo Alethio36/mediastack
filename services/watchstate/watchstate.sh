@@ -34,7 +34,7 @@ watchstate_gate_login() { # `disable authentik` (GATE_UNTRUSTED=1): its login ba
     [[ "$(c_state "$(svc_cname traefik)")" == running ]] \
         || { wfail "watchstate: Traefik is not running, so its login cannot be proven from Traefik's address — start it: ./mediastack.sh up"; return 0; }
     watchstate_gate_sync
-    DC up -d watchstate >/dev/null 2>&1 || { wfail "watchstate: could not recreate it with its own login — inspect: ./mediastack.sh logs watchstate"; return 0; }
+    DC up -d watchstate >/dev/null 2>&1 || { wfail "watchstate: could not recreate it with its own login — inspect: ./mediastack.sh logs watchstate"; return 0; }   # gate-ok: WatchState — background sync, nobody's use
     until out=$(watchstate_from_traefik); do
         (( t >= WATCHSTATE_TRUST_WAIT )) && { wfail "watchstate: did not answer Traefik within ${WATCHSTATE_TRUST_WAIT}s of its recreate ($(oneline "$out")) — inspect: ./mediastack.sh logs watchstate"; return 0; }
         sleep 2; t=$((t + 2))   # one request through Traefik: cheap to ask, a 5-second step lost ~2.5 s

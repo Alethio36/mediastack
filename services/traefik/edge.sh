@@ -125,6 +125,16 @@ entryPoints:
           scheme: https
   websecure:
     address: ":443"
+  # the counters the interruption gate reads (lib/interrupt.sh): Traefik's own
+  # loopback, never published — read through docker exec, no app can ask
+  metrics:
+    address: "127.0.0.1:$ACTIVITY_PORT"   # addr-ok: Traefik's own loopback, read from inside its container
+metrics:
+  prometheus:
+    entryPoint: metrics
+    addRoutersLabels: true      # per router: an app's activity-<svc> route is its count
+    addEntryPointsLabels: false
+    addServicesLabels: false
 providers:
   # the file provider alone: its routes are files the stack writes
   # (edge_routes_gen) — Traefik reads no Docker API, so a hijacked Traefik
@@ -190,11 +200,19 @@ DYNAMIC
     # itself (proven live 25 Nov 2026: a route added, served, removed, no
     # restart) — a restart there dropped every stream for nothing
     # (set-credentials all made two).
-    local why=""
+    local why="" due started
     posthash=$(sudo cat "$croot/traefik/traefik.yml" | sha256sum)
     [[ "$prehash" == "$posthash" ]] || why="its static config changed"
     [[ -z "${TRAEFIK_CERT_CHANGED:-}" ]] || why="${why:+$why and }your certificate changed"
     TRAEFIK_CERT_CHANGED=""
+    # a restart put off while someone was using an app (below): still owed
+    # unless Traefik has started since, which loaded it
+    due=$(state_get "$TRAEFIK_RESTART_DUE")
+    if [[ -n "$due" ]]; then
+        started=$(date -d "$(sudo docker inspect -f '{{.State.StartedAt}}' "$(svc_cname traefik)" 2>/dev/null || echo 1970-01-01)" +%s 2>/dev/null || echo 0)
+        if (( started > ${due%% *} )); then state_del "$TRAEFIK_RESTART_DUE"
+        elif [[ -z "$why" ]]; then why="${due#* } (put off before)"; fi
+    fi
     if [[ -n "$why" ]] \
         && sudo docker ps --format '{{.Names}}' 2>/dev/null | grep -x "$(svc_cname traefik)" >/dev/null; then
         # its own definition changed too (an update since its start): compose
@@ -204,14 +222,23 @@ DYNAMIC
             info "$why — not restarted now: its own definition changed too, so up recreates it, and that start loads both"
             return 0
         fi
+        # every app is reached through it: whoever is using one is asked about first (lib/interrupt.sh)
+        if ! interrupt_gate "Traefik's restart ($why)" traefik; then
+            state_set "$TRAEFIK_RESTART_DUE" "$(date +%s) $why"
+            warn "traefik: $why — loaded at its next restart: ./mediastack.sh up once they have finished"
+            return 0
+        fi
+        state_del "$TRAEFIK_RESTART_DUE"
         info "$why — restarting traefik to load it"
         # shellcheck disable=SC2034  # the inspect cache lives in the entrypoint (CACHE RULE at c_inspect)
         INSPECT_JSON=""
         sudo docker restart "$(svc_cname traefik)" >/dev/null \
             && ok "traefik restarted" \
-            || wfail "traefik restart failed — restart it manually: sudo docker restart $(svc_cname traefik)"
+            || wfail "traefik restart failed — restart it manually: sudo docker restart $(svc_cname traefik)"   # gate-ok: a command shown, not run
     fi
 }
+
+TRAEFIK_RESTART_DUE=traefik-restart-due   # local/state: "EPOCH WHY" — a restart put off while someone was using an app
 
 traefik_recreate_due() { # 0 when compose's next up recreates Traefik: its definition's hash is not the running container's
     local want have
@@ -467,14 +494,39 @@ def fail($m): error($m);
     | .http.services[$own[0]].loadBalancer.healthCheck = {path: $x.value.health, interval: "10s", timeout: "3s"}
     | .http.services[$fo] = {failover: {service: $own[0], fallback: $to[0]}}
     | .http.routers |= with_entries(if .value.service == $own[0] then .value.service = $fo else . end))
+# an app whose use the interruption gate counts (mediastack.activity, lib/interrupt.sh):
+# each of its paths, on the route of its that takes it now — the one with a
+# PathPrefix the path starts with, else its one bare Host route — goes on a
+# router of its own (activity-<svc>; activity-<svc>-api past the gate) with the
+# same entrypoints, TLS, middlewares and service, one priority above: Traefik counts it
+| reduce ($act | to_entries[]) as $x (.;
+    . as $root
+    | [($root.http.routers // {}) | to_entries[] | select($root.by.http[.key] == $x.key)] as $mine
+    | if ($mine | length) == 0 then fail("\($x.key): mediastack.activity, but it has no route") else . end
+    | reduce ($x.value | split(" ")[] | select(length > 0)) as $p (.;
+        ([ $mine[] | . as $m
+           | [ $m.value.rule | scan("PathPrefix\\(`([^`]*)`\\)") | .[0] | select(. as $q | $p | startswith($q)) | length ] as $hit
+           | select(($hit | length) > 0) | {k: $m.key, n: ($hit | max)} ] | sort_by(-.n) | .[0].k) as $pre
+        | ($pre // ([ $mine[] | select(.value.rule | test("^Host\\(`[^`]*`\\)$")) | .key ]
+                    | if length == 1 then .[0] else fail("\($x.key): its mediastack.activity path \($p) is on no route of its (one with a PathPrefix it starts with, or its one bare Host route)") end)) as $b
+        | ("activity-\($x.key)" + (if ($b | endswith("-api")) then "-api" else "" end)) as $an
+        | if (.actb[$an] // $b) != $b then fail("\($x.key): its mediastack.activity paths fall on two routes, \(.actb[$an]) and \($b)") else . end
+        | .actb[$an] = $b | .actp[$an] += [$p]))
+| reduce ((.actb // {}) | to_entries[]) as $a (.;
+    .http.routers[$a.value] as $base
+    | (($base.rule | capture("^(?<h>Host\\(`[^`]*`\\))") | .h) // fail("\($a.key): its route \($a.value) does not start with a Host rule")) as $h
+    | .actp[$a.key] as $ps
+    | .http.routers[$a.key] = ($base
+        | .rule = "\($h) && (\([$ps[] | "PathPrefix(`\(.)`)"] | join(" || ")))"
+        | .priority = (($base.priority // ($base.rule | length)) + 1)))
 # every route a browser opens gets the edge pages for a down app (services/traefik/pages.sh);
 # a path past the gate (-api: an app API, the music apps of Navidrome) keeps the answer of the app
 | if .http.routers then .http.routers |= with_entries(if (.key | endswith("-api")) then . else .value.middlewares = (["mediastack-errors@file"] + (.value.middlewares // [])) end) else . end
-| del(.owner, .by)
+| del(.owner, .by, .actb, .actp)
 '
 
 edge_routes_json() { # edge_routes_json BASE-JSON ENABLED(,a,b,) -> Traefik's routes for the enabled services (JSON — its file provider reads it as YAML); rc 1 with the reason
-    local bj=$1 on=$2 s cname gname port sub auth bypass ownlogin inject defv host lines="" out fb
+    local bj=$1 on=$2 s cname gname port sub auth bypass ownlogin inject defv host lines="" out fb act
     gname=$(jq -r '.services.gluetun.container_name // "gluetun"' <<<"$bj")   # addr-ok: a container name, resolved on the stack's networks
     # the apps whose routes the stack makes: a mediastack.subdomain and a VPN switch (vpn_gen's toggles)
     while IFS=$'\x1f' read -r s cname port sub auth bypass ownlogin inject defv; do
@@ -497,7 +549,10 @@ edge_routes_json() { # edge_routes_json BASE-JSON ENABLED(,a,b,) -> Traefik's ro
     fb=$(jq -c --arg on "$on" '[.services | to_entries[] | .value.labels as $l | select(($l["mediastack.route.fallback"] // "") != "")
         | select((.value.profiles // []) as $pr | ($pr | length) == 0 or any($pr[]; . as $p | $on | contains("," + $p + ",")))
         | {key: .key, value: {to: $l["mediastack.route.fallback"], health: ($l["mediastack.route.health"] // "")}}] | from_entries' <<<"$bj")
-    out=$(jq -S -R -s --argjson fb "$fb" "$EDGE_ROUTES_JQ" <<<"$lines" 2>&1) || { echo "${out#jq: error (at <stdin>:*): }"; return 1; }
+    act=$(jq -c --arg on "$on" '[.services | to_entries[] | .value.labels as $l | select(($l["mediastack.activity"] // "") != "")
+        | select((.value.profiles // []) as $pr | ($pr | length) == 0 or any($pr[]; . as $p | $on | contains("," + $p + ",")))
+        | {key: .key, value: $l["mediastack.activity"]}] | from_entries' <<<"$bj")
+    out=$(jq -S -R -s --argjson fb "$fb" --argjson act "$act" "$EDGE_ROUTES_JQ" <<<"$lines" 2>&1) || { echo "${out#jq: error (at <stdin>:*): }"; return 1; }
     printf '%s\n' "$out"
 }
 

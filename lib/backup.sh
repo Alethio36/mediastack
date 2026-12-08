@@ -36,6 +36,9 @@ cmd_backup() {
         backup_scheduled
         inapp_nightly   # what changed in the apps themselves, told to ops (lib/inapp.sh)
     else
+        # it stops everything: whoever is using an app is asked about first (lib/interrupt.sh)
+        interrupt_gate "the backup" everyone \
+            || die "backup: nothing was stopped — run it again once they have finished, or go ahead anyway: ./mediastack.sh backup --now"
         backup_take manual "$note"
     fi
 }
@@ -43,8 +46,8 @@ cmd_backup() {
 # The backup timer's run (BACKUP_SCHEDULE). It waits for a running update or
 # backup, then skips when a full restore point is under BACKUP_SKIP_HOURS old
 # — an update's covers every service, so update nights get one, not two (a
-# scoped update <svc> point never counts). It waits while someone streams,
-# like the update timer (UPDATE_DEFER_*).
+# scoped update <svc> point never counts). It waits while someone is using an
+# app, like the update timer (UPDATE_DEFER_*, lib/interrupt.sh).
 BACKUP_SKIP_HOURS=6
 backup_scheduled() {
     load_env
@@ -64,7 +67,7 @@ backup_scheduled() {
         ok "Restore point $last is $( (( age == 0 )) && echo "under an hour" || echo "${age}h" ) old and covers every service — this scheduled backup is skipped."
         return 0
     fi
-    defer_while_streaming backup || return 0
+    interrupt_gate "the scheduled backup" everyone || return 0   # it stops everything: it waits for whoever is using it (lib/interrupt.sh)
     backup_take scheduled ""
 }
 
@@ -103,22 +106,6 @@ maint_try_lock() { # take the maintenance lock if it is free -> 1 when someone h
     exec 8<"$MAINT_LOCK"
     flock -n 8 || return 1
     export MAINT_LOCKED=1
-}
-
-defer_while_streaming() { # defer_while_streaming WHAT — postpone while someone streams (UPDATE_DEFER_*); rc 1 = skip this run
-    [[ "$(env_get UPDATE_DEFER_IF_ACTIVE)" == true ]] || return 0
-    local waited=0 retry max
-    retry=$(( $(env_get UPDATE_DEFER_RETRY_MIN) * 60 )); max=$(( $(env_get UPDATE_DEFER_MAX_MIN) * 60 ))
-    while jellyfin_sessions_active; do
-        if (( waited >= max )); then
-            if [[ "$(env_get UPDATE_DEFER_ACTION)" == skip ]]; then
-                warn "Streams still active after max deferral — SKIPPING this $1 run."; return 1
-            fi
-            warn "Streams still active after max deferral — proceeding anyway."; return 0
-        fi
-        info "Active stream detected — deferring $1 $((retry/60))min..."
-        sleep "$retry"; waited=$(( waited + retry ))
-    done
 }
 
 # Would `up` recreate gluetun? Only then must its VPN group be recreated with
@@ -355,7 +342,7 @@ stopped_run() { # stopped_run WHAT "SVC..." CMD [ARG...] — stop SVC ("" = what
         # place, and the run's record took each redraw as a line (found live)
         local out
         # shellcheck disable=SC2086  # a word list
-        out=$(DC stop $svcs 2>&1) || { fail "$what: could not stop ${svcs:-the stack}: $(oneline "$out")"; exit 1; }
+        out=$(DC stop $svcs 2>&1) || { fail "$what: could not stop ${svcs:-the stack}: $(oneline "$out")"; exit 1; }   # gate-ok: its callers asked (backup, update, upgrade)
         lt_flows_forget "$gip"
         "$@"
     ) || rc=$?
@@ -381,7 +368,7 @@ stopped_start() { # start what STOP_MARKER names; the marker goes only once they
     # pulled) is update's to apply, with its restore point and its proofs
     # (found live Nov 2026: this restart moved gluetun to a new image, and the
     # update after it saw nothing to prove)
-    if (( ${#rest[@]} )); then DC up -d --no-recreate "${rest[@]}" >/dev/null 2>&1 || return 1; fi
+    if (( ${#rest[@]} )); then DC up -d --no-recreate "${rest[@]}" >/dev/null 2>&1 || return 1; fi   # gate-ok: starts what it stopped, recreates nothing
     if (( ${#group[@]} )); then
         wait_verdict --recover gluetun || { fail "$what: gluetun ${VERDICT_WHY[gluetun]} — the VPN'd services were not started"; return 1; }
         vpn_start_group --no-recreate "${group[@]}" || rc=$?
@@ -680,6 +667,9 @@ cmd_restore() {
     local targets; if (( all_svcs )); then targets=$(svc_managed); else targets="$svc"; fi
     local s; for s in $targets; do point_shard_check "$broot/$from" "$s"; done
     maint_lock restore 0   # never while a timer's update or backup has the stack
+    # shellcheck disable=SC2086  # a word list
+    interrupt_gate "the restore" $targets \
+        || die "restore: nothing was stopped — run it again once they have finished, or go ahead anyway with --now"
     info "Restoring from $from"
     local croot ts s ref gip start=() idle=() rflag=() got
     croot=$(env_get CONFIG_ROOT); ts=$(ts_now)
@@ -867,7 +857,7 @@ apply_up() {
     for a in "$@"; do [[ "$a" == -* ]] || svcs+=("$a"); done   # pull takes the services, not up's flags
     pull_missing "${svcs[@]}" || die "$APPLY_VERB: pulling the images failed $PULL_TRIES times — the registry's message is above. Nothing further was applied."
     rerr=$(mktemp)
-    if DC up -d "$@" 2>"$rerr"; then
+    if DC up -d "$@" 2>"$rerr"; then   # gate-ok: its callers asked (update, restore)
         cat "$rerr" >&2; rm -f "$rerr"; return 0
     fi
     rc=$?
@@ -938,10 +928,10 @@ update_probes_failed() { # -> each enabled app whose own check after an update f
 
 # ---- update's steps: cmd_update (below) runs them in order. Each reads and
 # sets cmd_update's own locals (bash's dynamic scope), named at each one ----
-update_args() { # update_args ARG... -> one to_tag dry now auto
+update_args() { # update_args ARG... -> one to_tag dry now auto (--now: main takes it, for every verb)
+    now=$INTERRUPT_NOW
     while [[ $# -gt 0 ]]; do case "$1" in
         --dry-run) dry=1; shift ;;
-        --now) now=1; shift ;;
         --auto) auto=1; shift ;;
         --to) [[ -n "${2:-}" ]] || die "--to needs a tag (usage: update <svc> --to <tag>)"
               # an image tag, as Docker defines one: it lands in the pins file and a compose image: line
@@ -981,34 +971,32 @@ update_dry_report() { # (targets to_tag) — what each would pull
     done
 }
 
+update_gate() { # (one targets) — who is using what this run stops: a timer's run waits for them, yours asks (lib/interrupt.sh)
+    # a full update, or gluetun's, takes the whole stack's restore point: it stops everything
+    if [[ -z "$one" || "$one" == gluetun ]]; then interrupt_gate "the update" everyone
+    else interrupt_gate "the update of $one" "${targets[@]}"; fi
+}
+
 update_household_start() { # (one) -> ntitle ndone notify_users; the household warned before a restart it would notice
     # Only when this run bounces a user-facing service (is_user_facing: the
     # mediastack.user_facing label, with a per-install set-user-facing
     # override). Full update / gluetun bounce the whole stack; a targeted update
-    # bounces only $one. Wording matches the scope. The NOTIFY_GRACE pause is a
-    # courtesy that needs a live-session check — only jellyfin has one — so it
-    # fires only when jellyfin is bounced.
-    local nstart jf_affected=0 u grace
+    # bounces only $one. Wording matches the scope. The NOTIFY_GRACE pause
+    # follows only when someone was using it (interrupt_notice).
+    local nstart scope=everyone u
     if [[ -z "$one" || "$one" == gluetun ]]; then
-        for u in $(svc_enabled_managed); do is_user_facing "$u" && { notify_users=1; break; }; done
-        svc_enabled jellyfin && jf_affected=1
         ntitle="Mediastack maintenance"
         nstart="Scheduled maintenance is starting — services will restart briefly and anything you're watching or listening to will drop for a moment."
         ndone="Everything's back up. It can take a few minutes to fully warm up, so if something isn't loading yet, give it a moment."
     else
-        is_user_facing "$one" && notify_users=1
-        [[ "$one" == jellyfin ]] && jf_affected=1
+        scope=$one
         ntitle="${one^} maintenance"
         nstart="${one^} is restarting briefly for maintenance — back in a moment."
         ndone="${one^} is back up. It can take a few minutes to fully warm up, so if something isn't loading yet, give it a moment."
     fi
+    for u in $(interrupt_expand "$scope"); do is_user_facing "$u" && { notify_users=1; break; }; done
     (( notify_users )) || return 0
-    notify_interruption "$ntitle" "$nstart"
-    if (( jf_affected )) && jellyfin_sessions_active; then
-        grace=$(env_get NOTIFY_GRACE)
-        (( grace > 0 )) && { info "active stream(s) — warned users, pausing ${grace}s before maintenance"; sleep "$grace"; }
-    fi
-    return 0
+    interrupt_notice "$ntitle" "$nstart" "$scope"
 }
 
 update_pull_apply() { # (one to_tag targets) -> before before_d; a --to pinned, pulled, applied, the VPN group re-joined
@@ -1107,11 +1095,9 @@ cmd_update() {
     if (( auto && ! dry )); then script_behind_tell_ops; fi
     # a proven leak holds the VPN group: nothing is updated until up re-proves gluetun
     if (( ! dry )); then leak_gate_refuse "update"; fi
-    # session deferral (auto runs only)
-    if (( auto && ! now )); then defer_while_streaming update || return 0; fi
-
     update_targets || return 0
     if (( dry )); then update_dry_report; return 0; fi
+    update_gate || return 0
     update_household_start
 
     # Targeted single-service update (not gluetun) → scoped pre-update point:
