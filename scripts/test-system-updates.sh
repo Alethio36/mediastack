@@ -17,8 +17,9 @@
 #     dpkg half-configured (refused), apt's lists unreadable, not an apt host
 #   * a reboot wanted: told to ops when it is yours; with reboots on, the
 #     run's last step, through the gate
-#   * the choice: past docker, or reboots on, it warns and asks — at a
-#     terminal only; no: nothing changes; os-tool writes the window's glue
+#   * the choice: moving past docker, or turning reboots on, it warns and
+#     asks — at a terminal only; what it does not change is not asked again
+#     (a lower level, a level or reboots already chosen); no: nothing changes; os-tool writes the window's glue
 #     (and the OS's own switch only when missing); another level removes it
 #   * uninstall removes only that glue: the OS's switch and unattended-upgrades
 #     stay (nothing rolled back)
@@ -182,7 +183,13 @@ eq "the OS's own switch, there already: left as it was" "$(cat "$SYSTEM_UU_AUTO"
 [[ "$(cat "$T/ops")" == "Host updates set|info" ]] || fail_ "the choice told to ops"; pass
 rm -f "$SYSTEM_UU_AUTO"; sed -i 's/=security/=all/' "$ENV_FILE"; out=$( (cmd_system_updates os-tool) 2>&1 )
 grep -q 'origin=\*' "$SYSTEM_UU_OVERRIDE" && grep -q 'Unattended-Upgrade "1"' "$SYSTEM_UU_AUTO" || fail_ "all: every origin; the OS's switch written when missing"; pass
-out=$( (cmd_system_updates full) 2>&1 ) || fail_ "full: set [$out]"
+rm -f "$T/asked"; out=$( (cmd_system_updates os-tool) 2>&1 ) || fail_ "os-tool again: set [$out]"
+[[ ! -e "$T/asked" ]] || fail_ "the level it has already: not asked again"; pass
+sed -i 's/^SYSTEM_REBOOT=.*/SYSTEM_REBOOT=on/' "$ENV_FILE"; rm -f "$T/asked"
+out=$( (cmd_system_updates off) 2>&1 ) || fail_ "off, reboots left on: set without a question [$out]"
+[[ ! -e "$T/asked" ]] && grep -q '^SYSTEM_UPDATES=off' "$ENV_FILE" || fail_ "lowering the level, reboots already on: nothing asked (found live 8 Dec 2026)"; pass
+ANSWER=y; out=$( (cmd_system_updates full) 2>&1 ) || fail_ "full: set [$out]"
+[[ "$(grep -c asked "$T/asked" 2>/dev/null)" == 1 && "$out" == *"full: mediastack runs"* && "$out" != *"reboot on:"* ]] || fail_ "up to full: asked about full alone, not the reboots already on [$out]"; pass
 [[ ! -e "$SYSTEM_UU_OVERRIDE" && -e "$SYSTEM_UU_AUTO" ]] || fail_ "another level: the window lets go of unattended-upgrades; the OS's own switch stays"; pass
 
 # ---- uninstall rolls nothing back ----

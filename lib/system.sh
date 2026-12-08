@@ -194,8 +194,13 @@ cmd_system_updates() {
     notify ops "Host updates set" "SYSTEM_UPDATES=$level, SYSTEM_REBOOT=$reboot (by $(id -un) on $(hostname))." info
 }
 
-system_choice_warn() { # LEVEL REBOOT — past docker, or a reboot turned on: every warning, then a y/n at a terminal
+system_choice_warn() { # LEVEL REBOOT — moving to a level past docker, or turning reboots on: every warning, then a y/n at a terminal
+    # only what this changes is asked about: lowering the level, or keeping a
+    # choice already made, asks nothing (found live 8 Dec 2026: "off" asked
+    # again about the reboots it left on)
     local level=$1 reboot=$2 lines=()
+    [[ "$level" != "$(env_get SYSTEM_UPDATES)" ]] || level=same
+    [[ "$(env_get SYSTEM_REBOOT)" != on ]] || reboot=same
     case "$level" in
         os-tool) lines+=("os-tool: mediastack installs unattended-upgrades if it is missing, and runs it in its update window instead of apt's own daily run — $( [[ "$(env_get SYSTEM_UPDATES_ORIGINS)" == all ]] && echo "every package (SYSTEM_UPDATES_ORIGINS=all)" || echo "security updates only (SYSTEM_UPDATES_ORIGINS=all: everything)"). Software of yours on this host is updated with it.") ;;
         full) lines+=("full: mediastack runs the host's whole 'apt-get upgrade' in its update window — every package, yours too. Your config files are kept (no prompt), held packages left alone, and it never runs a dist-upgrade or a release upgrade: what needs one is told to ops.") ;;
