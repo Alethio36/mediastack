@@ -57,7 +57,8 @@ jf_plugin_status() { # PLUGINS-JSON GUID [VERSION] -> its status (that build's, 
 # and the newest build there for SERVER. jq compares versions as number lists.
 JF_PLAN_JQ='
 def v: split(".") | map(tonumber? // 0) | (. + [0, 0, 0, 0])[0:4];   # 12.4 and 12.4.0.0 alike
-($server | v) as $sv
+.[1] as $pk | .[0]
+| ($server | v) as $sv
 | ([$pk[] | {key: (.guid | ascii_downcase | gsub("-"; "")), value: .}] | from_entries) as $cat
 | .[] | select(.CanUninstall)
 | (.Id | ascii_downcase | gsub("-"; "")) as $g
@@ -70,7 +71,9 @@ def v: split(".") | map(tonumber? // 0) | (. + [0, 0, 0, 0])[0:4];   # 12.4 and 
    (if $b == null then "" else ($b.repositoryUrl // "") end),
    ($c.name // .Name)] | join("\u001f")'
 jf_plugin_plan() { # jf_plugin_plan PLUGINS-JSON PACKAGES-JSON SERVER -> NAME GUID INSTALLED STATUS BEST REPO PACKAGE (unit-separated: a field may be empty, which tabs would swallow; BEST "-": not in the catalog, "": no build for SERVER)
-    jf_plugins_current "$1" | jq -r --argjson pk "$2" --arg server "$3" "$JF_PLAN_JQ"
+    # both on stdin: the catalog is hundreds of KB, past what one argument may
+    # hold (found live 8 Dec 2026: "Argument list too long" with Jellyfin's 36)
+    { jf_plugins_current "$1"; printf '%s\n' "$2"; } | jq -r -s --arg server "$3" "$JF_PLAN_JQ"
 }
 jf_newer() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" == "$1" ]]; }   # jf_newer A B -> 0 when version A is after B
 
