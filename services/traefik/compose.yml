@@ -44,6 +44,7 @@ services:
         ipv4_address: ${TRAEFIK_BACKEND_ADDRESS:-172.31.250.2}   # qBittorrent's bypass, Dispatcharr's and WatchState's header trust
         aliases: ["${AUTHENTIK_LDAP_HOST:-ldap}.${STACK_DOMAIN:-unset.invalid}", "${AUTHENTIK_HOST:-portal}.${STACK_DOMAIN:-unset.invalid}"]
       mediastack-panel: {}   # the edge reaches the panel; nothing else does
+      mediastack-pages: {}   # its own pages for a down app or an unknown name (traefik-pages, below)
     security_opt:
       - no-new-privileges:true
     cap_drop: [NET_RAW]   # no raw sockets: a root process in it cannot fake another container's address on the bridge (H5)
@@ -65,6 +66,39 @@ services:
       mediastack.desc: "HTTPS names for every service, one certificate through Cloudflare DNS (recommended)"
       mediastack.conflicts: "npm"   # two front doors on 80/443: one of them, never both
       mediastack.port: "443"
+    depends_on: [traefik-pages]   # its shard: the pages its error middleware sends a down app's visitors to
+    logging: *logging
+    dns_search: ["."]   # no host search domain: docs/adding-a-service.md
+    restart: unless-stopped
+
+  # The edge's own pages (services/traefik/pages.sh): an app that is down,
+  # starting or being updated answers with a page in the household's look,
+  # saying what is happening, instead of Traefik's bare "Bad Gateway"; a name
+  # nobody serves answers "nothing here". Static files up writes; a read-only
+  # server as its own unprivileged user, on a network with Traefik alone.
+  traefik-pages:
+    image: nginxinc/nginx-unprivileged:stable-alpine
+    container_name: ${TRAEFIK_PAGES_NAME:-mediastack-traefik-pages}
+    profiles: ["traefik"]
+    user: "101:101"   # the image's own nginx user, said here: never root
+    volumes:
+      - ${CONFIG_ROOT}/traefik/pages:/usr/share/nginx/html:ro
+      - ${CONFIG_ROOT}/traefik/pages/default.conf:/etc/nginx/conf.d/default.conf:ro
+    read_only: true
+    tmpfs: ["/tmp", "/var/cache/nginx"]   # its pid file and its buffers
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    labels:
+      <<: *no-foreign-watchtower
+      mediastack.links: "pages"
+      mediastack.shard: "traefik"
+      mediastack.shard.readonly: "true"   # it writes nothing of the shard's: its own user, not Traefik's root
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md
     restart: unless-stopped

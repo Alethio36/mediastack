@@ -407,7 +407,7 @@ is from memory and is checked in the source before any work starts.
   webhooks.
 
 **Beyond the apps**
-- **Error pages** — Traefik's own (a name that does not resolve, an app that
+- **Error pages** — *built (step 12a.3, 7 Dec 2026): services/traefik/pages.sh.* Traefik's own (a name that does not resolve, an app that
   is down) are bare; a page in the kit's look, naming the household and what
   to try, served by Traefik for every app.
 - **Installed web apps** — the name a phone shows when an app is added to its

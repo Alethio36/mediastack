@@ -157,6 +157,8 @@ services:
     networks: [mediastack-backend]
   seerr:
     networks: [mediastack-frontend, mediastack-backend]
+  traefik-pages:
+    networks: [mediastack-pages]
   watchstate:
     networks: [mediastack-backend, mediastack-frontend]
   wizarr:

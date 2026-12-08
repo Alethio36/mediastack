@@ -27,6 +27,7 @@ backend	zone	no	TRAEFIK_BACKEND_ADDRESS GLUETUN_ADDRESS	the tools behind the por
 livetv	link	yes	auto	Jellyfin and its tuners (Dispatcharr, ErsatzTV)
 search	link	yes	auto	meilisearch, and JellySearch its one consumer
 authentik-db	link	yes	auto	authentik's database, and authentik and its worker
+pages	link	yes	auto	the edge's own pages (a down app, an unknown name) and Traefik, their one reader
 panel	link	no	auto	the web panel and the edge: while the portal runs, the panel's identity headers come from the gate alone
 notify	link	yes	auto	the notification hub and the household-side apps that send to it (Audiobookshelf): the hub's configuration locked, they can only send
 scan	link	no	auto	ClamAV alone (the import gate's scanner): it reads what strangers made, so it reaches its signature mirrors and nothing of the stack's

@@ -314,6 +314,7 @@ upgrade_undo_say() { # upgrade_undo_say <commit before the pull> — the way bac
     info "The way back to ${1:0:7}, should this version misbehave:
 ${code}  sudo cat $UPGRADE_OLD_ENV > $ENV_FILE
   rm -f $OVERLAY_FILE $PROVIDER_FILE     # this version's generated compose files: the old one writes its own
+  sudo rm -f $(edge_generated_files)     # this version's files in Traefik's watched folder: an older one reads its routes another way
   ./mediastack.sh restore --all --from $(basename "$UPGRADE_POINT")
   $pins     # restore pins every service to its image in the point: the pins as they were
   ./mediastack.sh up       # the containers on their tags again (same images): now, not at the next up

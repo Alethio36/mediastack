@@ -730,6 +730,7 @@ cmd_restore() {
         info "setting the apps up again around what came back (wire)"
         ( cmd_wire ) || { fail "restored and started, but wire reported failures (above) — fix them, then: ./mediastack.sh wire"; exit 1; }
     fi
+    edge_pages_state ""   # applied: an app still down is down for another reason
     ok "Restore done. Verify with: ./mediastack.sh status"
 }
 
@@ -898,6 +899,7 @@ update_apply() { # update_apply [--restore] TARGET... — apply the pulled image
     local gchg=0 vgrp rest=() mine=() t gip vrc=0 restored=0 targets
     APPLY_VERB=update
     if [[ "${1:-}" == --restore ]]; then restored=1; APPLY_VERB=restore; shift; fi
+    edge_pages_state "$APPLY_VERB"   # an app down meanwhile says why (services/traefik/pages.sh); cleared when the run ends, or by up
     targets=("$@"); UPDATE_GUARDED=0
     vgrp=" $(vpn_group | paste -sd' ') "
     for t in "${targets[@]}"; do
@@ -1126,6 +1128,7 @@ cmd_update() {
 
     update_pull_apply
     update_health
+    edge_pages_state ""   # applied: an app still down is down for another reason
 
     echo; hr "Update summary"
     (( ${#changed[@]} )) && printf '  %s\n' "${changed[@]}" || echo "  no version changes"

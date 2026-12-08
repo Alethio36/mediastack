@@ -217,6 +217,17 @@ compose_renders() { DC config >/dev/null; } # rc-only; compose errors pass throu
 RENDERED_JSON=""
 USER_FILES=()      # user_compose_files fills it: -f args for custom/
 INSPECT_JSON=""   # `docker inspect` cache — see CACHE RULE at c_inspect
+render_overlay_stale() { # rc 0 when the overlay names a service the compose files (yours included) no longer have
+    [[ -s "$OVERLAY_FILE" ]] || return 1
+    local base names s
+    base=$(vpn_base_json 2>/dev/null) || return 1   # the compose files themselves fail: not the overlay's to fix
+    names=$(awk '/^services:/ { s = 1; next } /^[^ #]/ { s = 0 } s && /^  [a-z0-9][a-z0-9_-]*:[[:space:]]*$/ { sub(/:.*/, ""); sub(/^  /, ""); print }' "$OVERLAY_FILE")
+    for s in $names; do
+        jq -e --arg s "$s" '.services | has($s)' <<<"$base" >/dev/null || return 0
+    done
+    return 1
+}
+
 render() { # cache rendered config as json for discovery
     # CACHING SEMANTICS: helpers run inside $( ) subshells, so a render
     # triggered there does NOT populate the parent shell. Any function that
@@ -230,6 +241,15 @@ render() { # cache rendered config as json for discovery
     local rerr
     rerr=$(mktemp)
     if ! RENDERED_JSON=$(DC --profile "*" config --format json 2>"$rerr"); then
+        # the generated overlay is the compose files' own consequence: one naming a
+        # service they no longer have (a version that removed one, pulled by hand or
+        # mid-upgrade — traefik-socket, found live 7 Dec 2026) is rewritten, once
+        if [[ -z "${RENDER_HEALED:-}" ]] && render_overlay_stale; then
+            RENDER_HEALED=1; rm -f "$rerr"
+            warn "local/vpn-overlay.yml named a service your compose files no longer have — rewritten from them (vpn_gen)"
+            vpn_gen >/dev/null
+            render; return
+        fi
         echo "${C_RED}compose said:${C_RST}" >&2
         sed 's/^/  /' "$rerr" >&2; rm -f "$rerr"
         local why; why=$(compose_unsupported)
@@ -357,7 +377,10 @@ shard_problems() { # every shard rule the rendered config breaks, one line each 
           elif ($all[$p].labels["mediastack.managed"] != "true") then "\($m): its primary \($p) is not a managed service"
           elif ($v.labels["mediastack.managed"] != null) then "\($m): a member must not carry mediastack.managed"
           elif (($v.profiles // []) != ($all[$p].profiles // [])) then "\($m): profiles differ from its primary \($p) (members start and stop with it)"
-          elif (($v.user // "") != ($all[$p].user // "")) then "\($m): runs as \($v.user // "the image default"), not as its primary \($p) (\($all[$p].user // "the image default"))"
+          elif ($v.labels["mediastack.shard.readonly"] == "true") and ([($v.volumes // [])[] | select(.read_only != true)] | length) > 0
+            then "\($m): mediastack.shard.readonly, but it mounts \([($v.volumes // [])[] | select(.read_only != true) | .target] | join(", ")) writable"
+          elif (($v.user // "") != ($all[$p].user // "")) and ($v.labels["mediastack.shard.readonly"] != "true")
+            then "\($m): runs as \($v.user // "the image default"), not as its primary \($p) (\($all[$p].user // "the image default"))"
           elif ((($all[$p].depends_on // {}) | has($m)) | not) then "\($m): its primary \($p) must depend_on it (starting the primary starts the shard)"
           else empty end' <<<"$RENDERED_JSON"
 }
@@ -815,6 +838,7 @@ cmd_up()   {
     # after an upgrade that added a mount, or after a root moved, did not.
     provision >/dev/null
     uid_handover
+    state_del "$EDGE_PAGES_STATE"   # up ends whatever an update or restore that stopped left the edge pages saying
     traefik_ensure
     # by name, not a <service>_provision hook: it speaks (the release step) and
     # may refuse (no edge yet), and provision runs silenced — refused there, in
