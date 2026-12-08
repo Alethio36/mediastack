@@ -164,11 +164,14 @@ got=$(sed -n '/The way back to/,$p' <<<"$OUT" | sed '1d; s/^ *//; s/ *#.*$//')
 want="git -C $SCRIPT_DIR reset --hard $before
 sudo cat $B/$PT/env.pre-upgrade > $ENV_FILE
 rm -f $OVERLAY_FILE $PROVIDER_FILE
+sudo rm -f $(edge_generated_files | sed 's/ *$//')
 ./mediastack.sh restore --all --from $PT
 rm -f $PINS_FILE
 ./mediastack.sh up
 ./mediastack.sh wire"
 eq "the way back, line by line" "$got" "$want"; pass
+[[ "$got" == *"/traefik/dynamic/10-routes.yml"*"/traefik/dynamic/05-pages.yml"* ]] \
+    || fail_ "the way back removes Traefik's generated routes and pages: an older version reads its routes another way, and would serve each twice"; pass
 [[ "$OUT" == *"New tooling is live"*"way back"* ]] || fail_ "the verdict first, the way back after it"; pass
 
 fresh; backup_take() { mkdir -p "$B/$PT"; echo 'services:' > "$B/$PT/pins.yml"; ( cd "$B/$PT" && sha256sum pins.yml > SHA256SUMS ); }

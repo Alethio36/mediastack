@@ -55,7 +55,7 @@ traefik_gen() {
     # docker creates missing bind sources as root-owned DIRECTORIES; if the
     # container ever started before setup, our file paths are junk dirs now
     local f
-    for f in "$croot/traefik/traefik.yml" "$croot/traefik/dynamic.yml" "$croot/traefik/dynamic/00-mediastack.yml"; do
+    for f in "$croot/traefik/traefik.yml" "$croot/traefik/dynamic.yml" "$croot/traefik/dynamic/00-mediastack.yml" "$croot/traefik/pages/default.conf"; do
         sudo test -d "$f" && { warn "removing docker-created junk directory at $f"; sudo rm -rf "$f"; }
     done
     sudo test -d /run-traefik-setup-first && sudo rm -rf /run-traefik-setup-first
@@ -181,6 +181,7 @@ DYNAMIC
         sudo install -m 600 "$uf" "$croot/traefik/dynamic/user-$(basename "$uf")"; n=$((n+1))
     done
     (( n )) && info "$n user proxy file(s) from custom/proxy.d applied"
+    edge_pages_gen      # the pages for a down app or an unknown name, and their middleware: before the routes that name it
     edge_routes_apply   # the apps' routes (made by vpn_gen)
     ok "traefik config generated ($(traefik_cert_words), domain $domain)"
     # Restarted only for what it reads at start: its static config, and your
@@ -375,7 +376,9 @@ cmd_traefik_setup() {
 # portal's gate never recreates gluetun (its tunnel bounced for it). A
 # stopped app keeps its route: Traefik answers 502 for it, not 404.
 edge_routes_file() { echo "$LOCAL_DIR/edge-routes.yml"; }   # the generated routes, before up copies them
-EDGE_ROUTES_LIVE=traefik/dynamic/10-routes.yml   # under CONFIG_ROOT
+EDGE_GENERATED=(10-routes.yml 05-pages.yml)   # what the stack writes into Traefik's watched folder besides 00-mediastack.yml (an undone upgrade removes them)
+edge_generated_files() { local f croot; croot=$(env_get CONFIG_ROOT); for f in "${EDGE_GENERATED[@]}"; do printf '%s ' "$croot/traefik/dynamic/$f"; done; }
+EDGE_ROUTES_LIVE=traefik/dynamic/${EDGE_GENERATED[0]}   # under CONFIG_ROOT
 edge_router_name() { echo "$1" | tr -cd 'a-z0-9'; }   # compose svc name -> traefik router name
 edge_route_labels() {   # <rname> <sub> <cport> <stem> <auth> <bypass> <ownlogin> <inject> -> its routes as label pairs, KEY<TAB>VALUE, the host resolved as compose would (<STEM>_HOST, else <sub>)
     local r="$1" sub="$2" cp="$3" stem="$4" auth="${5:-}" bypass="${6:-}" ownlogin="${7:-}" inject="${8:-}" host dom
@@ -464,6 +467,9 @@ def fail($m): error($m);
     | .http.services[$own[0]].loadBalancer.healthCheck = {path: $x.value.health, interval: "10s", timeout: "3s"}
     | .http.services[$fo] = {failover: {service: $own[0], fallback: $to[0]}}
     | .http.routers |= with_entries(if .value.service == $own[0] then .value.service = $fo else . end))
+# every route a browser opens gets the edge pages for a down app (services/traefik/pages.sh);
+# a path past the gate (-api: an app API, the music apps of Navidrome) keeps the answer of the app
+| if .http.routers then .http.routers |= with_entries(if (.key | endswith("-api")) then . else .value.middlewares = (["mediastack-errors@file"] + (.value.middlewares // [])) end) else . end
 | del(.owner, .by)
 '
 

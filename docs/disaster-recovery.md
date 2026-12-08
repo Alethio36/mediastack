@@ -106,6 +106,7 @@ upgrade's last lines are the way back, with its own commit and point filled in:
 git -C ~/mediastack reset --hard <the commit before>
 sudo cat <BACKUP_ROOT>/<point>/env.pre-upgrade > ~/mediastack/.env
 rm -f ~/mediastack/local/vpn-overlay.yml ~/mediastack/local/vpn-provider.yml
+sudo rm -f <CONFIG_ROOT>/traefik/dynamic/10-routes.yml <CONFIG_ROOT>/traefik/dynamic/05-pages.yml
 ./mediastack.sh restore --all --from <point>
 rm -f ~/mediastack/local/pins.yml   # or the point's pins.yml put back, when it had one
 ./mediastack.sh up
@@ -114,7 +115,8 @@ rm -f ~/mediastack/local/pins.yml   # or the point's pins.yml put back, when it 
 
 The two generated compose files are the new version's: the old one would
 read them (a stanza for a service it never knew) before its own `up` writes
-them again, and refuse. `restore --all` pins every service to the image in
+them again, and refuse; Traefik's two generated route files likewise go (an older
+version reads its routes another way, and would serve each one twice). `restore --all` pins every service to the image in
 the point (the images an upgrade leaves alone); the pins line puts them back
 as they were, so the next update moves them again — and `up` recreates the
 containers on their tags (the same images) now, during the undo, not as a

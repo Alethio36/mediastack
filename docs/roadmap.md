@@ -52,7 +52,11 @@ The stack is organised into **shards**: one `services/<name>/` folder per shard 
   `mediastack.shard: <primary>` and no `mediastack.managed`, shares the
   primary's profile, and the primary `depends_on` it; CI checks every rule
   (`shard_problems`). Verbs that act on containers take the whole shard:
-  update, restore, logs, disable, status, doctor.
+  update, restore, logs, disable, status, doctor. *One exception (7 Dec
+  2026):* a member that writes nothing of the shard's — every mount
+  read-only, its label `mediastack.shard.readonly: "true"` — may run as its
+  own user (Traefik's pages: nginx's unprivileged user, not Traefik's
+  root); CI holds the read-only half.
 - **The primary container owns the shard.** The `mediastack.managed` label, and
   the shard's identity in `status`, the dropdowns, and `enable`/`disable`, sit
   on the **primary** container. Private dependencies are members of the same
@@ -1369,6 +1373,13 @@ agreed first:
        route) needs Traefik's failover — see the section. With it: a
        Jellyfin right given on some libraries only is reported (12a.1's gap).
     3. **Error pages** — on 2's routes (Maybe, "Static pages", superseded).
+       *Built 7 Dec 2026* (services/traefik/pages.sh, `traefik-pages`): the
+       down page says an update or a restore while one runs; the 404 for an
+       unknown name. With it, three fixes from 12a.2's live run: upgrade
+       rewrites the overlay before its first render; any render that finds a
+       stale overlay rewrites it once instead of failing; the printed way back
+       from an upgrade removes Traefik's generated files. Found by its test:
+       bash 5.2 reads a bare `&` in a substitution's replacement as the match.
     4. **Interruptions wait for people**, stack-wide (its section).
     5. **Jellyfin plugins**: watch, guard, update (its section).
     6. **System updates, the user's choice** (its section).

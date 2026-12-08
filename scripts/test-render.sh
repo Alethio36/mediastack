@@ -93,6 +93,13 @@ if renders "" 2>/dev/null; then
     t_fail "a stale overlay stanza rendered — this test no longer proves the up-order regen matters"
 fi
 echo "OK stale overlay breaks the render (as expected)"
+# the stack's own render rewrites it, once, instead of failing every command
+# after a hand pull or mid-upgrade (traefik-socket, found live 7 Dec 2026)
+out=$( (RENDERED_JSON=""; render; echo "rendered ${#RENDERED_JSON}") 2>&1 )
+[[ "$out" == *"named a service your compose files no longer have — rewritten"* && "$out" == *"rendered "[1-9]* ]] \
+    || t_fail "the stack's render did not heal a stale overlay: $out"
+grep -q '^  hello:$' "$OVERLAY_FILE" && t_fail "the healed overlay still carries the removed service"
+echo "OK the stack's render rewrites a stale overlay and carries on"
 
 echo ":: 4. vpn_gen before render (the up order)"
 vpn_gen

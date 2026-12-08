@@ -7,6 +7,9 @@
         "entryPoints": [
           "websecure"
         ],
+        "middlewares": [
+          "mediastack-errors@file"
+        ],
         "rule": "Host(`hello.media.example.com`)",
         "service": "hello",
         "tls": {}
@@ -14,6 +17,9 @@
       "jellyfin": {
         "entryPoints": [
           "websecure"
+        ],
+        "middlewares": [
+          "mediastack-errors@file"
         ],
         "rule": "Host(`jellyfin.media.example.com`)",
         "service": "jellyfin",
@@ -24,6 +30,7 @@
           "websecure"
         ],
         "middlewares": [
+          "mediastack-errors@file",
           "mediastack-gate@file"
         ],
         "rule": "Host(`prowlarr.media.example.com`)",
@@ -35,6 +42,7 @@
           "websecure"
         ],
         "middlewares": [
+          "mediastack-errors@file",
           "mediastack-gate@file"
         ],
         "rule": "Host(`qbit.media.example.com`)",
@@ -46,6 +54,7 @@
           "websecure"
         ],
         "middlewares": [
+          "mediastack-errors@file",
           "mediastack-gate@file"
         ],
         "rule": "Host(`radarr.media.example.com`)",
@@ -57,6 +66,7 @@
           "websecure"
         ],
         "middlewares": [
+          "mediastack-errors@file",
           "mediastack-gate@file"
         ],
         "rule": "Host(`sonarr.media.example.com`)",

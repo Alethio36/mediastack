@@ -68,11 +68,11 @@ ON=",gluetun,sonarr,apprise,navidrome,jellyfin,jellysearch,pihole,authentik,tunn
 r=$(edge_routes_json "$bj" "$ON")
 
 # ---- the stack's own routes ----
-[[ "$(jq -c '.http.routers.sonarr' <<<"$r")" == '{"entryPoints":["websecure"],"middlewares":["mediastack-gate@file"],"rule":"Host(`tv.example.com`)","service":"sonarr","tls":{}}' ]] \
+[[ "$(jq -c '.http.routers.sonarr' <<<"$r")" == '{"entryPoints":["websecure"],"middlewares":["mediastack-errors@file","mediastack-gate@file"],"rule":"Host(`tv.example.com`)","service":"sonarr","tls":{}}' ]] \
     || fail_ "an app the stack routes: its router, the host from SONARR_HOST under the domain, the gate: $(jq -c '.http.routers.sonarr' <<<"$r")"; pass
 [[ "$(jq -r '.http.services.sonarr.loadBalancer.servers[0].url' <<<"$r")" == "http://ms-gluetun:8989" ]] || fail_ "behind the VPN: reached at gluetun's address"; pass
 [[ "$(jq -r '.http.services.apprise.loadBalancer.servers[0].url' <<<"$r")" == "http://ms-apprise:8000" \
-   && "$(jq -c '.http.routers.apprise.middlewares' <<<"$r")" == '["mediastack-portal-only@file"]' \
+   && "$(jq -c '.http.routers.apprise.middlewares' <<<"$r")" == '["mediastack-errors@file","mediastack-portal-only@file"]' \
    && "$(jq -r '.http.routers.apprise.rule' <<<"$r")" == 'Host(`notify.example.com`)' ]] \
     || fail_ "outside the VPN: its own address; no login of its own: portal-only; no <SVC>_HOST: its subdomain"; pass
 env_set APPRISE_VPN true
@@ -80,9 +80,9 @@ env_set APPRISE_VPN true
 env_set APPRISE_VPN ""
 
 # ---- a fragment's own labels ----
-[[ "$(jq -c '.http.routers.navidrome' <<<"$r")" == '{"entryPoints":["websecure"],"middlewares":["mediastack-gate@file"],"rule":"Host(`music.example.com`)","service":"navidrome","tls":{}}' ]] \
+[[ "$(jq -c '.http.routers.navidrome' <<<"$r")" == '{"entryPoints":["websecure"],"middlewares":["mediastack-errors@file","mediastack-gate@file"],"rule":"Host(`music.example.com`)","service":"navidrome","tls":{}}' ]] \
     || fail_ "a fragment's router: as its labels say, its one service taken (no Docker-only label carried): $(jq -c '.http.routers.navidrome' <<<"$r")"; pass
-[[ "$(jq -c '.http.routers["navidrome-api"].middlewares' <<<"$r")" == '["mediastack-strip@file"]' ]] || fail_ "the path past the gate keeps its strip"; pass
+[[ "$(jq -c '.http.routers["navidrome-api"].middlewares' <<<"$r")" == '["mediastack-strip@file"]' ]] || fail_ "the path past the gate keeps its strip — and no edge page: the music apps need Navidrome's own answer"; pass
 [[ "$(jq -r '.http.services.navidrome.loadBalancer.servers[0].url' <<<"$r")" == "http://ms-navidrome:4533" ]] || fail_ "its server: its container's name and port"; pass
 [[ "$(jq -r '.http.routers.jellysearch.priority' <<<"$r")" == 100 ]] || fail_ "a priority is a number (JellySearch wins its searches)"; pass
 # JellySearch down: its searches go to Jellyfin's own (the Docker provider dropped its route; a file keeps it)
@@ -91,7 +91,7 @@ env_set APPRISE_VPN ""
    && "$(jq -c '.http.services.jellysearch.loadBalancer.healthCheck' <<<"$r")" == '{"interval":"10s","path":"/Items?searchTerm=mediastack-health","timeout":"3s"}' \
    && "$(jq -r '.http.routers.jellyfin.service' <<<"$r")" == jellyfin ]] \
     || fail_ "a fallback: Traefik asks the app at its health address, its router through a failover to the other's service: $(jq -c '.http' <<<"$r")"; pass
-[[ "$(jq -c '.http.routers.pihole.middlewares' <<<"$r")" == '["mediastack-gate@file","pihole-admin"]' \
+[[ "$(jq -c '.http.routers.pihole.middlewares' <<<"$r")" == '["mediastack-errors@file","mediastack-gate@file","pihole-admin"]' \
    && "$(jq -c '.http.middlewares["pihole-admin"]' <<<"$r")" == '{"redirectRegex":{"regex":"^(https?://[^/]+)/?$","replacement":"${1}/admin/"}}' ]] \
     || fail_ "a middleware list, and a middleware defined by labels (Pi-hole's redirect) — compose's \$\$ back to the \$ its container had: $(jq -c '.http.middlewares' <<<"$r")"; pass
 [[ "$(jq -c '.tcp.routers["authentik-ldap"]' <<<"$r")" == '{"middlewares":["mediastack-ldap-allow@file"],"rule":"HostSNI(`ldap.example.com`)","service":"authentik-ldap","tls":{}}' \

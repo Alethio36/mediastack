@@ -34,6 +34,9 @@
     "mediastack-notify": {
       "name": "mediastack-notify"
     },
+    "mediastack-pages": {
+      "name": "mediastack-pages"
+    },
     "mediastack-panel": {
       "name": "mediastack-panel"
     },
@@ -1761,6 +1764,9 @@
         "NET_RAW"
       ],
       "container_name": "mediastack-traefik",
+      "depends_on": {
+        "traefik-pages": "service_started"
+      },
       "dns_search": [
         "."
       ],
@@ -1795,6 +1801,7 @@
           ],
           "ipv4_address": "172.31.251.2"
         },
+        "mediastack-pages": {},
         "mediastack-panel": {}
       },
       "ports": [
@@ -1837,6 +1844,46 @@
           "read_only": true,
           "source": "@REPO@/services/traefik/config/traefik/dynamic",
           "target": "/dynamic",
+          "type": "bind"
+        }
+      ]
+    },
+    "traefik-pages": {
+      "cap_drop": [
+        "ALL"
+      ],
+      "container_name": "mediastack-traefik-pages",
+      "dns_search": [
+        "."
+      ],
+      "image": "nginxinc/nginx-unprivileged:stable-alpine",
+      "labels": {
+        "com.centurylinklabs.watchtower.enable": "false",
+        "mediastack.links": "pages",
+        "mediastack.shard": "traefik",
+        "mediastack.shard.readonly": "true"
+      },
+      "networks": {
+        "mediastack-pages": {}
+      },
+      "profiles": [
+        "traefik"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "user": "101:101",
+      "volumes": [
+        {
+          "read_only": true,
+          "source": "@REPO@/services/traefik/config/traefik/pages",
+          "target": "/usr/share/nginx/html",
+          "type": "bind"
+        },
+        {
+          "read_only": true,
+          "source": "@REPO@/services/traefik/config/traefik/pages/default.conf",
+          "target": "/etc/nginx/conf.d/default.conf",
           "type": "bind"
         }
       ]

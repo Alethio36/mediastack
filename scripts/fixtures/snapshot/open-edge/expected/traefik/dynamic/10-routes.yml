@@ -16,6 +16,7 @@
           "websecure"
         ],
         "middlewares": [
+          "mediastack-errors@file",
           "mediastack-gate@file"
         ],
         "rule": "Host(`bazarr.media.example.com`)",
@@ -26,6 +27,9 @@
         "entryPoints": [
           "websecure"
         ],
+        "middlewares": [
+          "mediastack-errors@file"
+        ],
         "rule": "Host(`jellyfin.media.example.com`)",
         "service": "jellyfin",
         "tls": {}
@@ -35,6 +39,7 @@
           "websecure"
         ],
         "middlewares": [
+          "mediastack-errors@file",
           "mediastack-gate@file",
           "pihole-admin"
         ],
@@ -47,6 +52,7 @@
           "websecure"
         ],
         "middlewares": [
+          "mediastack-errors@file",
           "mediastack-gate@file"
         ],
         "rule": "Host(`prowlarr.media.example.com`)",
@@ -58,6 +64,7 @@
           "websecure"
         ],
         "middlewares": [
+          "mediastack-errors@file",
           "mediastack-gate@file"
         ],
         "rule": "Host(`qbit.media.example.com`)",
@@ -69,6 +76,7 @@
           "websecure"
         ],
         "middlewares": [
+          "mediastack-errors@file",
           "mediastack-gate@file"
         ],
         "rule": "Host(`radarr.media.example.com`)",
@@ -79,6 +87,9 @@
         "entryPoints": [
           "websecure"
         ],
+        "middlewares": [
+          "mediastack-errors@file"
+        ],
         "rule": "Host(`requests.media.example.com`)",
         "service": "seerr",
         "tls": {}
@@ -88,6 +99,7 @@
           "websecure"
         ],
         "middlewares": [
+          "mediastack-errors@file",
           "mediastack-gate@file"
         ],
         "rule": "Host(`sonarr.media.example.com`)",

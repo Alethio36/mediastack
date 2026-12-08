@@ -78,6 +78,10 @@ networks:
   mediastack-authentik-db:
     name: mediastack-authentik-db
     internal: true
+  # the edge's own pages (services/traefik/pages.sh): Traefik alone reaches them
+  mediastack-pages:
+    name: mediastack-pages
+    internal: true
   # the notification hub and the household-side apps that send to it: its
   # configuration locked (services/apprise/hub.sh), all they can do there is send
   mediastack-notify:

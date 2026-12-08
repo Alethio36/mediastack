@@ -61,6 +61,16 @@ The ones that touch Traefik; every option is in
   read-only view of it hands out every container's settings, most of the
   stack's secrets; Traefik faces the internet. A stopped app keeps its route:
   Traefik answers 502 for it.
+- **Its own pages**: an app that is down, starting or being updated answers
+  with a page in the household's look — its name and accent — saying what is
+  happening (an update or a restore, with when it started) and trying again
+  every 10 seconds, instead of a bare "Bad Gateway"; a name nobody serves
+  answers "nothing here", with the portal's link. Traefik keeps the real
+  status code, so apps and monitors still see the error. Not on a path past
+  the gate (an app's API, Navidrome's music apps), not an app's own errors.
+  Served by `traefik-pages`, a read-only web server as its own unprivileged
+  user, on a network with Traefik alone. None during a backup's 20–40 s stop
+  (Traefik stops too), with NPM, or without a domain.
 - **Fixed addresses** on the stack's networks, which the apps that trust it
   (Jellyfin, Navidrome, qBittorrent, Dispatcharr, WatchState) check.
 - **Your own routes** in `custom/proxy.d/` — a NAS, a printer — kept, and in
