@@ -14,7 +14,7 @@ sc_rotate_traefik() { # PASS — regenerated into the watched dynamic config
             || wfail "traefik config regeneration failed — inspect: ./mediastack.sh traefik-setup"
 }
 
-traefik_doctor() { # doctor: the certificate — your own (its expiry), or Let's Encrypt's store (its mode, staging or production, the wildcard)
+traefik_doctor() { # doctor: the certificate — your own (its expiry), or Let's Encrypt's store (its mode, staging or production, the wildcard); what it counts of who uses which app
     if svc_enabled traefik && [[ -n "$(env_get STACK_DOMAIN)" ]] && certs_own; then
         local cert days why
         cert=$(env_get TLS_CERT_FILE)
@@ -47,4 +47,5 @@ traefik_doctor() { # doctor: the certificate — your own (its expiry), or Let's
             warn "traefik configured but no certificates issued yet — check: logs traefik"
         fi
     fi
+    activity_doctor   # what it counts for the interruption gate (lib/interrupt.sh)
 }

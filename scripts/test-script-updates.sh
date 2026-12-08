@@ -109,7 +109,7 @@ grep -q 'WARN this checkout has 1 commit(s) that origin/stable does not' <<<"$(_
 cd "$REPO"
 u=$(awk '/^cmd_update\(\)/,/^}/' lib/backup.sh)
 [[ "$(grep -n 'if (( auto && ! dry )); then script_behind_tell_ops; fi' <<<"$u" | cut -d: -f1)" -lt "$(grep -n 'leak_gate_refuse "update"' <<<"$u" | cut -d: -f1)" ]] \
-    && [[ "$(grep -n 'script_behind_tell_ops' <<<"$u" | cut -d: -f1)" -lt "$(grep -n 'defer_while_streaming' <<<"$u" | cut -d: -f1)" ]] \
+    && [[ "$(grep -n 'script_behind_tell_ops' <<<"$u" | cut -d: -f1)" -lt "$(grep -n 'update_gate' <<<"$u" | cut -d: -f1)" ]] \
     || fail_ "update: ops hears of an upgrade before a leak gate or a deferral can stop the run"; pass
 ! grep -qE 'git (pull|merge|reset|checkout)' <(awk '/^script_git\(\)/,/^script_behind_tell_ops\(\)/' lib/lifecycle.sh) \
     || fail_ "the check never changes the checkout"; pass

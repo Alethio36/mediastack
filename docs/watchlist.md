@@ -422,17 +422,12 @@ set only while it is the app's own or mediastack's last).
 
 ### Deferring for other apps' sessions
 
-Scheduled updates and backups wait while someone plays something in Jellyfin
-(`jellyfin_sessions_active`: its `/Sessions` API, a `NowPlayingItem` present).
-No other app is asked, so a 4am restore point interrupts someone listening in
-Navidrome or Audiobookshelf, or reading in Kavita. Checked Sept 2026: their
-session reporting is spotty — each would be one more check with its own
-failure modes and one more key to manage, for an interruption that is rare at
-the hours these jobs run. If adopted, each app gets its own `*_sessions_active`
-beside Jellyfin's, and `defer_while_streaming` asks them all.
-
-**Revisit when:** an app's API reports live sessions reliably and the
-household actually uses it at the hours updates and backups run.
+*Built another way (step 12a.4, Dec 2026):* asking each app was set aside in
+Sept 2026 — their session reporting is spotty, each a check and a key of its
+own. Traefik counts their streaming, playback and reading paths instead
+(`mediastack.activity`, lib/interrupt.sh); Jellyfin keeps its sessions API.
+Not seen: an app reached without Traefik, and Dispatcharr's streams (its
+paths are not proven yet).
 
 *30 Nov 2026 — a way round, agreed for after the MVP:* not the apps' own
 reports but what Traefik counts on the paths that mean someone is consuming

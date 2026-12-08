@@ -119,6 +119,7 @@
       "image": "ghcr.io/advplyr/audiobookshelf:latest",
       "labels": {
         "com.centurylinklabs.watchtower.enable": "false",
+        "mediastack.activity": "/api/session/ /hls/",
         "mediastack.auth": "native",
         "mediastack.cache": "true",
         "mediastack.config": "true",
@@ -929,6 +930,7 @@
       "image": "jvmilazz0/kavita:latest",
       "labels": {
         "com.centurylinklabs.watchtower.enable": "false",
+        "mediastack.activity": "/api/reader/image /api/reader/pdf /api/reader/progress /api/book/ /api/opds/",
         "mediastack.auth": "native",
         "mediastack.card.path": "/oidc/login",
         "mediastack.config": "true",
@@ -1166,6 +1168,7 @@
       "image": "deluan/navidrome:latest",
       "labels": {
         "com.centurylinklabs.watchtower.enable": "false",
+        "mediastack.activity": "/rest/stream /rest/download",
         "mediastack.auth": "gate",
         "mediastack.auth.bypass": "/rest/ /share/",
         "mediastack.auth.group": "frontend",

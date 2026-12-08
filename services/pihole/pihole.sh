@@ -25,7 +25,7 @@ PIHOLE_AUTH_WAIT=60   # seconds a recreated Pi-hole may take to answer its API
 pihole_gate_login() { # `disable authentik` (GATE_UNTRUSTED=1): its password back while its port is still local — recreated, then proven to ask for it
     local url out t=0
     pihole_gate_sync
-    DC up -d pihole >/dev/null 2>&1 || { wfail "pihole: could not recreate it with its own password — inspect: ./mediastack.sh logs pihole"; return 0; }
+    DC up -d pihole >/dev/null 2>&1 || { wfail "pihole: could not recreate it with its own password — inspect: ./mediastack.sh logs pihole"; return 0; }   # gate-ok: Pi-hole — no one's use is counted in it (its DNS answers again in seconds)
     url="http://127.0.0.1:$(svc_hostport pihole)/api/auth"
     # Pi-hole v6's GET /api/auth: valid true for anyone while it has no password
     until out=$(scurl -s -m 5 "$url" 2>/dev/null) && jq -e '.session.valid | type == "boolean"' <<<"$out" >/dev/null 2>&1; do
@@ -44,6 +44,7 @@ sc_rotate_pihole() { # PASS — env-driven; recreate applies it
             ok "Pi-hole password stored — it asks none while the portal guards it, and takes this one back when the portal goes"
             return 0
         fi
+        # gate-ok: Pi-hole — no one's use is counted in it (its DNS answers again in seconds)
         DC up -d pihole >/dev/null 2>&1 \
             && ok "Pi-hole password rotated (container recreated)" \
             || wfail "Pi-hole recreate failed — apply with: ./mediastack.sh up"

@@ -291,6 +291,11 @@ authentik_templates_sync() { # authentik renders CONFIG_ROOT/authentik/templates
     # authentik keeps a template it has read in memory (the server renders the
     # email, the worker sends it): running ones restart to read the new file
     local c
+    # the server restarts: every app behind its gate pauses — whoever is using one is asked about first (lib/interrupt.sh)
+    if ! interrupt_gate "the portal's restart (its new email templates)" authentik; then
+        warn "authentik: its new email templates load at its next restart — ./mediastack.sh wire authentik once they have finished"
+        return 0
+    fi
     for c in authentik authentik-worker; do
         [[ "$(c_state "$(svc_cname "$c")")" == running ]] || continue
         # shellcheck disable=SC2034  # the inspect cache lives in the entrypoint (CACHE RULE at c_inspect)
@@ -861,7 +866,7 @@ wire_authentik() {
     if (( applied )) && [[ "$st" == successful && "$(c_state "$(svc_cname authentik-ldap)")" == running ]]; then
         # shellcheck disable=SC2034  # the inspect cache lives in the entrypoint (CACHE RULE at c_inspect)
         INSPECT_JSON=""
-        sudo docker restart "$(svc_cname authentik-ldap)" >/dev/null && ok "authentik: LDAP outpost restarted on the new setup (its bind cache cleared)"
+        sudo docker restart "$(svc_cname authentik-ldap)" >/dev/null && ok "authentik: LDAP outpost restarted on the new setup (its bind cache cleared)"   # gate-ok: the LDAP outpost — sign-ins pause for seconds, nobody's use
     fi
     case "$st" in
         successful) if (( applied )) || [[ -z "$why" ]]; then ok "authentik: mediastack's portal setup applied ($PORTAL_FRONTEND, $PORTAL_ADMIN, sign-up by invitation)"; fi
@@ -1184,6 +1189,7 @@ wire_authentik_ldap_token() { # fetch the mediastack-ldap outpost's token into .
     env_set AUTHENTIK_LDAP_TOKEN "$key"
     # shellcheck disable=SC2034  # the render cache lives in the entrypoint (read by DC's callers)
     RENDERED_JSON=""
+    # gate-ok: the LDAP outpost — sign-ins pause for seconds, nobody's use
     DC up -d --no-deps authentik-ldap >/dev/null && ok "authentik: LDAP outpost started with its token" \
         || wfail "the LDAP outpost did not start: ./mediastack.sh logs authentik"
 }
@@ -1643,6 +1649,7 @@ sc_rotate_portal() { # PASS — akadmin, through authentik's API
         ok "portal admin (akadmin) password rotated — view: ./mediastack.sh credentials"
         # the worker carries it as its first-start value (never applied again):
         # recreated now, so no pending change is left for the next `up`
+        # gate-ok: the portal's worker — background tasks, nobody's use
         DC up -d --no-deps authentik-worker >/dev/null \
             && ok "authentik's worker recreated with it (nothing else changes)" \
             || die "authentik's worker was not recreated — apply with: ./mediastack.sh up"

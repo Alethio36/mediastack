@@ -45,7 +45,7 @@ vpn_tunnel_ensure() { # each enabled part running, in the live gluetun's namespa
             [[ "$j" == ok ]] && continue
             info "$s: not in the live gluetun's namespace ($j) — made again there"
         fi
-        DC up -d --force-recreate --no-deps "$s" >/dev/null || { fail "$s (part of the tunnel) could not be started — see compose's message above"; return 1; }
+        DC up -d --force-recreate --no-deps "$s" >/dev/null || { fail "$s (part of the tunnel) could not be started — see compose's message above"; return 1; }   # gate-ok: a repair — not in the live tunnel, it serves nobody
         INSPECT_JSON=""
     done
     for s in "${parts[@]}"; do
@@ -97,6 +97,7 @@ leak_gate_close() { # leak_gate_close WHY — stop the VPN group (gluetun stays 
         if [[ "$(c_state "$(svc_cname "$s")")" == running ]]; then running+=("$s"); fi
     done
     (( ${#running[@]} )) || return 0
+    # gate-ok: a proven leak stops them at once — it waits for nobody
     DC stop "${running[@]}" >/dev/null \
         || die "leak gate: could not stop ${running[*]} — stop the stack by hand: ./mediastack.sh down"
     fail "leak gate: stopped the VPN group (${running[*]}) — gluetun stays up for inspection"
@@ -166,13 +167,13 @@ gluetun_recreate_prepare() { # the running VPN group stopped, then gluetun; glue
     done
     if (( ${#run[@]} )); then
         info "stopping the VPN'd services while gluetun is recreated (their network goes with it): ${run[*]}"
-        DC stop "${run[@]}" >/dev/null || return 1
+        DC stop "${run[@]}" >/dev/null || return 1   # gate-ok: its callers asked (up, update; a moved VPN server is a repair)
     fi
     # the tunnel's parts hold nothing: removed, so the next up makes them in the new namespace
     mapfile -t run < <(vpn_tunnel_parts)
-    if (( ${#run[@]} )); then DC rm -s -f "${run[@]}" >/dev/null || return 1; fi
+    if (( ${#run[@]} )); then DC rm -s -f "${run[@]}" >/dev/null || return 1; fi   # gate-ok: the tunnel's parts — nobody's use; asked with gluetun
     gip=$(gluetun_addr)
-    DC stop gluetun >/dev/null || return 1
+    DC stop gluetun >/dev/null || return 1   # gate-ok: its callers asked (up, update; a moved VPN server is a repair)
     lt_flows_forget "$gip"
 }
 vpn_rejoin_stopped() { # vpn_rejoin_stopped SVC... — those stopped while joined to a gluetun since removed: recreated, not started, onto the live one
@@ -189,7 +190,7 @@ vpn_rejoin_stopped() { # vpn_rejoin_stopped SVC... — those stopped while joine
     done
     (( ${#stale[@]} )) || return 0
     info "onto the live gluetun (stopped while it was recreated): ${stale[*]}"
-    DC up --no-start --force-recreate --no-deps "${stale[@]}" >/dev/null
+    DC up --no-start --force-recreate --no-deps "${stale[@]}" >/dev/null   # gate-ok: stopped ones, made again — nothing started, nobody in them
 }
 
 vpn_start_group() { # vpn_start_group [--no-recreate] SVC... — start these VPN'd services through the gate: 0 started, 3 held by it, 1 failed
@@ -211,7 +212,7 @@ vpn_start_group() { # vpn_start_group [--no-recreate] SVC... — start these VPN
     leak_verdict "$rc"
     (( rc != 1 )) || return 3
     vpn_rejoin_stopped "$@" || { fail "recreating $* onto the live gluetun failed — see compose's message above"; return 1; }
-    DC up -d "${how[@]}" "$@" >/dev/null || { fail "starting $* failed — see compose's message above"; return 1; }
+    DC up -d "${how[@]}" "$@" >/dev/null || { fail "starting $* failed — see compose's message above"; return 1; }   # gate-ok: starts them; a recreate here was asked by its caller (up, update)
     vpn_reattach_guard
 }
 

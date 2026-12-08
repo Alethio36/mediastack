@@ -170,7 +170,7 @@ wire_qbit() {
         leak_gate_refuse "restarting qBittorrent"   # a raw docker start: DC's chokepoint does not see it
         info "restarting qBittorrent to mint a fresh temporary password (~20s)..."
         ts=$(date +%s)
-        sudo docker restart "$qcn" >/dev/null
+        sudo docker restart "$qcn" >/dev/null   # gate-ok: a download client — nobody's use
         # shellcheck disable=SC2034  # the inspect cache lives in the entrypoint (CACHE RULE at c_inspect)
         INSPECT_JSON=""
         while [[ -z "$tmp" && $t -lt 90 ]]; do

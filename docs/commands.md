@@ -21,6 +21,13 @@ A few things hold for all of them:
   waits up to 90 seconds for it, saying so.
 - **Every failure says its fix.** A command that stops tells you why and what
   to run next; `doctor` does the same for everything at once.
+- **People come first.** A command that would restart, recreate or stop an
+  app someone is using right now — watching in Jellyfin; with Traefik,
+  listening in Navidrome or Audiobookshelf, reading in Kavita (used in the
+  last 10 minutes) — names who and asks first; without a terminal (the
+  panel) it does nothing and says so. `--now`, on any command, goes ahead
+  anyway. Scheduled updates and backups wait instead (`UPDATE_DEFER_*` in
+  `.env`).
 - **Services** are named as `status` lists them: `jellyfin`, `radarr-4k`,
   `qbittorrent`. A service that is one of several containers (authentik and
   its database, say) is named by its main one.
@@ -34,7 +41,7 @@ Each section below starts with the command's usage line, as `help` prints it:
 - **Connect:** [wire](#wire) · [invite](#invite) · [credentials](#credentials) · [set-credentials](#set-credentials) · [rotate-secrets](#rotate-secrets) · [reset-password](#reset-password) · [signout](#signout) · [access](#access) · [set-email](#set-email) · [users](#users) · [email](#email) · [link-account](#link-account) · [notify](#notify) · [brand](#brand) · [set-user-facing](#set-user-facing) · [traefik-setup](#traefik-setup) · [trash-sync](#trash-sync)
 - **Check:** [support](#support) · [doctor](#doctor) · [audit](#audit) · [leak-test](#leak-test) · [vpn](#vpn) · [fix-perms](#fix-perms)
 - **Other:** [help](#help) · [new-service](#new-service) · [frontdoor-install](#frontdoor-install) · [uninstall](#uninstall) · [menu](#menu)
-- **Internal** (run by timers, the panel and system units — not by hand): [list](#list) · [vpn-apply](#vpn-apply) · [vpn-guard](#vpn-guard) · [vpn-watch](#vpn-watch) · [questionnaire](#questionnaire) · [host-identity](#host-identity) · [unit-failed](#unit-failed) · [frontdoor-refresh](#frontdoor-refresh) · [audit-extract](#audit-extract) · [people-sync](#people-sync)
+- **Internal** (run by timers, the panel and system units — not by hand): [list](#list) · [vpn-apply](#vpn-apply) · [vpn-guard](#vpn-guard) · [vpn-watch](#vpn-watch) · [questionnaire](#questionnaire) · [host-identity](#host-identity) · [unit-failed](#unit-failed) · [activity](#activity) · [frontdoor-refresh](#frontdoor-refresh) · [audit-extract](#audit-extract) · [people-sync](#people-sync)
 
 ## Setup
 
@@ -215,15 +222,16 @@ Updates the container images: a restore point first, then pull, recreate
 a health check, then `wire --verify` when a version changed: a new version
 that reset settings mediastack owns is reported to ops with the fix, never
 applied unattended. Pinned services stay put. The timer runs it on
-`UPDATE_SCHEDULE`, waiting while someone is watching; anyone still watching
-is warned before Jellyfin restarts.
+`UPDATE_SCHEDULE`, waiting while someone is using an app it would interrupt;
+by hand it names who and asks first. The household is warned before a
+user-facing app restarts.
 
 **Options**
 - `svc` — one service only; its restore point covers just it, and only it
   stops (a full update stops the whole stack for its restore point).
 - `--to TAG` — with a service: move it to that image tag and pin it there.
 - `--dry-run` — show what would update, change nothing.
-- `--now` — don't wait for people to stop watching.
+- `--now` — don't wait for people to stop watching (any command takes it: see the top of this page).
 
 **Examples**
 ```
@@ -253,7 +261,7 @@ config (20–40 seconds) and starts again. Old points are pruned by the
 `BACKUP_KEEP_*` policy (by default the last 7, one a week for 4 weeks, one a
 month for 6 months). The timer takes one daily: skipped after an update's
 restore point under 6 hours old, waiting for a running update, and waiting
-while someone is watching in Jellyfin. After it, the timer's run checks what
+while someone is using an app (top of this page). After it, the timer's run checks what
 changed in the apps themselves and tells ops, once for each change: what
 mediastack set that an app no longer holds (`wire --verify`'s drift — the next
 `wire` puts it back), and each account's rights (as `people-sync` does).
@@ -964,6 +972,12 @@ lack of it.
 `unit-failed <unit>`
 
 Tells ops that a scheduled or boot run failed (systemd's failure hook).
+
+### activity
+`activity`
+
+Reads Traefik's counters of who is using which app (every 5 minutes, its
+timer): what the interruption gate asks besides Jellyfin.
 
 ### frontdoor-refresh
 `frontdoor-refresh`

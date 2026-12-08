@@ -99,7 +99,12 @@ kav_oidc() { # Kavita signs people in through the portal; one restart when its s
     [[ "$(jq -r '.enabled' <<<"$pub")" == true ]] || restart=1
     (( restart )) || return 0
     w_would "kavita: restart once (its sign-in through the portal starts with it)" || return 0
-    notify_interruption "Books: a quick restart" "Kavita restarts to switch on sign-in through $(env_get PORTAL_TITLE) — back in about a minute."
+    # whoever is reading is asked about first (lib/interrupt.sh); not now: the next wire restarts it
+    if ! interrupt_gate "Kavita's restart (its sign-in through the portal starts with it)" kavita; then
+        warn "kavita: sign-in through the portal starts at its next restart — ./mediastack.sh wire kavita once they have finished"
+        return 0
+    fi
+    interrupt_notice "Books: a quick restart" "Kavita restarts to switch on sign-in through $(env_get PORTAL_TITLE) — back in about a minute." kavita
     DC restart kavita >/dev/null || { wfail "kavita did not restart — ./mediastack.sh logs kavita"; return 1; }
     kav_ready || return 1
     pub=$(kav_api GET /api/settings/oidc "") || { wfail "kavita: its public sign-in settings are unreadable after the restart"; return 1; }

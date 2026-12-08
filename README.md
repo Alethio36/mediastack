@@ -341,15 +341,19 @@ kavita and seerr by default) — change it per deployment with
 `set-user-facing <svc> true|false`. Services that aren't user-facing
 (the arrs, prowlarr, torrent clients, …) update quietly to `ops` only.
 
-If someone is streaming, an update that bounces jellyfin also pauses
-`NOTIFY_GRACE` seconds (default 30; `0` = no pause) first so viewers can
-reach a stopping point — the pause is jellyfin-only, since it's the one
-service with a live-session check. Scheduled updates and backups instead
-defer while someone is watching in Jellyfin (`UPDATE_DEFER_IF_ACTIVE`, on by
-default; `UPDATE_DEFER_MAX_MIN` caps the wait, then `UPDATE_DEFER_ACTION`
-proceeds or skips the run). Jellyfin is the only app asked: listening in
-Navidrome or Audiobookshelf, or reading in Kavita, is not seen (see the
-watchlist, "Deferring for other apps' sessions").
+**Interruptions wait for people.** Anything that would restart, recreate or
+stop an app someone is using — an update, a backup, `up`, `wire`'s restarts,
+a restore — asks who is using what first: Jellyfin says who is playing; with
+Traefik, Navidrome, Audiobookshelf and Kavita are seen through its counters of
+their streaming, playback and reading paths (used in the last 10 minutes —
+counts only, no record of who played what). At a terminal you are told who
+and asked; from the panel the command does nothing and says so; `--now` on
+any command goes ahead anyway. Scheduled updates and backups defer instead
+(`UPDATE_DEFER_IF_ACTIVE`, on by default; `UPDATE_DEFER_MAX_MIN` caps the
+wait, then `UPDATE_DEFER_ACTION` proceeds or skips the run). One that goes
+ahead while someone is in a user-facing app tells the household and pauses
+`NOTIFY_GRACE` seconds (default 30; `0` = no pause) first. Without Traefik
+(or through an app's own port) only Jellyfin is asked.
 
 **Release channels.** A clone follows `stable`, the default branch, and
 `upgrade` pulls whatever branch is checked out. `unstable` gets every change
@@ -673,7 +677,7 @@ through the same list:
 
 | Feature | What | Uninstall |
 |---|---|---|
-| timers | `/etc/systemd/system/mediastack-*` (updates, backups, the manifest, the VPN guard and leak checks, people-sync, doctor) | removed |
+| timers | `/etc/systemd/system/mediastack-*` (updates, backups, the manifest, the VPN guard and leak checks, people-sync, who is using which app, doctor) | removed |
 | web panel | its refresh units, `/etc/sudoers.d/mediastack-frontdoor`, `/usr/local/bin/olivetin-frontdoor`, the `olivetin` user | removed |
 | deletion attribution | `/etc/audit/rules.d/99-mediastack.rules`, its units; auditd itself if mediastack installed it | removed (auditd: asked) |
 | service users | one system user per service, the `mediacenter` group | asked (tier 2) |

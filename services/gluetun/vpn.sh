@@ -72,9 +72,9 @@ vpn_reattach_guard() {
         if (( ${#rejoin[@]} )); then
             # shellcheck disable=SC2034  # the inspect cache lives in the entrypoint (CACHE RULE at c_inspect)
             INSPECT_JSON=""
-            sudo docker restart "${rejoin[@]}" >/dev/null || die "vpn guard: restarting ${rejoin[*]} into the live gluetun failed — VPN egress is broken. Inspect: ./mediastack.sh status"
+            sudo docker restart "${rejoin[@]}" >/dev/null || die "vpn guard: restarting ${rejoin[*]} into the live gluetun failed — VPN egress is broken. Inspect: ./mediastack.sh status"   # gate-ok: a repair — in a dead namespace they serve nobody
         fi
-        if (( ${#recreate[@]} )); then DC up -d --force-recreate --no-deps "${recreate[@]}"; fi
+        if (( ${#recreate[@]} )); then DC up -d --force-recreate --no-deps "${recreate[@]}"; fi   # gate-ok: a repair — in a dead namespace they serve nobody
         for vd in "${stale[@]}"; do
             nm=$(vpn_join "$(svc_cname "$vd")" "$gid" "$gns")
             [[ "$nm" == ok ]] && continue
@@ -197,7 +197,7 @@ killswitch_tunnel_drop() { # killswitch_tunnel_drop GLUETUN-CONTAINER — the tu
             # no `ip link ... up`: the restart below brings a clean tunnel back
             # (setting it up by hand only raised RTNETLINK "Address in use")
             info "Restarting gluetun to restore a clean tunnel..."
-            DC restart gluetun >/dev/null
+            DC restart gluetun >/dev/null   # gate-ok: the kill-switch proof — leak-test --killswitch by request, or the update that asked
             # the restart left every dependent in the old namespace: re-join them,
             # or the hard stop below probes from a namespace that is already dead
             wait_verdict --recover gluetun || die "gluetun ${VERDICT_WHY[gluetun]} after the tunnel-drop proof — inspect: ./mediastack.sh logs gluetun"
@@ -304,7 +304,7 @@ leak_test_run() { # leak_test_run KILLSWITCH LOCAL -> returns the verdict (0/1/2
             lt_unproven "hard stop: the probe $pcn cannot reach out even with gluetun up — skipped (it would prove nothing)"
         else
             warn "Hard-stop proof: stopping gluetun ENTIRELY (~30s of downtime)..."
-            sudo docker stop "$gcn" >/dev/null; INSPECT_JSON=""
+            sudo docker stop "$gcn" >/dev/null; INSPECT_JSON=""   # gate-ok: the kill-switch proof — leak-test --killswitch by request, or the update that asked
             if sudo docker exec "$pcn" curl -fsS --max-time 6 https://github.com -o /dev/null >/dev/null 2>&1; then   # curl-ok: inside a container
                 lt_fail "egress SUCCEEDED from a dependent with gluetun STOPPED — containment broken"
             else lt_pass "zero egress from dependents with gluetun dead (they reached out a moment before — fail-safe)"; fi

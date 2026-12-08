@@ -51,6 +51,7 @@ fp_timers() {
              mediastack-leaktest.timer mediastack-leaktest.service \
              mediastack-hostid.timer mediastack-hostid.service \
              mediastack-people.timer mediastack-people.service \
+             mediastack-activity.timer mediastack-activity.service \
              mediastack-doctor.timer mediastack-doctor.service \
              mediastack-failure@.service; do
         printf 'timers\tunit\t%s/%s\tremove\n' "$SYSTEMD_DIR" "$u"

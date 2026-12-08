@@ -56,6 +56,7 @@ services:
       mediastack.auth: "native"   # handles its own login
       mediastack.tier: "frontend"   # who may open it (access tier audiobookshelf): its card (its OIDC application) and its accounts follow the rule
       mediastack.people: "follow"   # its accounts follow the portal (audiobookshelf_people_follow, people-sync)
+      mediastack.activity: "/api/session/ /hls/"   # someone listening: every player syncs its session while it plays (and a transcode streams from /hls/) — the interruption gate counts these (lib/interrupt.sh)
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- --timeout=5 http://127.0.0.1:13378/healthcheck || exit 1"]
       interval: 30s
