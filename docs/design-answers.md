@@ -199,7 +199,8 @@ Each step touches more than three files — known and accepted for this work.
    prints why a value is refused and writes nothing; an answer with no check
    of its own is held to its schema type, one with no record is written with
    `env_set`. Checks: `root_problem`, `vpn_provider_problem`,
-   `vpn_countries_problem`, `wg_addresses_problem`, `sched_problem`,
+   `vpn_countries_problem` (since the provider layer `vpn_item_problem`, each
+   value of a server-filter list), `wg_addresses_problem`, `sched_problem`,
    `login_user_problem` / `login_pass_problem` (already split), the time
    zone's type; `nord_record` turns the token into the key or the login. Records:
    `services_record` (dependencies, conflicts, `COMPOSE_PROFILES`),

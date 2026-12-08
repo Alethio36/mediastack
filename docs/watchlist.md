@@ -304,7 +304,7 @@ mode is derived at every `wire` run from that app's own field list (never
 stored, never version-checked), so an app that gains the field converts on the
 next run; one `set-credentials` path rotates both. Already in place: re-point
 and `set-credentials qbit` respect an entry someone switched to a key by hand
-(`qbit_login_fields`).
+(`role_login_fields`).
 
 **Revisit when:** cleanuparr supports qBittorrent API keys (then only
 LazyLibrarian would still need the login), or qBittorrent's login becomes

@@ -621,8 +621,9 @@ and Navidrome and passed. Found on the way: `wire a b c` ran only `c` —
 fixed, a second app is refused.
 `lib/people.sh` holds the rule (`people_may`), the record of whom the stack
 turned off (`local/<app>-people`; Navidrome's file as before) and the timer;
-each app's part is `<app>_people_follow` in its folder, listed in
-`PEOPLE_APPS`. An app is followed from the first `wire` that reaches its
+each app's part is `<app>_people_follow` in its folder, found by its
+`mediastack.people: follow` label (decision 18; a list, `PEOPLE_APPS`, until
+then). An app is followed from the first `wire` that reaches its
 portal step — a timer run must never beat the wire that makes the stack's
 admin (found live with Navidrome) — and schema 48 keeps Navidrome followed
 where it was. A run waits for authentik and each app to be up (the boot:

@@ -95,7 +95,8 @@ version (below).
 
 `upgrade` moves the code and `.env` forward together: its migrations rewrite
 `.env` for the new version, and the old one refuses a `.env` migrated past it
-(".env schema is NEWER than this script"). Restore never writes `.env`, so
+(".env schema is NEWER than this script"). Restore never puts `.env` back
+whole — only the stack's own logins and secrets of what it restored — so
 the point an upgrade takes holds `.env` as the old version left it,
 `env.pre-upgrade`, copied before the migrations ran — beside the app configs
 as they were (the new version's `up` and `wire` had not run yet). The
