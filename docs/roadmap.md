@@ -1428,12 +1428,17 @@ agreed first:
        (whether CrowdSec runs or not).
     8. **Several library folders per media type** — a design doc first
        (Storage layout). *Designed 8 Dec 2026*
-       ([design-libraries.md](design-libraries.md)): `custom/libraries.ini`,
-       a strict INI the backup destinations will share (one parser, one
-       checker, no secrets in it); an extra folder's name is its path in every
-       app; one on another drive recorded and refused unmounted; the owner's
-       calls — Jellyfin joins it to the kind's library, the stack makes and
-       grants Navidrome's, the arrs keep one recycle bin.
+       ([design-libraries.md](design-libraries.md)), then widened on the
+       owner's questions to the layout around it: a contract for the data tree
+       (container paths fixed, host paths free; one mount for whatever
+       hardlinks or moves; reserved names, `usenet/` and `.staging/` among
+       them); the kinds of media as one table (`lib/kinds.tsv`); a marker on
+       each data drive instead of its device name, with a layout version;
+       doctor's live probe of hardlinks and atomic moves; pools checked;
+       extra folders in `custom/libraries.ini`, a strict INI the backup
+       destinations will share. The owner's calls — Jellyfin joins an extra
+       folder to the kind's library, the stack makes and grants Navidrome's,
+       the arrs keep one recycle bin, `add-pool` after.
     Weeks of work, not days: it moves step 13 out by a month or more.
 13. **Validation** — soak stages 2 (synthetic media) and 3 (mishaps); the
     dependency layers below; Wizarr sign-in live; the household's own preset
@@ -2106,11 +2111,19 @@ not split), a missing mount never written into (add-mount's poison layer),
 the format. Found on the way: Navidrome mounts `media/music` whatever
 `MEDIA_DIR_MUSIC` says (Lidarr follows it) — fixed with this work, a render
 reproducing it first.
-- **No mergerfs in the tooling** — pooling drives is a host storage decision,
-  beyond this project. The stack already works on top of a pool the user sets
-  up themselves (`DATA_ROOT` pointed at it); the README may later say which
-  two settings matter (a non-path-preserving create policy for hardlinks,
-  `cache.files=partial` for qBittorrent).
+- **`add-pool`: a guided mergerfs pool** — *after step 12a.8 (the owner,
+  8 Dec 2026), replacing "no mergerfs in the tooling"*. 12a.8 makes the stack
+  pool-ready (the layout contract, doctor's pool checks, the live probe for
+  hardlinks and moves, the template that writes the tree onto a new drive);
+  `add-pool` sets one up as `add-mount` sets up a share: the current drive as
+  the first member, more added, the fstab line with the settings doctor checks
+  (`category.create=mfs`, `cache.files=partial`, a minimum free space), the
+  mountpoint made immutable while nothing is mounted, the mount ordered before
+  Docker, layouts and duplicates checked first, read-only, and nothing moved.
+  `DATA_ROOT` moves to the pool as a root move (the apps' `/data` unchanged).
+  Costs: a host package (mergerfs) in the footprint, ~150–250 lines and tests,
+  a pool's own failure modes in doctor. SnapRAID for parity stays the
+  household's (the README may say how).
 - **More than one library folder per media type, across the board** — the
   arrs' root folders, Jellyfin's libraries, Kavita, Audiobookshelf and
   Navidrome each take several folders (e.g. movies on two drives). An import
