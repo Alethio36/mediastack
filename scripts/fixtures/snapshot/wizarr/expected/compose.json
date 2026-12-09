@@ -11,7 +11,18 @@
       },
       "name": "mediastack-backend"
     },
+    "mediastack-crowdsec": {
+      "name": "mediastack-crowdsec"
+    },
     "mediastack-edge": {
+      "ipam": {
+        "config": [
+          {
+            "ip_range": "172.31.249.128/25",
+            "subnet": "172.31.249.0/24"
+          }
+        ]
+      },
       "name": "mediastack-edge"
     },
     "mediastack-frontend": {
@@ -523,6 +534,7 @@
           ],
           "ipv4_address": "172.31.250.2"
         },
+        "mediastack-crowdsec": {},
         "mediastack-edge": {},
         "mediastack-frontend": {
           "aliases": [
@@ -574,6 +586,23 @@
           "read_only": true,
           "source": "@REPO@/services/traefik/config/traefik/dynamic",
           "target": "/dynamic",
+          "type": "bind"
+        },
+        {
+          "source": "@REPO@/services/traefik/config/traefik/access-log",
+          "target": "/access-log",
+          "type": "bind"
+        },
+        {
+          "read_only": true,
+          "source": "@REPO@/services/traefik/config/traefik/plugins-local",
+          "target": "/plugins-local",
+          "type": "bind"
+        },
+        {
+          "read_only": true,
+          "source": "@REPO@/services/traefik/config/traefik/secrets",
+          "target": "/secrets",
           "type": "bind"
         }
       ]

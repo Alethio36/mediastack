@@ -75,6 +75,7 @@ declare -A ROOT_OK=(
     [pihole]="root at start: it binds DNS (53); FTL then runs as its own pihole user"
     [npm]="root (its s6 init): no non-root mode adopted yet"
     [ersatztv]="root (the image's default): no user option adopted yet"
+    [crowdsec]="root (the image's own, no user option): it writes its config and database, and reads Traefik's root-owned log"
     [flaresolverr]="the image's own USER (flaresolverr), not root"
     [clamav]="root at start: makes its folders, then clamd and freshclam run as its own clamav user (services/clamav/compose.yml)"
     [unbound]="root at start: reads its config, then drops to its own unbound user (services/unbound/compose.yml)"
@@ -203,6 +204,7 @@ rule_dashboard() {
     local f=$1/expected/traefik/dynamic/00-mediastack.yml mw want=dash-auth
     [[ -f "$f" ]] || return 0
     portal_on "$1" && want=mediastack-gate
+    [[ ",$(setting "$1" COMPOSE_PROFILES)," != *,crowdsec,* ]] || want="crowdsec, $want"   # CrowdSec's decisions first (services/crowdsec)
     mw=$(awk '/^    dashboard:/{d=1} d && /middlewares:/{sub(/^ +/, ""); print; exit}' "$f")
     [[ "$mw" == *"[$want]"* ]] || echo "dashboard: '$mw' (want [$want])"
 }

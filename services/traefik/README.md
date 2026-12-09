@@ -74,7 +74,8 @@ The ones that touch Traefik; every option is in
 - **Who is using which app**, counted: an app's streaming, playback or
   reading paths (`mediastack.activity` — Navidrome, Audiobookshelf, Kavita)
   are a router of their own, and Traefik counts their requests, per router
-  only — no access log, no record of who played what. The counters are on
+  only — no record of who played what (the access log CrowdSec reads, while it
+  is on, holds refused requests alone). The counters are on
   its own loopback (a `metrics` entrypoint), never published; the stack reads
   them through `docker exec` every 5 minutes (`mediastack-activity.timer`)
   and before anything restarts an app, which then waits for — or asks about —
@@ -84,6 +85,15 @@ The ones that touch Traefik; every option is in
   `up`.
 - **Fixed addresses** on the stack's networks, which the apps that trust it
   (Jellyfin, Navidrome, qBittorrent, Dispatcharr, WatchState) check.
+- **The tunnel's visitors by their own address**: while Cloudflared runs,
+  Traefik believes the address it forwards — from Cloudflared's fixed address
+  on the edge alone (`CLOUDFLARED_EDGE_ADDRESS`), never the edge's pool, whose
+  first address Docker gives the gateway its proxy speaks from.
+- **CrowdSec**, when you turn it on ([its page](../crowdsec/README.md)): the
+  refused requests (4xx) written to `config/traefik/access-log/`, a week kept;
+  its plugin loaded from `config/traefik/plugins-local/` (fetched by `up`,
+  checked against its pinned commit); its decisions on every route once
+  Traefik has loaded the plugin.
 - **Your own routes** in `custom/proxy.d/` — a NAS, a printer — kept, and in
   every restore point.
 
@@ -99,6 +109,8 @@ The ones that touch Traefik; every option is in
 | Let's Encrypt's certificates | `config/traefik/acme/` | yes |
 | a certificate of your own | `config/traefik/certs/` | yes |
 | its generated config and routes | `config/traefik/traefik.yml`, `dynamic/` | yes (regenerated anyway) |
+| refused requests, while CrowdSec is on | `config/traefik/access-log/` (a week) | never |
+| CrowdSec's plugin | `config/traefik/plugins-local/` | no (fetched again by `up`) |
 | your routes | `custom/proxy.d/` | yes (with `custom/`) |
 | its DNS token, dashboard login | `.env` | yes (with `.env`) |
 

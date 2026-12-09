@@ -31,6 +31,12 @@ services:
       - ${CONFIG_ROOT}/traefik/certs:/certs:ro
       # generated dir; custom/proxy.d/*.yml are copied in by traefik-setup/up
       - ${CONFIG_ROOT}/traefik/dynamic:/dynamic:ro
+      # the refused requests, while CrowdSec is on (it reads them): services/crowdsec
+      - ${CONFIG_ROOT}/traefik/access-log:/access-log
+      # CrowdSec's bouncer plugin, fetched once per version by up — never from plugins.traefik.io at its start
+      - ${CONFIG_ROOT}/traefik/plugins-local:/plugins-local:ro
+      # its keys (CrowdSec's, a captcha's), files of their own: never in its config
+      - ${CONFIG_ROOT}/traefik/secrets:/secrets:ro
     # Its networks are its own (mediastack.networks.fixed): a fixed address on
     # each zone that has them (lib/networks.tsv) — the one the apps that trust
     # a proxy name — and the portal's and LDAP's names on both sides an app
@@ -45,6 +51,7 @@ services:
         aliases: ["${AUTHENTIK_LDAP_HOST:-ldap}.${STACK_DOMAIN:-unset.invalid}", "${AUTHENTIK_HOST:-portal}.${STACK_DOMAIN:-unset.invalid}"]
       mediastack-panel: {}   # the edge reaches the panel; nothing else does
       mediastack-pages: {}   # its own pages for a down app or an unknown name (traefik-pages, below)
+      mediastack-crowdsec: {}   # CrowdSec's decisions, while it is on (services/crowdsec)
     security_opt:
       - no-new-privileges:true
     cap_drop: [NET_RAW]   # no raw sockets: a root process in it cannot fake another container's address on the bridge (H5)

@@ -12,6 +12,14 @@
       "name": "mediastack-backend"
     },
     "mediastack-edge": {
+      "ipam": {
+        "config": [
+          {
+            "ip_range": "172.31.249.128/25",
+            "subnet": "172.31.249.0/24"
+          }
+        ]
+      },
       "name": "mediastack-edge"
     },
     "mediastack-frontend": {

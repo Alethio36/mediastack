@@ -1,0 +1,62 @@
+# CrowdSec: an address that probes for weak spots or guesses passwords is
+# stopped at the edge, for every app (opt-in). It reads Traefik's refused
+# requests (a file Traefik writes while it is on); Traefik enforces its
+# decisions through the bouncer plugin, shipped locally (services/crowdsec/crowdsec.sh).
+# support: nothing yet — the stack part and doctor cover it (lib/support.sh)
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: ${LOG_MAX_FILE:-3}
+
+x-armour: &no-foreign-watchtower
+  com.centurylinklabs.watchtower.enable: "false"
+
+services:
+  crowdsec:
+    # no feature-release tag upstream (v1.8 does not exist, anzac4 8 Dec 2026): the release itself
+    image: crowdsecurity/crowdsec:v1.8.3
+    container_name: ${CROWDSEC_NAME:-mediastack-crowdsec}
+    profiles: ["crowdsec"]
+    # root, the image's own: it writes its config and database as root and
+    # reads Traefik's log, which is root's — nothing of the host's but its folder
+    environment:
+      - TZ=${TZ:-Etc/UTC}
+      # nothing shared until the owner says so (its terms: services/crowdsec/README.md)
+      - DISABLE_ONLINE_API=${CROWDSEC_LOCAL_ONLY:-true}
+      - CUSTOM_HOSTNAME=mediastack
+      # Traefik's parser and the generic HTTP scenarios (probes, CVEs, password guessing)
+      - COLLECTIONS=crowdsecurity/traefik
+    volumes:
+      # its config (mediastack writes acquis, profiles, its ops message and the
+      # owner's allowlist into it: crowdsec_provision) and its database
+      - ${CONFIG_ROOT}/crowdsec/config:/etc/crowdsec
+      - ${CONFIG_ROOT}/crowdsec/data:/var/lib/crowdsec/data
+      # Traefik's refused requests, read-only: kept 7 days, out of restore points
+      - ${CONFIG_ROOT}/traefik/access-log:/var/log/traefik:ro
+    labels:
+      <<: *no-foreign-watchtower
+      # Traefik reads its decisions on a link of their own, with a way out (its
+      # hub's parsers; the community list while sharing); its ops message
+      # reaches the hub on notify (locked: it can only send)
+      mediastack.links: "crowdsec notify"
+      mediastack.managed: "true"
+      mediastack.desc: "stops an address that probes or guesses passwords, at the edge, for every app (Traefik only)"
+      mediastack.vpn: "false"
+      mediastack.config: "true"
+    depends_on:
+      traefik:
+        condition: service_started   # it judges what Traefik logs, and Traefik enforces it: nothing to do without it
+    healthcheck:
+      # its local API answers (its first start fetches its hub: a minute on a slow line)
+      test: ["CMD", "cscli", "lapi", "status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
+    logging: *logging
+    dns_search: ["."]   # no host search domain: docs/adding-a-service.md
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is
+    cap_drop: [NET_RAW]   # no raw sockets: a root process in it cannot fake another container's address on the bridge (H5)

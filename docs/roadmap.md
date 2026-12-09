@@ -1407,7 +1407,25 @@ agreed first:
        the OS's switch stay, so the host keeps its security updates; and
        never a dist-upgrade — `full` is `apt-get upgrade`, what is held back
        for one is told to ops.
-    7. **CrowdSec, an optional service** (Security & access).
+    7. **CrowdSec, an optional service** (Security & access). *Built 8 Dec
+       2026* (services/crowdsec, `crowdsec` verb): its terms before its y/n,
+       sharing asked in every mode (`CROWDSEC_LOCAL_ONLY`); the plugin
+       fetched once per version and checked against its pinned commit; its
+       middleware on every route only once Traefik has loaded the plugin (a
+       restart put off leaves it off, never a route down); a captcha for
+       guessing with a key, a ban otherwise; each decision to ops. Decided
+       from the spike (anzac4, 8 Dec 2026): Traefik logs refusals only (4xx)
+       — a request that worked can carry a token in its address (Navidrome's
+       `t`/`s`, Jellyfin's `api_key`), and a week of every request would have
+       been a store of them; Traefik lets everyone through while CrowdSec is
+       away (the bans it knew stay); Jellyfin's own log not read (its failed
+       sign-ins are 401s in Traefik's); authentik's sign-in left to its own
+       lockout (no socket to read its output). The spike also found Docker
+       gives a network's gateway the first address of its ip-range, so
+       trusting the edge's pool trusted the host's proxy: the edge has a
+       fixed range now, Cloudflared a fixed address outside the pool, and
+       Traefik believes forwarded addresses from that one address alone
+       (whether CrowdSec runs or not).
     8. **Several library folders per media type** — a design doc first
        (Storage layout).
     Weeks of work, not days: it moves step 13 out by a month or more.
@@ -2390,7 +2408,9 @@ all built; what each still leaves open is noted below.
     and answers 502 instead of vanishing; a route only appears through
     mediastack (no labels added by hand at runtime).
 - **Edge protection: CrowdSec** *(after the MVP, Nov 2026; an optional
-  service in step 12a, 7 Dec 2026)*. `enable crowdsec` shows every warning
+  service in step 12a, 7 Dec 2026; built 8 Dec 2026 — step 12a.7 says what
+  changed from the text below: refusals only in the log, Jellyfin's and
+  authentik's logs not read, the tunnel trusted from its fixed address)*. `enable crowdsec` shows every warning
   before its y/n — what it shares and the local-only switch, locking
   yourself out (the household's addresses allowlisted), that its worth
   depends on how the stack is reached — and asks how: straight from the

@@ -28,6 +28,15 @@ at the edge, never straight at an app (`http://jellyfin:8096` does not
 resolve from there). Traefik's port 80 only redirects to HTTPS, so the tunnel
 goes to 443.
 
+It has a fixed address there (`CLOUDFLARED_EDGE_ADDRESS`, 172.31.249.3 by
+default, outside the pool the edge's other containers draw from). Traefik
+believes the visitor's address the tunnel forwards from that address alone,
+so its logs, and CrowdSec, see each visitor rather than the tunnel. Never the
+whole pool: Docker gives the network's gateway the pool's first address, and
+a connection through Docker's own proxy (from the host, or over IPv6) comes
+from the gateway. A forged header from there was believed when the pool was
+trusted (anzac4, 8 Dec 2026).
+
 ## Commands
 
 ```

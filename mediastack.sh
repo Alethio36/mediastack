@@ -36,7 +36,7 @@ CGROUP_FILE=/proc/self/cgroup                     # scheduled_run reads it (a te
 STATE_DIR="$LOCAL_DIR/state"                      # pending work: one file per marker (state_get/state_set)
 ENV_BACKUP_DIR="$LOCAL_DIR/env-backups"           # .env before each schema migration
 ENV_BACKUP_KEEP=10                                # the oldest (your original) + the newest 9
-SCRIPT_SCHEMA=61
+SCRIPT_SCHEMA=62
 
 # Libraries — sourced, never executed (mode 644); every source line lives
 # here so the load order is visible in one place. Each lib says at its top
@@ -893,6 +893,7 @@ cmd_up()   {
         DC up -d --remove-orphans
     fi
     apprise_up_store     # with no VPN group (or the hub inside it): now that it runs
+    crowdsec_after_up    # Traefik's key registered with CrowdSec, its log trimmed (services/crowdsec)
     vpn_reattach_guard   # fail-closed: no service may run pinned to a dead gluetun
     vpnguard_ensure      # (re)install the boot/daemon guard unit
     gate_timers_ensure   # and the leak checks: local every 5 minutes (the VPN group's supervisor), full hourly, the host's address daily
@@ -1047,6 +1048,7 @@ cmd_disable() {
     [[ "$ov" == "$(cat "$OVERLAY_FILE" 2>/dev/null || true)" ]] \
         || info "gluetun stops publishing $svc's port at the next ./mediastack.sh up or update (gluetun is recreated then, and the apps behind the VPN restart with it)"
     edge_routes_apply   # its routes leave Traefik now (they no longer go with its container)
+    if [[ "$svc" == crowdsec ]]; then crowdsec_disabled; fi   # its log deleted, Traefik stops writing it (services/crowdsec)
     if [[ "$svc" == authentik ]]; then
         gate_bind_sync; vpn_gen; RENDERED_JSON=""
         # Traefik's gate follows: without it every gated route kept asking the
@@ -1559,6 +1561,7 @@ VERBS=(
     "support~support [--note TEXT] [--logs SVC,...] [--custom] [--host-events]~free~Check~One text file to send to whoever helps you: the system, settings (no secrets), the stack, reachability, doctor, wire --verify and recent runs — redacted, checked, never sent by itself (--logs, --custom, --host-events add more).~read"
     "doctor~doctor [--scheduled]~allow=--scheduled~Check~Full health/permission/port/backup audit; every failure states its fix (--scheduled: the timer's run — problems go to ops, the run itself succeeds).~read"
     "audit~audit [status|on|off|report [--since DATE] [--path TEXT]]~free~Check~Deletion attribution (opt-in): who deleted or renamed media; 'report' reads the history, 'status' proves it live.~own"
+    "crowdsec~crowdsec [decisions|unban <address>]~max=2~Check~CrowdSec at the edge: the addresses it has stopped (decisions), or let one through again (unban) — someone of yours locked out.~read"
     "leak-test~leak-test [--killswitch|--local]~allow=--killswitch,--local max=1~Check~Prove no VPN'd service can leak; a leak stops them (--killswitch: disruptive proof; --local: no outside party).~lock"
     "vpn~vpn [svc on|off] [--i-know]~max=3~Check~Show or change which services run behind the VPN; apply with: up.~lock"
     "fix-perms~fix-perms [svc]~max=1~Check~Repair ownership of a service's config/cache/transcode folders from the UID map.~lock"

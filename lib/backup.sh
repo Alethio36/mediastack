@@ -294,7 +294,9 @@ backup_snapshot() { # backup_snapshot CROOT DEST — runs with the stack stopped
         [[ -d "$croot/$s" ]] || continue
         # jellyfin's default transcode dir is inside /config; in-flight or
         # orphaned HLS segments are not config (wire moves them to /cache)
-        sudo tar -C "$croot" --exclude="$s/data/transcodes" -czf "$dest/$s.tar.gz" "$s" || { fail "tar failed for $s"; rc=$BACKUP_PARTIAL; }
+        # Traefik's access log is a record of who was refused, kept a week and
+        # no further (services/crowdsec); its local plugins are fetched again by up
+        sudo tar -C "$croot" --exclude="$s/data/transcodes" --exclude="$EDGE_ACCESS_LOG" --exclude="$EDGE_PLUGINS" -czf "$dest/$s.tar.gz" "$s" || { fail "tar failed for $s"; rc=$BACKUP_PARTIAL; }
     done
     { sudo cp "$ENV_FILE" "$dest/env" && sudo chmod 600 "$dest/env"; } || { fail "could not copy .env into the restore point"; return 1; }
     if [[ -s "$PINS_FILE" ]]; then sudo cp "$PINS_FILE" "$dest/pins.yml" || { fail "could not copy the pins into the restore point"; return 1; }; fi
