@@ -145,4 +145,8 @@ signin_is() { return 1; }
 out=$(jellyfin_rights)
 [[ "$out" != *"${TAB}="* ]] || fail_ "without the portal, nothing is the portal's to decide: [$out]"; pass
 
+# a root run (the people-sync timer) hands the record to the repo's owner: doctor found them root's (anzac4, 8 Dec 2026)
+out=$( repo_owned() { echo "owned $*"; }; printf 'a\tadmin\n' | inapp_rights_record seerr )
+[[ "$out" == *"owned $LOCAL_DIR/seerr-rights"* ]] || fail_ "the rights record is handed to the repo's owner: $out"; pass
+
 echo "OK test-inapp: $checks checks"

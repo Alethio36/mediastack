@@ -46,7 +46,7 @@ inapp_rights_record() { # inapp_rights_record APP < LINES — what the stack see
     local f tmp; f=$(inapp_rights_file "$1")
     install -d -m 700 "$LOCAL_DIR"; repo_owned "$LOCAL_DIR"
     tmp=$(mktemp "$f.XXXXXX"); chmod 600 "$tmp"
-    cat > "$tmp"; mv -f "$tmp" "$f"
+    cat > "$tmp"; mv -f "$tmp" "$f"; repo_owned "$f"   # the people-sync timer runs as root: the operator's own runs and doctor read it after
 }
 
 inapp_rights_diff() { # inapp_rights_diff APP MANAGED OLD-FILE < NEW-LINES -> one line per account whose rights changed in the app
