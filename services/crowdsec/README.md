@@ -90,7 +90,8 @@ hCaptcha (dashboard.hcaptcha.com) or Cloudflare Turnstile, with your domain;
   reach the hub. Nothing else reaches it.
 - `up` writes what it reads and decides into its config: `acquis.yaml`
   (Traefik's log), `profiles.yaml` (captcha or ban, for 4 hours, each told to
-  ops), `notifications/mediastack.yaml` (the hub's ops stream) and
+  ops: one message per 30 seconds at most, a line per address with every
+  scenario that caught it), `notifications/mediastack.yaml` (the hub's ops stream) and
   `parsers/s02-enrich/mediastack-allow.yaml` (`CROWDSEC_ALLOW`). A changed one
   restarts it, which interrupts no one.
 - Its parsers and scenarios come from CrowdSec's hub, and it updates them at
@@ -107,3 +108,9 @@ hCaptcha (dashboard.hcaptcha.com) or Cloudflare Turnstile, with your domain;
   Its own lockout guards it.
 - **Its parsers are not pinned.** A hub update could change what it catches.
 - The ban and captcha pages are the plugin's own, not in the household's look.
+- **`cscli notifications test` sends nothing here**: CrowdSec's test exits
+  before the message's 30-second grouping is over. `./mediastack.sh notify
+  test ops` proves the hub; a real decision proves the rest.
+- **An address caught by several scenarios at once gets a decision from
+  each** (CrowdSec weighs a batch of alerts before storing any): `crowdsec`
+  lists it once, the ops message names it once.

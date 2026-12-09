@@ -16,8 +16,9 @@
 #     too) as they go to Traefik — only once Traefik has loaded the plugin: a
 #     restart put off keeps it off the routes (crowdsec_live)
 #   * what it reads and decides: a captcha for guessing with a key, a ban
-#     without; ops told only with a hub; its ops message valid JSON for the
-#     hub; the allowlist parser only with CROWDSEC_ALLOW; changed files restart
+#     without; ops told only with a hub; its ops message grouped (a threshold
+#     too: CrowdSec sends one alert per message without one) and valid JSON
+#     for the hub (the template itself executed on anzac4, 8 Dec 2026); the allowlist parser only with CROWDSEC_ALLOW; changed files restart
 #     a running CrowdSec, unchanged ones nothing
 #   * Traefik's key registered on stdin (never an argument), again only when
 #     it changed or CrowdSec lost it; a changed key restarts Traefik through
@@ -144,9 +145,14 @@ p=$(crowdsec_profiles)
    && "$(grep -c '  - mediastack_ops' <<<"$p")" == 2 ]] \
     || fail_ "a captcha key: guessing gets a captcha, the rest a ban; a hub: both told to ops: $p"; pass
 n=$(crowdsec_notification)
-fmt=$(awk '/^format: \|/ { getline; sub(/^  /, ""); print; exit }' <<<"$n" | sed -E 's/\{\{[^}]*\}\}/x/g')
-python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["tag"]=="ops" and d["type"]=="warning" and "\n" in d["body"]' "$fmt" \
-    || fail_ "its ops message, the template's actions filled in: the hub's JSON on the ops stream, one line per address: $fmt"; pass
+python3 -I -c '
+import json, re, sys, yaml
+d = yaml.safe_load(sys.argv[1])
+assert d["group_wait"] == "30s" and d["group_threshold"] > 1, "grouped: a wait, and chunks above one (CrowdSec chunks by group_threshold, 1 when unset)"
+line = [l for l in d["format"].splitlines() if l.startswith("{\"tag\"")][0]
+m = json.loads(re.sub(r"\{\{[^}]*\}\}", "x", line))
+assert m["tag"] == "ops" and m["type"] == "warning" and "\n" in m["body"], m
+' "$n" || fail_ "its ops message: grouped (a wait and a threshold above one), the hub's JSON on the ops stream, a line per address: $n"; pass
 [[ "$n" == *"url: http://ms-apprise:8000/notify/mediastack"* ]] || fail_ "sent to the hub's address"; pass
 [[ -z "$(crowdsec_allow_parser)" ]] || fail_ "no CROWDSEC_ALLOW: no allowlist parser"; pass
 env_set CROWDSEC_ALLOW "203.0.113.7"
