@@ -1440,7 +1440,16 @@ agreed first:
        folder to the kind's library, the stack makes and grants Navidrome's,
        the arrs keep one recycle bin, `add-pool` after. *Built 9 Dec 2026, in
        two batches; to prove on anzac4 (an extra folder on the main drive and
-       one on an add-mount share).*
+       one on an add-mount share).* *Proven on anzac4 and promoted 9 Dec 2026.*
+    9. **Your own services: `new-service` refurbished** — the owner's (9 Dec
+       2026): the Sept 2026 scaffold predates access per tool, the kinds and
+       library folders, the shared questions and answers files. A folder of
+       yours per service (`custom/services/<name>/`, no code), a compose
+       example from the app's docs translated (`--from`), four sign-in
+       levels, extra TCP/UDP ports, one folder vocabulary, settings from the
+       example's variables, a label catalogue, kinds of your own, services
+       shared as issues. *Agreed in discussion 9 Dec 2026, for final review*
+       ([design-new-service.md](design-new-service.md)).
     Weeks of work, not days: it moves step 13 out by a month or more.
 13. **Validation** — soak stages 2 (synthetic media) and 3 (mishaps); the
     dependency layers below; Wizarr sign-in live; the household's own preset
