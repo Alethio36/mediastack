@@ -16,7 +16,8 @@ Its addresses:
   that port answers this host only (the script's way in) — people use the
   domain.
 
-It reads `data/media/books`, `comics` and `manga`, read-only. **Its libraries
+It reads `data/media/books`, `comics` and `manga` (`MEDIA_DIR_BOOKS`,
+`_COMICS`, `_MANGA`), read-only. **Its libraries
 are yours to add** (Kavita → Settings → Libraries), pointing at `/books`,
 `/comics` and `/manga`.
 

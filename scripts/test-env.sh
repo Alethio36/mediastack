@@ -145,7 +145,7 @@ good() { env_type_ok "$1" "$2" || fail_ "$1 must accept '$2'"; pass; }
 bad()  { if env_type_ok "$1" "$2"; then fail_ "$1 must refuse '$2'"; fi; pass; }
 good int 0; good int 30; bad int -1; bad int 3x; good pint 1; bad pint 0
 good pct 100; bad pct 101; good bool true; bad bool yes; good port 8080; bad port 70000; bad port 0
-good size 10m; good size 512K; bad size 10mb; good dirname movies-4k; bad dirname a/b
+good size 10m; good size 512K; bad size 10mb; good dirname movies-4k; bad dirname a/b; bad dirname a:b
 good 'enum:proceed|skip' skip; bad 'enum:proceed|skip' 'skip   # note'; good host notify; good host tv.home; bad host Notify
 good domain media.example.com; bad domain example; good email a@b.co; bad email a@b; good url https://x.y; bad url x.y
 good cname mediastack-radarr; bad cname 'my app'; good profiles gluetun,radarr-4k; bad profiles 'gluetun, radarr'

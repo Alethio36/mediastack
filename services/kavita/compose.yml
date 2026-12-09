@@ -33,9 +33,9 @@ services:
       # read-only: Kavita reads its libraries (covers, bookmarks and backups
       # live in its config) — and no Kavita account, admin or not, an open tab
       # included, can change or delete a book (decided 18 Nov 2026)
-      - ${DATA_ROOT}/media/books:/books:ro
-      - ${DATA_ROOT}/media/comics:/comics:ro
-      - ${DATA_ROOT}/media/manga:/manga:ro
+      - ${DATA_ROOT}/media/${MEDIA_DIR_BOOKS:-books}:/books:ro
+      - ${DATA_ROOT}/media/${MEDIA_DIR_COMICS:-comics}:/comics:ro
+      - ${DATA_ROOT}/media/${MEDIA_DIR_MANGA:-manga}:/manga:ro
     labels:
       <<: *no-foreign-watchtower
       mediastack.zone: "frontend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)

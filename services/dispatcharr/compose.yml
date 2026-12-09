@@ -43,7 +43,7 @@ services:
     volumes:
       - ${CONFIG_ROOT}/dispatcharr:/data
       # recordings are media, not settings: in the data tree, out of every restore point
-      - ${DATA_ROOT}/media/recordings:/data/recordings
+      - ${DATA_ROOT}/media/${MEDIA_DIR_RECORDINGS:-recordings}:/data/recordings
     labels:
       <<: *no-foreign-watchtower
       mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
@@ -55,7 +55,6 @@ services:
       mediastack.vpntoggle: "true"
       mediastack.reached_by: "jellyfin"   # behind the VPN it is on the backend (gluetun's namespace): Jellyfin joins the backend to reach it (vpn_gen)
       mediastack.config: "true"
-      mediastack.datadirs: "media/recordings"
       mediastack.subdomain: "iptv"
       mediastack.auth: "gate"   # an admin tool: behind the portal (mediastack-gate)
       mediastack.auth.inject: "true"   # past the gate Traefik names its admin (dispatcharr_login_middleware)

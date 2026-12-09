@@ -17,7 +17,8 @@ Its addresses:
   while the portal guards it, that port answers this host only (the script's
   way in) — people use the domain.
 
-It reads `data/media/music` read-only and scans it every hour.
+It reads `data/media/music` (`MEDIA_DIR_MUSIC`, the folder Lidarr files
+into) read-only and scans it every hour.
 
 ## Signing in
 

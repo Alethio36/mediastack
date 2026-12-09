@@ -340,5 +340,69 @@ inc=$(sed -n '/^include:/,/^$/s|^  - services/\([^/]*\)/compose.yml$|\1|p' docke
 [[ -n "$inc" ]] || { echo "FAIL include: docker-compose.yml's include list was not read"; rc=1; }
 [[ "$inc" == "$(LC_ALL=C sort <<<"$inc")" ]] || { echo "FAIL include: docker-compose.yml's include list is not in name order — first out of place: $(diff <(echo "$inc") <(LC_ALL=C sort <<<"$inc") | awk '/^< / && !f { print substr($0, 3); f = 1 }')"; rc=1; }
 
+# the kinds of media (lib/kinds.tsv): each one's setting in the schema and the
+# example with its name as the default; a fragment names a kind's folder by
+# its setting, never a fixed name (Navidrome read media/music whatever
+# MEDIA_DIR_MUSIC said, found Dec 2026); every mount of a kind's folder, root
+# folder and download label is in the kind's row, and every row's mount is in
+# its fragment
+kind_rows=$(grep -vE '^(#|[[:space:]]*$)' lib/kinds.tsv || true)
+[[ -n "$kind_rows" ]] || { echo "FAIL kinds: lib/kinds.tsv was not read"; rc=1; }
+declare -A kset=() kcat=() kwho=()   # setting -> kind; category -> kinds; kind -> its writers and readers
+while IFS=$'\t' read -r k s c w r v extra; do
+    [[ -n "$k" ]] || continue
+    [[ -z "$extra" && -n "$v" ]] || { echo "FAIL kinds: $k's row does not have its six columns"; rc=1; continue; }
+    [[ "$k" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "FAIL kinds: '$k' is not a kind's name (lower case, digits, -)"; rc=1; }
+    [[ -z "${kwho[$k]+x}" ]] || { echo "FAIL kinds: $k is listed twice"; rc=1; }
+    [[ "$v" == yes || "$v" == no ]] || { echo "FAIL kinds: $k's video column says '$v' — yes or no"; rc=1; }
+    [[ "$(awk -F'\t' -v s="$s" '$1 == s { print $2 "|" $5 }' lib/env.schema.tsv)" == "dirname|$k" ]] \
+        || { echo "FAIL kinds: $k's setting $s is not in lib/env.schema.tsv as a dirname defaulting to $k"; rc=1; }
+    grep -qx "$s=$k" .env.example || { echo "FAIL kinds: .env.example has no line $s=$k"; rc=1; }
+    kset[$s]=$k; kwho[$k]=" $w $r "; [[ "$c" == - ]] || kcat[$c]+=" $k"
+done <<<"$kind_rows"
+kind_of() { # kind_of '${MEDIA_DIR_X:-name}' -> the kind it names, or nothing
+    local re='^\$\{([A-Z0-9_]+):-([a-z0-9-]+)\}$'
+    [[ "$1" =~ $re && "${kset[${BASH_REMATCH[1]}]:-}" == "${BASH_REMATCH[2]}" ]] && echo "${BASH_REMATCH[2]}"
+}
+for f in services/*/compose.yml; do
+    svc=${f#services/}; svc=${svc%/compose.yml}
+    while IFS= read -r m; do
+        [[ -n "$m" ]] || continue
+        rest=${m#*/media}
+        [[ "$rest" == "" || "$rest" == :* ]] && continue   # media/ whole (Jellyfin, ErsatzTV)
+        rest=${rest#/}
+        if [[ "$rest" == \$\{* ]]; then ref=${rest%%\}*}\}; else ref=${rest%%[:/]*}; fi
+        rest=${rest#"$ref"}   # what follows it: :/target[:ro] for a mount
+        k=$(kind_of "$ref" || true)
+        [[ -n "$k" ]] || { echo "FAIL kinds: $f names the media folder '$ref' — name a kind's folder by its setting (lib/kinds.tsv), e.g. \${MEDIA_DIR_MUSIC:-music}"; rc=1; continue; }
+        case "$m" in
+            '${DATA_ROOT}'*:*)   # a mount: svc:/target in the row
+                tgt=${rest#:}; tgt=${tgt%%:*}
+                [[ "${kwho[$k]}" == *" $svc:$tgt "* ]] || { echo "FAIL kinds: $svc mounts $k's folder at $tgt, which its row in lib/kinds.tsv does not list ($svc:$tgt)"; rc=1; } ;;
+            *) [[ "${kwho[$k]}" == *" $svc "* ]] || { echo "FAIL kinds: $svc files into $k ($m), which its row in lib/kinds.tsv does not list as a writer"; rc=1; } ;;
+        esac
+    done < <(grep -oE '(\$\{DATA_ROOT\}|/data)/media[^[:space:]"]*"?' "$f" | sed 's/"$//' || true)
+    c=$(sed -nE 's/^ +mediastack\.category: "([^"]*)".*/\1/p' "$f")
+    if [[ -n "$c" ]]; then
+        ok_c=""; for k in ${kcat[$c]:-}; do [[ "${kwho[$k]}" == *" $svc "* || "${kwho[$k]}" == *" $svc:"* ]] && ok_c=1; done
+        [[ -n "$ok_c" ]] || { echo "FAIL kinds: $svc sends downloads as '$c', which is not the category of a kind it writes in lib/kinds.tsv"; rc=1; }
+    fi
+done
+for k in "${!kwho[@]}"; do
+    for e in ${kwho[$k]}; do
+        [[ "$e" == - ]] && continue
+        svc=${e%%:*}
+        [[ -f "services/$svc/compose.yml" ]] || { echo "FAIL kinds: $k's row names $svc, which has no services/$svc/compose.yml"; rc=1; continue; }
+        if [[ "$e" == *:* ]]; then
+            s=$(awk -F'\t' -v k="$k" '$1 == k { print $2 }' <<<"$kind_rows")
+            grep -qE "^ +- \\\$\{DATA_ROOT\}/media/\\\$\{$s:-$k\}:${e#*:}(:ro)?\$" "services/$svc/compose.yml" \
+                || { echo "FAIL kinds: $k's row says $svc mounts its folder at ${e#*:}, which services/$svc/compose.yml does not"; rc=1; }
+        else
+            grep -qE '^ +- \$\{DATA_ROOT\}:/data$' "services/$svc/compose.yml" \
+                || { echo "FAIL kinds: $k's row says $svc files into it through /data, which services/$svc/compose.yml does not mount whole"; rc=1; }
+        fi
+    done
+done
+
 (( rc == 0 )) && echo "OK registries: every listed name has its function under services/"
 exit $rc

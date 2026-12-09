@@ -36,7 +36,7 @@ CGROUP_FILE=/proc/self/cgroup                     # scheduled_run reads it (a te
 STATE_DIR="$LOCAL_DIR/state"                      # pending work: one file per marker (state_get/state_set)
 ENV_BACKUP_DIR="$LOCAL_DIR/env-backups"           # .env before each schema migration
 ENV_BACKUP_KEEP=10                                # the oldest (your original) + the newest 9
-SCRIPT_SCHEMA=62
+SCRIPT_SCHEMA=63
 
 # Libraries — sourced, never executed (mode 644); every source line lives
 # here so the load order is visible in one place. Each lib says at its top
@@ -58,6 +58,14 @@ source "$SCRIPT_DIR/lib/wire.sh"
 source "$SCRIPT_DIR/lib/addr.sh"
 # shellcheck source=lib/networks.sh
 source "$SCRIPT_DIR/lib/networks.sh"
+# shellcheck source=lib/kinds.sh
+source "$SCRIPT_DIR/lib/kinds.sh"
+# shellcheck source=lib/datamark.sh
+source "$SCRIPT_DIR/lib/datamark.sh"
+# shellcheck source=lib/ini.sh
+source "$SCRIPT_DIR/lib/ini.sh"
+# shellcheck source=lib/libraries.sh
+source "$SCRIPT_DIR/lib/libraries.sh"
 # shellcheck source=lib/roles.sh
 source "$SCRIPT_DIR/lib/roles.sh"
 # shellcheck source=lib/unwire.sh
@@ -484,6 +492,11 @@ require_mounts() {
         [[ -z "$path" || "$path" == /* ]] \
             || die "$root is a relative path ('$path') — compose would resolve it against each services/<name>/ folder, not this one.
   Run: ./mediastack.sh configure   (it stores absolute paths; Enter keeps every other answer)"
+        if [[ "$root" == DATA_ROOT && -n "$(env_get DATA_ROOT_ID)" ]]; then
+            # told by its marker, not its device name (lib/datamark.sh)
+            local why; why=$(data_root_verify) || die "DATA_ROOT ($path): $why"
+            continue
+        fi
         [[ -z "$path" || -z "$expect" ]] && continue
         actual=$(timeout 5 findmnt -rn -o SOURCE --target "$path" 2>/dev/null) || {
             die "$root ($path): mount check timed out — stale or hung network mount.
@@ -568,7 +581,7 @@ uid_handover() {
         done
         # audiobookshelf writes into its media trees (podcast downloads, metadata)
         if [[ "$s" == audiobookshelf ]]; then
-            for d in "$media/audiobooks" "$media/podcasts"; do
+            for d in "$media/$(kind_dir audiobooks)" "$media/$(kind_dir podcasts)"; do
                 [[ -d "$d" ]] || continue
                 sudo find "$d" -mindepth 1 -user 0 -exec chown "$uid:$gid" {} + \
                     || die "ownership handover: could not hand over root-owned files in $d — fix it, then re-run up (UID_HANDOVER is kept)"
@@ -720,16 +733,15 @@ provision() {
     # The recursive pass runs ONLY when the tree root isn't group-correct yet:
     # on a real library this is TBs — never re-walk it on every configure.
     local d
-    for sub in tv movies music books other; do sudo mkdir -p "$droot/torrent/$sub"; done
-    # media carries the reading/listening trees too (audiobookshelf, kavita);
-    # the arr trees take their names from the rootfolder labels (MEDIA_DIR_*)
-    for sub in books audiobooks podcasts comics manga other; do
-        sudo mkdir -p "$droot/media/$sub"
-    done
+    # every kind's folder and download folder (lib/kinds.tsv), and the
+    # catch-all other/ in each, the owner's: no app reads or writes it
+    # (a new one the media group's and writable: the pass below runs once)
+    data_tree "$droot"
+    # a drop-in arr of your own files where its mediastack.rootfolder says
     local rf
     for s in $(svc_managed); do
         rf=$(svc_label "$s" mediastack.rootfolder)
-        [[ -n "$rf" ]] && sudo mkdir -p "$droot/media/${rf##*/}"
+        [[ -z "$rf" ]] || data_dir_ensure "$droot/media/${rf##*/}"
     done
     if [[ "$(stat -c %G "$droot" 2>/dev/null)" != mediacenter ]]; then
         info "first-time data tree ownership pass (may take a while on large trees)..."
@@ -833,7 +845,7 @@ cmd_up()   {
     # "disable, delete its block, up" the whole removal procedure.
     vpn_endpoint_refresh || true   # a VPN server given by name: its address now, before it is rendered (services/gluetun/provider.sh)
     vpn_gen
-    require_mounts; reconcile_disabled
+    require_mounts; data_root_mark; libraries_require; reconcile_disabled
     require_free_ports
     frontdoor_require   # the panel runs only as frontdoor-install left it
     # label-owned directories BEFORE compose sees them: a missing bind source

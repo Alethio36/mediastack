@@ -2108,9 +2108,15 @@ file of the owner's (`custom/`), not `.env` — room for options per folder
 podcasts get the folder-name keys the arr kinds have. To settle: an arr's
 one recycle bin (a delete on a second drive copies into the first's — warn,
 not split), a missing mount never written into (add-mount's poison layer),
-the format. Found on the way: Navidrome mounts `media/music` whatever
-`MEDIA_DIR_MUSIC` says (Lidarr follows it) — fixed with this work, a render
-reproducing it first.
+the format. Found on the way: Navidrome mounted `media/music` whatever
+`MEDIA_DIR_MUSIC` said (Lidarr follows it) — fixed (8 Dec 2026): every kind is
+a row of `lib/kinds.tsv` and every fragment names its folder by its setting, a
+render step and check-registries holding them to it. *Built so far (8 Dec
+2026):* the kinds table and six new `MEDIA_DIR_*` settings; the data drive's
+marker (`.mediastack-data`, `DATA_ROOT_ID`), which `up` checks in place of the
+device name; `custom/libraries.ini` read strictly (`lib/ini.sh`) and refused
+at `up` with every problem listed. Next: the binds, `wire`, doctor, the
+manifest and the README ([the design](design-libraries.md), steps 4–8).
 - **`add-pool`: a guided mergerfs pool** — *after step 12a.8 (the owner,
   8 Dec 2026), replacing "no mergerfs in the tooling"*. 12a.8 makes the stack
   pool-ready (the layout contract, doctor's pool checks, the live probe for

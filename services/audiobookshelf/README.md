@@ -17,7 +17,8 @@ Its addresses:
   that port answers this host only (the script's way in) — people use the
   domain.
 
-It uses `data/media/audiobooks` and `data/media/podcasts`. **Its libraries are
+It uses `data/media/audiobooks` and `data/media/podcasts` (`MEDIA_DIR_AUDIOBOOKS`,
+`MEDIA_DIR_PODCASTS`). **Its libraries are
 yours to add** (Settings → Libraries), pointing at `/audiobooks` and
 `/podcasts`.
 

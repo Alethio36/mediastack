@@ -315,3 +315,19 @@ got=$(jq -r '.services.clamav.volumes[]? | select(.target == "/etc/clamav/clamd.
 env_set COMPOSE_PROFILES "$prof"; vpn_gen
 [[ -z "$(grep -n '/mediastack/' "$OVERLAY_FILE" || true)" ]] || t_fail "ClamAV off again: no gate in the overlay"
 echo "OK the gate in Sonarr, Radarr and LazyLibrarian with ClamAV on, nowhere off; ClamAV alone on its network"
+
+echo ":: 13. every kind's folder follows its setting (lib/kinds.tsv): renamed, no app mounts the old name"
+# Navidrome read media/music whatever MEDIA_DIR_MUSIC said (found Dec 2026)
+was_droot=$(env_get DATA_ROOT); droot="$work/data"; env_set DATA_ROOT "$droot"   # absolute: a relative one resolves in each fragment's folder (step 11)
+for k in $(kinds); do env_set "$(kind_field "$k" 2)" "x-$k"; done
+all=$(sudo docker compose --project-directory "$work" -f docker-compose.yml -f "$OVERLAY_FILE" --profile "*" config --format json)   # every service, on or off
+while IFS=$'\t' read -r s src; do
+    rel=${src#"$droot"/media}; rel=${rel#/}; rel=${rel%%/*}
+    [[ -z "$rel" || "$rel" == x-* ]] || t_fail "$s mounts $src — a kind's folder by a fixed name, not its setting"
+done < <(jq -r --arg m "$droot/media" '.services | to_entries[] | .key as $s | (.value.volumes // [])[]
+    | select(.type == "bind" and (.source == $m or (.source | startswith($m + "/")))) | "\($s)\t\(.source)"' <<<"$all")
+[[ "$(jq -r '.services.navidrome.volumes[] | select(.target == "/music") | .source' <<<"$all")" == "$droot/media/x-music" ]] \
+    || t_fail "Navidrome does not read the music folder MEDIA_DIR_MUSIC names"
+for k in $(kinds); do env_set "$(kind_field "$k" 2)" "$k"; done
+env_set DATA_ROOT "$was_droot"
+echo "OK every mount of a kind's folder follows its setting; Navidrome reads MEDIA_DIR_MUSIC's"

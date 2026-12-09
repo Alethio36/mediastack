@@ -110,7 +110,7 @@ env_type_expect() { # what a value of TYPE looks like, for a message
         secret)   echo "a secret on one line, with no control characters (a newline or a tab)" ;;
         path)     echo "a folder path, without a colon (compose reads one as the end of the path)" ;;
         file)     echo "a file path" ;;
-        dirname)  echo "one folder name (no /)" ;;
+        dirname)  echo "one folder name (no / or :)" ;;
         int)      echo "a whole number (0 or more)" ;;
         pint)     echo "a whole number (1 or more)" ;;
         pct)      echo "a percentage (0-100)" ;;
@@ -127,6 +127,7 @@ env_type_expect() { # what a value of TYPE looks like, for a message
         url)      echo "an http:// or https:// address" ;;
         cname)    echo "a container name (letters, digits, _ . -)" ;;
         hex)      echo "a colour as 6 hex digits without #, e.g. 3AA337" ;;
+        markid)   echo "a data marker's id: 16 lower-case hex digits (the stack records it)" ;;
         ipv4)     echo "an IPv4 address, e.g. 172.31.250.3" ;;
         cidr)     echo "an IPv4 range, e.g. 172.31.250.0/24" ;;
         bind)     echo "an address followed by a colon, e.g. 0.0.0.0: or 127.0.0.1: (empty: the stack decides)" ;;
@@ -157,7 +158,8 @@ env_type_ok() { # env_type_ok TYPE VALUE — rc 0 when VALUE is a TYPE
         secret)   secret_ok "$v" ;;
         # a colon ends the path where compose mounts it (HOST:CONTAINER): /srv/a:b mounted nothing it meant (Dec 2026)
         path|file) [[ "$v" =~ ^[^[:space:]] && "$v" =~ [^[:space:]]$ && "$v" != *:* ]] ;;
-        dirname)  [[ "$v" =~ ^[^/]+$ && "$v" != . && "$v" != .. ]] ;;
+        # a colon ends a mount's host path (a kind's folder is mounted by its name: lib/kinds.tsv)
+        dirname)  [[ "$v" =~ ^[^/:]+$ && "$v" != . && "$v" != .. ]] ;;
         int|uid)  [[ "$v" =~ ^[0-9]+$ ]] ;;
         pint)     [[ "$v" =~ ^[1-9][0-9]*$ ]] ;;
         pct)      [[ "$v" =~ ^[0-9]+$ ]] && (( 10#$v <= 100 )) ;;
@@ -174,6 +176,7 @@ env_type_ok() { # env_type_ok TYPE VALUE — rc 0 when VALUE is a TYPE
         url)      [[ "$v" =~ ^https?://[^[:space:]]+$ ]] ;;
         cname)    [[ "$v" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] ;;
         hex)      [[ "$v" =~ ^[0-9A-Fa-f]{6}$ ]] ;;
+        markid)   [[ "$v" =~ ^[0-9a-f]{16}$ ]] ;;
         # the networks' settings: a typo reached the address math at up (an unbound variable, or a range
         # that held everything) — refused here, before any command (scripts/test-env-fuzz.sh, Dec 2026)
         ipv4)     ip4_ok "$v" ;;

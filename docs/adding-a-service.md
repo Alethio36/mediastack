@@ -98,7 +98,7 @@ Labels the arr family carries (only meaningful with `wire arr` / `trash-sync`):
 | `mediastack.trashprofile: "uhd"` | the TRaSH profile this instance exists for (`uhd`, `anime`, …) — `trash-sync` pre-answers it instead of asking. Any `sonarr`/`radarr`-type instance is managed by `trash-sync`; this only skips the question |
 | `mediastack.category: "movies-4k"` | its qBittorrent category (`wire qbit` creates it; `wire arr` sets it on the download client) |
 | `mediastack.rootfolder: "/data/media/${MEDIA_DIR_MOVIES_4K:-movies-4k}"` | its root folder inside the container (`wire arr` registers it; seerr and jellyfin libraries derive from it; `configure` creates the directory). The subdir name comes from `.env` so an existing tree's names can be adopted |
-| `mediastack.datadirs: "torrent/movies-4k media/${MEDIA_DIR_MOVIES_4K:-movies-4k}"` | extra `${DATA_ROOT}` subtrees `configure` provisions for this instance |
+| `mediastack.datadirs: "torrent/home-video"` | extra `${DATA_ROOT}` subtrees `configure` provisions for this instance — for a folder of yours outside the kinds of media; every kind's folder and download folder is made already ([lib/kinds.tsv](../lib/kinds.tsv)) |
 | `mediastack.appport: "7879"` | in-app listening port seeded into `config.xml` before first boot — extra instances share gluetun's namespace, so the image default would collide |
 
 Conventions: config dir name == service name; env var stem == service name

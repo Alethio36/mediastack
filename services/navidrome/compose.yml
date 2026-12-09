@@ -49,7 +49,7 @@ services:
     volumes:
       - ${CONFIG_ROOT}/navidrome:/data
       # lidarr's music root, read-only — Navidrome serves, never writes
-      - ${DATA_ROOT}/media/music:/music:ro
+      - ${DATA_ROOT}/media/${MEDIA_DIR_MUSIC:-music}:/music:ro
     labels:
       <<: *no-foreign-watchtower
       mediastack.zone: "frontend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)

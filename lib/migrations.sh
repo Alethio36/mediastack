@@ -303,6 +303,15 @@ migrate_env_58_to_59() {
 }
 migrate_env_59_to_60() { :; } # UPDATE_DEFER_SKIP_MAX and JELLYFIN_PLUGIN_UPDATES added: their defaults (2; mediastack) stand for existing installs
 migrate_env_60_to_61() { :; } # SYSTEM_UPDATES, SYSTEM_UPDATES_ORIGINS and SYSTEM_REBOOT added: off, security, off — nothing changes on an existing host
+migrate_env_62_to_63() {
+    # every kind of media names its folder by a setting (lib/kinds.tsv): the
+    # values written are the names every existing install already uses
+    local kv
+    for kv in MEDIA_DIR_BOOKS=books MEDIA_DIR_AUDIOBOOKS=audiobooks MEDIA_DIR_PODCASTS=podcasts \
+              MEDIA_DIR_COMICS=comics MEDIA_DIR_MANGA=manga MEDIA_DIR_RECORDINGS=recordings; do
+        grep -qE "^${kv%%=*}=" "$ENV_FILE" || env_set "${kv%%=*}" "${kv#*=}"
+    done
+}
 migrate_env_61_to_62() { :; } # the edge's fixed range (MEDIASTACK_EDGE_SUBNET, _IP_RANGE, CLOUDFLARED_EDGE_ADDRESS) and CrowdSec's settings added: their defaults stand; up moves the edge network once (network_ensure)
 migrate_env_57_to_58() {
     # Jellyfin's plain-HTTP port follows the domain like the other apps people

@@ -55,6 +55,8 @@ roots_apply() { # the folders the questionnaire chose: made, their old contents 
         cur=$(env_get "$var"); [[ -z "$cur" ]] || cur=$(abspath "$cur")
         sudo mkdir -p "$path"
         [[ -z "$cur" || "$cur" == "$path" ]] || root_move_apply "$var" "$cur" "$path" "$choice"
+        # DATA_ROOT somewhere new: the folder you chose is the data drive now (its marker adopted or written next)
+        [[ "$var" != DATA_ROOT || -z "$cur" || "$cur" == "$path" ]] || env_set DATA_ROOT_ID ""
         env_set "$var" "$path"
         env_set "${var}_SOURCE" "$(findmnt -rn -o SOURCE --target "$path")"
     done
@@ -143,6 +145,7 @@ cmd_configure() { # configure [--answers FILE] [--domain D] [--services a,b] [--
     state_del configure-first
 
     roots_apply
+    data_root_mark configure   # its marker: adopted or written; a moved DATA_ROOT's travelled with its contents
     # the check `up` makes, made here: a port two services publish fails now, not halfway through a start
     vpn_gen
     # shellcheck disable=SC2034  # render's cache (mediastack.sh): cleared so the check sees this .env
