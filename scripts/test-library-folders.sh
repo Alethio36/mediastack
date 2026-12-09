@@ -111,6 +111,18 @@ rm "$T/gone"; libraries_watch >/dev/null; libraries_watch >/dev/null
 rm -f "$STATE_DIR/libraries-held"; : > "$T/calls"
 ( data_mark_verify() { echo "its marker could not be read in 5 seconds — a stale or hung network mount."; return 1; }; libraries_watch >/dev/null )
 [[ ! -s "$T/calls" && -z "$(libraries_held)" ]] || fail_ "a share that hangs: said, nothing stopped (writes there wait, they do not reach the system disk): $(cat "$T/calls")"; pass
+# a folder of yours on a share (new-service): held to its marker like a library folder, while its service is enabled
+printf '/srv/scans\tbbbbbbbbbbbbbbbb\tpaperless\n/srv/old\tcccccccccccccccc\tgone-app\n' > "$STATE_DIR/own-folders"; rm -f "$STATE_DIR/libraries-active"
+# shellcheck disable=SC2034  # the render's cache, read by the code under test
+RENDERED_JSON=$(jq -n '{services: {paperless: {volumes: [{type: "bind", source: "/srv/scans", target: "/consume"}]}}}')
+svc_enabled() { [[ "$1" == paperless ]]; }; : > "$T/calls"; touch "$T/gone"
+data_mark_verify() { echo "$1 $2 $3" >> "$T/verified"; [[ ! -e "$T/gone" ]] && return 0; echo "it has no marker"; return 1; }
+libraries_watch >/dev/null
+[[ "$(grep -c '^docker stop c-paperless$' "$T/calls")" == 1 && "$(grep -c "notify ops|Media folder missing|failure" "$T/calls")" == 1 ]] && grep -qx '/srv/scans own:paperless bbbbbbbbbbbbbbbb' "$T/verified" && ! grep -q /srv/old "$T/verified" \
+    || fail_ "a folder of yours on a share gone: its service stopped, ops told; one whose service is off not checked: $(cat "$T/calls")"; pass
+out=$( libraries_mounts_check 2>&1 ) && fail_ "up starts with a folder of yours gone"
+[[ "$out" == *"paperless's folder (/srv/scans): it has no marker"* ]] || fail_ "up refuses with a folder of yours gone, saying which: $out"; pass
+rm -f "$STATE_DIR/own-folders" "$STATE_DIR/libraries-held" "$T/gone"; unset -f svc_enabled
 grep -q '^    local held; held=" $(libraries_held' services/gluetun/gate.sh && grep -q 'held" != \*" $s "\*' services/gluetun/gate.sh \
     || fail_ "the VPN supervisor leaves the held services stopped"; pass
 grep -q 'state_del "$LIB_HELD"' <(awk '/^cmd_up\(\)/,/^}/' mediastack.sh) || fail_ "up ends the hold, after the markers"; pass

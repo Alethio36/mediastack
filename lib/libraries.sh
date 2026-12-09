@@ -74,6 +74,16 @@ lib_retired_done() { # lib_retired_done APP NAME — taken out of it
     if [[ -n "$rest" ]]; then state_set "libraries-retired-$1" "$rest"; else state_del "libraries-retired-$1"; fi
 }
 lib_id_key() { echo "library-id-$1"; }   # the state key holding a path folder's marker id
+OWN_FOLDERS=own-folders   # folders of yours on a share (new-service): path TAB marker id TAB its service — up and the 5-minute check hold them to their marker like a library folder
+own_folder_mark() { # own_folder_mark SVC PATH — its marker written (or one there adopted), recorded
+    data_mark_ensure "$1's folder" "$2" "own:$1" "$(state_get "$OWN_FOLDERS" | awk -F'\t' -v p="$2" '$1 == p { print $2 }')"
+    state_set "$OWN_FOLDERS" "$(state_get "$OWN_FOLDERS" | awk -F'\t' -v p="$2" 'NF && $1 != p'; printf '%s\t%s\t%s' "$2" "$DATA_MARK_ID" "$1")"
+}
+own_folder_rows() { # the recorded folders of yours whose service is enabled: path TAB id TAB service
+    local p id s
+    while IFS=$'\t' read -r p id s; do [[ -n "$p" ]] && svc_enabled "$s" && printf '%s\t%s\t%s\n' "$p" "$id" "$s"; done < <(state_get "$OWN_FOLDERS")
+    return 0
+}
 
 lib_rows() { # the file's folders (after libraries_load): name TAB kind TAB path(-) TAB jellyfin(-) TAB label(-)
     local s p j l
@@ -230,6 +240,7 @@ libraries_watch() { # the 5-minute check (vpn-watch): a data drive or library sh
         [[ -n "$n" && "$p" != - ]] || continue
         rows+=("[$n]"$'\t'"$p"$'\t'"folder:$n"$'\t'"$(state_get "$(lib_id_key "$n")")")
     done < <(state_get "$LIB_ACTIVE")
+    while IFS=$'\t' read -r p want s; do rows+=("$s's folder"$'\t'"$p"$'\t'"own:$s"$'\t'"$want"); done < <(own_folder_rows)
     for line in "${rows[@]}"; do
         IFS=$'\t' read -r n p role want <<<"$line"
         [[ -n "$want" ]] || continue
@@ -407,5 +418,8 @@ libraries_mounts_check() { # require_mounts: each folder of its own place in use
             timeout 5 sudo test -d "$p" || die "library folder [$n] ($p) is not there (or did not answer in 5 seconds) — mount its share or drive, then retry."
         fi
     done < <(state_get "$LIB_ACTIVE")
+    while IFS=$'\t' read -r p want n; do
+        why=$(data_mark_verify "$p" "own:$n" "$want") || die "$n's folder ($p): $why"
+    done < <(own_folder_rows)
     return 0
 }

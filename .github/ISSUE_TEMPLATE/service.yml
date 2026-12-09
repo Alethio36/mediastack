@@ -1,0 +1,70 @@
+name: Submit a service
+description: An app you run as a service of your own (custom/services/<name>/) that could ship with mediastack.
+title: "Service: <name>"
+labels: ["service"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing. Paste the files `new-service` wrote for you — the maintainer turns them
+        into a shipped service (docs/contributing-a-service.md). **Never paste your `.env`, passwords,
+        keys or invite links**: the files below hold none (their values live in `.env`).
+  - type: input
+    id: app
+    attributes:
+      label: The app
+      description: Its name and its home page or repository.
+      placeholder: "Mealie — https://github.com/mealie-recipes/mealie"
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What it is for
+      description: What the household (or you) use it for, in a sentence or two.
+    validations:
+      required: true
+  - type: textarea
+    id: compose
+    attributes:
+      label: custom/services/<name>/compose.yml
+      render: yaml
+    validations:
+      required: true
+  - type: textarea
+    id: envtsv
+    attributes:
+      label: custom/services/<name>/env.tsv
+      description: Its settings' names and types — not their values.
+      render: text
+  - type: textarea
+    id: readme
+    attributes:
+      label: custom/services/<name>/README.md
+      description: What was decided, replaced, and set in the app by hand.
+      render: markdown
+  - type: dropdown
+    id: signin
+    attributes:
+      label: How sign-in works
+      options:
+        - the portal, then its own login
+        - the portal only (it has no login)
+        - the portal, then a header it trusts
+        - the portal, then a stored login
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: How long it has run, and anything that needed care
+      description: Weeks in use, its updates, anything you had to fix by hand (permissions, a setting in the app).
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: "`./mediastack.sh doctor` shows no problem for it"
+          required: true
+        - label: Nothing above holds a password, key, token or invite link
+          required: true

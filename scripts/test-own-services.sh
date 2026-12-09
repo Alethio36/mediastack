@@ -112,4 +112,33 @@ out=$( signin_is() { return 1; }; gate_planned() { return 1; }; RENDERED_JSON=$(
 [[ "$out" == *"myapp-gate:"*'X-Mediastack-Gate: "off"'* && "$out" == *'X-Mediastack-Login: "own"'* && "$out" != *forwardAuth* && "$out" != *Basic* ]] \
     || fail_ "no portal: nobody signed in by the header, no stored login sent: $out"; pass
 
+# ---- the port audit: one port bound on 127.0.0.1 and on every address clashes (a header-signed app's local bind beside Traefik's) ----
+# shellcheck disable=SC2034  # the render's cache, read by port_collisions
+RENDERED_JSON=$(jq -n '{services: {
+    traefik: {ports: [{published: "80", target: 80, protocol: "tcp"}]},
+    whoami:  {ports: [{host_ip: "127.0.0.1", published: "80", target: 80, protocol: "tcp"}]},
+    dns:     {ports: [{host_ip: "127.0.0.1", published: "53", target: 53, protocol: "udp"}]},
+    dns2:    {ports: [{host_ip: "192.168.1.5", published: "53", target: 53, protocol: "udp"}, {published: "53", target: 53, protocol: "tcp"}]}}}')
+out=$(port_collisions ",traefik,whoami,dns,dns2,")
+[[ "$out" == "80/tcp: traefik and whoami" ]] || fail_ "the port audit: 127.0.0.1:80 beside :80 clashes; two addresses of their own, or two protocols, do not: $out"; pass
+
+# ---- doctor: services of yours held to the catalogue and the edge's combinations ----
+CUSTOM_DIR=$T/custom; USER_SERVICES_DIR=$CUSTOM_DIR/services; DROPIN_DIR=$CUSTOM_DIR/compose.d
+mkdir -p "$USER_SERVICES_DIR/myapp" "$DROPIN_DIR"
+printf 'services:\n  myapp:\n    image: x\n  myapp-db:   # its database\n    image: y\n' > "$USER_SERVICES_DIR/myapp/compose.yml"
+printf 'services:\n  old:\n    image: z\n' > "$DROPIN_DIR/old.yml"
+# shellcheck disable=SC2034  # the render's cache, read by the code under test
+RENDERED_JSON=$(jq -n '{services: {
+    myapp: {labels: {"mediastack.managed": "true", "mediastack.subdomian": "x", "mediastack.subdomain": "myapp", "mediastack.auth.header": "Remote-User", "mediastack.port": "0"}},
+    "myapp-db": {labels: {"mediastack.managed": "true", "mediastack.shard": "myapp"}},
+    old: {labels: {"mediastack.managed": "true", "mediastack.subdomain": "old", "mediastack.auth": "native"}},
+    radarr: {labels: {"mediastack.subdomian": "shipped, not yours"}}}}')
+out=$(own_service_problems)
+[[ "$out" == *"myapp: mediastack.subdomian is no label of the stack"* && "$out" == *'myapp: mediastack.port: "0" — want port'* \
+   && "$out" == *"myapp: mediastack.auth.header and .login need mediastack.auth: \"gate\""* && "$out" == *"myapp: an address (mediastack.subdomain) with neither the portal"* \
+   && "$out" == *"myapp-db: mediastack.managed and mediastack.shard together"* && "$out" != *old* && "$out" != *radarr* && $(wc -l <<<"$out") == 5 ]] \
+    || fail_ "doctor: a typo, a wrong value, a header without the gate, an address open to all, a member managed — each said; a sound one and a shipped one not: $out"; pass
+out=$(D_FAILS=0; _doctor_own 2>&1; echo "fails=$D_FAILS")
+[[ "$out" == *"fails=5"* && "$out" == *"custom/compose.d/old.yml still works"*"mkdir custom/services/old && mv custom/compose.d/old.yml custom/services/old/compose.yml"* ]] || fail_ "doctor: five problems failed, the old single file named with the move: $out"; pass
+
 echo "test-own-services: $checks checks passed"

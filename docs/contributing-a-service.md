@@ -1,7 +1,7 @@
 # Contributing a service
 
 The order to add a **shipped** service in — one that lives in `services/`
-and comes with mediastack. (Your own services go in `custom/compose.d/`:
+and comes with mediastack. (Your own services go in `custom/services/<name>/`:
 [adding-a-service.md](adding-a-service.md), which is also the reference this
 recipe points into for every detail.) Dispatcharr was the first service
 added this way, start to finish (docs/roadmap.md, step 10); its folder is

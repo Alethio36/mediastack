@@ -407,6 +407,44 @@ _doctor_apps() {
     unwire_doctor   # nothing left pointing at a service that is off (lib/unwire.sh)
 }
 
+# services of yours (custom/): held to the label catalogue and to the
+# combinations the edge relies on; an old single file named, with the move
+_doctor_own() {
+    hr "doctor: services of yours"
+    local files p f b n=0
+    files=$(dropin_files)
+    [[ -n "$files" ]] || { info "no services of yours (custom/services/: ./mediastack.sh new-service)"; return 0; }
+    while IFS= read -r p; do
+        [[ -n "$p" ]] || continue
+        d_fail "$p" "the stack reads its labels to route, gate, back up and watch it: a wrong one is silently ignored, or opens it wider than meant" "edit the file (docs/adding-a-service.md lists every label), then: ./mediastack.sh up"
+    done < <(own_service_problems)
+    for f in "$DROPIN_DIR"/*.yml; do
+        [[ -e "$f" ]] || continue
+        n=$((n + 1))
+        b=${f##*/}; b=${b%.yml}
+        info "custom/compose.d/$b.yml still works; a folder of its own keeps its settings and README beside it — mkdir custom/services/$b && mv custom/compose.d/$b.yml custom/services/$b/compose.yml, then ./mediastack.sh up"
+    done
+    (( n )) || ok "services of yours: $(wc -l <<<"$files") file(s) on the label contract"
+}
+own_service_problems() { # what breaks the label contract in your services, one line each: an unknown or ill-valued label, a combination the edge cannot honour
+    render
+    local f s
+    for f in $(dropin_files); do
+        for s in $(yaml_services "$f"); do
+            jq -e --arg s "$s" '.services | has($s)' <<<"$RENDERED_JSON" >/dev/null || continue
+            jq -r --arg s "$s" '.services[$s].labels // {} | to_entries[] | "\(.key)\t\(.value)"' <<<"$RENDERED_JSON" | label_problems "${f#"$SCRIPT_DIR"/}: $s"
+            jq -r --arg s "$s" --arg w "${f#"$SCRIPT_DIR"/}: $s" '(.services[$s].labels // {}) as $l
+                | ($l["mediastack.auth"] // "") as $a
+                | (if ($l["mediastack.auth.header"] // $l["mediastack.auth.login"]) != null and $a != "gate"
+                       then "\($w): mediastack.auth.header and .login need mediastack.auth: \"gate\" — past the portal is where they apply" else empty end),
+                  (if $l["mediastack.subdomain"] != null and ($a == "gate" or $a == "native" | not)
+                       then "\($w): an address (mediastack.subdomain) with neither the portal (auth: \"gate\") nor a login of its own declared (auth: \"native\") — anyone reaching it gets in" else empty end),
+                  (if $l["mediastack.managed"] == "true" and $l["mediastack.shard"] != null
+                       then "\($w): mediastack.managed and mediastack.shard together — a member of a shard is not a service of its own" else empty end)' <<<"$RENDERED_JSON"
+        done
+    done
+}
+
 # an app that declares nothing: any line naming an error. One whose logs carry
 # a level declares its own pattern (mediastack.errors), so the word in a
 # logger name or a field key is not counted as a failure; one that logs
@@ -503,7 +541,7 @@ _doctor_accounts() { # the account model: no two services that do the same job, 
     return 0
 }
 
-DOCTOR_SECTIONS=(applied env environment containers ports exposure permissions resources storage neighbours vpn_backups apps runtime_audit accounts notify brand audit recycle libraries runs footprint upstream)
+DOCTOR_SECTIONS=(applied env environment containers ports exposure permissions resources storage neighbours vpn_backups apps own runtime_audit accounts notify brand audit recycle libraries runs footprint upstream)
 
 _doctor_applied() { # the code on disk is the version whose upgrade steps ran (lib/lifecycle.sh, applied_gap)
     hr "doctor: the version applied"

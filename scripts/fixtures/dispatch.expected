@@ -263,8 +263,7 @@ CALL cmd_new_service [0]
 ## new-service a
 CALL cmd_new_service [1] a
 ## new-service a b c d
-ERROR 'new-service' takes at most 1 argument(s) (got: a b c d)
-rc=1
+CALL cmd_new_service [4] a b c d
 ## frontdoor-install
 CALL cmd_frontdoor_install [0]
 ## frontdoor-install --set-password
