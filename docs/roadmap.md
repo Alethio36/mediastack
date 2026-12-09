@@ -1438,7 +1438,9 @@ agreed first:
        extra folders in `custom/libraries.ini`, a strict INI the backup
        destinations will share. The owner's calls — Jellyfin joins an extra
        folder to the kind's library, the stack makes and grants Navidrome's,
-       the arrs keep one recycle bin, `add-pool` after.
+       the arrs keep one recycle bin, `add-pool` after. *Built 9 Dec 2026, in
+       two batches; to prove on anzac4 (an extra folder on the main drive and
+       one on an add-mount share).*
     Weeks of work, not days: it moves step 13 out by a month or more.
 13. **Validation** — soak stages 2 (synthetic media) and 3 (mishaps); the
     dependency layers below; Wizarr sign-in live; the household's own preset
@@ -2111,12 +2113,15 @@ not split), a missing mount never written into (add-mount's poison layer),
 the format. Found on the way: Navidrome mounted `media/music` whatever
 `MEDIA_DIR_MUSIC` said (Lidarr follows it) — fixed (8 Dec 2026): every kind is
 a row of `lib/kinds.tsv` and every fragment names its folder by its setting, a
-render step and check-registries holding them to it. *Built so far (8 Dec
-2026):* the kinds table and six new `MEDIA_DIR_*` settings; the data drive's
-marker (`.mediastack-data`, `DATA_ROOT_ID`), which `up` checks in place of the
-device name; `custom/libraries.ini` read strictly (`lib/ini.sh`) and refused
-at `up` with every problem listed. Next: the binds, `wire`, doctor, the
-manifest and the README ([the design](design-libraries.md), steps 4–8).
+render step and check-registries holding them to it. *Built (9 Dec 2026),
+to prove on anzac4:* the kinds table and six new `MEDIA_DIR_*` settings; the
+data drive's marker (`.mediastack-data`, `DATA_ROOT_ID`), which `up` checks in
+place of the device name; `custom/libraries.ini` (`lib/ini.sh`), each folder
+mounted into its kind's apps, wired into the arrs, Jellyfin and Navidrome,
+let go only once no arr has titles there; the 5-minute check stopping what
+writes under a drive gone; doctor's hardlink and move probe and pool checks;
+the manifest and deletion watch over every folder
+([the design](design-libraries.md)).
 - **`add-pool`: a guided mergerfs pool** — *after step 12a.8 (the owner,
   8 Dec 2026), replacing "no mergerfs in the tooling"*. 12a.8 makes the stack
   pool-ready (the layout contract, doctor's pool checks, the live probe for

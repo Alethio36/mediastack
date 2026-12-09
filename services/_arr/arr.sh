@@ -50,10 +50,11 @@ arr_entry_field() { # arr_entry_field <list JSON> <entry name> <field> -> value
 #   api       API version path            impl      Prowlarr implementation name
 #   catfield  download-client category    major     app major (cleanuparr's "version")
 #   jftype    Jellyfin collection type    jfname    default Jellyfin library name
+#   titles    its titles' API (each with its folder, .path)
 declare -A ARR_META=(
-    [sonarr.api]=v3  [sonarr.impl]=Sonarr [sonarr.catfield]=tvCategory    [sonarr.major]=4 [sonarr.jftype]=tvshows [sonarr.jfname]="TV Shows"
-    [radarr.api]=v3  [radarr.impl]=Radarr [radarr.catfield]=movieCategory [radarr.major]=6 [radarr.jftype]=movies  [radarr.jfname]=Movies
-    [lidarr.api]=v1  [lidarr.impl]=Lidarr [lidarr.catfield]=musicCategory [lidarr.major]=3 [lidarr.jftype]=music   [lidarr.jfname]=Music
+    [sonarr.api]=v3  [sonarr.impl]=Sonarr [sonarr.catfield]=tvCategory    [sonarr.major]=4 [sonarr.jftype]=tvshows [sonarr.jfname]="TV Shows" [sonarr.titles]=series
+    [radarr.api]=v3  [radarr.impl]=Radarr [radarr.catfield]=movieCategory [radarr.major]=6 [radarr.jftype]=movies  [radarr.jfname]=Movies     [radarr.titles]=movie
+    [lidarr.api]=v1  [lidarr.impl]=Lidarr [lidarr.catfield]=musicCategory [lidarr.major]=3 [lidarr.jftype]=music   [lidarr.jfname]=Music      [lidarr.titles]=artist
 )
 arr_known() { [[ -n "${ARR_META[${1:-?}.api]:-}" ]]; }   # arr_known TYPE — a type wire supports
 arr_meta() { # arr_meta TYPE FIELD — dies loud on a gap: a wrong default here is a silent misconfig
@@ -246,6 +247,40 @@ support_arr() { # support: one arr's own view — version, health list, root fol
     return 0
 }
 
+arr_kind() { # arr_kind SVC -> the kind of media it files into (lib/kinds.tsv), by its root folder; none for a kind the table lacks
+    local rf k; rf=$(svc_label "$1" mediastack.rootfolder); rf=${rf##*/}
+    for k in $(kinds); do [[ "$(kind_dir "$k")" == "$rf" ]] && { echo "$k"; return 0; }; done
+    return 0
+}
+
+arr_library_folders() { # arr_library_folders SVC API-BASE KEY TYPE ROOTFOLDERS-JSON — a root folder each for its kind's extra folders; one let go, removed
+    local s=$1 base=$2 key=$3 t=$4 cur=$5 k n kk p _j l path exists body note id out
+    k=$(arr_kind "$s"); [[ -n "$k" ]] || return 0
+    lib_wire_load || return 0
+    while IFS=$'\t' read -r n kk p _j l; do
+        [[ "$kk" == "$k" ]] || continue
+        path=/data/media/$n
+        exists=no; [[ -n "$(jq -r --arg p "$path" '.[]? | select((.path | rtrimstr("/")) == $p) | .id' <<<"$cur")" ]] && exists=yes
+        if [[ "$t" == lidarr ]]; then
+            body=$(jq -cn --arg n "$([[ "$l" != - ]] && echo "$l" || echo "Music ($n)")" --arg p "$path" \
+                '{name: $n, path: $p, defaultMetadataProfileId: 1, defaultQualityProfileId: 1, defaultMonitorOption: "all", defaultTags: []}')
+        else
+            body=$(jq -cn --arg p "$path" '{path: $p}')
+        fi
+        note=""; [[ "$p" == - ]] || note=" — its own mount: imports and deletes there are copies"
+        ensure_resource "$exists" "$s: register root folder $path ([$n])" \
+            "$s: root folder $path registered ([$n]$note)" "$s: root folder $path rejected" \
+            -- api POST "$base/rootfolder" "$key" "$body"
+    done < <(lib_rows)
+    for n in $(lib_retired "$s"); do
+        id=$(jq -r --arg p "/data/media/$n" '.[]? | select((.path | rtrimstr("/")) == $p) | .id' <<<"$cur")
+        if [[ -z "$id" ]]; then (( WIRE_DRY )) || lib_retired_done "$s" "$n"; continue; fi
+        w_would "$s: remove root folder /data/media/$n ([$n] left custom/libraries.ini)" || continue
+        if out=$(api DELETE "$base/rootfolder/$id" "$key"); then ok "$s: root folder /data/media/$n removed ([$n] let go)"; lib_retired_done "$s" "$n"
+        else wfail "$s: removing root folder /data/media/$n was rejected — $(oneline "$out")"; fi
+    done
+}
+
 # ---- arr root folders + download client ----
 wire_arr() {
     hr "wire: arr instances (root folders + download client + recycle bin)"
@@ -303,6 +338,7 @@ wire_arr() {
         ensure_resource "$rexists" "$s: register root folder $root" \
             "$s: root folder $root registered" "$s: root folder rejected" \
             -- api POST "$url/api/$(arr_apiver "$s")/rootfolder" "$key" "$rbody"
+        arr_library_folders "$s" "$url/api/$(arr_apiver "$s")" "$key" "$t" "$cur"   # the extra library folders of its kind (custom/libraries.ini)
         # the download client, with this arr's category
         [[ -n "$dl" ]] || continue
         local e name disp dexists dbody p other out fails_before

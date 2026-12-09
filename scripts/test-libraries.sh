@@ -93,6 +93,11 @@ out=$(problems)
 [[ "$out" == *"[films] is the name of a main folder (media/films, movies)"* && "$out" != *"[movies]"* ]] \
     || fail_ "a main folder's name is its setting's: $out"; pass
 
+# --- the README's example is a file the stack reads
+awk '/^\*\*Extra library folders\*\* go in/ { f = 1; next } f && /^```/ { if (n++) exit; next } f && n' README.md > "$LIBRARIES_FILE"
+[[ -s "$LIBRARIES_FILE" ]] || fail_ "the README's example of custom/libraries.ini was not found"
+[[ "$(problems)" == LOADED ]] || fail_ "the README's example is refused: $(problems)"; pass
+
 # --- up refuses a file with a problem, listing every one
 lib '[a]' 'kind = films' '[b]'
 out=$( (libraries_require) 2>&1 ) && fail_ "a file with problems passed up's check"

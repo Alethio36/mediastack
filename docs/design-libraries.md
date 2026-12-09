@@ -1,7 +1,15 @@
 # Design: the data layout, several library folders, and pools
 
-*Status: design settled (8 Dec 2026), step 12a.8; build steps 1–3 done (the
-kinds table, the marker, the libraries file read and checked at `up`), 4–8 next. It began as
+*Status: built (9 Dec 2026), step 12a.8; to prove on anzac4, and in step 13
+the two questions below (Jellyfin's watched state after a move; Jellyfin
+with an unreachable folder during a scan). Built differently from the text
+below, on purpose: up asks before marking any empty unmarked folder, not only
+an empty mountpoint (an unmounted drive leaves a plain empty folder); the
+template is two parts (`data_tree`, `data_mark_write`), joined by
+`add-pool` when it comes; the 5-minute check also watches `DATA_ROOT`'s own
+marker, and stops whatever writes under a missing folder (read from the
+render), not a list by kind; doctor says where Kavita and Audiobookshelf
+show a folder rather than reading their libraries. It began as
 "several library folders per media type" and grew, on the owner's questions,
 into the layout around it: a contract for the data tree that holds for one
 drive, several folders and a mergerfs pool alike; the kinds of media as one

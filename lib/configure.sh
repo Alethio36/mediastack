@@ -152,6 +152,7 @@ cmd_configure() { # configure [--answers FILE] [--domain D] [--services a,b] [--
     RENDERED_JSON=""
     require_free_ports
     provision
+    libraries_mark configure   # each library folder of custom/libraries.ini: made in the data root (the media group's, made by provision), or its own place marked
     cmd_apply_timer
     applied_record   # this version's steps ran: provisioning, the generated files, the timers (the chain below starts it)
     # leak-test compares the tunnel against this host's own address: the

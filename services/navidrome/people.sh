@@ -129,6 +129,7 @@ navidrome_people_sync() { # navidrome_people_sync TOKEN — Navidrome's people f
         fi
     done < <(jq -c '.[]?' <<<"$nd")
     (( ! rule )) || nd_admins_ahead "$tok" "$portal" "$nd"
+    nd_library_grant "$tok"   # someone new: the extra music folders too
     return 0
 }
 

@@ -57,7 +57,7 @@ out=$(err require_mounts)
 [[ "$out" == *"another drive's marker (id 0123456789abcdef; this install's is $id)"* ]] || fail_ "another drive: refused, naming both ids: $out"; pass
 sed "s/^role=.*/role=pool-member/" "$T/mark.keep" > "$T/data/.mediastack-data"
 out=$(err require_mounts)
-[[ "$out" == *"says it is 'pool-member', not a data root"* ]] || fail_ "another role: refused: $out"; pass
+[[ "$out" == *"says it is 'pool-member', not 'data-root'"* ]] || fail_ "another role: refused: $out"; pass
 cp "$T/mark.keep" "$T/data/.mediastack-data"
 printf 'DATA_ROOT_SOURCE=/dev/sdz9\n' >> "$ENV_FILE"
 ( require_mounts ) || fail_ "with a marker recorded, the device name no longer counts"; pass

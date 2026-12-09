@@ -18,7 +18,7 @@ checks=0
 pass()  { checks=$((checks+1)); }
 fail_() { echo "FAIL: $*" >&2; exit 1; }
 
-FIELDS=(api impl catfield major jftype jfname)
+FIELDS=(api impl catfield major jftype jfname titles)
 mapfile -t types < <(for k in "${!ARR_META[@]}"; do echo "${k%%.*}"; done | sort -u)
 (( ${#types[@]} > 0 )) || fail_ "ARR_META is empty"
 for t in "${types[@]}"; do

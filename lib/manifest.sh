@@ -7,6 +7,8 @@
 #
 # Snapshot: BACKUP_ROOT/manifest/<ts>.tsv.gz, one record per file:
 #   size <TAB> mtime <TAB> inode <TAB> path-relative-to-media-root
+# An extra library folder with a place of its own (custom/libraries.ini, a
+# path) is walked too, its files as <name>/… (docs/design-libraries.md, section 9).
 # sorted bytewise by path and gzipped with -n, so identical trees give
 # identical files. A path's backslashes and newlines are escaped (\\, \n);
 # tabs are left alone because the path is the last field.
@@ -15,8 +17,10 @@
 # or whole folder — is a move, not a loss. A folder alerts only when it lost
 # more media files than it gained: an upgrade (one out, one in) stays quiet,
 # a deleted movie (1 -> 0) or season (10 -> 8) does not. Sidecars (artwork,
-# NFO, subtitles) never count. Known blind spot: an upgrade that also renames
-# its folder reads as one loss in the old folder.
+# NFO, subtitles) never count. A file gone from one folder and arrived in
+# another with the same name and size is a move too: an arr moving a title
+# onto another drive (a new inode) is not a loss. Known blind spot: an upgrade
+# that also renames its folder reads as one loss in the old folder.
 
 MANIFEST_SCAN_TIMEOUT=10800   # 3h: a hung network mount must not wedge the timer forever
 MANIFEST_GUARD_MIN=25         # the % guard ignores drops smaller than this many files (small libraries)
@@ -49,6 +53,15 @@ manifest_scan() { # manifest_scan OUT.gz — dies on any unreadable path or time
     raw=$(mktemp); err=$(mktemp)
     # shellcheck disable=SC2024  # the temp files are ours; only find needs root
     sudo timeout -k 60 "$MANIFEST_SCAN_TIMEOUT" find "$root" -type f -printf '%s\t%T@\t%i\t%P\0' >"$raw" 2>"$err" || rc=$?
+    # the extra folders of their own place, as up brought them into use: missing is a failure, never a loss
+    local n p
+    while (( ! rc )) && IFS=$'\t' read -r n _ p; do
+        [[ -n "$n" && "$p" != - ]] || continue
+        root="$root, $p"
+        if ! sudo test -d "$p"; then echo "library folder [$n] ($p) is not there — its share or drive is not mounted" > "$err"; rc=2; break; fi
+        # shellcheck disable=SC2024  # the temp files are ours; only find needs root
+        sudo timeout -k 60 "$MANIFEST_SCAN_TIMEOUT" find "$p" -type f -printf "%s\t%T@\t%i\t$n/%P\0" >>"$raw" 2>"$err" || rc=$?
+    done < <(state_get "$LIB_ACTIVE")
     if (( rc )); then
         local why; why=$(head -5 "$err"); rm -f "$raw" "$err"
         (( rc == 124 )) && die "Manifest scan of $root timed out after $((MANIFEST_SCAN_TIMEOUT/3600))h — hung network mount?
@@ -77,15 +90,22 @@ manifest_compare() {
         function path() { p = $0; sub(/^[^\t]*\t[^\t]*\t[^\t]*\t/, "", p); return p }
         function dir(p) { return match(p, /.*\//) ? substr(p, 1, RLENGTH - 1) : "." }
         function esc(x) { gsub(/\t/, "\\t", x); return x }
+        function base(p) { sub(/.*\//, "", p); return p }
         { p = path(); if (tolower(p) ~ SIDE) next; k = $3 ":" $1 }
-        FILENAME == ARGV[1] { old[k] = p; no++; next }
+        FILENAME == ARGV[1] { old[k] = p; osz[k] = $1; no++; next }
         { nn++
           if (k in old) { seen[k] = 1; if (old[k] != p) mv++ }
-          else          { printf "A\t%s\n", esc(dir(p)); na++ } }
+          else          { ap[++nap] = p; ak[nap] = base(p) SUBSEP $1; arr[ak[nap]]++ } }
         END {
+            # one gone and one arrived with the same name and size: moved between folders (another drive, another inode)
             for (k in old) if (!(k in seen)) {
-                n = old[k]; sub(/.*\//, "", n)
+                n = base(old[k])
+                if (arr[n, osz[k]] > 0) { arr[n, osz[k]]--; took[n, osz[k]]++; mv++; continue }
                 printf "G\t%s\t%s\n", esc(dir(old[k])), esc(n); ng++
+            }
+            for (i = 1; i <= nap; i++) {
+                if (took[ak[i]] > 0) { took[ak[i]]--; continue }
+                printf "A\t%s\n", esc(dir(ap[i])); na++
             }
             printf "S\t%d\t%d\t%d\t%d\t%d\n", no, nn, ng, na, mv
         }' <(sudo gzip -dc "$1") <(sudo gzip -dc "$2"))
