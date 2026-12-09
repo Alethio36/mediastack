@@ -43,7 +43,7 @@ The ones that touch LazyLibrarian; every option is in
 - **The download client** the stack uses (`DOWNLOAD_CLIENT`: qBittorrent,
   Deluge or Transmission), with its login; downloads under the label `books`
   in `data/torrent/books`, picked up there and filed into `data/media/books`
-  (ebooks) and `data/media/audiobooks`.
+  (ebooks) and `data/media/audiobooks` (`MEDIA_DIR_BOOKS`, `MEDIA_DIR_AUDIOBOOKS`).
 - **A book source:** a fresh LazyLibrarian has none on (OpenLibrary is
   named, but its switch is off), so every search and import finds nothing,
   without an error. `wire` turns OpenLibrary on (it needs no key) the first

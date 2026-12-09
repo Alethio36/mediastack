@@ -57,6 +57,13 @@ evaluation and the decisions go under "Decisions pending" in
   `.vpntoggle`, `.config` / `.cache` / `.datadirs`, `.auth` and `.tier`
   under the portal, `.people` if people sign in to it, `.errors` if its log
   has levels. VPN off by default for anything that serves people.
+- **Media by kind:** a folder of media is mounted by its kind's setting
+  (`${DATA_ROOT}/media/${MEDIA_DIR_MUSIC:-music}:/music:ro`), never a fixed
+  name, and listed in its row of [lib/kinds.tsv](../lib/kinds.tsv); a new
+  kind is a row there and its `MEDIA_DIR_*` setting (check-registries holds
+  the three together). An app that imports or moves files mounts
+  `${DATA_ROOT}:/data` whole: a second mount inside it breaks hardlinks and
+  moves.
 - **Outside the folder:** its `include:` line in `docker-compose.yml`, in
   name order (`test-render` fails a fragment left out, `check-registries`
   one out of order).

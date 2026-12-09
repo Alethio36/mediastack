@@ -124,7 +124,7 @@ worst() { # worst TYPE N -> the most hostile value TYPE accepts, carrying marker
     case "$1" in
         text|secret) printf 'm%sz A "q" $y {{x}} %s ${HOME} `id` back\\slash a:b #c' "$n" "'z'" ;;
         path)        printf '%s/m%sz a b,c$d#e' "$work/roots" "$n" ;;
-        dirname)     printf 'm%sz a b,c$d#e:f' "$n" ;;
+        dirname)     printf 'm%sz a b,c$d#e' "$n" ;;
         cname)       printf 'm%sz.a_b-c' "$n" ;;
         host)        printf 'm%sz.a-b' "$n" ;;
         domain)      printf 'm%sz.x-y.example.com' "$n" ;;

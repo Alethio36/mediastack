@@ -1,6 +1,7 @@
 # Design: the data layout, several library folders, and pools
 
-*Status: design settled (8 Dec 2026), step 12a.8; nothing built. It began as
+*Status: design settled (8 Dec 2026), step 12a.8; build steps 1–3 done (the
+kinds table, the marker, the libraries file read and checked at `up`), 4–8 next. It began as
 "several library folders per media type" and grew, on the owner's questions,
 into the layout around it: a contract for the data tree that holds for one
 drive, several folders and a mergerfs pool alike; the kinds of media as one

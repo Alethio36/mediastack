@@ -217,7 +217,6 @@
         "mediastack.auth": "gate",
         "mediastack.auth.inject": "true",
         "mediastack.config": "true",
-        "mediastack.datadirs": "media/recordings",
         "mediastack.desc": "Live TV — IPTV channels and their guide, one tuner in Jellyfin",
         "mediastack.errors": "^[0-9-]+ [0-9:,]+ [+-][0-9]{4} (error|critical) |\\[(error|crit|alert|emerg)\\]",
         "mediastack.links": "livetv",

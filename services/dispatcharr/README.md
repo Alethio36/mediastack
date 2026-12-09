@@ -73,7 +73,7 @@ Its first start takes about half a minute (its database is made then).
 | What | Where |
 |---|---|
 | its database, settings, logos, guide files, logs | `config/dispatcharr/` (in every restore point) |
-| recordings (its DVR) | `data/media/recordings/` (the data tree — never in a restore point) |
+| recordings (its DVR) | `data/media/recordings/` (`MEDIA_DIR_RECORDINGS`; the data tree — never in a restore point) |
 | its token-signing key | `config/dispatcharr/jwt` — made by mediastack before its first start; a new one: delete it, then `up` (everyone signs in again) |
 
 ## Known gaps

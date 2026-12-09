@@ -53,15 +53,15 @@ inst --bogus; [[ $rc != 0 && -z "$(calls)" ]] && grep -q "unknown argument '--bo
 
 # ---- configure ----
 need_cmd() { :; }; sudo_unattended_check() { :; }
-for f in roots_apply vpn_gen require_free_ports provision cmd_apply_timer questionnaire_summary closing_todo; do eval "$f() { rec $f; }"; done
+for f in roots_apply data_root_mark vpn_gen require_free_ports provision cmd_apply_timer questionnaire_summary closing_todo; do eval "$f() { rec $f; }"; done
 questionnaire_ask() { rec "questions $*"; }
 hostid_age() { echo 1h; }; chain_steps() { printf 'up\nwire\n'; }
 chain_wanted() { [[ -z "${DECLINE:-}" ]]; }; chain_run() { rec "start $*"; }; chain_left() { rec "left $*"; }
 conf() { : > "$T/calls"; rc=0; ( cd "$T/w"; ENV_FILE=$T/w/.env; STATE_DIR=$T/w/state; cmd_configure "$@" ) < /dev/null > "$T/out" 2>&1 || rc=$?; }
 rm -rf "$T/w"; mkdir -p "$T/w/state"; cp .env.example "$T/w/.env.example"; conf
 [[ $rc == 0 && -f "$T/w/.env" && "$(stat -c %a "$T/w/.env")" == 600 ]] && cmp -s "$T/w/.env" .env.example || fail_ "configure, no .env: one from .env.example, 0600 (rc=$rc): $(cat "$T/out")"; pass
-[[ "$(calls)" == "questions --fresh|roots_apply|vpn_gen|require_free_ports|provision|cmd_apply_timer|questionnaire_summary|start up wire|closing_todo" ]] \
-    || fail_ "configure, a first run: the questions as one (--fresh), then the folders, the VPN files, the ports, provisioning, the timers, the start: $(calls)"; pass
+[[ "$(calls)" == "questions --fresh|roots_apply|data_root_mark|vpn_gen|require_free_ports|provision|cmd_apply_timer|questionnaire_summary|start up wire|closing_todo" ]] \
+    || fail_ "configure, a first run: the questions as one (--fresh), then the folders and the data drive's marker, the VPN files, the ports, provisioning, the timers, the start: $(calls)"; pass
 [[ ! -e "$T/w/state/configure-first" ]] || fail_ "configure: once answered, no longer a first run"; pass
 [[ "$(cat "$T/w/state/applied")" == "$(git rev-parse HEAD)" ]] || fail_ "configure: this version recorded as applied (its provisioning ran): $(cat "$T/w/state/applied" 2>&1)"; pass
 echo 'KEEP=me' >> "$T/w/.env"; conf --domain example.com

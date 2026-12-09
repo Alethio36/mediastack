@@ -1,0 +1,34 @@
+# lib/kinds.tsv — every kind of media the stack knows, one row each
+# (docs/design-libraries.md, section 2). Its folder is DATA_ROOT/media/<the
+# setting's value>, its downloads DATA_ROOT/torrent/<category>. Everything that
+# knows a kind reads this: provision makes the folders, a fragment names a
+# kind's folder by its setting (${MEDIA_DIR_MUSIC:-music}, never media/music),
+# and check-registries holds the fragments, the schema and .env.example to it.
+# A new kind is a row, its setting (lib/env.schema.tsv, .env.example) and the
+# app that reads it.
+#
+# Jellyfin and ErsatzTV see media/ whole (/media); the arrs, Bazarr and
+# LazyLibrarian DATA_ROOT whole (/data) — one mount, so hardlinks and moves
+# work. Only an app that mounts a kind's folder by itself is listed by its
+# path.
+#
+# Columns (TAB-separated):
+#   kind      its name: the folder's default name, and how a library file names it
+#   setting   the .env setting naming its folder under DATA_ROOT/media
+#   category  its download folder under DATA_ROOT/torrent, the label its
+#             importer sends with (mediastack.category); - none
+#   writers   the apps that file into it: a service (through /data, an arr's
+#             mediastack.rootfolder) or service:/path (its own mount); - none
+#   readers   the apps that show it from a mount of their own, service:/path; - none
+#   video     yes: Jellyfin's video libraries and Bazarr take it
+movies	MEDIA_DIR_MOVIES	movies	radarr	-	yes
+movies-4k	MEDIA_DIR_MOVIES_4K	movies-4k	radarr-4k	-	yes
+tv	MEDIA_DIR_TV	tv	sonarr	-	yes
+tv-anime	MEDIA_DIR_TV_ANIME	tv-anime	sonarr-anime	-	yes
+music	MEDIA_DIR_MUSIC	music	lidarr	navidrome:/music	no
+books	MEDIA_DIR_BOOKS	books	lazylibrarian	kavita:/books	no
+audiobooks	MEDIA_DIR_AUDIOBOOKS	-	lazylibrarian	audiobookshelf:/audiobooks	no
+podcasts	MEDIA_DIR_PODCASTS	-	audiobookshelf:/podcasts	audiobookshelf:/podcasts	no
+comics	MEDIA_DIR_COMICS	-	-	kavita:/comics	no
+manga	MEDIA_DIR_MANGA	-	-	kavita:/manga	no
+recordings	MEDIA_DIR_RECORDINGS	-	dispatcharr:/data/recordings	-	no

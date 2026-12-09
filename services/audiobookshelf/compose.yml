@@ -34,8 +34,8 @@ services:
     volumes:
       - ${CONFIG_ROOT}/audiobookshelf:/config
       - ${CACHE_ROOT}/audiobookshelf:/metadata
-      - ${DATA_ROOT}/media/audiobooks:/audiobooks
-      - ${DATA_ROOT}/media/podcasts:/podcasts
+      - ${DATA_ROOT}/media/${MEDIA_DIR_AUDIOBOOKS:-audiobooks}:/audiobooks
+      - ${DATA_ROOT}/media/${MEDIA_DIR_PODCASTS:-podcasts}:/podcasts
     labels:
       <<: *no-foreign-watchtower
       mediastack.zone: "frontend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)

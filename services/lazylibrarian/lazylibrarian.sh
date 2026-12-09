@@ -37,6 +37,7 @@ LL_LABEL=books
 # rename. A move: its "keep original files" (DESTINATION_COPY) is not set — the same switch keeps
 # every finished download's source too (postprocess.py), where a torrent's seeding is KEEP_SEEDING's
 LL_INTAKE=/data/intake/books
+ll_dir() { echo "/data/media/$(kind_dir "$1")"; }   # ll_dir KIND -> the folder it files that kind into, as it sees it
 ll_intake_host() { echo "$(env_get DATA_ROOT)/intake/books"; }   # the drop folder, as the host sees it
 ll_ini() { echo "$(env_get CONFIG_ROOT)/lazylibrarian/config.ini"; }
 ll_ini_get() { # ll_ini_get SECTION KEY -> its value in config.ini ("" when unset); key and section as LazyLibrarian writes them (case aside)
@@ -66,7 +67,7 @@ ll_dl_settings() { # ll_dl_settings CLIENT -> "SECTION<TAB>key<TAB>value" lines:
 }
 ll_settings() { # ll_settings CLIENT -> every setting wire owns in it, as ll_dl_settings
     ll_dl_settings "$1"
-    printf 'GENERAL\tdownload_dir\t%s\nGENERAL\tebook_dir\t/data/media/books\nGENERAL\taudio_dir\t/data/media/audiobooks\nGENERAL\talternate_dir\t%s\n' "$LL_SAVE" "$LL_INTAKE"
+    printf 'GENERAL\tdownload_dir\t%s\nGENERAL\tebook_dir\t%s\nGENERAL\taudio_dir\t%s\nGENERAL\talternate_dir\t%s\n' "$LL_SAVE" "$(ll_dir books)" "$(ll_dir audiobooks)" "$LL_INTAKE"
     # an earlier wire set the per-book folder PATTERN to the library itself: its default again
     [[ "$(ll_ini_get POSTPROCESS ebook_dest_folder)" == /data/media/books ]] && printf 'POSTPROCESS\tebook_dest_folder\t$Author/$Title\n'
     # its telemetry (on by default, first send a day after its start: seen
@@ -325,8 +326,8 @@ wire_lazylibrarian() {
     ll_settings_apply "$dl" || return 0
     ll_telemetry_said
     ll_source_said
-    if [[ -n "$dl" ]]; then ok "lazylibrarian: sends to $dl (label '$LL_LABEL', $LL_SAVE), files into /data/media/books and /data/media/audiobooks"
-    else ok "lazylibrarian: files into /data/media/books and /data/media/audiobooks"; fi
+    if [[ -n "$dl" ]]; then ok "lazylibrarian: sends to $dl (label '$LL_LABEL', $LL_SAVE), files into $(ll_dir books) and $(ll_dir audiobooks)"
+    else ok "lazylibrarian: files into $(ll_dir books) and $(ll_dir audiobooks)"; fi
     if hub_enabled; then ok "lazylibrarian: tells the hub — grabs and failures to ops, a book filed to the household (its entries mediastack-ops, mediastack-users; Test: its Settings → Notifications)"
     else info "lazylibrarian: no notification hub (apprise) — it tells no one"; fi
     ok "lazylibrarian: its drop folder is $(ll_intake_host) — copy books in, then Import Books (Manage) files them; what it cannot match stays"

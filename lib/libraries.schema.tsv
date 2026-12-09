@@ -1,0 +1,8 @@
+# lib/libraries.schema.tsv — the keys of custom/libraries.ini (lib/ini.sh's
+# format; lib/libraries.sh; docs/design-libraries.md, section 4). Each
+# [section] is an extra library folder; its name is the folder's in every app.
+# Columns (TAB-separated): key, type, required|optional, what it is
+kind	kind	required	a kind of media from lib/kinds.tsv: the apps that file into it and show it get the folder
+path	path	optional	where it is on this host, outside DATA_ROOT (a share, a drive kept apart): imports, moves and deletes there are copies. None: DATA_ROOT/media/<name>, on the data drive (a pool's, pooled)
+jellyfin	enum:join|own	optional	a video kind: join (the library with the kind's main folder; none: one of its own) or own
+label	text	optional	its own library's name, where it has one (jellyfin = own; music, in Navidrome)

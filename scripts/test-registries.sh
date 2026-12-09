@@ -16,7 +16,7 @@ scripts/check-registries.sh >/dev/null || fail_ "the real tree fails the check: 
 broken() { # broken "WHAT" "SHELL EDIT" "EXPECTED FAIL TEXT" — the check, run on a copy with one thing broken
     local d out
     d=$(mktemp -d)
-    cp -r services scripts lib mediastack.sh docker-compose.yml "$d"/
+    cp -r services scripts lib mediastack.sh docker-compose.yml .env.example "$d"/
     (cd "$d" && eval "$2")
     if out=$(cd "$d" && scripts/check-registries.sh 2>&1); then rm -rf "$d"; fail_ "$1: the check passed"; fi
     rm -rf "$d"
@@ -116,6 +116,29 @@ broken "a new app with its own login, unlabelled" \
 broken "none without a reason" \
     "sed -i 's|mediastack.people: \"follow\".*|mediastack.people: \"none\"|' services/seerr/compose.yml" \
     "seerr says none without a comment saying why"
+# the kinds of media (lib/kinds.tsv): a fragment names a kind's folder by its
+# setting, and the table and the fragments agree both ways
+broken "a fragment names a media folder by a fixed name (Navidrome, found Dec 2026)" \
+    "sed -i 's|\${DATA_ROOT}/media/\${MEDIA_DIR_MUSIC:-music}:/music:ro|\${DATA_ROOT}/media/music:/music:ro|' services/navidrome/compose.yml" \
+    "services/navidrome/compose.yml names the media folder 'music'"
+broken "a kind's mount the table does not list" \
+    "sed -i 's|^\(      - \${DATA_ROOT}/media/\${MEDIA_DIR_MUSIC:-music}:/music:ro\)|\1\n      - \${DATA_ROOT}/media/\${MEDIA_DIR_BOOKS:-books}:/books:ro|' services/navidrome/compose.yml" \
+    "navidrome mounts books's folder at /books, which its row in lib/kinds.tsv does not list"
+broken "the table lists a mount its fragment lost" \
+    "sed -i '/MEDIA_DIR_COMICS/d' services/kavita/compose.yml" \
+    "comics's row says kavita mounts its folder at /comics, which services/kavita/compose.yml does not"
+broken "an arr's root folder in another kind's folder" \
+    "sed -i 's|/data/media/\${MEDIA_DIR_TV:-tv}|/data/media/\${MEDIA_DIR_MOVIES:-movies}|' services/sonarr/compose.yml" \
+    "sonarr files into movies"
+broken "a download label that is no kind's it writes" \
+    "sed -i 's|mediastack.category: \"tv\"|mediastack.category: \"movies\"|' services/sonarr/compose.yml" \
+    "sonarr sends downloads as 'movies'"
+broken "a kind's setting missing from the example" \
+    "sed -i '/^MEDIA_DIR_MANGA=/d' .env.example" \
+    ".env.example has no line MEDIA_DIR_MANGA=manga"
+broken "a kind's setting missing from the schema" \
+    "sed -i '/^MEDIA_DIR_RECORDINGS\t/d' lib/env.schema.tsv" \
+    "recordings's setting MEDIA_DIR_RECORDINGS is not in lib/env.schema.tsv"
 # the shared blocks and the include list (a code review, Dec 2026)
 broken "a fragment's log limit drifts" \
     "sed -i 's/max-file: \\\${LOG_MAX_FILE:-3}/max-file: \\\${LOG_MAX_FILE:-5}/' services/kavita/compose.yml" \
