@@ -45,6 +45,10 @@ services:
       mediastack.desc: "stops an address that probes or guesses passwords, at the edge, for every app (Traefik only)"
       mediastack.vpn: "false"
       mediastack.config: "true"
+      # its lines carry a level (level=error): the word in a path or a scenario is no failure;
+      # not enrolled in its console is the stack's choice (its terms), logged as an error at each start
+      mediastack.errors: 'level=(error|fatal)'
+      mediastack.errors.except: 'not enrolled in the console'
     depends_on:
       traefik:
         condition: service_started   # it judges what Traefik logs, and Traefik enforces it: nothing to do without it
