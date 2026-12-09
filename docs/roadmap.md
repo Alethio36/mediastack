@@ -1427,7 +1427,13 @@ agreed first:
        Traefik believes forwarded addresses from that one address alone
        (whether CrowdSec runs or not).
     8. **Several library folders per media type** — a design doc first
-       (Storage layout).
+       (Storage layout). *Designed 8 Dec 2026*
+       ([design-libraries.md](design-libraries.md)): `custom/libraries.ini`,
+       a strict INI the backup destinations will share (one parser, one
+       checker, no secrets in it); an extra folder's name is its path in every
+       app; one on another drive recorded and refused unmounted; the owner's
+       calls — Jellyfin joins it to the kind's library, the stack makes and
+       grants Navidrome's, the arrs keep one recycle bin.
     Weeks of work, not days: it moves step 13 out by a month or more.
 13. **Validation** — soak stages 2 (synthetic media) and 3 (mishaps); the
     dependency layers below; Wizarr sign-in live; the household's own preset
@@ -2078,6 +2084,8 @@ watchlist, "Deferring for other apps' sessions").
     more database to back up, and 3.7 GiB of image.
 
 ### Storage layout — decided (Sept 2026); library folders before validation (step 12a, 7 Dec 2026)
+*8 Dec 2026: designed — [design-libraries.md](design-libraries.md) settles
+the open points below.*
 *7 Dec 2026, the layout proposed (a design doc settles it):* each kind keeps
 its main folder (`DATA_ROOT/media/<kind>`) — one folder, nothing changes —
 and extra folders, each with a short name chosen once (the arrs store full
