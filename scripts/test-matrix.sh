@@ -9,6 +9,7 @@
 #     that set renders through vpn_gen like `enable` does
 #   * the shipped default set (.env.example) renders
 #   * everything at once renders, one side of each conflict pair left out
+#     (and what needs that side)
 # Runs on a throwaway copy of the repo (tracked files only); needs `docker
 # compose` (the standalone plugin renders without a daemon).
 #
@@ -55,9 +56,16 @@ pass; echo "OK $n services each render on their own, with what they pull in"
 # shellcheck disable=SC2046  # a word list of services
 renders_as "the shipped default set" $(grep -oP '^COMPOSE_PROFILES=\K.*' .env.example | tr ',' ' '); pass
 
-# everything: each conflict pair keeps its first-named side
+# everything: each conflict pair keeps its first-named side, and what needs
+# the side left out goes with it (CrowdSec needs Traefik: with NPM kept, a
+# newer compose refuses a dependency on a service outside the render — CI, 8 Dec 2026)
 drop=""
 while read -r a b; do [[ -n "$a" ]] && drop+=" $b"; done < <(conflicts_in $profiles)
+for p in $profiles; do
+    for d in $(resolve_deps "$p" 2>/dev/null); do
+        [[ "$d" != "$p" && " $drop " == *" $d "* && " $drop " != *" $p "* ]] && drop+=" $p"
+    done
+done
 every=$(for p in $profiles; do [[ " $drop " == *" $p "* ]] || echo "$p"; done)
 # shellcheck disable=SC2086  # a word list of services
 renders_as "everything (without:$drop)" $every; pass

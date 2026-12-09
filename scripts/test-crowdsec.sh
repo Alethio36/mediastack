@@ -27,6 +27,8 @@
 #     none accepted before: refused); a captcha without both keys refused
 #   * doctor's "who it sees": local addresses told from outside ones
 #   * unban takes an address only
+#   * enable refuses CrowdSec beside NPM before anything changes: what it
+#     brings (Traefik) conflicts with what runs
 #
 #   scripts/test-crowdsec.sh     run (exit 1 on the first failed check)
 set -euo pipefail
@@ -229,5 +231,15 @@ for a in 203.0.113.7 8.8.8.8 172.32.0.1 2001:db8::1; do ! crowdsec_local_addr "$
 load_env() { :; }; crowdsec_running() { return 0; }
 out=$( (cmd_crowdsec unban 'x; rm') 2>&1 ) && fail_ "unban: a word that is no address"
 [[ "$out" == *"is no address"* ]] || fail_ "unban refuses what is no address: $out"; pass
+
+# ---- enable: what it brings may conflict (CrowdSec brings Traefik: never beside NPM) ----
+out=$( svc_exists() { :; }; svc_enabled() { [[ "$1" == npm || "$1" == jellyfin ]]; }
+       svc_label() { case "$2" in mediastack.desc) echo "the $1 job" ;; *) echo "" ;; esac; }
+       svc_conflicts() { case "$1" in traefik) echo npm ;; npm) echo traefik ;; esac; }
+       resolve_deps() { printf '%s\n' crowdsec traefik npm jellyfin; }
+       vpn_gen() { echo VPN_GEN_RAN; }
+       env_set COMPOSE_PROFILES npm,jellyfin; cmd_enable crowdsec 2>&1 ) && fail_ "enable crowdsec beside NPM: accepted"
+[[ "$out" == *"'crowdsec' needs 'traefik', and 'traefik' and 'npm' do the same job two ways"* && "$out" != *VPN_GEN_RAN* ]] \
+    || fail_ "enable crowdsec beside NPM: refused before anything changes, naming what it brings and what that conflicts with: $out"; pass
 
 echo "test-crowdsec: $checks checks passed"
