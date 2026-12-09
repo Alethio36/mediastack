@@ -162,15 +162,18 @@ own switch usually is; the switch is the app's, not the stack's.
 - **Its web port** — the one the address and the host port follow (today's
   `mediastack.port`).
 - **Extra ports, TCP or UDP** — a new label (`mediastack.ports.extra:
-  "7359/udp 1900/udp 6881/tcp 6881/udp"`): published on the service, or on
-  gluetun while it is behind the VPN; each held to the port audit, UDP
-  included (today's audit to be checked for UDP — a gap if it is TCP only).
-- **The LAN, not the internet.** An extra port opens on the LAN. Behind the
-  VPN, nothing reaches it from the internet unless the provider forwards a
-  port (VPN depth's territory) — said, never left to fail silently.
-
-Proven live before it ships: Jellyfin's own discovery (`7359/udp`) and DLNA
-(`1900/udp`) as the test, outside and behind the VPN.
+  "7359/udp 1900/udp 6881/tcp 6881/udp"`): published on the service, each
+  held to the port audit, UDP included.
+- **The LAN, and not behind the VPN.** An extra port opens on the LAN.
+  Behind the VPN it is not published at all: gluetun routes every reply
+  outside the stack's network into the tunnel — the leak protection the
+  leak gate proves — so a LAN client's packet arrives and its answer leaves
+  by `tun0` (proven on anzac4, 9 Dec 2026, with a UDP echo: answered off the
+  VPN, from inside gluetun's namespace, and through 127.0.0.1; never from
+  the LAN; `ip route get <LAN address>` in gluetun: `dev tun0`). Opening a
+  LAN route into gluetun would be the leak itself, so `vpn_gen`,
+  `new-service` and the README say it instead. A port the VPN provider
+  forwards is VPN depth's (FIREWALL_VPN_INPUT_PORTS), and unaffected.
 
 ## 8. Folders
 

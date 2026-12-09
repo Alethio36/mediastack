@@ -112,9 +112,12 @@ directly. Keep header sign-in for apps you would trust on that side.
 
 Its web page needs no port of yours: it gets an address
 (`https://<name>.<your domain>`). *Other* ports — a discovery port, a
-game server, a BitTorrent port — open on your LAN. Behind the VPN, the
-internet can reach such a port only through a port your VPN provider
-forwards; outside it, only through your router. A port already in use by
+game server, a BitTorrent port — open on your LAN, and the internet
+reaches them only through your router. **Behind the VPN they are not
+opened at all:** the VPN container sends every answer outside the stack
+into the tunnel (that is what keeps your address from leaking), so a
+device on your LAN would never hear back. An app whose other ports
+matter stays off the VPN. A port already in use by
 another app is refused; map it to another host port with `host:port/proto`
 (`1901:1900/udp`).
 

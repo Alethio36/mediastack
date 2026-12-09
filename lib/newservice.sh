@@ -199,7 +199,10 @@ nothing. Flip it any time: ./mediastack.sh vpn $name on|off"
     if [[ -z "${NS[extra]+x}" ]]; then
         ns_ask ports ns_ports "Other ports it needs, with their protocol (e.g. 7359/udp 6881/tcp; Enter = none)" "" "ports like 7359/udp, space-separated"; NS[extra]=$REPLY_VAL
     fi
-    [[ -z "${NS[extra]}" || "${NS[vpn]}" != true ]] || warn "behind the VPN, its other ports open on the LAN only — the internet reaches them only through a port your VPN provider forwards"
+    if [[ -n "${NS[extra]}" && "${NS[vpn]}" == true ]]; then   # proven on anzac4: behind the VPN, a reply to the LAN leaves by the tunnel
+        warn "behind the VPN, its other ports (${NS[extra]}) are not published at all: gluetun sends every reply outside the stack's network into the tunnel (the leak protection), so nothing on your LAN would get an answer. They come back when it is off the VPN: ./mediastack.sh vpn $name off"
+        NS_SAID+=("Behind the VPN its other ports (${NS[extra]}) are not published — gluetun answers nothing outside the stack's network but through the tunnel. Off the VPN they open on the LAN.")
+    fi
     # --- folders
     ns_folders_ask "$name"
     # --- its identity
@@ -485,7 +488,8 @@ ns_apply() {
     # shellcheck disable=SC2034  # env_schema_load's cache: emptied, it reads this folder's env.tsv too
     ENV_SCHEMA_TEXT=""; env_defaults_load   # its env.tsv: its settings known
     RENDERED_JSON=""
-    if ! compose_renders; then die "The service broke compose rendering — reverted. See compose's message above."; fi
+    # its user id is allocated after this check (it needs the service rendered): compose's warning that it is unset is no news
+    if ! compose_renders 2> >(grep -v "\"${stem}_UID\" variable is not set" >&2); then die "The service broke compose rendering — reverted. See compose's message above."; fi
     render
     p=$(jq -r --arg s "$name" '.services[$s].labels // {} | to_entries[] | "\(.key)\t\(.value)"' <<<"$RENDERED_JSON" | label_problems "custom/services/$name/compose.yml")
     [[ -z "$p" ]] || { die "its labels break the contract — reverted:

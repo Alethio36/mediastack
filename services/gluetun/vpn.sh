@@ -463,7 +463,10 @@ vpn_gen() {
             done
             if [[ "$on" == *",$s,"* ]]; then   # enabled: published on gluetun (see above)
                 [[ "$hp" != false ]] && gports+="$(vpn_port_line "$stem" "$cport" "$auth" "$hp")"$'\n'
-                [[ -z "$extra" ]] || gports+="$(vpn_extra_port_lines "$extra")"$'\n'
+                # its other ports are not published: gluetun routes every reply outside the stack's
+                # network into the tunnel (the leak protection), so nothing on the LAN would get an answer
+                # (proven on anzac4, 9 Dec 2026: the packet arrives, the reply leaves by tun0)
+                [[ -z "$extra" ]] || warn "vpn: $s is behind the VPN — its other ports ($extra) are not published: gluetun sends every reply outside the stack's network into the tunnel, so nothing on your LAN would get an answer. Take it off the VPN if they matter: ./mediastack.sh vpn $s off" >&2
             fi
             stanzas+="  ${s}:"$'\n'"    network_mode: \"service:gluetun\""$'\n'
             stanzas+="    depends_on:"$'\n'"      gluetun:"$'\n'"        condition: service_healthy"$'\n'   # addr-ok: a YAML key, no address
