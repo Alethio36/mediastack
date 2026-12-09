@@ -2474,6 +2474,15 @@ all built; what each still leaves open is noted below.
   match through its API once a book is filed, what it cannot match listed to
   ops as the review queue — the stack driving the apps it has, not another
   chain of tools (beets-audible, auto-m4b) or a matcher of its own.
+- **CI in parallel jobs** — *a maybe (8 Dec 2026, the owner's: no hurry,
+  after validation)*. CI is one job running about 90 checks in a row, 10–20
+  minutes on GitHub, and `promote` waits on all of it. Split into a few
+  parallel jobs (lint and registries; the unit tests; render, snapshot and
+  safety; the slow ones — answers, the speed budget, install), it would take
+  about 5. Costs: each job repeats its setup (shellcheck's pinned version, the
+  compose plugin), a failure is one page among several, and `promote` must
+  wait for every job by name (it counts checks today). Worth measuring first:
+  the slowest steps alone might be most of the time.
 - **Egress census as a standing check** — *a maybe (6 Dec 2026), from a
   review's "outbound traffic monitoring"*. `scripts/audit-live.sh --census`
   is today a one-off audit read by a person (it found Navidrome's and
