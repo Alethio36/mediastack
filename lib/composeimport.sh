@@ -28,6 +28,10 @@ ns_import() { # ns_import NAME FILE — fills NS, NS_ENV, NS_KEEP, NS_MEMBERS, N
     j=$(sudo docker compose -f "$src" --project-directory "$(dirname "$src")" config --no-interpolate --format json 2>"$err") \
         || { sed 's/^/  /' "$err" >&2; rm -f "$err"; die "new-service: docker compose could not read $file (its message above) — an env_file it names must sit beside it"; }
     rm -f "$err"
+    # one form whatever Compose's version: environment a map (KEY alone: null), depends_on a map (a newer
+    # Compose keeps both as the lists the file wrote — anzac4's did, 9 Dec 2026)
+    j=$(jq '.services[] |= ((if (.environment | type) == "array" then .environment |= (map(capture("^(?<k>[^=]+)(?<e>=?)(?<v>.*)$"; "s") | {(.k): (if .e == "" then null else .v end)}) | add // {}) else . end)
+        | (if (.depends_on | type) == "array" then .depends_on |= (map({(.): {condition: "service_started"}}) | add // {}) else . end))' <<<"$j")
     NS_VARMAP=([TZ]=TZ [PUID]="$(uvar "$name")_UID" [PGID]=MEDIA_GROUP_GID); NS_LITSECRET=(); NS_RENAME=(); NS_VOLS=(); NS_TMPFS=()
     ns_import_refuse "$j"
     NS_IMPORT_NAME=$name
