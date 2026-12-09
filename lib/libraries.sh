@@ -141,9 +141,13 @@ lib_binds_all() {
 
 # ---- at up: each folder's own place checked, the leaving ones let go ----
 libraries_mark() { # libraries_mark [configure] — each folder ready: the data root's made, a path folder there, marked (lib/datamark.sh), the media group's
-    local n k p _j _l key g
+    local n k p _j _l key g row; local -a rows
     libraries_require
-    while IFS=$'\t' read -r n k p _j _l; do
+    # read first, looped after: a loop fed by a redirect gives every command in it
+    # that input, and the question about an empty folder found no terminal (anzac4, 8 Dec 2026)
+    mapfile -t rows < <(lib_rows)
+    for row in "${rows[@]}"; do
+        IFS=$'\t' read -r n k p _j _l <<<"$row"
         [[ -n "$n" ]] || continue
         if [[ "$p" == - ]]; then data_dir_ensure "$(env_get DATA_ROOT)/media/$n"; continue; fi
         # never made here: a folder missing is a share or drive not mounted, and one made would be on the system disk
@@ -155,7 +159,7 @@ libraries_mark() { # libraries_mark [configure] — each folder ready: the data 
         g=$(stat -c '%G %A' "$p" 2>/dev/null || echo "? ?")
         [[ "$g" == "mediacenter "?????w* ]] \
             || warn "library folder [$n] ($p) is '${g% *}' with ${g#* }: the media group (mediacenter) cannot write there — imports into it will fail. A local folder: sudo chgrp -R mediacenter '$p' && sudo chmod -R g+rwX '$p'; a share: its export's ownership (add-mount sets one up right)."
-    done < <(lib_rows)
+    done
     return 0
 }
 

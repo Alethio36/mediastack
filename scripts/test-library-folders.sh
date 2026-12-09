@@ -197,6 +197,11 @@ out=$( sudo() { "$@"; }; libraries_mark 2>&1 )
     || fail_ "a path folder with files: marked, its id recorded"; pass
 [[ "$out" == *"WARN library folder [films-nas]"*"the media group (mediacenter) cannot write there"* ]] || fail_ "a folder the media group cannot write: said: $out"; pass
 
+# the question about an empty folder reads the run's own input — a loop fed the folder list gave it that, no terminal (anzac4, 8 Dec 2026)
+echo answer > "$T/stdin"
+( data_mark_ensure() { readlink "/proc/$BASHPID/fd/0" > "$T/fd0"; DATA_MARK_ID=x; }; state_set() { :; }; libraries_mark < "$T/stdin" >/dev/null 2>&1 )
+[[ "$(cat "$T/fd0")" == "$T/stdin" ]] || fail_ "the marker's question reads what the run reads, not the folder list: $(cat "$T/fd0")"; pass
+
 # a start that is not up (update, restore, enable) checks the folders in use too
 printf 'films-nas\tmovies\t%s\n' "$T/share" > "$STATE_DIR/libraries-active"
 printf 'DATA_ROOT=%s\n' "$T" > "$ENV_FILE"
