@@ -1,186 +1,322 @@
-# Design: several library folders per media type
+# Design: the data layout, several library folders, and pools
 
-*Status: design settled (8 Dec 2026), step 12a.8; nothing built. It settles
-what the roadmap left open (Storage layout): the file and its format, which
-the backup destinations will share; where an extra folder appears in each
-app; mounts on another drive; the recycle bin; a missing drive; removing a
-folder. The owner's three calls (8 Dec 2026): Jellyfin joins an extra video
-folder to its kind's library by default; the stack makes Navidrome's library
-for an extra music folder and grants it; the arrs keep their one recycle bin.*
+*Status: design settled (8 Dec 2026), step 12a.8; nothing built. It began as
+"several library folders per media type" and grew, on the owner's questions,
+into the layout around it: a contract for the data tree that holds for one
+drive, several folders and a mergerfs pool alike; the kinds of media as one
+table; a marker that identifies each data drive; a live proof that hardlinks
+and moves still work. The owner's calls (8 Dec 2026): Jellyfin joins an extra
+video folder to its kind's library; the stack makes and grants Navidrome's
+library for an extra music folder; the arrs keep their one recycle bin; the
+layout made open for later uses (the contract, the registry, the markers);
+`add-pool` after this step.*
 
 ## Why
 
-- **One folder per kind today.** Each kind of media lives in
-  `DATA_ROOT/media/<kind>` (`MEDIA_DIR_MOVIES` and the like name it). A
-  household whose films fill one drive, or that keeps the 2010s on a NAS
-  share, has no way to give Radarr and Jellyfin a second folder short of doing
-  it by hand in every app, where `wire --verify` cannot see it and the
-  manifest, deletion auditing and doctor never look.
-- **Pooling is not ours.** mergerfs and the like stay a host decision (the
-  roadmap's "No mergerfs in the tooling"): the stack already runs on a pool
-  the owner builds. This design is for separate folders the owner wants to
-  stay separate.
+- **One folder per kind.** Each kind of media lives in `DATA_ROOT/media/<kind>`.
+  A household whose films fill a drive, or whose 2010s sit on a NAS share, can
+  only give Radarr and Jellyfin a second folder by hand in every app, where
+  `wire --verify`, the manifest, deletion auditing and doctor never look.
+- **Pools work today only by luck.** The layout already suits mergerfs (one
+  root for everything that hardlinks or moves), but nothing says so, nothing
+  checks a pool's settings, and a pool set up the wrong way quietly turns
+  every import into a copy, or makes qBittorrent fail.
+- **A kind is defined in six places.** `provision`'s lists, the `MEDIA_DIR_*`
+  settings, fixed paths in Kavita's, Audiobookshelf's and Navidrome's
+  fragments, the arrs' labels: Navidrome ignores `MEDIA_DIR_MUSIC` because of
+  it. A new kind later would be a hunt.
+- **The right disk is told by its device name.** `up` checks what `DATA_ROOT`
+  is mounted from (`/dev/sdb1`); add a drive and it may be `sdc1` on the next
+  boot. That gets worse with several folders and pools.
 
 ## Goals
 
-- **An absent file changes nothing.** No migration: an install without
-  `custom/libraries.ini` runs exactly as today.
-- **One name, the same path everywhere.** An extra folder gets a short name,
-  chosen once (the arrs store full paths), and appears at that name in every
-  app of its kind. No app maps paths.
-- **Never write to the wrong disk.** A folder on another drive that is not
-  mounted stops `up`, as `DATA_ROOT` does today.
-- **Never lose media to the design.** Nothing deletes a file; removing a
-  folder from the file is refused while an app still holds titles there.
-- **Everything that watches the media watches every folder**: the manifest,
-  deletion auditing, doctor's space and permission checks, `wire --verify`.
+- **An install without changes runs as today.** No migration for the layout;
+  the new settings default to today's names.
+- **The container paths are the contract.** Every app sees `/data/...` (Jellyfin
+  `/media/...`); host paths are free to move, so drives, pools and root moves
+  never touch an app's settings.
+- **Hardlinks and atomic moves, proven, not assumed** — on every folder, on a
+  single drive or a pool.
+- **Never write to the wrong disk**, at `up` and while running.
+- **Never lose media to the design**: nothing deletes a file; removing a folder
+  is refused while an arr still has titles there.
+- **Open for later uses**: a new kind is a row; a new tool that moves files has
+  a place to stage them; a later change to the tree has a version to migrate from.
 
-## The file format (shared with the backup destinations)
+## 1. The layout contract
 
-One format, one parser (`lib/ini.sh`), one checker, for every owner-written
-file of this kind in `custom/`. The backup destinations will be the second.
+```
+DATA_ROOT/                     the media root — one drive, or a pool. Apps see it as /data
+  media/<kind>/                the libraries (names from MEDIA_DIR_*)
+  media/<extra folder>/        an extra folder with no `path` (section 4)
+  torrent/<category>/          downloads
+  usenet/                      reserved: a usenet client's downloads, someday
+  recycle/<arr>/               the arrs' bin (RECYCLE_ROOT, default here)
+  intake/books/                LazyLibrarian's drop folder
+  .staging/                    reserved: a tool that writes then moves into place
+  .mediastack-data             this drive's marker (section 3)
+
+CONFIG_ROOT/  CACHE_ROOT/  TRANSCODE_ROOT/  BACKUP_ROOT/   — never on a pool (section 5)
+```
+
+- **Container paths are the contract, host paths are free.** No app is ever
+  given a host path. That is what makes a drive swap, a pool or a root move an
+  edit on the host alone. CI fails a fragment that gives an app that imports
+  or moves files a second mount inside its `/data`.
+- **One mount for everything that hardlinks or moves.** Each app that imports
+  or moves files (the arrs, LazyLibrarian, Bazarr) gets `DATA_ROOT` as one
+  mount. A second mount inside it breaks both hardlinks and renames, even on
+  the same disk: the kernel refuses them between mount points. The download
+  clients mount `torrent/` alone (they move only within it), as today.
+- **Reserved names.** The stack owns `media/`, `torrent/`, `usenet/`,
+  `recycle/`, `intake/`, `.staging/` and `.mediastack-data` at the top of
+  `DATA_ROOT`. Anything else there is the owner's and never touched; doctor
+  names it as the owner's, once. A future use adds a reserved name to this
+  list, never takes one of the owner's.
+- **No renames of today's names.** `torrent/` stays `torrent/` (not TRaSH's
+  `torrents/`): qBittorrent stores each seeding torrent's path and the arrs
+  each title's, and a rename would relocate them all for nothing that works
+  better.
+
+## 2. The kinds of media, one table
+
+`lib/kinds.tsv`, one row per kind; everything that knows a kind reads it, and
+`check-registries` holds the fragments, `provision`, the manifest and doctor to it.
+
+| Column | |
+|---|---|
+| `kind` | `movies`, `movies-4k`, `tv`, `tv-anime`, `music`, `books`, `audiobooks`, `podcasts`, `comics`, `manga`, `recordings` |
+| `setting` | its folder's name setting: `MEDIA_DIR_MOVIES` … (new: `MEDIA_DIR_BOOKS`, `_AUDIOBOOKS`, `_PODCASTS`, `_COMICS`, `_MANGA`, `_RECORDINGS`; defaults today's names) |
+| `category` | its download folder under `torrent/` (`movies`, `tv`, `music`, `books` …; `-` for none) |
+| `writers` | the apps that file into it (`radarr`, `lazylibrarian`, `dispatcharr` …) |
+| `readers` | the apps that show it, with the path each sees (`jellyfin:/media`, `kavita:/<name>`, `navidrome:/<name>` …) |
+| `video` | yes for the kinds Bazarr and Jellyfin's video libraries take |
+
+- A **fragment names a kind, not a path**: Kavita's `books` mount becomes the
+  kind's folder by its setting, as the arrs' root folders already are. That
+  fixes Navidrome's `MEDIA_DIR_MUSIC` (a render test reproduces it first).
+- A **new kind later** — home videos, photos, an archive nobody has thought of —
+  is a row and the app that reads it.
+
+## 3. A marker on every data drive
+
+Each media root carries `.mediastack-data`, written once by the stack:
+
+```
+id=<random, 16 hex>   role=data-root | pool-member | folder:<name>   layout=1   created=<date>
+```
+
+- **`up` checks the marker, not the device name.** `DATA_ROOT`'s id is recorded
+  in `.env` (`DATA_ROOT_ID`, a script setting); an extra folder's in
+  `local/state`. The right marker passes whatever device name the disk has
+  today; a marker with another id, another role, or none at all (an empty
+  mountpoint is the system disk) refuses to start, naming the folder and what
+  it found.
+- **First time:** with no recorded id, a marker already there with the right
+  role is adopted (a restored host, a drive moved from another install of
+  yours); with none, one is written — and when the folder is a mountpoint
+  that is empty, `up` asks first, since an unmounted drive looks exactly so.
+- **`layout=1` is the tree's version.** A later change to the layout migrates
+  from a recorded version, never from a guess about what a drive holds.
+- `DATA_ROOT_SOURCE` stays as the check for the other roots (configs, cache,
+  transcodes, backups); for `DATA_ROOT` the marker replaces it.
+
+## 4. Extra library folders
+
+### The file and its format (shared with the backup destinations)
+
+`custom/libraries.ini`. No file: today's layout. One format, one parser
+(`lib/ini.sh`) and one checker for every owner-written file of this kind; the
+backup destinations will be the second.
 
 ```
 # custom/libraries.ini — extra library folders (docs/design-libraries.md)
-[movies-disk2]
+[movies-2010s]
 kind = movies
-path = /mnt/disk2/movies
 
-[tv-old]
-kind = tv
+[movies-nas]
+kind = movies
+path = /mnt/nas/films
 ```
 
-- **Grammar.** `[name]` starts a section; `key = value` sets a key in it;
-  lines starting with `#` are comments; blank lines are skipped. A value is
-  the rest of the line, trimmed: no quotes, no escapes, no inline comments (a
-  `#` in a value is part of the value). Nothing before the first section.
-- **Strict.** An unknown key, a key twice in a section, a section twice, a
-  section name outside `[a-z0-9][a-z0-9-]{0,30}`, or a line that is neither
-  is refused, all problems listed at once, naming the line, as `.env`'s are
-  (`env_validate`). Nothing half-read is ever used.
-- **Typed by a schema.** Each file has a schema beside its code, in the
-  columns `.env`'s schema uses: key, type, required, default, meaning. The
-  types are `.env`'s (`env_type_ok`: `path`, `enum:a|b`, `dirname` …), so a
-  value is checked the same way in both.
-- **No secrets.** A value that would be one (a destination's password, its
-  key) names a `.env` setting instead, and `.env`'s secret rule covers it.
-  `custom/` is in every restore point, and is the owner's to share.
-- **Read where it is used.** `up`, `wire`, doctor and the manifest read it
-  through the parser; a change takes effect at the next `up` (and `wire` for
-  the apps), as `.env` does.
+- **Grammar.** `[name]` starts a section; `key = value` sets a key; lines
+  starting with `#` are comments; blank lines skipped. A value is the rest of
+  the line, trimmed — no quotes, no escapes, no inline comments.
+- **Strict.** An unknown key, a key or a section twice, a name outside
+  `[a-z0-9][a-z0-9-]{0,30}`, or a line that is neither: refused, every problem
+  at once with its line, as `.env`'s are. Nothing half-read is ever used.
+- **Typed by a schema** beside its code, in `.env`'s schema columns, with
+  `.env`'s types (`env_type_ok`).
+- **No secrets.** A value that would be one names a `.env` setting instead.
+- **Read where it is used** (`up`, `wire`, doctor, the manifest); a change
+  takes effect at the next `up` and `wire`.
 
-## A library folder
+### A folder
 
 | Key | | |
 |---|---|---|
-| `[name]` | required | the folder's name in every app, chosen once. Not a `MEDIA_DIR_*` value, not another section's |
-| `kind` | required | `movies`, `movies-4k`, `tv`, `tv-anime`, `music`, `books`, `audiobooks`, `comics`, `podcasts` |
-| `path` | optional | where it is on this host, absolute. None: `DATA_ROOT/media/<name>`, a sub-folder on the main drive |
-| `jellyfin` | optional | video kinds: `join` (default: the kind's library takes it too) or `own` (a library of its own) |
-| `label` | optional | its own library's name where it has one (`own`; Navidrome). Default from the kind and name |
+| `[name]` | required | its name in every app, chosen once (the arrs store full paths). Not a kind's folder name, not another section's |
+| `kind` | required | a kind from `lib/kinds.tsv` |
+| `path` | optional | where it is on this host. None: `DATA_ROOT/media/<name>`, inside the data root (on a pool, pooled) |
+| `jellyfin` | optional | video kinds: `join` (default: the library that has the kind's main folder; none: one of its own) or `own` |
+| `label` | optional | its own library's name, where it has one (`own`; Navidrome) |
 
-- **The main folder stays as it is.** `MEDIA_DIR_*` keeps naming the first
-  folder of each kind, the one every app defaults to. The books, audiobooks,
-  comics and podcasts kinds get the keys the arr kinds have
-  (`MEDIA_DIR_BOOKS`, `_AUDIOBOOKS`, `_COMICS`, `_PODCASTS`; defaults their
-  current names: a schema bump, no change on an existing host).
-- **A folder with no `path`** sits on `DATA_ROOT`'s drive, inside the mount
-  every app already has: no new mount, and an import there stays a hardlink.
-  A separate bind for it would break hardlinks even on one filesystem.
-- **A folder with a `path`** is another drive or a share: a bind of its own in
-  every app of its kind, made by the VPN overlay as the networks are. Imports
-  to it are copies, not hardlinks (accepted; `wire` says so once).
+- **No `path`: inside the data root.** No mount of its own; hardlinks and
+  moves stay instant; on a pool, it is pooled.
+- **A `path`: deliberately outside.** For a NAS share, or a drive kept apart.
+  A bind of its own in every app of its kind (the overlay makes it); imports,
+  moves and deletes there are copies, and `wire` and doctor say so. On a pool,
+  a local drive joins the pool instead — the README says so, and doctor
+  warns when a `path` folder is a local disk while `DATA_ROOT` is a pool.
 
-## Where it appears
+### Where it appears
 
 | App | What it gets | Who adds it |
 |---|---|---|
-| Radarr, Sonarr, Lidarr (each instance of the kind) | a root folder at `/data/media/<name>`; the main one stays the default | `wire`, as today's root folder |
-| Bazarr (video kinds) | the folder, read-write at the same path: subtitles go beside the media | the overlay |
-| Jellyfin | `/media/<name>`, in the library that has the kind's main folder (`join`; none: one of its own) or a library of its own (`own`) | `wire`, as today's libraries |
-| Kavita (books, comics) | `/<name>`, read-only | the owner, in its Libraries screen (its libraries are the owner's today) |
-| Audiobookshelf (audiobooks, podcasts) | `/<name>` | the owner, in its library's folders (as today) |
-| Navidrome (music) | `/<name>`, read-only, as a library of its own (Navidrome takes one folder per library since 0.58; a new one reaches no one until granted) | `wire` makes it; people-sync grants it to everyone it lets open Navidrome, as it keeps their accounts today |
-| LazyLibrarian | nothing: it files into one ebook folder and one audiobook folder, the main ones | — |
-| Seerr | nothing: it requests into the arr's default root folder; another is chosen per request in its advanced options | — |
+| Radarr, Sonarr, Lidarr (each instance of the kind) | a root folder at `/data/media/<name>`; the main one stays the default | `wire` |
+| Bazarr (video kinds) | the folder, read-write, at the same path | its one `/data` mount, or the overlay's bind |
+| Jellyfin | `/media/<name>`, in the kind's library (`join`) or its own (`own`) | `wire` |
+| Navidrome (music) | `/<name>`, read-only, a library of its own (one folder per library since 0.58) | `wire` makes it; people-sync grants it to everyone it lets open Navidrome |
+| Kavita (books, comics, manga) | `/<name>`, read-only | the owner, in its Libraries screen (its libraries are the owner's) |
+| Audiobookshelf (audiobooks, podcasts) | `/<name>` | the owner, in its library's folders |
+| LazyLibrarian | nothing: it files into the main ebook and audiobook folders | — |
+| Seerr | nothing: it requests into the arr's default root folder; another is chosen per request | — |
 
-doctor names an extra folder no app of its kind has (a Kavita library not
-made yet, say) as information, not a failure: some are the owner's to add.
+doctor names an extra folder that an app of its kind lacks as information
+where the app's libraries are the owner's (Kavita, Audiobookshelf), as drift
+where the stack made them.
 
-## A folder on another drive
+## 5. Pools (mergerfs)
 
-- **Recorded when first seen.** The first `up` that finds a `path` records
-  what it is mounted from (`findmnt -o SOURCE`, as `DATA_ROOT_SOURCE` is).
-  Every later `up` refuses to start when the folder is no longer on that
-  source, or is not mounted at all: an unmounted mountpoint is a folder on
-  the system disk, and an arr would fill it while Jellyfin dropped every title
-  it no longer saw. The message says which folder and how to check it.
-- **add-mount's poison layer is the advice.** A share added with `add-mount`
-  has an immutable mountpoint, so even a write that slips past `up` fails.
-  doctor warns for a `path` on a mount `add-mount` did not make.
-- **Space per drive.** doctor's space check covers each filesystem once
-  (folders sharing a drive counted together), and ops hears when one runs low,
-  as it does for `DATA_ROOT` today.
-- **Permissions.** The folder must be the media group's, as `DATA_ROOT/media`
-  is (`provision` sets it on a sub-folder; on another drive it checks and
-  says, never changing ownership on a share).
+- **What gets pooled: `DATA_ROOT`, whole.** Media, downloads, the recycle bin,
+  the drop folder: everything that hardlinks or moves stays on one tree. The
+  other roots stay off it: `CONFIG_ROOT` holds SQLite databases that want a
+  plain local disk; cache and transcodes want speed; backups want a different
+  disk from what they back up.
+- **The recommended settings** (the README, and what doctor checks):
+  `category.create=mfs` — most free space, a folder's path cloned onto the
+  drive a file is already on, so hardlinks and moves stay on one drive (a
+  path-preserving policy keeps titles together but turns many imports into
+  copies); `cache.files=partial` (qBittorrent maps files into memory, and
+  fails without it); a minimum free space per drive; the pool mounted before
+  Docker starts.
+- **doctor recognises a pool** (its filesystem is `fuse.mergerfs`) and checks:
+  the create policy (warned, naming the setting, when it turns hardlinks into
+  copies); `cache.files` (a failure while qBittorrent or Transmission runs);
+  the boot order (a failure: containers restarted by Docker at boot would
+  write into an empty mountpoint); each member drive's free space, by its
+  marker; the live probe (section 6) on the pool.
+- **The template**: one function writes the stack's tree onto a folder — a new
+  drive before it joins the pool — with the media group's ownership and its
+  marker, never touching a file. `provision` uses it for `DATA_ROOT` today's way.
+- **`add-pool`, after this step** (the roadmap): the guided setup — the current
+  drive as the first member, more added, the fstab line with these settings,
+  the mountpoint made immutable while nothing is mounted, ordered before
+  Docker, layouts and duplicates checked first, read-only.
 
-## The recycle bin
+## 6. Hardlinks and atomic moves, proven
 
-An arr has one recycle bin. A title deleted from a folder on another drive
-is copied into the bin on `DATA_ROOT`'s drive, then removed: slow for a big
-file, and it needs that space. The arrs offer no bin per root folder.
-**Decided (the owner, 8 Dec 2026): the one bin stays**, and `wire` and doctor
-say that a delete there is a copy. A delete is rare, and the bin is what
-saves a mistaken one; turning it off for such an arr would take the safety
-net from every folder it has.
+Both need the source and the target on one filesystem and one mount as the
+container sees them (on a pool: one drive). The stack's moves: a delete into
+the recycle bin, an arr moving a title between folders, an arr's rename on an
+upgrade, LazyLibrarian's import from the drop folder, a download client's
+move within `torrent/`.
 
-## Removing or renaming a folder
+**doctor's live probe**, inside one arr's container, for each folder: a small
+file written in `/data/torrent/`, hardlinked into the folder (one inode, two
+names), renamed into the recycle bin (the same inode: a move, not a copy),
+removed. On the main folders and the extra folders without a `path`, a
+failure is a FAIL (a split mount, a pool policy, a `RECYCLE_ROOT` elsewhere);
+on a `path` folder the copies are expected and said. On a pool, it tests what
+mergerfs does, not what its options say. Today's only check —
+`configure`'s same-filesystem warning — stays.
 
-- **Removing** a section is refused at `up` while an arr still has titles
-  under it (it asks the arr: its root folder's titles), naming them and how
-  to move them (the arr's own move, Mass Editor). Once empty, `wire` removes
-  the root folder and Jellyfin's path; Kavita's, Audiobookshelf's and
-  Navidrome's are the owner's. The files are never touched.
-- **Renaming** is a remove and an add: the arrs store the full path, so a
-  rename is a move of every title, which only the arr's own move does safely.
+## 7. Day to day
 
-## What watches the media
+- **Adding a title**: the arr's default folder (the main one); another chosen
+  when adding, or in Seerr's advanced options. Nothing balances by itself on
+  separate folders; a pool balances by its policy.
+- **Imports**: hardlinks inside the data root; copies into a `path` folder
+  (the title takes the space twice while it seeds).
+- **Deleting**: in the arr, as today; into its one bin — from a `path` folder,
+  a copy (decided: the bin stays; it is what saves a mistaken delete). The
+  manifest and auditing record it.
+- **Moving a title between folders**: the arr's own move (its editor or Mass
+  Editor, "move files"), never by hand. Jellyfin sees it leave one path and
+  arrive in another. To prove in step 13: that its watched state survives (it
+  should, keyed by the title's IDs; WatchState is the backstop).
+- **Retiring a folder**: move its titles out in each arr; remove its section;
+  `up` refuses while an arr still has titles there (naming them — an arr whose
+  root folder vanishes marks every title missing and may search for them all
+  again), else unmounts it, and `wire` removes the arrs' root folder,
+  Jellyfin's path and the Navidrome library it made; doctor reminds of
+  Kavita's and Audiobookshelf's. The books, audiobooks, comics, manga and
+  podcasts kinds have no arr to ask: retiring theirs is allowed, warning what
+  Kavita or Audiobookshelf will stop showing. Music: moving tracks between
+  Navidrome libraries makes them new tracks (play counts and stars can go) —
+  said before a music folder is retired. The files are never touched.
+- **Renaming a folder**: a retire and an add.
 
-- **The manifest** walks every folder, main and extra; a path is recorded
-  relative to its folder, prefixed with the folder's name (`movies-disk2/…`),
-  so the snapshot's format does not change.
-- **Deletion auditing** watches each folder's host path (one more audit rule
-  each), naming the folder in its report.
-- **The checksum manifests** (Media monitoring, when built) take the same
-  list of folders.
-- **`wire --verify`** reports an arr missing a root folder, or Jellyfin a
-  path, as drift, like any other setting it made.
+## 8. A drive that goes missing
 
-## Found on the way
+- **At `up`**: the marker (section 3).
+- **While running**: the 5-minute check reads each `path` folder's marker and
+  the pool's members. A folder gone: ops told, and the apps that write into
+  it (the arrs of its kind, LazyLibrarian, Bazarr) stopped — without asking,
+  as the leak gate stops the VPN group: a write there goes to the system disk.
+  Jellyfin: how it treats an unreachable library path during a scan is proven
+  on anzac4 before deciding whether it stops too. They start again at the
+  next `up`, which checks the markers first. With `add-mount`'s immutable
+  mountpoint, a write that slips through fails anyway; doctor warns for a
+  `path` on a mount `add-mount` did not make.
+- **Space**: doctor checks each filesystem once (folders on one drive counted
+  together; a pool's members each), and ops hears when one runs low.
+- **Permissions**: the folder must be the media group's; `provision` sets it
+  inside the data root, and only checks and says on a share.
 
-- **Navidrome ignores `MEDIA_DIR_MUSIC`**: it mounts `media/music` whatever
-  that says, while Lidarr follows it. Fixed with this work, a render test
-  reproducing it first.
-- **Kavita's and Audiobookshelf's folders are fixed names** (`media/books`,
-  `comics`, `audiobooks`, `podcasts`): the new `MEDIA_DIR_*` keys name them.
+## 9. What watches the media
+
+- **The manifest** walks every folder, main and extra; paths are relative to
+  their folder, prefixed with its name (`movies-nas/…`), so the snapshot's
+  format does not change. A file gone from one folder and arrived in another
+  with the same name and size is a **move**, not a loss — or every arr move
+  would tell ops of a loss.
+- **Deletion auditing** watches each folder's host path (an audit rule each).
+- **The checksum manifests** (Media monitoring, when built) take the same list.
+- **`wire --verify`** reports an arr's missing root folder, Jellyfin's missing
+  path or Navidrome's missing library as drift.
 
 ## Not in this design
 
-- **Pooling drives** (mergerfs and the like): the host's decision. The README
-  may say which two pool settings matter for hardlinks and qBittorrent.
-- **Moving titles between folders**: the arrs' own move does it.
-- **A per-folder quality or profile**: the arrs' root folders carry none;
-  a separate instance (`radarr-4k`) is the way, as today.
-- **Downloads on several drives**: one download folder, as today.
+- **Rebalancing titles already on separate folders**: the arrs' own move, by
+  choice. A pool balances new files; `mergerfs.balance` is the owner's tool.
+- **Redundancy**: a pool is not one. SnapRAID beside mergerfs is the
+  household's to add (the README may say how).
+- **A per-folder quality or profile**: a separate arr instance, as today.
+- **Downloads on several drives** outside a pool: one download folder.
+- **Markers for the other roots** (configs, cache, transcodes, backups): their
+  device-name check stays; markers there later, if it proves fragile.
 
-## Costs
+## Build order and costs
 
-- A parser and checker shared with the backup destinations (built once, for
-  both).
-- A bind per extra folder per app in the overlay; an `up` that refuses on a
-  missing drive.
-- `wire` code for the arrs' root folders, Jellyfin's paths and Navidrome's
-  libraries (removal included); people-sync granting Navidrome's libraries.
-- Four schema keys (`MEDIA_DIR_BOOKS` …), the manifest's and the audit's
-  walk, doctor's per-drive checks, tests for each.
+One batch, tested on anzac4 with an extra folder on the main drive and one on
+a share made with `add-mount`:
+
+1. `lib/kinds.tsv` and its checks; the fragments name kinds; the six new
+   `MEDIA_DIR_*` settings (a schema bump); Navidrome's bug fixed, its render
+   test first.
+2. The markers and `DATA_ROOT_ID` (the first `up` writes or adopts it);
+   `up`'s check; the template function.
+3. `lib/ini.sh`: the parser, the checker, the schema; `custom/libraries.ini`.
+4. The overlay's binds for `path` folders; `provision` for the others.
+5. `wire`: the arrs' root folders, Jellyfin's paths, Navidrome's libraries
+   (removal included); people-sync's grants.
+6. doctor: the live probe, the pool checks, per-drive space, the reserved
+   names; the 5-minute check's missing-drive stop.
+7. The manifest's walk and its moves between folders; auditing's rules.
+8. The README's layout contract, pools and SnapRAID notes; the roadmap.
+
+The largest pieces are `wire`'s removal paths, the missing-drive stop and the
+kinds registry's reach into every fragment. Each is cheaper now, while this
+code is open, than retrofitted after validation.
