@@ -942,6 +942,16 @@ cmd_enable() {
     local sel cur old new=() s rc=0; old=$(env_get COMPOSE_PROFILES); cur=$(tr ',' ' ' <<<"$old")
     # shellcheck disable=SC2086  # word splitting intended: service list
     sel=$(resolve_deps "$svc" $cur)
+    # what it brings along may conflict too (CrowdSec brings Traefik: never beside NPM)
+    for s in $sel; do
+        [[ " $cur " == *" $s "* || "$s" == "$svc" ]] && continue
+        for c in $(svc_conflicts "$s"); do
+            svc_enabled "$c" && die "'$svc' needs '$s', and '$s' and '$c' do the same job two ways and cannot both run:
+    $s — $(svc_label "$s" mediastack.desc)
+    $c — $(svc_label "$c" mediastack.desc)
+  Disable '$c' first (./mediastack.sh disable $c), then enable '$svc'."
+        done
+    done
     # its overlay stanza and, behind the VPN, its port on gluetun — for the set
     # about to be enabled, so the collision check sees it (refused, nothing is
     # applied: the next up writes the overlay for what is enabled)
