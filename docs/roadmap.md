@@ -2519,6 +2519,15 @@ all built; what each still leaves open is noted below.
   per app, recreations when a kind or a folder is added, surprises for a root
   folder added by hand elsewhere. **Revisit when:** an app is ever seen
   touching another kind's files, or an importer is exposed more widely.
+- **A verb to proxy something outside the stack** — *a maybe (9 Dec 2026,
+  the owner's: consider later)*. Today a device or app on another host (a NAS
+  page, a printer, a service on another box) is proxied by hand: a Traefik
+  file in `custom/proxy.d/` ([docs/edge.md](edge.md)). A verb would ask the
+  name, the address it is at, and who opens it, and write that file: its
+  HTTPS name under the stack's domain, the portal gate at the level asked
+  (the same four as `new-service`), CrowdSec and the error pages, its portal
+  card; `doctor` checking the address answers. Small: the route and gate
+  code exist, this only writes the file they read.
 - **CI in parallel jobs** — *a maybe (8 Dec 2026, the owner's: no hurry,
   after validation)*. CI is one job running about 90 checks in a row, 10–20
   minutes on GitHub, and `promote` waits on all of it. Split into a few
