@@ -16,7 +16,7 @@ scripts/check-registries.sh >/dev/null || fail_ "the real tree fails the check: 
 broken() { # broken "WHAT" "SHELL EDIT" "EXPECTED FAIL TEXT" — the check, run on a copy with one thing broken
     local d out
     d=$(mktemp -d)
-    cp -r services scripts lib mediastack.sh docker-compose.yml .env.example "$d"/
+    cp -r services scripts lib docs mediastack.sh docker-compose.yml .env.example "$d"/
     (cd "$d" && eval "$2")
     if out=$(cd "$d" && scripts/check-registries.sh 2>&1); then rm -rf "$d"; fail_ "$1: the check passed"; fi
     rm -rf "$d"
@@ -117,16 +117,25 @@ broken "none without a reason" \
     "sed -i 's|mediastack.people: \"follow\".*|mediastack.people: \"none\"|' services/seerr/compose.yml" \
     "seerr says none without a comment saying why"
 # the kinds of media (lib/kinds.tsv): a fragment names a kind's folder by its
-# setting, and the table and the fragments agree both ways
+# setting, and its mediastack.kinds label and its mounts agree both ways
 broken "a fragment names a media folder by a fixed name (Navidrome, found Dec 2026)" \
     "sed -i 's|\${DATA_ROOT}/media/\${MEDIA_DIR_MUSIC:-music}:/music:ro|\${DATA_ROOT}/media/music:/music:ro|' services/navidrome/compose.yml" \
     "services/navidrome/compose.yml names the media folder 'music'"
-broken "a kind's mount the table does not list" \
+broken "a kind's mount its label does not say" \
     "sed -i 's|^\(      - \${DATA_ROOT}/media/\${MEDIA_DIR_MUSIC:-music}:/music:ro\)|\1\n      - \${DATA_ROOT}/media/\${MEDIA_DIR_BOOKS:-books}:/books:ro|' services/navidrome/compose.yml" \
-    "navidrome mounts books's folder at /books, which its row in lib/kinds.tsv does not list"
-broken "the table lists a mount its fragment lost" \
+    "navidrome mounts books's folder at /books (ro), which its mediastack.kinds does not say"
+broken "a mount read-write where the label says read-only" \
+    "sed -i 's|\${MEDIA_DIR_MUSIC:-music}:/music:ro|\${MEDIA_DIR_MUSIC:-music}:/music|' services/navidrome/compose.yml" \
+    "navidrome's mediastack.kinds says it mounts music's folder at /music (ro), which services/navidrome/compose.yml does not"
+broken "the label names a mount its fragment lost" \
     "sed -i '/MEDIA_DIR_COMICS/d' services/kavita/compose.yml" \
-    "comics's row says kavita mounts its folder at /comics, which services/kavita/compose.yml does not"
+    "kavita's mediastack.kinds says it mounts comics's folder at /comics (ro), which services/kavita/compose.yml does not"
+broken "the label names no kind" \
+    "sed -i 's|mediastack.kinds: \"movies\"|mediastack.kinds: \"films\"|' services/radarr/compose.yml" \
+    "radarr's mediastack.kinds names 'films', which is no kind"
+broken "through /data without mounting it whole" \
+    "sed -i 's|^      - \${DATA_ROOT}:/data$|      - \${DATA_ROOT}/torrent:/data/torrent|' services/bazarr/compose.yml" \
+    "bazarr files into movies through /data (mediastack.kinds), but does not mount \${DATA_ROOT}:/data whole"
 broken "an arr's root folder in another kind's folder" \
     "sed -i 's|/data/media/\${MEDIA_DIR_TV:-tv}|/data/media/\${MEDIA_DIR_MOVIES:-movies}|' services/sonarr/compose.yml" \
     "sonarr files into movies"
@@ -139,6 +148,21 @@ broken "a kind's setting missing from the example" \
 broken "a kind's setting missing from the schema" \
     "sed -i '/^MEDIA_DIR_RECORDINGS\t/d' lib/env.schema.tsv" \
     "recordings's setting MEDIA_DIR_RECORDINGS is not in lib/env.schema.tsv"
+# the label catalogue (lib/labels.tsv): a label it lacks is a typo, a value of
+# the wrong type is said, and the docs' table is generated from it (12a.9)
+broken "a label the catalogue lacks (a typo)" \
+    "sed -i 's|mediastack.subdomain: \"radarr\"|mediastack.subdomian: \"radarr\"|' services/radarr/compose.yml" \
+    "services/radarr/compose.yml: mediastack.subdomian is no label of the stack"
+broken "a label's value of the wrong type" \
+    "sed -i 's|mediastack.vpn: \"true\"|mediastack.vpn: \"yes\"|' services/radarr/compose.yml" \
+    "services/radarr/compose.yml: mediastack.vpn: \"yes\" — want bool"
+broken "the docs' label table drifted from the catalogue" \
+    "sed -i '/^| \`mediastack.tier\`/d' docs/adding-a-service.md" \
+    "the label table in docs/adding-a-service.md is not lib/labels.tsv's"
+broken "a catalogue label nothing sets or reads" \
+    "printf 'mediastack.leftover\ttrue\t-\tnothing\n' >> lib/labels.tsv" \
+    "mediastack.leftover is in lib/labels.tsv but no fragment sets it and no code reads it"
+
 # the shared blocks and the include list (a code review, Dec 2026)
 broken "a fragment's log limit drifts" \
     "sed -i 's/max-file: \\\${LOG_MAX_FILE:-3}/max-file: \\\${LOG_MAX_FILE:-5}/' services/kavita/compose.yml" \

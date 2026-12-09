@@ -54,52 +54,80 @@ backups and the update pipeline like any shipped service.
 
 ## The label contract
 
-| Label | Meaning |
-|---|---|
-| `mediastack.managed: "true"` | required on every service |
-| `mediastack.vpn: "true"` | default VPN membership. On a **toggle-enabled** service this is only the default (override per deployment via `<SVC>_VPN` in `.env` / the `vpn` command); on a **static** service the fragment itself must set `network_mode: "service:gluetun"` with no own `ports:`. `leak-test` audits the live result either way |
-| `mediastack.tunnel: "true"` | (in gluetun's namespace only) part of the tunnel itself, not behind it: starts with gluetun, before the leak gate, and is never held by it — for what the gate's own checks need (Unbound, the tunnel's resolver). Removed when gluetun is recreated, so it must keep nothing |
-| `mediastack.torrent: "true"` | a torrent client: out of the VPN its traffic leaks on the host IP, so `vpn_gen` warns and `vpn <svc> off` refuses without `--i-know` |
-| `mediastack.vpntoggle: "true"` | opt into operator-selectable VPN membership: `vpn_gen` generates this service's network, host port and Traefik route from its metadata, so the fragment carries none of those directly. See docs/vpn-membership.md |
-| `mediastack.hostport: "false"` | (toggle services only) Traefik-only — publish no host port in either VPN state, for serving apps whose container port would collide on the host (e.g. `:80`). Default `"true"` |
-| `mediastack.hostport: "local"` | (toggle services only) its host port on 127.0.0.1 only: the script's way in, never people's |
-| `mediastack.hostport: "people"` | (toggle services only) an app people sign in to themselves: its host port on 127.0.0.1 while the stack has a domain (people use it), on the LAN without one (`MEDIASTACK_DOMAIN_BIND`). A fixed service writes `"${MEDIASTACK_DOMAIN_BIND:-}${<SVC>_PORT:-<port>}:<port>"` instead |
-| `mediastack.config: "true"` | owns `${CONFIG_ROOT}/<service>` (provisioned, audited, backed up) |
-| `mediastack.backup: "true"` | its `${CONFIG_ROOT}/<service>` is in every restore point, but neither provisioned nor audited — for a folder whose files the stack writes itself (Traefik) |
-| `mediastack.cache: "true"` | owns `${CACHE_ROOT}/<service>` (provisioned, never backed up) |
-| `mediastack.transcode: "true"` | owns `${TRANSCODE_ROOT}/<service>` (provisioned, never backed up) — for apps that write video segments while streaming; the root is local disk by design (tmpfs: docs/roadmap.md, look at later) |
-| `mediastack.internal: "true"` | reachable on the LAN only — status marks it instead of printing a URL |
-| `mediastack.user_facing: "true"` | household-facing: an update to this service notifies the `users` Apprise stream (not just `ops`). Per-deployment override via `set-user-facing` (writes `<SVC>_USER_FACING` in `.env`) |
-| `mediastack.guide: "…"`, `mediastack.guide.signin: "…"` | (required with `user_facing`) its entry on the portal's Getting started page, in the household's words: what it is for, and how they sign in — `{portal}` stands for the portal's name. Plain text: `wire` escapes it. CI: `check-registries`. `mediastack.guide.order: "N"` places it (lowest first, else 50; Jellyfin 10, Seerr 20) |
-| `mediastack.subdomain: "x"` | default hostname for the status URL column (`<X>_HOST` in `.env` overrides) |
-| `mediastack.port: "1234"` | the port the app listens on INSIDE its container — `vpn_gen`'s published port, the Traefik backend port, and what other containers dial. The host-side port is derived from the rendered `ports:` (`svc_port`), so a `${MYAPP_PORT:-1234}:1234` mapping keeps the status table, `wire`'s API calls and the readiness gates on the overridden port |
-| `mediastack.desc: "…"` | one-line description shown in the `configure` service picker |
-| `mediastack.card.path: "/path"` | (an app that signs in through the portal) where its portal card opens past its address: its own sign-in start, when its page would otherwise detour through an "unauthorized" notice and its login page first (Kavita: `/oidc/login`). Its other links (`status`, the panel) keep the bare address. CI: it starts with `/` |
-| `mediastack.preset: "standard"` | in configure's **standard** preset (and so on in custom's picker and, blank, in the answers file); `.env.example`'s `COMPOSE_PROFILES` must list exactly these (`scripts/test-env.sh`) |
-| `mediastack.conflicts: "other"` | does the same job as `other` and never runs beside it (either side may declare it): `configure` asks which to keep, `enable` refuses the second |
-| `mediastack.installer: "verb"` | set up by its own command, not `enable`/`configure`: `everything` and `custom` leave it out with a pointer to the verb, `enable` refuses — the verb enables it once its setup is in place |
-| `mediastack.errors: '<regex>'` | what counts as an error line for `doctor`'s log-noise check (extended regex, case-insensitive) — on a service or a shard member (doctor counts every container of a shard). Default: any line containing the word `error` or `fatal`. Set it for an app whose logs carry a level, so a logger name or field key holding the word is not counted — authentik's is `"level": ?"(error\|critical\|fatal\|panic)"` |
-| `mediastack.errors.except: '<regex>'` | lines the errors pattern matches that are routine for this app (extended regex, case-insensitive) — for one that logs normal events at an error level. Kavita logs its startup migrations at `[Fatal]` with "This is not an error" |
-| `mediastack.tier: "frontend\|admin"` | who may open it by default, under the portal (`access tier` moves it; `.env`'s `<SVC>_TIER` keeps the move). On a gated app the default without it is `frontend` for a household gate, `admin` for a tool; on an app with its own login (`mediastack.auth: native`) the label puts it under the rule — `access` covers it, and its own sign-in must follow (Jellyfin: the LDAP application and filter, its accounts through `<svc>_people_follow`) |
-| `mediastack.people: "follow\|none\|source"` | **required on every app people sign in to** (`mediastack.auth: native`, or a household gate's `mediastack.auth.group`): what happens to their accounts there. `follow` — they follow the portal (who may sign in, admin rights, a deleted person renamed): bring `<svc>_people_follow` in your folder, and `people-sync` and `access` pick it up (Jellyfin, Kavita, Audiobookshelf, Navidrome). `none` — nothing to follow, with a comment on the same line saying why (Seerr: its people are Jellyfin's). `source` — it is where people come from (authentik, Wizarr). CI fails an app without it, a `follow` without its function and a function without `follow` (scripts/check-registries.sh) |
-| `mediastack.access.of: "app"` | (an app with its own login that signs people in through another app) its dashboard card follows that app's rule — Seerr's follows Jellyfin's |
-| `mediastack.auth.ownlogin: "false"` | (with `mediastack.auth: gate`) the app has no login of its own: served only through the portal — without one, its route is refused to everyone and its host port listens on 127.0.0.1 only (Apprise). Leave it off an app with a login (it keeps LAN access, guarded by that login, when there is no portal) |
-| `mediastack.activity: "<path> <path>…"` | the paths that mean someone is *consuming* (streaming, a player's playback sync, a reader's pages) — not just connected: an open tab polls all day. Each goes on a router of its own (`activity-<svc>`) that Traefik counts; anything that would restart the app first asks whoever used it in the last 10 minutes (lib/interrupt.sh). Prove each path live: `doctor` warns when one has counted nothing for a week |
-| `mediastack.route.fallback: "<svc>"` + `mediastack.route.health: "<path>"` | while this app is down, its routes go to another app's service (JellySearch's searches to Jellyfin's own): Traefik asks it at the path every 10 s — one it answers 200 without a sign-in |
-| `mediastack.shard.readonly: "true"` | (a shard member) it writes nothing of the shard's — every mount read-only — so it may run as its own user rather than the primary's (Traefik's pages). CI holds the read-only half |
-| `traefik.http.routers.*` labels | HTTPS hostname — native Traefik labels, which the stack turns into Traefik's routes file (Traefik reads no Docker API: docs/edge.md). What it turns: a router's rule, entry points, TLS, middlewares, service and priority; a service's port; a `redirectregex` middleware. Anything else stops the command, naming the label |
+Every `mediastack.*` label a service may carry. The table is generated from
+the catalogue, [lib/labels.tsv](../lib/labels.tsv): check-registries holds
+every shipped fragment to it, and `doctor` holds a service of yours to it — a
+label it does not know is a typo, said by name. The *new-service* column is
+the step of `new-service` that writes it (`-`: the stack's own services, or
+by hand).
 
-Labels the arr family carries (only meaningful with `wire arr` / `trash-sync`):
+<!-- labels: generated from lib/labels.tsv by scripts/labels-doc.sh — edit the catalogue, not this table -->
+| Label | Value | new-service | Meaning |
+|---|---|---|---|
+| `mediastack.managed` | `true` | - | required on every service: the stack manages it (status, update, doctor, backup) |
+| `mediastack.desc` | `text` | - | one-line description shown in configure's service picker and `status` |
+| `mediastack.vpn` | `bool` | vpn | default VPN membership. On a **toggle-enabled** service only the default (`<SVC>_VPN` in `.env` / the `vpn` command overrides); on a **static** service the fragment itself sets `network_mode: "service:gluetun"` with no `ports:` of its own. `leak-test` audits the live result either way |
+| `mediastack.vpntoggle` | `true` | vpn | operator-selectable VPN membership: `vpn_gen` generates its network, host port and Traefik route from its labels, so the fragment carries none of those (docs/vpn-membership.md) |
+| `mediastack.tunnel` | `true` | - | (in gluetun's namespace only) part of the tunnel itself, not behind it: starts with gluetun, before the leak gate, never held by it — for what the gate's own checks need (Unbound). Removed when gluetun is recreated, so it must keep nothing |
+| `mediastack.torrent` | `true` | - | a torrent client: out of the VPN its traffic leaks on the host IP, so `vpn_gen` warns and `vpn <svc> off` refuses without `--i-know` |
+| `mediastack.zone` | `enum:frontend\|backend\|edge` | access | its side of the stack (lib/networks.tsv): `frontend` for an app the household opens, `backend` for the tools and the acquisition side, `edge` for the proxy's own |
+| `mediastack.links` | `names` | - | the link networks it joins besides its zone (lib/networks.tsv): each a narrow path to one other service, nothing else of that side |
+| `mediastack.bridges` | `names` | - | the zones it also joins as a whole (Seerr reaches Jellyfin on the frontend; Prowlarr the arrs on the backend) |
+| `mediastack.reached_by` | `names` | - | the services that join its network to reach it while it is behind the VPN (Dispatcharr: Jellyfin) |
+| `mediastack.networks.fixed` | `true` | - | its networks are written in its fragment, not generated (a fixed address on the edge) |
+| `mediastack.port` | `port` | ports | the port the app listens on INSIDE its container — `vpn_gen`'s published port, the Traefik backend port, and what other containers dial. The host-side port comes from the rendered `ports:` (`svc_port`), so `<SVC>_PORT` keeps the status table, `wire`'s calls and the readiness gates on the overridden port |
+| `mediastack.ports.extra` | `ports` | ports | (toggle services) its other ports, each with its protocol (`"7359/udp 1900/udp 6881/tcp"`; `"1901:1900/udp"` publishes the container's 1900 on the host's 1901): on the LAN beside its web port — on the service, or on gluetun while it is behind the VPN — and held to the port audit, UDP included. Never the internet through the VPN unless the provider forwards a port |
+| `mediastack.hostport` | `enum:true\|false\|local\|people` | access | (toggle services only) its host port: `true` on the LAN (default); `false` none, Traefik only (a container port that would collide on the host, e.g. :80); `local` 127.0.0.1 only, the script's way in; `people` 127.0.0.1 while the stack has a domain, the LAN without one (`MEDIASTACK_DOMAIN_BIND`) |
+| `mediastack.appport` | `port` | - | (the arrs) the in-app listening port seeded into `config.xml` before first boot — instances share gluetun's namespace, so the image default would collide |
+| `mediastack.subdomain` | `text` | access | its HTTPS name under the stack's domain, and the status URL column (`<SVC>_HOST` in `.env` overrides) |
+| `mediastack.internal` | `true` | access | reachable on the LAN only: status marks it instead of printing a URL |
+| `mediastack.auth` | `enum:gate\|native` | access | who guards its address: `gate`, the portal first (mediastack-gate); `native`, its own login only |
+| `mediastack.auth.ownlogin` | `enum:false` | access | (with `auth: gate`) it has no login of its own: served only through the portal — without one, its route refuses everyone and its host port listens on 127.0.0.1 only (Apprise) |
+| `mediastack.auth.group` | `text` | - | (with `auth: gate`) a household gate: the portal group let through besides the admins (`frontend`) |
+| `mediastack.auth.bypass` | `paths` | - | (with `auth: gate`) the paths that skip the gate, each guarded by the app itself (Navidrome's `/rest/` for music apps; public shares) |
+| `mediastack.auth.inject` | `true` | - | (with `auth: gate`) past the gate, Traefik adds the tool's own login — its `<svc>_login_middleware` writes the header (Transmission, Dispatcharr) |
+| `mediastack.auth.header` | `header` | access | (with `auth: gate`) past the gate, Traefik passes the portal's username in this header, which the app trusts (reverse-proxy / header authentication); the stack strips it from every incoming request and publishes no LAN port, since anything reaching the app directly could fake it |
+| `mediastack.auth.login` | `settings` | access | (with `auth: gate`) past the gate, Traefik adds HTTP Basic from these two `.env` settings (its user, its password): an app with one fixed account |
+| `mediastack.tier` | `enum:frontend\|admin` | access | who may open it by default, under the portal (`access tier` moves it; `<SVC>_TIER` in `.env` keeps the move). On a gated app the default without it is `frontend` for a household gate, `admin` for a tool; on an app with its own login it puts it under the rule — `access` covers it, and its own sign-in must follow |
+| `mediastack.people` | `enum:follow\|none\|source` | - | **required on every app people sign in to**: what happens to their accounts there. `follow` — they follow the portal (bring `<svc>_people_follow`); `none` — nothing to follow, with a comment saying why; `source` — it is where people come from (authentik, Wizarr). CI holds the function and the label together |
+| `mediastack.access.of` | `name` | - | (an app with its own login that signs people in through another app) its portal card follows that app's rule — Seerr's follows Jellyfin's |
+| `mediastack.card.path` | `path` | extras | where its portal card opens past its address: its own sign-in start, when its page would otherwise detour through an "unauthorized" notice (Kavita: `/oidc/login`) |
+| `mediastack.user_facing` | `true` | access | household-facing: an update to it tells the `users` stream, not just `ops` (`set-user-facing` overrides it per install) |
+| `mediastack.guide` | `text` | extras | (required with `user_facing`) its entry on the portal's Getting started page, in the household's words: what it is for — `{portal}` stands for the portal's name |
+| `mediastack.guide.signin` | `text` | extras | (required with `user_facing`) how the household signs in to it, for the Getting started page |
+| `mediastack.guide.order` | `number` | extras | where its Getting started entry sits (lowest first, else 50; Jellyfin 10, Seerr 20) |
+| `mediastack.activity` | `paths` | extras | the paths that mean someone is *consuming* (streaming, a reader's pages), not just connected: Traefik counts them, and anything that would restart the app first asks whoever used it in the last 10 minutes. `doctor` warns when one has counted nothing for a week |
+| `mediastack.route.fallback` | `name` | - | while it is down, its routes go to this other service (JellySearch's searches to Jellyfin's own); needs `route.health` |
+| `mediastack.route.health` | `path` | - | (with `route.fallback`) the path Traefik asks every 10 s — one it answers 200 without a sign-in |
+| `mediastack.config` | `bool` | folders | owns `${CONFIG_ROOT}/<service>`: made, its ownership checked, backed up |
+| `mediastack.backup` | `true` | - | its `${CONFIG_ROOT}/<service>` is in every restore point but neither made nor audited — a folder whose files the stack writes itself (Traefik) |
+| `mediastack.cache` | `true` | folders | owns `${CACHE_ROOT}/<service>`: made, never backed up |
+| `mediastack.transcode` | `true` | folders | owns `${TRANSCODE_ROOT}/<service>`: made, never backed up — for apps writing video segments while streaming |
+| `mediastack.kinds` | `kinds` | folders | the kinds of media it files into or shows: `kind` alone, through its whole-data-root `/data` mount (an importer); `kind:/path`, its own mount of the kind's folder there, `:ro` when it only shows it. Its kind's extra library folders follow (custom/libraries.ini); check-registries holds it to the mounts |
+| `mediastack.datadirs` | `paths` | - | extra `${DATA_ROOT}` folders `configure` makes for it — for a folder of yours outside the kinds of media (every kind's folders are made already) |
+| `mediastack.preset` | `enum:standard` | - | in configure's **standard** preset; `.env.example`'s `COMPOSE_PROFILES` lists exactly these |
+| `mediastack.conflicts` | `names` | extras | does the same job as these and never runs beside them (either side may say it): `configure` asks which to keep, `enable` refuses the second |
+| `mediastack.installer` | `text` | - | set up by its own command (this verb), not `enable`/`configure` |
+| `mediastack.logins` | `name` | - | the stem of the one login several services share (the arrs: `arr`, so `arr_logins`) |
+| `mediastack.shard` | `name` | - | a member of this service's shard: backed up, updated and stopped with it (authentik's database, worker, outposts) |
+| `mediastack.shard.readonly` | `true` | - | (a shard member) it writes nothing of the shard's — every mount read-only — so it may run as its own user (Traefik's pages) |
+| `mediastack.health` | `enum:image` | extras | its image ships its healthcheck: `doctor` fails it the day an image drops one |
+| `mediastack.errors` | `regex` | extras | what counts as an error line for `doctor`'s log check (case-insensitive); default: a line with the word `error` or `fatal`. Set it for an app whose logs carry a level, so a logger name holding the word is not counted |
+| `mediastack.errors.except` | `regex` | extras | lines the errors pattern matches that are routine for this app (Kavita logs its startup migrations at `[Fatal]`) |
+| `mediastack.arrtype` | `enum:sonarr\|radarr\|lidarr` | - | (the arrs) which arr this instance is: every per-type fact comes from its row in `ARR_META` (services/_arr/arr.sh) |
+| `mediastack.rootfolder` | `path` | - | (the arrs) its root folder inside the container (`wire arr` registers it; Seerr and Jellyfin's libraries follow it); its folder named by the kind's setting |
+| `mediastack.category` | `text` | - | (an importer) its download category and folder under `torrent/`: the category of a kind it writes |
+| `mediastack.jflibrary` | `text` | - | (the arrs) the Jellyfin library name `wire jellyfin` gives its folder (default: its type's, e.g. "Movies") |
+| `mediastack.trashprofile` | `text` | - | (the arrs) the TRaSH profile it exists for (`uhd`, `anime`): `trash-sync` takes it instead of asking |
+| `mediastack.clamd-conf` | `hash` | - | (ClamAV) its clamd.conf's hash: a changed file recreates it |
+| `mediastack.unbound-conf` | `hash` | - | (Unbound) its configuration's hash: a changed file recreates it |
+<!-- labels: end -->
 
-| Label | Meaning |
-|---|---|
-| `mediastack.arrtype: "sonarr\|radarr\|lidarr"` | which arr this instance is — every per-type fact (API version, download-client category field, Prowlarr and cleanuparr registration, Jellyfin library type) comes from its row in `ARR_META` (services/_arr/arr.sh); a new type is one row there, and CI fails if a fragment names a type without one |
-| `mediastack.jflibrary: "Movies (4K)"` | the Jellyfin library name `wire jellyfin` offers for this instance's folder (default: its type's name, e.g. "Movies") |
-| `mediastack.trashprofile: "uhd"` | the TRaSH profile this instance exists for (`uhd`, `anime`, …) — `trash-sync` pre-answers it instead of asking. Any `sonarr`/`radarr`-type instance is managed by `trash-sync`; this only skips the question |
-| `mediastack.category: "movies-4k"` | its qBittorrent category (`wire qbit` creates it; `wire arr` sets it on the download client) |
-| `mediastack.rootfolder: "/data/media/${MEDIA_DIR_MOVIES_4K:-movies-4k}"` | its root folder inside the container (`wire arr` registers it; seerr and jellyfin libraries derive from it; `configure` creates the directory). The subdir name comes from `.env` so an existing tree's names can be adopted |
-| `mediastack.datadirs: "torrent/home-video"` | extra `${DATA_ROOT}` subtrees `configure` provisions for this instance — for a folder of yours outside the kinds of media; every kind's folder and download folder is made already ([lib/kinds.tsv](../lib/kinds.tsv)) |
-| `mediastack.appport: "7879"` | in-app listening port seeded into `config.xml` before first boot — extra instances share gluetun's namespace, so the image default would collide |
+Traefik's own `traefik.http.routers.*` labels give an HTTPS name natively;
+the stack turns them into Traefik's routes file (Traefik reads no Docker API:
+docs/edge.md). What it turns: a router's rule, entry points, TLS,
+middlewares, service and priority; a service's port; a `redirectregex`
+middleware. Anything else stops the command, naming the label.
 
 Conventions: config dir name == service name; env var stem == service name
 uppercased (`myapp` → `MYAPP_UID`, `MYAPP_UPDATE`, `MYAPP_NAME`, `MYAPP_PORT`).

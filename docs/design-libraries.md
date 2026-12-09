@@ -9,7 +9,10 @@ template is two parts (`data_tree`, `data_mark_write`), joined by
 `add-pool` when it comes; the 5-minute check also watches `DATA_ROOT`'s own
 marker, and stops whatever writes under a missing folder (read from the
 render), not a list by kind; doctor says where Kavita and Audiobookshelf
-show a folder rather than reading their libraries. It began as
+show a folder rather than reading their libraries. Since 12a.9
+(docs/design-new-service.md) the table's writers and readers columns are a
+label on each service, `mediastack.kinds`, so a service of yours takes part
+too. It began as
 "several library folders per media type" and grew, on the owner's questions,
 into the layout around it: a contract for the data tree that holds for one
 drive, several folders and a mergerfs pool alike; the kinds of media as one

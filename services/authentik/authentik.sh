@@ -1346,6 +1346,32 @@ ak_app_provider_read() { # ak_app_provider_read NAME FIELD -> that field of the 
     ak_api GET "/providers/proxy/?name__iexact=$1" 2>/dev/null | jq -r --arg f "$2" '.results[0][$f] // empty | tostring' 2>/dev/null || true
 }
 
+authentik_app_header() { # authentik_app_header SVC PROVIDER-PK — its sign-in header (mediastack.auth.header), when not authentik's own: a scope mapping adding it to the gate's answer, on its provider
+    # authentik's forward auth answers with X-authentik-username always; another
+    # name comes from the provider's ak_proxy mapping (additionalHeaders), which
+    # Traefik's <router>-gate then copies onto the request (edge_generic_middlewares)
+    local s=$1 pk=$2 h name mp out have expr
+    h=$(svc_label "$s" mediastack.auth.header)
+    [[ -n "$h" && "$h" != X-authentik-username ]] || return 0
+    [[ -n "$pk" ]] || return 0   # a dry run: no provider yet
+    name="mediastack-header-${h,,}"
+    out=$(ak_api GET "/propertymappings/provider/scope/?name=$name") || { wfail "authentik: its scope mappings are unreadable: $(oneline "$out")"; return 1; }
+    mp=$(jq -r '.results[0].pk // empty' <<<"$out")
+    if [[ -z "$mp" ]]; then
+        w_would "authentik: a mapping that passes the portal's username in $h ($s's sign-in)" || return 1
+        expr=$(printf 'return {"ak_proxy": {"user_attributes": {"additionalHeaders": {"%s": request.user.username}}}}' "$h")
+        out=$(ak_api POST /propertymappings/provider/scope/ "$(jq -cn --arg n "$name" --arg e "$expr" '{name:$n, scope_name:"ak_proxy", expression:$e, description:"mediastack: the portal username in a header an app trusts"}')") \
+            || { wfail "authentik refused the mapping for $h: $(oneline "$out")"; return 1; }
+        mp=$(jq -r '.pk // empty' <<<"$out")
+    fi
+    have=$(ak_api GET "/providers/proxy/$pk/") || { wfail "authentik: $s's gate is unreadable: $(oneline "$have")"; return 1; }
+    if jq -e --arg m "$mp" '(.property_mappings // []) | index($m)' <<<"$have" >/dev/null; then ok "authentik: $s's gate passes the username in $h"; return 0; fi
+    w_would "authentik: $s's gate passes the username in $h" || return 1
+    out=$(ak_api PATCH "/providers/proxy/$pk/" "$(jq -c --arg m "$mp" '{mode: "forward_single", property_mappings: ((.property_mappings // []) + [$m] | unique)}' <<<"$have")") \
+        || { wfail "authentik did not add $h to $s's gate: $(oneline "$out")"; return 1; }
+    ok "authentik: $s's gate passes the username in $h"
+}
+
 authentik_app_provider() { # authentik_app_provider SVC -> APP_PK: the app's own gate (forward auth for its one address) — not put on the outpost here
     # the pk comes back in APP_PK (not stdout: a $(…) subshell would lose wire's failure count)
     APP_PK=""
@@ -1441,6 +1467,7 @@ ak_app_gate() { # ak_app_gate ALL SVC SECTION GROUP-PK... — the app's own gate
     local all="$1" s="$2" section="$3"; shift 3
     ak_app_group "$s" || return 0
     authentik_app_provider "$s" || return 0
+    authentik_app_header "$s" "$APP_PK" || return 0
     ak_card "$all" "mediastack-app-$s" "$s" "$(svc_card_url "$s")" "$(svc_label "$s" mediastack.desc)" "$section" "$APP_PK" "$@" "$APP_GROUP"
     if (( ! WIRE_DRY )) && ! ak_card_bound "mediastack-app-$s" "$@" "$APP_GROUP"; then
         wfail "authentik: $s's card does not carry its rule — its gate stays off the outpost (the admin gate keeps deciding)"; return 0

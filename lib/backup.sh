@@ -615,7 +615,7 @@ restore_keys_back() { # restore_keys_back POINT-DIR SVC... — what the stack wr
         return 0
     fi
     for s in "$@"; do
-        f="$SCRIPT_DIR/services/$s/env.tsv"; [[ -f "$f" ]] || continue
+        f="$(svc_dir "$s")/env.tsv"; [[ -f "$f" ]] || continue
         while IFS=$'\t' read -r key _ _ writer _; do
             [[ "$writer" == script && "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || continue
             praw=$(grep "^$key=" "$penv" | tail -n 1) || true

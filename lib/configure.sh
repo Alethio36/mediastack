@@ -17,10 +17,12 @@ _configure_selfheal() {
     while read -r ref; do
         if ! grep -qE "^${ref}=" "$ENV_FILE"; then
             if [[ "$ref" == *_UID ]]; then
-                local max
-                max=$(uid_max)
-                env_set "$ref" "$(( ${max:-$base} + 1 ))"
-                info "New service variable $ref -> $(env_get "$ref")"
+                local max id
+                max=$(uid_max); id=$(( ${max:-$base} + 1 ))
+                # the next free one: never a number a host user or group already holds (another app's, a person's)
+                while ! uid_free "$id"; do id=$(( id + 1 )); done
+                env_set "$ref" "$id"
+                info "New service variable $ref -> $id"
             elif [[ "$ref" == *_UPDATE ]]; then
                 env_set "$ref" true
             fi

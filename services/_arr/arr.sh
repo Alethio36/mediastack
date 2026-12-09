@@ -247,10 +247,8 @@ support_arr() { # support: one arr's own view — version, health list, root fol
     return 0
 }
 
-arr_kind() { # arr_kind SVC -> the kind of media it files into (lib/kinds.tsv), by its root folder; none for a kind the table lacks
-    local rf k; rf=$(svc_label "$1" mediastack.rootfolder); rf=${rf##*/}
-    for k in $(kinds); do [[ "$(kind_dir "$k")" == "$rf" ]] && { echo "$k"; return 0; }; done
-    return 0
+arr_kind() { # arr_kind SVC -> the kind of media it files into: the one its mediastack.kinds names through /data (none: none)
+    kinds_label_rows "$(svc_label "$1" mediastack.kinds)" | awk -F'\t' '$2 == "-" && !f { print $1; f = 1 }'
 }
 
 arr_library_folders() { # arr_library_folders SVC API-BASE KEY TYPE ROOTFOLDERS-JSON — a root folder each for its kind's extra folders; one let go, removed

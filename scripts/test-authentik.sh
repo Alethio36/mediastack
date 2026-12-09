@@ -205,6 +205,11 @@ before=$(cat "$ENV_FILE"); rm -f "$T/info"; _configure_selfheal
 printf 'UID_BASE=13000\n' > "$ENV_FILE"
 as_run _configure_selfheal; (( RC == 0 )) && [[ "$(env_get AUTHENTIK_UID)" =~ ^130[0-9][0-9]$ ]] \
     || fail_ "no UID yet: the base + 1, the run carrying on (rc $RC): $OUT"; pass
+# a number a host user or group already holds is skipped: two identities never share one (12a.9)
+printf 'UID_BASE=13000\nRADARR_UID=13028\n' > "$ENV_FILE"
+( getent() { [[ "$2" == 13029 || ( "$1" == group && "$2" == 13030 ) ]]; }; _configure_selfheal >/dev/null )
+[[ "$(grep -E '_UID=[0-9]+$' "$ENV_FILE" | grep -v RADARR | cut -d= -f2 | sort -n | sed -n 1p)" == 13031 ]] \
+    || fail_ "the ids a host user (13029) and a host group (13030) hold are skipped: $(grep _UID= "$ENV_FILE" | paste -sd' ')"; pass
 ENV_FILE=$T/no-such.env as_run uid_max
 (( RC != 0 )) || fail_ "an unreadable .env is a failure, not 'no UID'"; pass
 grep -q '^    _configure_selfheal' <(sed -n '/^provision() {/,/^}/p' mediastack.sh) \

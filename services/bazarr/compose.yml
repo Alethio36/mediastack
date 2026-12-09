@@ -27,6 +27,7 @@ services:
       <<: *no-foreign-watchtower
       mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
       mediastack.managed: "true"
+      mediastack.kinds: "movies movies-4k tv tv-anime"   # the kinds it writes subtitles beside, through /data
       mediastack.logins: "arr"   # the one login the arrs share (arr_logins, services/_arr/arr.sh)
       mediastack.desc: "subtitle automation"
       mediastack.vpn: "true"

@@ -42,23 +42,25 @@ err() { local o; o=$( ("$@") </dev/null 2>&1 ) && { echo "PASSED $o"; return 0; 
 # ---- the mounts ----
 lib '[films-nas]' 'kind = movies' 'path = /mnt/nas/my $films' '[music-2]' 'kind = music' '[pods-x]' 'kind = podcasts' 'path = /mnt/p'
 bj=$(jq -n --arg d /srv/d '{services: {
-    radarr:   {volumes: [{type: "bind", source: $d, target: "/data"}]},
-    bazarr:   {volumes: [{type: "bind", source: $d, target: "/data"}]},
-    lidarr:   {volumes: [{type: "bind", source: $d, target: "/data"}]},
+    radarr:   {labels: {"mediastack.kinds": "movies"}, volumes: [{type: "bind", source: $d, target: "/data"}]},
+    bazarr:   {labels: {"mediastack.kinds": "movies movies-4k tv tv-anime"}, volumes: [{type: "bind", source: $d, target: "/data"}]},
+    lidarr:   {labels: {"mediastack.kinds": "music"}, volumes: [{type: "bind", source: $d, target: "/data"}]},
     jellyfin: {volumes: [{type: "bind", source: ($d + "/media"), target: "/media", read_only: true}]},
-    navidrome: {volumes: [{type: "bind", source: ($d + "/media/music"), target: "/music", read_only: true}]},
-    audiobookshelf: {volumes: [{type: "bind", source: ($d + "/media/podcasts"), target: "/podcasts"}]},
+    navidrome: {labels: {"mediastack.kinds": "music:/music:ro"}, volumes: [{type: "bind", source: ($d + "/media/music"), target: "/music", read_only: true}]},
+    audiobookshelf: {labels: {"mediastack.kinds": "audiobooks:/audiobooks podcasts:/podcasts"}, volumes: [{type: "bind", source: ($d + "/media/podcasts"), target: "/podcasts"}]},
+    myreader: {labels: {"mediastack.kinds": "movies:/films:ro"}, volumes: []},
     qbittorrent: {volumes: [{type: "bind", source: ($d + "/torrent"), target: "/data/torrent"}]} }}')
 libraries_load
 got=$(libraries_binds "$bj")
 want=$(printf '%s\n' \
     'radarr	      - "/mnt/nas/my $$films:/data/media/films-nas"' \
     'bazarr	      - "/mnt/nas/my $$films:/data/media/films-nas"' \
+    'myreader	      - "/mnt/nas/my $$films:/films-nas:ro"' \
     'jellyfin	      - "/mnt/nas/my $$films:/media/films-nas:ro"' \
     'navidrome	      - "/srv/d/media/music-2:/music-2:ro"' \
     'audiobookshelf	      - "/mnt/p:/pods-x"' \
     'jellyfin	      - "/mnt/p:/media/pods-x:ro"')
-[[ "$got" == "$want" ]] || fail_ "each app gets each folder where it looks, once:"$'\n'"$got"; pass
+[[ "$got" == "$want" ]] || fail_ "each app gets each folder where it looks (its mediastack.kinds; a service of yours alike), once:"$'\n'"$got"; pass
 [[ "$got" != *lidarr* && "$got" != *qbittorrent* ]] || fail_ "a folder in the data root adds nothing /data shows already; download clients never see the library"; pass
 printf 'old-films\tmovies\t/mnt/old\n' > "$STATE_DIR/libraries-active"
 [[ "$(libraries_binds "$bj")" == *'radarr	      - "/mnt/old:/data/media/old-films"'* ]] || fail_ "a folder leaving the file keeps its mounts until up lets it go"; pass

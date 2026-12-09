@@ -41,6 +41,7 @@ services:
       mediastack.zone: "frontend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
       mediastack.links: "notify"   # its notifications reach the hub there (locked: it can only send)
       mediastack.managed: "true"
+      mediastack.kinds: "audiobooks:/audiobooks podcasts:/podcasts"   # the kinds it shows and writes (podcast episodes), from mounts of its own
       mediastack.port: "13378"
       mediastack.desc: "audiobook + podcast server with progress sync"
       mediastack.guide: "Listen to audiobooks and podcasts: in your browser, or in the Audiobookshelf app on your phone (give it the address above as its server)."   # the portal's Getting started page: what it is for, to the household

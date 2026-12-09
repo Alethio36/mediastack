@@ -54,6 +54,7 @@ services:
       <<: *no-foreign-watchtower
       mediastack.zone: "frontend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
       mediastack.managed: "true"
+      mediastack.kinds: "music:/music:ro"   # the kind it shows, from a mount of its own
       mediastack.port: "4533"
       traefik.enable: "true"
       traefik.http.routers.navidrome.rule: "Host(`${NAVIDROME_HOST:-music}.${STACK_DOMAIN:-unset.invalid}`)"
