@@ -41,6 +41,7 @@ nothing is exposed to the internet — the hostnames resolve to your LAN.
   * [Notifications (Apprise)](#notifications-apprise)
   * [Web front door](#web-front-door)
   * [Arr recycle bin](#arr-recycle-bin)
+  * [Media folders, extra library folders and pools](#media-folders-extra-library-folders-and-pools)
 * [The household](#the-household)
   * [The portal and the gate (authentik)](#the-portal-and-the-gate-authentik)
   * [Invites (Wizarr)](#invites-wizarr)
@@ -465,6 +466,77 @@ in `.env`, then `./mediastack.sh wire arr` (it clears only what it set).
 It covers arr deletes only — a delete by Jellyfin, a person or another tool is
 gone at once (deletion attribution, `audit`, still says who made it).
 
+### Media folders, extra library folders and pools
+
+**The layout.** Every app sees the media at fixed paths inside its
+container — the arrs, Bazarr and LazyLibrarian `DATA_ROOT` whole at `/data`,
+Jellyfin `DATA_ROOT/media` at `/media` — so a drive swap, a pool or a moved
+root is a change on the host alone. Hardlinks and instant moves need the
+download and the library on one filesystem *and* one mount, which is why the
+apps that import or move files get `DATA_ROOT` as one mount.
+
+```
+DATA_ROOT/              one drive, or a pool
+  media/<kind>/         a folder per kind of media (MEDIA_DIR_* names them; lib/kinds.tsv)
+  media/<extra>/        an extra library folder without a path (below)
+  torrent/<category>/   downloads
+  recycle/  intake/     the arrs' bin, LazyLibrarian's drop folder
+  .mediastack-data      this drive's marker
+```
+
+The stack owns `media/`, `torrent/`, `usenet/`, `recycle/`, `intake/`,
+`.staging/` and the marker at the top of `DATA_ROOT`; anything else there is
+yours and never touched (`doctor` names it).
+
+**The data drive is told by its marker, not its device name.** The first `up`
+writes `.mediastack-data` into `DATA_ROOT` and records its id
+(`DATA_ROOT_ID`); from then on `up` starts only when that drive is there — an
+unmounted drive leaves an empty folder on the system disk, which has no
+marker. An empty folder with no marker is never marked without asking. A new
+or restored drive that is the right one: `./mediastack.sh configure` marks it
+(it asks). The 5-minute check reads the markers too: a drive or share gone
+while running stops what writes there and tells ops; `up` starts them again.
+
+**Extra library folders** go in `custom/libraries.ini`, one section each:
+
+```
+# DATA_ROOT/media/movies-2010s, on the data drive (pooled, on a pool)
+[movies-2010s]
+kind = movies
+
+# a share or a drive kept apart; its own Jellyfin library (default: join the kind's)
+[movies-nas]
+kind = movies
+path = /mnt/nas/films
+jellyfin = own
+label = Films (NAS)
+```
+
+A comment is a line of its own: nothing follows a value.
+
+`up` checks the file strictly (every problem listed, nothing used from a file
+with one), mounts each folder into its kind's apps and marks a `path` folder
+as it marks the data drive; `wire` gives the arrs a root folder each,
+Jellyfin the folder in the kind's library (or its own), Navidrome a library
+each, open to everyone. Kavita and Audiobookshelf see it at `/<name>` — their
+libraries are yours to add it to. Without a `path` a folder stays on the data
+drive: hardlinks and instant moves. With one it is its own mount: imports,
+moves and deletes there are copies (`wire` and `doctor` say so). To retire a
+folder, move its titles out in each arr (Mass Editor, "move files"), then
+remove its section: `up` refuses while an arr still has titles there, naming
+them; `wire` then takes it out of the apps. The files are never touched.
+`doctor` proves hardlinks and moves in each arr for every folder. The design:
+[docs/design-libraries.md](docs/design-libraries.md).
+
+**Pools.** To spread one library over several drives, pool them with mergerfs
+and make the pool `DATA_ROOT` — the whole data root, so downloads, media and
+the bin stay one tree. `doctor` recognises a pool and checks what matters:
+`category.create=mfs` (a path-preserving policy turns imports into copies),
+`cache.files=partial` (qBittorrent and Transmission fail without it), a
+minimum free space per drive, and the pool mounted before Docker starts. A
+pool is not redundancy: SnapRAID beside it is yours to add. Keep
+`CONFIG_ROOT`, the cache and the transcodes off the pool.
+
 ## The household
 
 ### The portal and the gate (authentik)
@@ -642,7 +714,7 @@ with the exact values to paste: [services/wizarr/README.md](services/wizarr/READ
 |---|---|---|
 | repo root | the code (`mediastack.sh`, `lib/`, `services/` — one folder per service, `docs/`) | the project — `upgrade` replaces it |
 | `.env` | every setting | you (and `configure`) |
-| `custom/` | `override.yml` (changes to shipped services), `compose.d/` (your own services, one file each), `proxy.d/` (your own Traefik routes), `trash-overrides.yml` | you — never touched by the script's upgrades, saved in every restore point |
+| `custom/` | `override.yml` (changes to shipped services), `compose.d/` (your own services, one file each), `proxy.d/` (your own Traefik routes), `trash-overrides.yml`, `libraries.ini` (extra library folders) | you — never touched by the script's upgrades, saved in every restore point |
 | `local/` | the VPN overlay, Traefik's routes, pinned images, `.env` backups (the first and the newest 9), a marker while a backup has services stopped, `state/` (what the script remembers between runs — the version applied among it), and `runs/`: a record of every run (below) | the script — delete it and it is rebuilt (pins and backups excepted) |
 | `config/` `cache/` `transcodes/` `data/` `backups/` | the default roots | the apps — move them with `configure` |
 

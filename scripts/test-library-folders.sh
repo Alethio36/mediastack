@@ -1,0 +1,242 @@
+#!/usr/bin/env bash
+# test-library-folders.sh — what the extra library folders do (lib/libraries.sh;
+# docs/design-libraries.md, sections 4-9), against stand-ins for the apps,
+# Docker and the host. Each check guards a way to lose media, write to the
+# wrong disk, or leave an app pointing at nothing:
+#   * the mounts: each app of the kind gets the folder where it looks, read-only
+#     where its own mount is; a folder in the data root adds nothing an app
+#     sees already; one with a path, /data/media/<name> for the arrs and Bazarr
+#     and /media/<name> for Jellyfin; once per app; a path's $ kept literal
+#   * letting go: refused while an arr has titles there (naming them); kept
+#     mounted while an arr cannot say; then queued for each app wire put it in
+#   * the 5-minute check: a folder gone stops what writes there (never what
+#     only reads), tells ops once, says once when it is back; the supervisor
+#     leaves what it holds alone
+#   * wire: a root folder per extra folder in its kind's arrs, a let-go one
+#     removed; Jellyfin joins the kind's library or makes its own, and takes a
+#     let-go folder out (the library itself when it was its only one);
+#     Navidrome a library each, given to everyone but its admins, a let-go one
+#     removed
+#   * up: a path folder not there is refused, never made; one the media group
+#     cannot write is said
+#   * the manifest: a title moved onto another drive is a move, not a loss;
+#     the deletion watch covers each folder of its own place
+#   * doctor: hardlinks and moves proven per folder — a failure only where
+#     they must work; a pool's settings and boot order read and judged
+#
+#   scripts/test-library-folders.sh     run (exit 1 on the first failed check)
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
+
+# shellcheck disable=SC2034  # read by the sourced code (RENDERED_JSON, WIRE_DRY, WIRE_FAILS and D_FAILS below too)
+LOCAL_DIR=$T/local; STATE_DIR=$T/local/state; ENV_FILE=$T/.env; CUSTOM_DIR=$T/custom; LIBRARIES_FILE=$T/custom/libraries.ini
+mkdir -p "$STATE_DIR" "$CUSTOM_DIR"
+printf 'DATA_ROOT=/srv/d\nCONFIG_ROOT=/srv/c\n' > "$ENV_FILE"
+lib() { printf '%s\n' "$@" > "$LIBRARIES_FILE"; }
+info() { echo "INFO $*"; }; warn() { echo "WARN $*"; }; ok() { echo "OK $*"; }
+err() { local o; o=$( ("$@") </dev/null 2>&1 ) && { echo "PASSED $o"; return 0; }; printf '%s\n' "$o"; }   # err CMD... -> what it died saying
+
+# ---- the mounts ----
+lib '[films-nas]' 'kind = movies' 'path = /mnt/nas/my $films' '[music-2]' 'kind = music' '[pods-x]' 'kind = podcasts' 'path = /mnt/p'
+bj=$(jq -n --arg d /srv/d '{services: {
+    radarr:   {volumes: [{type: "bind", source: $d, target: "/data"}]},
+    bazarr:   {volumes: [{type: "bind", source: $d, target: "/data"}]},
+    lidarr:   {volumes: [{type: "bind", source: $d, target: "/data"}]},
+    jellyfin: {volumes: [{type: "bind", source: ($d + "/media"), target: "/media", read_only: true}]},
+    navidrome: {volumes: [{type: "bind", source: ($d + "/media/music"), target: "/music", read_only: true}]},
+    audiobookshelf: {volumes: [{type: "bind", source: ($d + "/media/podcasts"), target: "/podcasts"}]},
+    qbittorrent: {volumes: [{type: "bind", source: ($d + "/torrent"), target: "/data/torrent"}]} }}')
+libraries_load
+got=$(libraries_binds "$bj")
+want=$(printf '%s\n' \
+    'radarr	      - "/mnt/nas/my $$films:/data/media/films-nas"' \
+    'bazarr	      - "/mnt/nas/my $$films:/data/media/films-nas"' \
+    'jellyfin	      - "/mnt/nas/my $$films:/media/films-nas:ro"' \
+    'navidrome	      - "/srv/d/media/music-2:/music-2:ro"' \
+    'audiobookshelf	      - "/mnt/p:/pods-x"' \
+    'jellyfin	      - "/mnt/p:/media/pods-x:ro"')
+[[ "$got" == "$want" ]] || fail_ "each app gets each folder where it looks, once:"$'\n'"$got"; pass
+[[ "$got" != *lidarr* && "$got" != *qbittorrent* ]] || fail_ "a folder in the data root adds nothing /data shows already; download clients never see the library"; pass
+printf 'old-films\tmovies\t/mnt/old\n' > "$STATE_DIR/libraries-active"
+[[ "$(libraries_binds "$bj")" == *'radarr	      - "/mnt/old:/data/media/old-films"'* ]] || fail_ "a folder leaving the file keeps its mounts until up lets it go"; pass
+
+# ---- letting go ----
+lib '[films-nas]' 'kind = movies' 'path = /mnt/nas'
+printf 'films-nas\tmovies\t/mnt/nas\nold-films\tmovies\t-\nold-books\tbooks\t/mnt/b\n' > "$STATE_DIR/libraries-active"
+echo 1234567890abcdef > "$STATE_DIR/library-id-old-books"
+lib_arrs() { [[ "$1" == movies ]] && echo radarr; return 0; }
+svc_enabled() { :; }
+before=$(cat "$STATE_DIR/libraries-active")
+out=$( lib_titles_in() { printf 'Alien\nBrazil\n'; }; err libraries_retire )
+[[ "$out" == *"[old-films] left custom/libraries.ini, but radarr still has 2 title(s) there: Alien, Brazil"*"Nothing was changed"* ]] \
+    && [[ "$(cat "$STATE_DIR/libraries-active")" == "$before" ]] || fail_ "titles still there: refused, naming them, nothing changed: $out"; pass
+out=$( lib_titles_in() { echo "it is not running"; return 1; }; libraries_retire; echo "changed=$LIB_CHANGED" ) 2>&1
+[[ "$out" == *"WARN library folder [old-films]"*"cannot say"*"stays mounted"* && "$out" == *"changed=1"* ]] || fail_ "an arr that cannot say: kept, said: $out"; pass
+[[ "$(cut -f1 "$STATE_DIR/libraries-active" | paste -sd' ')" == "films-nas old-films" && ! -e "$STATE_DIR/library-id-old-books" ]] \
+    || fail_ "the kept one stays in use, the book folder (no arr to ask) is let go: $(cat "$STATE_DIR/libraries-active")"; pass
+[[ ! -e "$STATE_DIR/libraries-retired-radarr" && ! -e "$STATE_DIR/libraries-retired-jellyfin" ]] || fail_ "a book folder is queued for no arr and no Jellyfin"; pass
+out=$( lib_titles_in() { :; }; libraries_retire; echo "changed=$LIB_CHANGED" ) 2>&1
+[[ "$(cat "$STATE_DIR/libraries-active")" == "films-nas	movies	/mnt/nas" && "$out" == *"changed=1"* ]] || fail_ "no titles left: let go"; pass
+[[ "$(lib_retired radarr)" == old-films && "$(lib_retired jellyfin)" == old-films && -z "$(lib_retired navidrome)" ]] || fail_ "queued for its kind's arrs and Jellyfin"; pass
+out=$( libraries_retire; echo "changed=$LIB_CHANGED" ) 2>&1
+[[ "$out" == *"changed=0"* ]] || fail_ "nothing leaving: nothing changed (up renders once)"; pass
+unset -f lib_arrs svc_enabled
+
+# ---- the 5-minute check ----
+printf 'films-nas\tmovies\t/mnt/nas\n' > "$STATE_DIR/libraries-active"; echo aaaaaaaaaaaaaaaa > "$STATE_DIR/library-id-films-nas"
+# shellcheck disable=SC2034  # the render's cache, read by libraries_watch
+RENDERED_JSON=$(jq -n '{services: {
+    radarr:   {volumes: [{type: "bind", source: "/mnt/nas", target: "/data/media/films-nas"}]},
+    bazarr:   {volumes: [{type: "bind", source: "/mnt/nas", target: "/data/media/films-nas"}]},
+    jellyfin: {volumes: [{type: "bind", source: "/mnt/nas", target: "/media/films-nas", read_only: true}]},
+    sonarr:   {volumes: [{type: "bind", source: "/srv/d", target: "/data"}]} }}')
+render() { :; }; svc_cname() { echo "c-$1"; }; c_state() { echo running; }; sudo() { "$@"; }
+docker() { echo "docker $*" >> "$T/calls"; }; notify() { echo "notify $1|$2|$4" >> "$T/calls"; }
+data_mark_verify() { [[ ! -e "$T/gone" ]] && return 0; echo "it has no marker"; return 1; }
+: > "$T/calls"; touch "$T/gone"
+libraries_watch >/dev/null
+[[ "$(grep -c '^docker stop c-bazarr c-radarr$' "$T/calls")" == 1 && "$(grep -c 'notify ops|Media folder missing|failure' "$T/calls")" == 1 ]] \
+    || fail_ "a folder gone: what writes there stopped (not Jellyfin, which reads; not Sonarr, elsewhere), ops told: $(cat "$T/calls")"; pass
+[[ "$(libraries_held | paste -sd' ')" == "bazarr radarr" ]] || fail_ "the held services are known: $(libraries_held)"; pass
+libraries_watch >/dev/null
+[[ "$(wc -l < "$T/calls")" == 2 ]] || fail_ "still gone: told once, stopped once: $(cat "$T/calls")"; pass
+rm "$T/gone"; libraries_watch >/dev/null; libraries_watch >/dev/null
+[[ "$(grep -c 'notify ops|Media folder back|info' "$T/calls")" == 1 && "$(libraries_held | paste -sd' ')" == "bazarr radarr" ]] \
+    || fail_ "back: said once, still held for up to start: $(cat "$T/calls")"; pass
+rm -f "$STATE_DIR/libraries-held"; : > "$T/calls"
+( data_mark_verify() { echo "its marker could not be read in 5 seconds — a stale or hung network mount."; return 1; }; libraries_watch >/dev/null )
+[[ ! -s "$T/calls" && -z "$(libraries_held)" ]] || fail_ "a share that hangs: said, nothing stopped (writes there wait, they do not reach the system disk): $(cat "$T/calls")"; pass
+grep -q '^    local held; held=" $(libraries_held' services/gluetun/gate.sh && grep -q 'held" != \*" $s "\*' services/gluetun/gate.sh \
+    || fail_ "the VPN supervisor leaves the held services stopped"; pass
+grep -q 'state_del "$LIB_HELD"' <(awk '/^cmd_up\(\)/,/^}/' mediastack.sh) || fail_ "up ends the hold, after the markers"; pass
+unset -f render svc_cname c_state docker notify sudo; rm -f "$STATE_DIR/libraries-held"
+# shellcheck source=lib/datamark.sh
+source lib/datamark.sh   # the real marker check back (unset -f would leave none)
+
+# ---- wire: the arrs ----
+lib '[films-nas]' 'kind = movies' 'path = /mnt/nas' '[m2]' 'kind = movies' '[music-2]' 'kind = music' 'label = Lossless'
+lib_retired_add radarr gone-x
+api() { echo "api $*" >> "$T/calls"; echo '{}'; }
+arr_kind() { echo movies; }
+# shellcheck disable=SC2034  # wire's switches, read by ensure_resource
+WIRE_DRY=0
+# shellcheck disable=SC2034
+WIRE_FAILS=0; : > "$T/calls"
+cur='[{"id":3,"path":"/data/media/movies/"},{"id":4,"path":"/data/media/m2/"},{"id":7,"path":"/data/media/gone-x/"}]'
+out=$(arr_library_folders radarr http://r/api/v3 K radarr "$cur" 2>&1)
+[[ "$(cat "$T/calls")" == "api POST http://r/api/v3/rootfolder K {\"path\":\"/data/media/films-nas\"}"$'\n'"api DELETE http://r/api/v3/rootfolder/7 K" ]] \
+    || fail_ "radarr: a root folder for the missing one, the let-go one removed: $(cat "$T/calls")"; pass
+[[ "$out" == *"registered ([films-nas] — its own mount: imports and deletes there are copies)"* && -z "$(lib_retired radarr)" ]] || fail_ "a path folder's copies said; the queue cleared: $out"; pass
+: > "$T/calls"; arr_kind() { echo music; }
+arr_library_folders lidarr http://l/api/v1 K lidarr '[]' >/dev/null 2>&1
+grep -q '"name":"Lossless","path":"/data/media/music-2"' "$T/calls" || fail_ "lidarr: its root folder named by the label: $(cat "$T/calls")"; pass
+: > "$T/calls"; WIRE_DRY=1; lib_retired_add radarr gone-x; arr_kind() { echo movies; }
+arr_library_folders radarr http://r/api/v3 K radarr "$cur" >/dev/null 2>&1 || true
+[[ ! -s "$T/calls" && "$(lib_retired radarr)" == gone-x ]] || fail_ "a dry run changes nothing, the queue kept"; pass
+# shellcheck disable=SC2034  # read by the wire functions below
+WIRE_DRY=0; state_del libraries-retired-radarr; unset -f api arr_kind
+
+# ---- wire: Jellyfin ----
+lib '[films-nas]' 'kind = movies' 'path = /mnt/nas' '[tv-old]' 'kind = tv' 'jellyfin = own' 'label = Old Shows' '[books-2]' 'kind = books'
+lib_retired_add jellyfin old-x; lib_retired_add jellyfin old-tv
+jf_api() {
+    echo "$1 $2${4:+ $4}" >> "$T/calls"
+    [[ "$1 $2" == "GET /Library/VirtualFolders" ]] && echo '[{"Name":"Movies","Locations":["/media/movies"]},{"Name":"TV","Locations":["/media/tv","/media/old-tv"]},{"Name":"Old (x)","Locations":["/media/old-x"]}]'
+    return 0
+}
+lib_arrs() { case "$1" in movies) echo radarr ;; tv) echo sonarr ;; esac; return 0; }
+svc_label() { [[ "$2" == mediastack.arrtype ]] && { [[ "$1" == radarr ]] && echo radarr || echo sonarr; }; return 0; }
+: > "$T/calls"
+jf_library_folders TOK >/dev/null 2>&1
+want=$(printf '%s\n' 'GET /Library/VirtualFolders' \
+    'POST /Library/VirtualFolders/Paths?refreshLibrary=true {"Name":"Movies","PathInfo":{"Path":"/media/films-nas"}}' \
+    'POST /Library/VirtualFolders?name=Old%20Shows&collectionType=tvshows&paths=%2Fmedia%2Ftv-old&refreshLibrary=true {"LibraryOptions":{}}' \
+    'DELETE /Library/VirtualFolders?name=Old%20%28x%29&refreshLibrary=true' \
+    'DELETE /Library/VirtualFolders/Paths?name=TV&path=%2Fmedia%2Fold-tv&refreshLibrary=true')
+[[ "$(cat "$T/calls")" == "$want" ]] || fail_ "Jellyfin: joined, its own, a let-go folder out (its library when it was the only one); books not Jellyfin's:"$'\n'"$(cat "$T/calls")"; pass
+[[ -z "$(lib_retired jellyfin)" ]] || fail_ "Jellyfin's queue cleared"; pass
+unset -f jf_api lib_arrs svc_label
+
+# ---- wire: Navidrome ----
+lib '[music-2]' 'kind = music' '[films-nas]' 'kind = movies'
+lib_retired_add navidrome old-m
+echo '[{"id":1,"path":"/music"},{"id":5,"path":"/old-m"}]' > "$T/ndlibs"
+nd_api() {
+    echo "$1 $2${4:+ $4}" >> "$T/calls"
+    case "$1 $2" in
+        "GET /api/library") cat "$T/ndlibs" ;;
+        "POST /api/library") echo '[{"id":1,"path":"/music"},{"id":5,"path":"/old-m"},{"id":6,"path":"/music-2"}]' > "$T/ndlibs"; echo '{"id":6}' ;;
+        "GET /api/user") echo '[{"id":"a","userName":"adm","isAdmin":true},{"id":"b","userName":"bob","isAdmin":false},{"id":"c","userName":"cy","isAdmin":false}]' ;;
+        "GET /api/user/b/library") echo '[{"id":1}]' ;;
+        "GET /api/user/c/library") echo '[{"id":1},{"id":6}]' ;;
+    esac
+    return 0
+}
+: > "$T/calls"
+nd_library_folders TOK >/dev/null 2>&1
+want=$(printf '%s\n' 'GET /api/library' 'POST /api/library {"name":"music-2","path":"/music-2"}' 'DELETE /api/library/5' \
+    'GET /api/library' 'GET /api/user' 'GET /api/user/b/library' 'PUT /api/user/b/library {"libraryIds":[1,6]}' 'GET /api/user/c/library')
+[[ "$(cat "$T/calls")" == "$want" ]] || fail_ "Navidrome: a library made, a let-go one removed, given to who lacks it (admins never):"$'\n'"$(cat "$T/calls")"; pass
+lib '[films-nas]' 'kind = movies'; : > "$T/calls"
+nd_library_folders TOK >/dev/null 2>&1; nd_library_grant TOK >/dev/null 2>&1
+[[ ! -s "$T/calls" ]] || fail_ "no extra music folder: Navidrome is asked nothing: $(cat "$T/calls")"; pass
+unset -f nd_api
+
+# ---- up: a path folder ----
+lib '[films-nas]' 'kind = movies' 'path = /mnt/none-such'
+out=$(err libraries_mark)
+[[ "$out" == *"[films-nas] (/mnt/none-such) is not there"*"Nothing was started"* ]] || fail_ "a path folder not there: refused, never made: $out"; pass
+[[ ! -e /mnt/none-such ]] || fail_ "the missing folder was made"; pass
+mkdir -p "$T/share"; echo x > "$T/share/a"; state_del library-id-films-nas
+lib '[films-nas]' 'kind = movies' "path = $T/share"
+out=$( sudo() { "$@"; }; libraries_mark 2>&1 )
+[[ -n "$(state_get library-id-films-nas)" && -s "$T/share/.mediastack-data" ]] && grep -qx 'role=folder:films-nas' "$T/share/.mediastack-data" \
+    || fail_ "a path folder with files: marked, its id recorded"; pass
+[[ "$out" == *"WARN library folder [films-nas]"*"the media group (mediacenter) cannot write there"* ]] || fail_ "a folder the media group cannot write: said: $out"; pass
+
+# a start that is not up (update, restore, enable) checks the folders in use too
+printf 'films-nas\tmovies\t%s\n' "$T/share" > "$STATE_DIR/libraries-active"
+printf 'DATA_ROOT=%s\n' "$T" > "$ENV_FILE"
+out=$(err require_mounts); [[ "$out" == PASSED* ]] || fail_ "a marked folder in use passes the mount check: $out"; pass
+mv "$T/share/.mediastack-data" "$T/mark"
+out=$(err require_mounts)
+[[ "$out" == *"library folder [films-nas] ($T/share): it has no marker"* ]] || fail_ "a folder in use without its marker: refused: $out"; pass
+mv "$T/mark" "$T/share/.mediastack-data"; printf 'DATA_ROOT=/srv/d\n' > "$ENV_FILE"; rm -f "$STATE_DIR/libraries-active"
+
+# ---- the manifest and the deletion watch ----
+printf '100\t1\t11\tmovies/A (2001)/A.mkv\n50\t1\t12\tmovies/B (2002)/B.mkv\n' | gzip -n > "$T/old.gz"
+printf '100\t2\t99\tfilms-nas/A (2001)/A.mkv\n' | gzip -n > "$T/new.gz"
+out=$( sudo() { "$@"; }; manifest_compare "$T/old.gz" "$T/new.gz" )
+[[ "$(head -n1 <<<"$out")" == "SUMMARY	2	1	1	0	1" ]] || fail_ "a title moved onto another drive: a move (2 -> 1, 1 gone, 0 arrived, 1 moved): $(head -n1 <<<"$out")"; pass
+[[ "$out" == *"LOSS	movies/B (2002)	1	B.mkv"* && "$out" != *"A (2001)"*LOSS* ]] || fail_ "a real loss is still one: $out"; pass
+awk -v c="$AUDIT_CANARY_RE" 'BEGIN { exit !("/srv/d/media/movies/.mediastack-probe.123" ~ c && "/srv/d/torrent/.mediastack-probe-moved.9" ~ c && "/srv/d/media/x.mkv" !~ c) }' \
+    || fail_ "doctor's probe is never a deletion in the log; a real file is"; pass
+[[ "$(audit_rules_render $'/srv/d/media\n/mnt/nas' yes unlink | grep -c '^-a .* dir=/mnt/nas ')" == 1 ]] || fail_ "the deletion watch covers a folder of its own place"; pass
+out=$(printf 'E\t5\t1\t1000\t1000\tdelete\t/mnt/nas/A/a.mkv\t\n' | audit_attribute $'/srv/d/media\n/mnt/nas' /dev/null /dev/null /dev/null)
+[[ "$(cut -f4 <<<"$out")" == /mnt/nas/A/a.mkv ]] || fail_ "a delete in a watched extra folder keeps its host path: $out"; pass
+
+# ---- doctor: hardlinks and moves proven, the pool ----
+lib '[films-nas]' 'kind = movies' 'path = /mnt/nas' '[m2]' 'kind = movies'
+# shellcheck disable=SC2034  # doctor's count, read by d_fail
+D_FAILS=0
+out=$( arr_instances() { echo radarr; }; c_state() { echo running; }; svc_cname() { echo "c-$1"; }; arr_kind() { echo movies; }
+       svc_label() { echo /data/media/movies; }; data_mark_verify() { :; }; fstype_of() { echo ext4; }; _doctor_pool() { :; }
+       lib_probe() { printf '/data/media/movies\tsame\tsame\n/data/media/films-nas\trefused: cross-device\tcopy\n/data/media/m2\trefused: cross-device\tcopy\n'; }
+       d_fail() { echo "DFAIL $1"; }
+       _doctor_libraries 2>&1 )
+[[ "$out" == *"OK radarr: /data/media/movies — imports are hardlinks"* && "$out" == *"INFO radarr: /data/media/films-nas is a mount of its own"* \
+    && "$out" == *"DFAIL radarr: /data/media/m2 — hardlink refused: cross-device, move copy"* ]] || fail_ "the probe: a failure only where hardlinks must work: $out"; pass
+args="mergerfs -o cache.files=partial,category.create=epmfs,minfreespace=50G /mnt/d1:/mnt/d2 /mnt/pool"
+[[ "$(pool_opt "$args" category.create)|$(pool_opt "$args" cache.files)|$(pool_opt "$args" moveonenospc)" == "epmfs|partial|" ]] || fail_ "a pool's options read"; pass
+[[ "$(pool_branches "$args" | paste -sd' ')" == "/mnt/d1 /mnt/d2" ]] || fail_ "a pool's member drives read"; pass
+out=$( findmnt() { [[ "$*" == *--fstab* ]] && echo 'defaults,nofail' || echo /mnt/pool; }; fstype_of() { echo fuse.mergerfs; }
+       pool_args() { echo "mergerfs -o category.create=epmfs /mnt/d1:/mnt/d2 /mnt/pool"; }; svc_enabled() { [[ "$1" == qbittorrent ]]; }
+       systemctl() { echo "network-online.target"; }; d_fail() { echo "DFAIL $1"; }
+       _doctor_pool 2>&1 )
+[[ "$out" == *"WARN pool /mnt/pool: category.create=epmfs"*"copy"* && "$out" == *"DFAIL pool /mnt/pool: cache.files=off"* \
+    && "$out" == *"DFAIL pool /mnt/pool: nothing makes Docker wait for it at boot"* ]] || fail_ "a pool: its policy, its page cache and its boot order judged: $out"; pass
+
+echo "test-library-folders: $checks checks passed"

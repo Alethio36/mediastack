@@ -331,3 +331,24 @@ done < <(jq -r --arg m "$droot/media" '.services | to_entries[] | .key as $s | (
 for k in $(kinds); do env_set "$(kind_field "$k" 2)" "$k"; done
 env_set DATA_ROOT "$was_droot"
 echo "OK every mount of a kind's folder follows its setting; Navidrome reads MEDIA_DIR_MUSIC's"
+
+echo ":: 14. extra library folders (custom/libraries.ini): each app's mount in the overlay, beside the import gate's, and it renders"
+prof=$(env_get COMPOSE_PROFILES); was_droot=$(env_get DATA_ROOT)
+env_set DATA_ROOT "$work/data"   # absolute, as configure stores it (step 13)
+env_set COMPOSE_PROFILES "$prof,radarr,bazarr,jellyfin,navidrome,kavita,audiobookshelf,clamav"
+mkdir -p custom "$work/nas films"
+printf '[films-nas]\nkind = movies\npath = %s\n[music-2]\nkind = music\n[pods-x]\nkind = podcasts\npath = %s\n' "$work/nas films" "$work/nas films/p" > custom/libraries.ini
+vpn_gen
+all=$(sudo docker compose --project-directory "$work" -f docker-compose.yml -f "$OVERLAY_FILE" --profile "*" config --format json) \
+    || t_fail "the overlay with library folders does not render"
+mnt() { jq -r --arg s "$1" --arg t "$2" '.services[$s].volumes[] | select(.target == $t) | "\(.source)|\(.read_only // false)"' <<<"$all"; }
+[[ "$(mnt radarr /data/media/films-nas)" == "$work/nas films|false" && "$(mnt bazarr /data/media/films-nas)" == "$work/nas films|false" ]] \
+    || t_fail "Radarr and Bazarr see a path folder where the other movies are: $(mnt radarr /data/media/films-nas)"
+[[ "$(mnt jellyfin /media/films-nas)" == "$work/nas films|true" && "$(mnt navidrome /music-2)" == "$(env_get DATA_ROOT)/media/music-2|true" ]] \
+    || t_fail "Jellyfin and Navidrome read theirs: $(mnt jellyfin /media/films-nas) $(mnt navidrome /music-2)"
+[[ "$(mnt audiobookshelf /pods-x)" == "$work/nas films/p|false" ]] || t_fail "Audiobookshelf writes its podcasts folder: $(mnt audiobookshelf /pods-x)"
+[[ "$(jq -r '.services.radarr.volumes[] | select(.target == "/mediastack/clamav") | .target' <<<"$all")" == /mediastack/clamav ]] \
+    || t_fail "Radarr keeps the import gate's mounts beside the folder's"
+rm custom/libraries.ini; env_set COMPOSE_PROFILES "$prof"; env_set DATA_ROOT "$was_droot"; vpn_gen
+cmp -s "$OVERLAY_FILE" "$work/overlay.first" || t_fail "the file gone: the overlay as it was"
+echo "OK each app sees the extra folders where it looks, beside the import gate; gone, the overlay as before"

@@ -28,55 +28,64 @@ data_mark_write() { # data_mark_write DIR ROLE -> the new marker's id; never ove
     echo "$id"
 }
 
-data_root_verify() { # rc 0 when DATA_ROOT carries the recorded marker; else why on stdout, rc 1 (no id recorded yet: rc 0, the mount check stands)
-    local path want got id role
-    path=$(env_get DATA_ROOT); want=$(env_get DATA_ROOT_ID)
+data_mark_verify() { # data_mark_verify DIR ROLE WANT -> rc 0 when DIR carries the marker WANT with ROLE; else why on stdout, rc 1 (WANT empty: rc 0)
+    local path=$1 role=$2 want=$3 got id r
     [[ -n "$want" ]] || return 0
     got=$(data_mark_read "$path") || { echo "its marker could not be read in 5 seconds — a stale or hung network mount. Fix the share (e.g. 'sudo umount -l $path', then mount it again) and retry."; return 1; }
-    read -r id role _ <<<"$got"
+    read -r id r _ <<<"$got"
     if [[ -z "$got" ]]; then
-        echo "it has no marker ($DATA_MARK): the data drive is not mounted there, and this is the folder under it on the system disk. Mount it ('sudo mount $path', or check the NAS), then retry.
+        echo "it has no marker ($DATA_MARK): its drive or share is not mounted there, and this is the folder under it on the system disk. Mount it ('sudo mount $path', or check the NAS), then retry.
   A new or restored drive that is the right one: ./mediastack.sh configure marks it (it asks)."
         return 1
     fi
-    [[ "$role" == data-root ]] || { echo "its marker says it is '$role', not a data root — another of the stack's folders is mounted there. Mount the data drive there, then retry."; return 1; }
+    [[ "$r" == "$role" ]] || { echo "its marker says it is '$r', not '$role' — another of the stack's folders is mounted there. Mount the right one there, then retry."; return 1; }
     [[ "$id" == "$want" ]] || { echo "it carries another drive's marker (id $id; this install's is $want) — the wrong drive is mounted there. Mount the right one, then retry.
   If this drive is the one to use from now on: ./mediastack.sh configure records it (it asks)."; return 1; }
 }
 
-data_root_mark() { # data_root_mark [configure] — DATA_ROOT's marker recorded: adopted, or written the first time; configure may replace a recorded one, after asking
-    local path want got id role n
-    path=$(env_get DATA_ROOT); want=$(env_get DATA_ROOT_ID)
-    sudo test -d "$path" || die "DATA_ROOT ($path) is not a folder — run ./mediastack.sh configure"
-    got=$(data_mark_read "$path") || die "DATA_ROOT ($path): its marker could not be read in 5 seconds — a stale or hung network mount. Fix the share, then retry."
-    read -r id role _ <<<"$got"
+DATA_MARK_ID=""   # data_mark_ensure's answer: the id to record (a global: its messages go to the terminal)
+data_mark_ensure() { # data_mark_ensure LABEL DIR ROLE WANT [configure] -> DATA_MARK_ID: the marker adopted, or written the first time; configure may replace a recorded one, after asking
+    local what=$1 path=$2 role=$3 want=$4 mode=${5:-} got id r n
+    DATA_MARK_ID=""
+    sudo test -d "$path" || die "$what ($path) is not a folder — mount it, or fix the setting naming it"
+    got=$(data_mark_read "$path") || die "$what ($path): its marker could not be read in 5 seconds — a stale or hung network mount. Fix the share, then retry."
+    read -r id r _ <<<"$got"
     if [[ -n "$got" ]]; then
-        [[ "$role" == data-root ]] || die "DATA_ROOT ($path) carries a marker saying '$role', not a data root — another of the stack's folders is mounted there. Mount the data drive there, then retry."
+        [[ "$r" == "$role" ]] || die "$what ($path) carries a marker saying '$r', not '$role' — another of the stack's folders is mounted there. Mount the right one there, then retry."
+        DATA_MARK_ID=$id
         [[ "$id" == "$want" ]] && return 0
         if [[ -n "$want" ]]; then
-            [[ "${1:-}" == configure ]] || die "DATA_ROOT ($path): $(data_root_verify)"
-            confirm "DATA_ROOT ($path) carries another drive's marker (id $id; this install recorded $want). Use this drive from now on?" \
-                || die "DATA_ROOT ($path): nothing changed — mount the drive with marker $want there, then retry"
+            [[ "$mode" == configure ]] || die "$what ($path): $(data_mark_verify "$path" "$role" "$want")"
+            confirm "$what ($path) carries another drive's marker (id $id; this install recorded $want). Use this drive from now on?" \
+                || die "$what ($path): nothing changed — mount the drive with marker $want there, then retry"
         fi
-        env_set DATA_ROOT_ID "$id"; info "DATA_ROOT ($path): its marker recorded (id $id) — up starts only with this drive there"
+        info "$what ($path): its marker recorded (id $id) — up starts only with this drive there"
         return 0
     fi
     # no marker: the first time on this folder
     if [[ -n "$want" ]]; then
-        [[ "${1:-}" == configure ]] || die "DATA_ROOT ($path): $(data_root_verify)"
-        confirm "DATA_ROOT ($path) has no marker, but this install recorded one ($want) — is the data drive mounted there? Mark this folder as the data drive from now on?" \
-            || die "DATA_ROOT ($path): nothing changed — mount the data drive there, then retry"
+        [[ "$mode" == configure ]] || die "$what ($path): $(data_mark_verify "$path" "$role" "$want")"
+        confirm "$what ($path) has no marker, but this install recorded one ($want) — is its drive mounted there? Mark this folder as its drive from now on?" \
+            || die "$what ($path): nothing changed — mount its drive there, then retry"
     else
         # an empty folder is what a drive that is not mounted leaves behind: asked, never assumed
         n=$(sudo find "$path" -mindepth 1 -maxdepth 1 -printf . 2>/dev/null | wc -c)
-        if (( n == 0 )) && [[ "${1:-}" != configure ]]; then
-            [[ -t 0 ]] || die "DATA_ROOT ($path) is empty and has no marker — is the data drive mounted? Run ./mediastack.sh up in a terminal to answer, or mount it first."
-            confirm "DATA_ROOT ($path) is empty and has no marker — an unmounted drive looks exactly so. Is the data drive mounted, and is this the folder to use?" \
-                || die "DATA_ROOT ($path): nothing written — mount the data drive there, then retry"
+        if (( n == 0 )) && [[ "$mode" != configure ]]; then
+            [[ -t 0 ]] || die "$what ($path) is empty and has no marker — is its drive mounted? Run ./mediastack.sh up in a terminal to answer, or mount it first."
+            confirm "$what ($path) is empty and has no marker — an unmounted drive looks exactly so. Is its drive mounted, and is this the folder to use?" \
+                || die "$what ($path): nothing written — mount its drive there, then retry"
         fi
     fi
-    id=$(data_mark_write "$path" data-root)
-    env_set DATA_ROOT_ID "$id"; info "DATA_ROOT ($path): marked as this install's data drive (id $id, $DATA_MARK) — up starts only with it there"
+    DATA_MARK_ID=$(data_mark_write "$path" "$role")
+    info "$what ($path): marked as its drive (id $DATA_MARK_ID, $DATA_MARK) — up starts only with it there"
+}
+
+data_root_verify() { # rc 0 when DATA_ROOT carries the recorded marker (none recorded yet: the mount check stands); else why on stdout, rc 1
+    data_mark_verify "$(env_get DATA_ROOT)" data-root "$(env_get DATA_ROOT_ID)"
+}
+data_root_mark() { # data_root_mark [configure] — DATA_ROOT's marker recorded (data_mark_ensure)
+    data_mark_ensure DATA_ROOT "$(env_get DATA_ROOT)" data-root "$(env_get DATA_ROOT_ID)" "${1:-}"
+    [[ "$DATA_MARK_ID" == "$(env_get DATA_ROOT_ID)" ]] || env_set DATA_ROOT_ID "$DATA_MARK_ID"
 }
 
 data_tree() { # data_tree DIR — the stack's tree on a folder: every kind's media folder and download folder, the catch-all other/ in each; one already there untouched

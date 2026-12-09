@@ -246,7 +246,9 @@ vpn_supervise() { # vpn_supervise [full] — local or full checks (as gluetun's 
     if (( erc == 10 )); then vpn_endpoint_move; return $?; fi
     # shellcheck disable=SC2034  # the inspect cache lives in the entrypoint (CACHE RULE at c_inspect)
     INSPECT_JSON=""
+    local held; held=" $(libraries_held | paste -sd' ') "   # stopped for a folder gone: up starts them, never this
     for s in "${group[@]}"; do
+        [[ "$held" != *" $s "* ]] || continue
         [[ "$(c_state "$(svc_cname "$s")")" == running ]] || missing+=("$s")
     done
     if (( ${#missing[@]} )); then
@@ -274,6 +276,7 @@ cmd_vpn_watch() { # the 5-minute check (mediastack-leakcheck.timer); --full: the
     [[ ! -e "$STOP_MARKER" ]] || { info "vpn-watch: a backup is mid-copy — checked again later"; return 0; }
     # its own news went to ops (leak_verdict, one message per change): a
     # failed unit would only tell it again, so only a check that could not run fails
+    libraries_watch   # a data drive or library share gone: what writes there stopped (lib/libraries.sh)
     vpn_supervise "$full" || die "vpn-watch: the VPN'd services could not be started — see above"
 }
 

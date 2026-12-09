@@ -506,6 +506,7 @@ require_mounts() {
   The share is not mounted — starting now would write to the wrong disk.
   Fix: 'sudo mount $path' (or check the NAS), then retry."
     done
+    libraries_mounts_check   # and each library folder of its own place in use (lib/libraries.sh)
 }
 
 # ----------------------------------------------------------- help / menu --
@@ -845,7 +846,12 @@ cmd_up()   {
     # "disable, delete its block, up" the whole removal procedure.
     vpn_endpoint_refresh || true   # a VPN server given by name: its address now, before it is rendered (services/gluetun/provider.sh)
     vpn_gen
-    require_mounts; data_root_mark; libraries_require; reconcile_disabled
+    require_mounts; data_root_mark
+    # the extra library folders: each one's place marked, a section taken out let go (lib/libraries.sh)
+    libraries_mark; libraries_retire
+    (( ! LIB_CHANGED )) || vpn_gen   # a folder let go: its mounts go
+    state_del "$LIB_HELD"   # what the 5-minute check stopped for a folder gone: the markers passed, this up starts it
+    reconcile_disabled
     require_free_ports
     frontdoor_require   # the panel runs only as frontdoor-install left it
     # label-owned directories BEFORE compose sees them: a missing bind source

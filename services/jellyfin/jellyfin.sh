@@ -479,6 +479,53 @@ jf_libname() { # jf_libname <arr service> <media subdir> -> default library name
     else echo "${2^}"; fi
 }
 
+jf_library_folders() { # jf_library_folders TOKEN — each extra folder of a kind Jellyfin has a library for: joined to it (jellyfin = join), or a library of its own; one let go, taken out
+    local tok=$1 vf n k p j l path lib arr ty ctype mainp lname enc_n enc_p resp only
+    lib_wire_load || return 0
+    [[ -n "$(lib_rows)$(lib_retired jellyfin)" ]] || return 0   # no extra folder, none let go: nothing to ask it
+    vf=$(jf_api GET /Library/VirtualFolders "$tok") || { wfail "jellyfin: its libraries are unreadable — extra folders not checked [HTTP $(jf_code)]"; return 0; }
+    jf_lib_of() { jq -r --arg p "$1" '[.[] | select((.Locations // []) | map(rtrimstr("/")) | index($p))][0].Name // empty' <<<"$vf"; }   # the library a location is in
+    while IFS=$'\t' read -r n k p j l; do
+        [[ -n "$n" ]] || continue
+        arr=$(lib_arrs "$k" | sed -n 1p); [[ -n "$arr" ]] || continue   # a kind wire makes no Jellyfin library for (books, recordings…)
+        path=/media/$n
+        lib=$(jf_lib_of "$path")
+        if [[ -n "$lib" ]]; then ok "jellyfin: [$n] is in the library '$lib' — untouched (yours to manage)"; continue; fi
+        ty=$(svc_label "$arr" mediastack.arrtype); ctype=$(arr_meta "$ty" jftype)
+        mainp=/media/$(kind_dir "$k")
+        lib=""; [[ "$j" == own ]] || lib=$(jf_lib_of "$mainp")
+        if [[ -n "$lib" ]]; then
+            w_would "jellyfin: add $path ([$n]) to the library '$lib'" || continue
+            if resp=$(jf_api POST "/Library/VirtualFolders/Paths?refreshLibrary=true" "$tok" "$(jq -cn --arg n "$lib" --arg p "$path" '{Name: $n, PathInfo: {Path: $p}}')"); then
+                ok "jellyfin: [$n] added to the library '$lib'"
+            else wfail "jellyfin: adding $path to '$lib' was rejected [HTTP $(jf_code)]: $(oneline "$resp")"; fi
+            continue
+        fi
+        lname=$l; [[ "$lname" != - ]] || lname="$(jf_libname "$arr" "$(kind_dir "$k")") ($n)"
+        w_would "jellyfin: create the library '$lname' -> $path ([$n], $ctype)" || continue
+        enc_n=$(jq -rn --arg v "$lname" '$v|@uri'); enc_p=$(jq -rn --arg v "$path" '$v|@uri')
+        if resp=$(jf_api POST "/Library/VirtualFolders?name=${enc_n}&collectionType=${ctype}&paths=${enc_p}&refreshLibrary=true" "$tok" '{"LibraryOptions":{}}'); then
+            ok "jellyfin: library '$lname' created for [$n]"
+        else wfail "jellyfin: library '$lname' rejected [HTTP $(jf_code)]: $(oneline "$resp")"; fi
+    done < <(lib_rows)
+    for n in $(lib_retired jellyfin); do
+        path=/media/$n; lib=$(jf_lib_of "$path")
+        if [[ -z "$lib" ]]; then (( WIRE_DRY )) || lib_retired_done jellyfin "$n"; continue; fi
+        enc_n=$(jq -rn --arg v "$lib" '$v|@uri'); enc_p=$(jq -rn --arg v "$path" '$v|@uri')
+        only=$(jq -r --arg l "$lib" '[.[] | select(.Name == $l)][0].Locations | length' <<<"$vf")
+        if [[ "$only" == 1 ]]; then   # its only folder: the library itself goes (empty, it shows nothing)
+            w_would "jellyfin: remove the library '$lib' ([$n] let go — its only folder)" || continue
+            resp=$(jf_api DELETE "/Library/VirtualFolders?name=${enc_n}&refreshLibrary=true" "$tok") || { wfail "jellyfin: removing the library '$lib' was rejected [HTTP $(jf_code)]: $(oneline "$resp")"; continue; }
+            ok "jellyfin: library '$lib' removed ([$n] let go)"
+        else
+            w_would "jellyfin: take $path out of the library '$lib' ([$n] let go)" || continue
+            resp=$(jf_api DELETE "/Library/VirtualFolders/Paths?name=${enc_n}&path=${enc_p}&refreshLibrary=true" "$tok") || { wfail "jellyfin: taking $path out of '$lib' was rejected [HTTP $(jf_code)]: $(oneline "$resp")"; continue; }
+            ok "jellyfin: $path taken out of the library '$lib' ([$n] let go)"
+        fi
+        lib_retired_done jellyfin "$n"
+    done
+}
+
 wire_jellyfin() {
     hr "wire: jellyfin"
     svc_enabled jellyfin || { info "jellyfin not enabled — skipped"; return 0; }
@@ -596,6 +643,8 @@ wire_jellyfin() {
                 || wfail "library '$lname' rejected [HTTP $(jf_code)]: $(head -c200 <<<"$resp")"
         fi
     done
+
+    jf_library_folders "$tok"   # the extra library folders: in their kind's library, or their own (custom/libraries.ini)
 
     # --- one API key for the stack (update-defer streaming check + doctor)
     local keys have

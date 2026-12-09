@@ -26,6 +26,9 @@ disk_targets() { # label<TAB>path for every place the stack writes
     for r in "${ROOTS[@]}"; do
         [[ -n "$(env_get "$r")" ]] && printf '%s\t%s\n' "$r" "$(env_get "$r")"
     done
+    # the library folders with a place of their own, and a pooled DATA_ROOT's member drives (lib/libraries.sh)
+    local n p; while IFS=$'\t' read -r n _ p; do [[ -n "$n" && "$p" != - ]] && printf 'library [%s]\t%s\n' "$n" "$p"; done < <(state_get "$LIB_ACTIVE")
+    pool_member_targets
     d=$(sudo docker info --format '{{.DockerRootDir}}' 2>/dev/null) && [[ -n "$d" ]] && printf "Docker's data\\t%s\\n" "$d"
     printf 'this folder\t%s\n' "$SCRIPT_DIR"
 }
