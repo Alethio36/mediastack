@@ -473,7 +473,7 @@ ns_apply() {
     p=$(jq -r --arg s "$name" '.services[$s].labels // {} | to_entries[] | "\(.key)\t\(.value)"' <<<"$RENDERED_JSON" | label_problems "custom/services/$name/compose.yml")
     [[ -z "$p" ]] || { _ns_rollback; die "its labels break the contract — reverted:
 $(sed 's/^/  /' <<<"$p")"; }
-    vpn_gen; overlay_made=1
+    vpn_gen; overlay_made=1; RENDERED_JSON=""   # the overlay publishes its host ports: the port check reads a render made after it
     ok "made '$name' in custom/services/$name/"
     prof="$(env_get COMPOSE_PROFILES),$name"
     found=$(port_collisions "$prof") || { _ns_rollback; die "the port check could not read the rendered config — reverted"; }
@@ -486,7 +486,7 @@ $(sed 's/^/  /' <<<"$p")"; }
         (( ! NS_ANSWERS )) || [[ -n "${NSA[host_port]+x}" ]] || { _ns_rollback; die "its web page's host port $webhost is taken — reverted; add host_port=… to the answers file"; }
         ns_ask host_port ns_port "Host port to publish $name's web page on instead" "" "a port"
         env_set "${stem}_PORT" "$REPLY_VAL"; NS_VAL[${stem}_PORT]=$REPLY_VAL
-        RENDERED_JSON=""; vpn_gen
+        vpn_gen; RENDERED_JSON=""
         found=$(port_collisions "$prof") || { _ns_rollback; die "the port check could not read the rendered config — reverted"; }
         [[ -z "$found" ]] || { _ns_rollback; die "still colliding: $found — reverted (an extra port collides? map its host side: 1901:1900/udp)"; }
         ok "host port $REPLY_VAL (${stem}_PORT in .env)"
