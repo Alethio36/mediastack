@@ -393,7 +393,12 @@ ns_compose() { # the service on the stack's contract -> compose YAML
     if (( ${#vols[@]} )); then printf '    volumes:\n'; for e in "${vols[@]}"; do printf '      - %s\n' "$(ns_dq "$e")"; done; fi
     (( ${#NS_TMPFS[@]} == 0 )) || printf '    tmpfs: %s\n' "$(printf '%s\n' "${NS_TMPFS[@]}" | jq -R . | jq -sc .)"
     for e in "${NS_KEEP[@]}"; do printf '    %s: %s\n' "${e%%$'\t'*}" "${e#*$'\t'}"; done
-    (( ${#NS_MEMBERS[@]} == 0 )) || { printf '    depends_on:\n'; for e in "${NS_MEMBERS[@]}"; do printf '      - %s\n' "$(jq -r '.name' <<<"$e")"; done; }
+    if (( ${#NS_MEMBERS[@]} )); then   # a member with a healthcheck (its database) healthy first: the app's first start finds it ready
+        printf '    depends_on:\n'
+        for e in "${NS_MEMBERS[@]}"; do
+            printf '      %s:\n        condition: %s\n' "$(jq -r '.name' <<<"$e")" "$(jq -r 'if any(.keep[]; .k == "healthcheck") then "service_healthy" else "service_started" end' <<<"$e")"
+        done
+    fi
     printf '    labels:\n      com.centurylinklabs.watchtower.enable: "false"\n      mediastack.managed: "true"\n'
     printf '      mediastack.desc: %s\n' "$(yaml_dq "${NS[desc]}")"
     printf '      mediastack.vpn: "%s"\n      mediastack.vpntoggle: "true"\n      mediastack.config: "%s"\n' "${NS[vpn]}" "${NS[config]}"
@@ -454,41 +459,53 @@ ns_readme() {
 }
 
 # ---- checked, started ----
+# Until it starts, a run that ends in failure — a check of its own, or any
+# step that dies (vpn_gen refusing a label, found live) — takes back the
+# folder, its settings and its user id, and rewrites the overlay without it.
+NS_RB_ARMED=0; NS_RB_DIR=""; NS_RB_STEM=""; NS_RB_OVERLAY=0; NS_RB_UID_NEW=0
+ns_rollback() {
+    (( NS_RB_ARMED )) || return 0
+    NS_RB_ARMED=0
+    local k
+    rm -rf "$NS_RB_DIR"
+    for k in "${!NS_VAL[@]}"; do env_del "$k"; done
+    (( ! NS_RB_UID_NEW )) || [[ -z "$(env_get "${NS_RB_STEM}_UID")" ]] || env_del "${NS_RB_STEM}_UID"
+    if (( NS_RB_OVERLAY )); then ( vpn_gen >/dev/null ) || warn "the overlay could not be rewritten without it — ./mediastack.sh up rewrites it"; fi
+    warn "new-service: reverted — custom/services/${NS_RB_DIR##*/}/ and its settings removed"
+}
+ns_rollback_hook() { (( $1 == 0 )) || ns_rollback; }
+
 ns_apply() {
-    local name=$1 stem=$2 dir=$3 k prof found p overlay_made=0
-    _ns_rollback() {
-        rm -rf "$dir"
-        for k in "${!NS_VAL[@]}"; do env_del "$k"; done
-        [[ "${NS[uid]:-generated}" == generated ]] || env_del "${stem}_UID"
-        (( overlay_made )) && vpn_gen
-        return 0
-    }
+    local name=$1 stem=$2 dir=$3 k prof found p
+    NS_RB_DIR=$dir; NS_RB_STEM=$stem; NS_RB_OVERLAY=0; NS_RB_UID_NEW=0
+    [[ -n "$(env_get "${stem}_UID")" ]] || NS_RB_UID_NEW=1
+    NS_RB_ARMED=1; on_exit ns_rollback_hook
     for k in "${!NS_VAL[@]}"; do env_set "$k" "${NS_VAL[$k]}"; done
     [[ "${NS[uid]:-generated}" == generated ]] || env_set "${stem}_UID" "${NS[uid]}"
     # shellcheck disable=SC2034  # env_schema_load's cache: emptied, it reads this folder's env.tsv too
     ENV_SCHEMA_TEXT=""; env_defaults_load   # its env.tsv: its settings known
     RENDERED_JSON=""
-    if ! compose_renders; then _ns_rollback; die "The service broke compose rendering — reverted. See compose's message above."; fi
+    if ! compose_renders; then die "The service broke compose rendering — reverted. See compose's message above."; fi
     render
     p=$(jq -r --arg s "$name" '.services[$s].labels // {} | to_entries[] | "\(.key)\t\(.value)"' <<<"$RENDERED_JSON" | label_problems "custom/services/$name/compose.yml")
-    [[ -z "$p" ]] || { _ns_rollback; die "its labels break the contract — reverted:
+    [[ -z "$p" ]] || { die "its labels break the contract — reverted:
 $(sed 's/^/  /' <<<"$p")"; }
-    vpn_gen; overlay_made=1; RENDERED_JSON=""   # the overlay publishes its host ports: the port check reads a render made after it
+    NS_RB_OVERLAY=1; vpn_gen; RENDERED_JSON=""   # the overlay publishes its host ports: the port check reads a render made after it
     ok "made '$name' in custom/services/$name/"
     prof="$(env_get COMPOSE_PROFILES),$name"
-    found=$(port_collisions "$prof") || { _ns_rollback; die "the port check could not read the rendered config — reverted"; }
+    found=$(port_collisions "$prof") || { die "the port check could not read the rendered config — reverted"; }
     if [[ -n "$found" ]]; then
         warn "a host port is already published: $found"
         local webhost; webhost=$(env_get "${stem}_PORT"); webhost=${webhost:-${NS[port]}}
         # only its web page's host port is asked again: an extra port of its own is mapped in its label
         grep -E "^([0-9.]+:)?$webhost/tcp:" <<<"$found" >/dev/null \
-            || { _ns_rollback; die "an extra port collides: $found — reverted. Map its host side in the answer (1901:1900/udp), then retry."; }
-        (( ! NS_ANSWERS )) || [[ -n "${NSA[host_port]+x}" ]] || { _ns_rollback; die "its web page's host port $webhost is taken — reverted; add host_port=… to the answers file"; }
+            || { die "an extra port collides: $found — reverted. Map its host side in the answer (1901:1900/udp), then retry."; }
+        (( ! NS_ANSWERS )) || [[ -n "${NSA[host_port]+x}" ]] || { die "its web page's host port $webhost is taken — reverted; add host_port=… to the answers file"; }
         ns_ask host_port ns_port "Host port to publish $name's web page on instead" "" "a port"
         env_set "${stem}_PORT" "$REPLY_VAL"; NS_VAL[${stem}_PORT]=$REPLY_VAL
         vpn_gen; RENDERED_JSON=""
-        found=$(port_collisions "$prof") || { _ns_rollback; die "the port check could not read the rendered config — reverted"; }
-        [[ -z "$found" ]] || { _ns_rollback; die "still colliding: $found — reverted (an extra port collides? map its host side: 1901:1900/udp)"; }
+        found=$(port_collisions "$prof") || { die "the port check could not read the rendered config — reverted"; }
+        [[ -z "$found" ]] || { die "still colliding: $found — reverted (an extra port collides? map its host side: 1901:1900/udp)"; }
         ok "host port $REPLY_VAL (${stem}_PORT in .env)"
     fi
     local e h
@@ -498,12 +515,14 @@ $(sed 's/^/  /' <<<"$p")"; }
     done
     _configure_selfheal   # its user's id, allocated free (or the one you gave)
     if ! ns_yes start "Start it now?" y; then
+        NS_RB_ARMED=0
         hr "Next steps"
         echo "  ./mediastack.sh enable $name      create its user and folders, and start it"
         echo "  ./mediastack.sh vpn $name on|off  change its VPN side (now: $(vpn_onoff "${NS[vpn]}"))"
         ns_footer "$name"
         return 0
     fi
+    NS_RB_ARMED=0   # past here it is the stack's: a failed start leaves it for logs and doctor
     cmd_enable "$name"
     info "Waiting for Docker's verdict on $name (up to ${START_WAIT}s; without a healthcheck it passes once running)..."
     wait_verdict "$name" || die "$name ${VERDICT_WHY[$name]} — inspect: ./mediastack.sh logs $name"

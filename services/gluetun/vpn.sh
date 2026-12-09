@@ -452,7 +452,8 @@ vpn_gen() {
         # it trusts a header as a sign-in: anything reaching its port past Traefik could fake it — this host's only
         [[ -n "$header" && "$hp" != false ]] && hp=local
         [[ -n "$cport" ]] || die "vpn: $s carries no mediastack.port label"
-        [[ -n "$sub"   ]] || die "vpn: $s carries no mediastack.subdomain label"
+        # an address only for what someone opens: one with no host port (nobody opens it: a helper of yours) needs none
+        [[ -n "$sub" || "$hp" == false ]] || die "vpn: $s carries no mediastack.subdomain label (a helper nobody opens: mediastack.hostport: \"false\")"
         eff=$(vpn_effective "$s" "$defv")
         if [[ "$eff" == true ]]; then
             # gluetun's namespace is on the backend: a frontend app there shares it with the tools

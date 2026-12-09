@@ -386,5 +386,14 @@ env_set MYAPP_VPN true; RENDERED_JSON=""; vpn_gen
 all=$(sudo docker compose --project-directory "$work" -f docker-compose.yml -f custom/services/myapp/compose.yml -f "$OVERLAY_FILE" --profile "*" config --format json)
 [[ "$(pts gluetun)" == *":7359>7359/udp"* && "$(pts gluetun)" == *":1901>1900/udp"* && -z "$(pts myapp)" ]] \
     || t_fail "behind the VPN: its extra ports on gluetun, none on itself: gluetun $(pts gluetun) / myapp $(pts myapp)"
-env_del MYAPP_VPN; rm -rf custom/services; env_set COMPOSE_PROFILES "$prof"; RENDERED_JSON=""; vpn_gen
-echo "OK a service of yours: its folder read, extra ports with their protocol, on gluetun behind the VPN, a header-trusting one on this host only"
+env_del MYAPP_VPN
+# a helper nobody opens (new-service's "nobody"): no address, no host port, still a VPN switch — its extra UDP port only (found live: vpn_gen asked it for an address)
+sed -i '/mediastack.subdomain/d; /mediastack.auth/d; s/mediastack.zone: "frontend"/mediastack.zone: "backend"\n      mediastack.hostport: "false"/' custom/services/myapp/compose.yml
+RENDERED_JSON=""; ( vpn_gen ) >/dev/null 2>&1 || t_fail "a helper nobody opens (no address, no host port): vpn_gen refused it"
+all=$(sudo docker compose --project-directory "$work" -f docker-compose.yml -f custom/services/myapp/compose.yml -f "$OVERLAY_FILE" --profile "*" config --format json)
+[[ "$(pts myapp)" == ":1901>1900/udp :7359>7359/udp" ]] || t_fail "a helper nobody opens: its extra ports only, no web port: $(pts myapp)"
+sed -i '/mediastack.hostport/d' custom/services/myapp/compose.yml
+RENDERED_JSON=""; out=$( ( vpn_gen ) 2>&1 ) && t_fail "a VPN switch with a host port and no address: taken"
+[[ "$out" == *"myapp carries no mediastack.subdomain label"* ]] || t_fail "a host port and no address: said: $out"
+rm -rf custom/services; env_set COMPOSE_PROFILES "$prof"; RENDERED_JSON=""; vpn_gen
+echo "OK a service of yours: its folder read, extra ports with their protocol, on gluetun behind the VPN, a header-trusting one on this host only, a helper with no address"

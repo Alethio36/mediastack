@@ -62,7 +62,8 @@ OVERLAY_GEN=0; RENDER_GEN=-1
 render() { (( ${#RENDERED_JSON} )) && return 0
     RENDERED_JSON=$(nsdc "$NSNAME" --profile '*' config --format json); RENDER_GEN=$OVERLAY_GEN
     [[ -z "${BAD_LABEL:-}" ]] || RENDERED_JSON=$(jq --arg s "$NSNAME" '.services[$s].labels["mediastack.subdomian"] = "x"' <<<"$RENDERED_JSON"); }
-vpn_gen() { rec vpn_gen; OVERLAY_GEN=$((OVERLAY_GEN + 1)); }
+vpn_gen() { rec vpn_gen; OVERLAY_GEN=$((OVERLAY_GEN + 1))
+    [[ -z "${VPN_DIES:-}" || -e "$T/vpn-died" ]] || { touch "$T/vpn-died"; die "vpn: myapp carries no mediastack.subdomain label"; }; }
 port_collisions() { render; (( RENDER_GEN == OVERLAY_GEN )) || rec "STALE port check"
     if [[ -n "${EXTRA_COLLIDES:-}" ]]; then echo "7359/udp: myapp and jellyfin"
     elif [[ -n "${COLLIDE:-}" ]] && { [[ -z "$(env_get "${NSSTEM}_PORT")" ]] || [[ -n "${STILL:-}" ]]; }; then echo "8080/tcp: qbittorrent and myapp"; fi; }
@@ -159,6 +160,9 @@ na "${BASE}socket=yes\n" myapp; [[ $rc == 0 ]] && ! grep -q docker.sock "$F" || 
 NSENV=RENDER_FAILS=1 na "${BASE}SETTING.API_KEY=k\n" myapp
 [[ $rc != 0 && ! -e "$D" && "$(calls)" == "env_set MYAPP_API_KEY|render|env_del MYAPP_API_KEY" ]] && grep -q 'reverted' "$T/out" \
     || fail_ "compose cannot render it: the folder and its settings removed, no overlay made (rc=$rc): $(calls)"; pass
+rm -f "$T/vpn-died"; NSENV=VPN_DIES=1 na "${BASE}SETTING.API_KEY=k\n" myapp
+[[ $rc != 0 && ! -e "$D" ]] && ! grep -q MYAPP_API_KEY "$T/env" && [[ "$(calls)" == *"env_del MYAPP_API_KEY"* ]] && grep -q "new-service: reverted" "$T/out" \
+    || fail_ "a later step that dies (vpn_gen refusing it, found live): the folder and its settings taken back, said (rc=$rc): $(calls) $(tail -n 2 "$T/out")"; pass
 NSENV=BAD_LABEL=1 na "$BASE" myapp
 [[ $rc != 0 && ! -e "$D" ]] && grep -q 'mediastack.subdomian is no label of the stack' "$T/out" || fail_ "a label outside the catalogue: reverted (rc=$rc): $(cat "$T/out")"; pass
 NSENV=COLLIDE=1 na "${BASE}host_port=9090\n" myapp
@@ -207,6 +211,7 @@ services:
       POSTGRES_USER: ${DB_USER:?the database user}
     volumes: [dbdata:/var/lib/postgresql/data]
     shm_size: 128mb
+    healthcheck: {test: ["CMD", "pg_isready"], interval: 10s}
 volumes: {thumbs: {}, dbdata: {}}
 Y
 printf 'APP_MODE=production\n' > "$T/ex/app.env"
@@ -217,7 +222,7 @@ has '    image: lscr.io/linuxserver/myapp:1.2' && has '      mediastack.port: "8
     || fail_ "--from: the tag variable's default taken, its web port chosen, the rest extra (TCP and UDP): $(cat "$F")"; pass
 has '      PUID: ${MYAPP_UID}' && ! grep -q 'Europe/London\|PUID: "1000"' "$F" && has '      APP_MODE: "production"' \
     || fail_ "--from: PUID, PGID, TZ the stack's own; an env_file's keys read: $(cat "$F")"; pass
-has '  myapp-db:' && has '      DB_HOST: "myapp-db"' && has '      DATABASE_URL: "postgres://myapp:${MYAPP_DB_PASSWORD}@myapp-db:5432/myapp"' && has '      - myapp-db' \
+has '  myapp-db:' && has '      DB_HOST: "myapp-db"' && has '      DATABASE_URL: "postgres://myapp:${MYAPP_DB_PASSWORD}@myapp-db:5432/myapp"' && has '      myapp-db:' && has '        condition: service_healthy' \
     && has '      mediastack.shard: "myapp"   # a member of myapp'"'"'s shard: backed up, updated and stopped with it' \
     || fail_ "--from: its database a member of its shard, renamed, the addresses naming it rewritten (the password inside one its setting): $(cat "$F")"; pass
 has '      DB_PASSWORD: "${MYAPP_DB_PASSWORD}"' && has '      POSTGRES_PASSWORD: "${MYAPP_DB_PASSWORD}"' && has '      POSTGRES_USER: "${MYAPP_DB_USER:?the database user}"' \
@@ -230,7 +235,7 @@ has '      - "${CONFIG_ROOT}/myapp:/config"' && has '      - "${DATA_ROOT}/media
 grep -q 'BASE_URL = http://localhost:8080 was kept as written' "$D/README.md" && grep -q "its restart was replaced by the stack's own" "$D/README.md" \
     || fail_ "--from: the README says what was kept and replaced: $(cat "$D/README.md")"; pass
 NSENV=LIST_FORM=1 na "$FROM" myapp --from "$T/ex/compose.yml"
-[[ $rc == 0 ]] && has '      DB_HOST: "myapp-db"' && has '      POSTGRES_PASSWORD: "${MYAPP_DB_PASSWORD}"' && has '      - myapp-db' && has '      PUID: ${MYAPP_UID}' \
+[[ $rc == 0 ]] && has '      DB_HOST: "myapp-db"' && has '      POSTGRES_PASSWORD: "${MYAPP_DB_PASSWORD}"' && has '      myapp-db:' && has '        condition: service_healthy' && has '      PUID: ${MYAPP_UID}' \
     || fail_ "--from: environment and depends_on as lists (a newer Compose) read as maps (rc=$rc): $(tail -n 3 "$T/out")"; pass
 na "${FROM/web_port=80\\n/}" myapp --from "$T/ex/compose.yml"; [[ $rc == 0 ]] && has '      mediastack.port: "80"' && grep -q 'web_port=80 (not in the answers file: its default)' "$T/out" \
     || fail_ "--from: several TCP ports, the first its web page by default, said: $(cat "$T/out")"; pass
