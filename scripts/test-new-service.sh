@@ -54,10 +54,15 @@ env_del() { sed -i "/^$1=/d" "$T/env"; rec "env_del $1"; }
 nsdc() { { printf 'CONFIG_ROOT=%s\nDATA_ROOT=%s\nCACHE_ROOT=%s\nTRANSCODE_ROOT=%s\nMEDIA_GROUP_GID=13000\nTZ=Etc/UTC\n' "$T/cfg" "$T/data" "$T/cache_root" "$T/transcode_root"; cat "$T/env"; } > "$T/dcenv"
     command sudo -n docker compose --env-file "$T/dcenv" --project-directory "$T" -f "$USER_SERVICES_DIR/$1/compose.yml" "${@:2}" 2>/dev/null; }
 compose_renders() { rec render; [[ -z "${RENDER_FAILS:-}" ]] && nsdc "$NSNAME" config >/dev/null; }
-render() { RENDERED_JSON=$(nsdc "$NSNAME" --profile '*' config --format json)
+# the render cache as the real one keeps it: rendered once until emptied — and the overlay vpn_gen writes
+# is what publishes a service's host ports, so a port check reads a render made after it (found live on anzac4)
+OVERLAY_GEN=0; RENDER_GEN=-1
+render() { (( ${#RENDERED_JSON} )) && return 0
+    RENDERED_JSON=$(nsdc "$NSNAME" --profile '*' config --format json); RENDER_GEN=$OVERLAY_GEN
     [[ -z "${BAD_LABEL:-}" ]] || RENDERED_JSON=$(jq --arg s "$NSNAME" '.services[$s].labels["mediastack.subdomian"] = "x"' <<<"$RENDERED_JSON"); }
-vpn_gen() { rec vpn_gen; }
-port_collisions() { if [[ -n "${EXTRA_COLLIDES:-}" ]]; then echo "7359/udp: myapp and jellyfin"
+vpn_gen() { rec vpn_gen; OVERLAY_GEN=$((OVERLAY_GEN + 1)); }
+port_collisions() { render; (( RENDER_GEN == OVERLAY_GEN )) || rec "STALE port check"
+    if [[ -n "${EXTRA_COLLIDES:-}" ]]; then echo "7359/udp: myapp and jellyfin"
     elif [[ -n "${COLLIDE:-}" ]] && { [[ -z "$(env_get "${NSSTEM}_PORT")" ]] || [[ -n "${STILL:-}" ]]; }; then echo "8080/tcp: qbittorrent and myapp"; fi; }
 _configure_selfheal() { rec selfheal; }
 cmd_enable() { rec "enable $*"; }
@@ -81,6 +86,7 @@ typed() { # typed ANSWERS — one line at a time, as a person types: readline (r
     local l; while IFS= read -r l; do sleep 0.3; printf '%s\n' "$l"; done < <(printf "$1"); sleep 0.5
 }
 calls() { paste -sd'|' "$T/calls"; }
+stale() { ! grep -q 'STALE port check' "$T/calls" || fail_ "the port check read a render made before vpn_gen wrote the overlay — its host ports unseen: $(calls)"; }
 D=$T/custom/services/myapp; F=$D/compose.yml
 has() { grep -qxF -- "$1" "$F"; }
 # the answers of an ordinary app: an admin tool, outside the VPN, its config only, PUID
@@ -121,6 +127,7 @@ na "$BASE" myapp
 [[ $rc == 0 ]] && grep -q 'config=yes (not in the answers file: its default)' "$T/out" && grep -q 'config_target=/config (not in the answers file: its default)' "$T/out" \
     && has '      PUID: ${MYAPP_UID}' && has '      mediastack.tier: "admin"' && has '      mediastack.zone: "backend"' && ! grep -q 'ports.extra\|kinds' "$F" \
     || fail_ "--answers: a key left out takes its default, said; puid identity, an admin tool on the backend (rc=$rc): $(cat "$T/out")"; pass
+stale; pass
 na "${BASE/port=8080\\n/}" myapp; [[ $rc != 0 && ! -e "$D" ]] && grep -q "no answer for 'port'.*add port=… to the answers file" "$T/out" || fail_ "--answers: a key with no default left out stops, naming it (rc=$rc): $(cat "$T/out")"; pass
 na "${BASE}vpn=maybe\n" myapp; [[ $rc != 0 ]] && grep -q "the answers file's vpn=maybe — want yes or no" "$T/out" || fail_ "--answers: a wrong value stops, naming the key: $(cat "$T/out")"; pass
 na "${BASE/audience=admins/audience=nobody}" myapp
@@ -155,6 +162,7 @@ NSENV=BAD_LABEL=1 na "$BASE" myapp
 NSENV=COLLIDE=1 na "${BASE}host_port=9090\n" myapp
 [[ $rc == 0 && -f "$F" ]] && grep -qx 'MYAPP_PORT=9090' "$T/env" && grep -q 'a host port is already published: 8080/tcp: qbittorrent and myapp' "$T/out" \
     || fail_ "a host port already published: another taken, stored (rc=$rc): $(cat "$T/env") $(tail -n 3 "$T/out")"; pass
+stale; pass
 NSENV="COLLIDE=1 STILL=1" na "${BASE}host_port=9090\n" myapp
 [[ $rc != 0 && ! -e "$D" ]] && ! grep -q MYAPP_PORT "$T/env" && [[ "$(calls)" == *"env_del MYAPP_PORT"*vpn_gen ]] && grep -q 'still colliding' "$T/out" \
     || fail_ "a port that still collides: the folder and the setting reverted, the overlay regenerated (rc=$rc): $(calls)"; pass
