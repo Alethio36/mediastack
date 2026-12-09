@@ -2495,6 +2495,19 @@ all built; what each still leaves open is noted below.
   match through its API once a book is filed, what it cannot match listed to
   ops as the review queue — the stack driving the apps it has, not another
   chain of tools (beets-audible, auto-m4b) or a matcher of its own.
+- **Each importer sees only its own kinds** — *a maybe (8 Dec 2026, the
+  owner's: after validation)*. Today Radarr, Sonarr, Lidarr, Bazarr and
+  LazyLibrarian each see all of `DATA_ROOT`, so a compromised or misconfigured
+  one could touch another kind's media. Separate mounts per folder would
+  break hardlinks and moves (the kernel refuses them between mount points);
+  instead, the one `/data` mount kept, with empty read-only placeholders over
+  what an app should not see, generated from the kinds registry's writers
+  (12a.8) and proven by doctor's probe. Worth little now: the arrs act only
+  in their root folders, and the manifest, auditing, the recycle bin and the
+  restore points already detect and recover. Costs: a mask per foreign folder
+  per app, recreations when a kind or a folder is added, surprises for a root
+  folder added by hand elsewhere. **Revisit when:** an app is ever seen
+  touching another kind's files, or an importer is exposed more widely.
 - **CI in parallel jobs** — *a maybe (8 Dec 2026, the owner's: no hurry,
   after validation)*. CI is one job running about 90 checks in a row, 10–20
   minutes on GitHub, and `promote` waits on all of it. Split into a few
