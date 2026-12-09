@@ -253,6 +253,9 @@ SECRET_RULE="one line, with no control characters (a newline or a tab)"
 # loaded once per run (env_defaults_load, lib/env.sh) — the only place one is written
 declare -gA ENV_DEFAULT=()
 env_or_note() { local v; v=$(env_get "$1"); echo "${v:-$2}"; }   # env_or_note <key> <note> — for display: the value, or the note when it has none
+uid_free() { # uid_free ID — rc 0 when no host user and no host group holds ID (the stack's own included: a service's user is made by provision)
+    ! getent passwd "$1" >/dev/null 2>&1 && ! getent group "$1" >/dev/null 2>&1
+}
 uid_max() { # the highest numeric <SVC>_UID in .env; empty when there is none (the callers fall back to UID_BASE)
     # no UID yet is an answer, an unreadable .env a failure: written as a pipe,
     # grep's "no match" ended the run under pipefail before any fallback (Nov 2026)

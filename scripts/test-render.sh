@@ -352,3 +352,39 @@ mnt() { jq -r --arg s "$1" --arg t "$2" '.services[$s].volumes[] | select(.targe
 rm custom/libraries.ini; env_set COMPOSE_PROFILES "$prof"; env_set DATA_ROOT "$was_droot"; vpn_gen
 cmp -s "$OVERLAY_FILE" "$work/overlay.first" || t_fail "the file gone: the overlay as it was"
 echo "OK each app sees the extra folders where it looks, beside the import gate; gone, the overlay as before"
+
+echo ":: 15. a service of yours (custom/services/<name>/): read, its extra ports published with their protocol, on gluetun behind the VPN, a header-trusting one on this host only"
+prof=$(env_get COMPOSE_PROFILES)
+mkdir -p custom/services/myapp
+cat > custom/services/myapp/compose.yml <<'YML'
+services:
+  myapp:
+    image: alpine:3.22
+    container_name: ${MYAPP_NAME:-mediastack-myapp}
+    profiles: ["myapp"]
+    labels:
+      mediastack.managed: "true"
+      mediastack.desc: "a test service of yours"
+      mediastack.vpn: "false"
+      mediastack.vpntoggle: "true"
+      mediastack.config: "false"
+      mediastack.subdomain: "myapp"
+      mediastack.auth: "gate"
+      mediastack.auth.header: "Remote-User"
+      mediastack.zone: "frontend"
+      mediastack.port: "8080"
+      mediastack.ports.extra: "7359/udp 1901:1900/udp"
+YML
+env_set COMPOSE_PROFILES "$prof,myapp"
+RENDERED_JSON=""; vpn_gen
+all=$(sudo docker compose --project-directory "$work" -f docker-compose.yml -f custom/services/myapp/compose.yml -f "$OVERLAY_FILE" --profile "*" config --format json) \
+    || t_fail "a service of yours with extra ports does not render"
+pts() { jq -r --arg s "$1" '[.services[$s].ports[]? | "\(.host_ip // ""):\(.published)>\(.target)/\(.protocol)"] | sort | join(" ")' <<<"$all"; }
+[[ "$(pts myapp)" == "127.0.0.1:8080>8080/tcp :1901>1900/udp :7359>7359/udp" ]] \
+    || t_fail "outside the VPN: its web port on this host only (it trusts a header), its extra ports on the LAN: $(pts myapp)"
+env_set MYAPP_VPN true; RENDERED_JSON=""; vpn_gen
+all=$(sudo docker compose --project-directory "$work" -f docker-compose.yml -f custom/services/myapp/compose.yml -f "$OVERLAY_FILE" --profile "*" config --format json)
+[[ "$(pts gluetun)" == *":7359>7359/udp"* && "$(pts gluetun)" == *":1901>1900/udp"* && -z "$(pts myapp)" ]] \
+    || t_fail "behind the VPN: its extra ports on gluetun, none on itself: gluetun $(pts gluetun) / myapp $(pts myapp)"
+env_del MYAPP_VPN; rm -rf custom/services; env_set COMPOSE_PROFILES "$prof"; RENDERED_JSON=""; vpn_gen
+echo "OK a service of yours: its folder read, extra ports with their protocol, on gluetun behind the VPN, a header-trusting one on this host only"

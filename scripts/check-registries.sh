@@ -343,22 +343,26 @@ inc=$(sed -n '/^include:/,/^$/s|^  - services/\([^/]*\)/compose.yml$|\1|p' docke
 # the kinds of media (lib/kinds.tsv): each one's setting in the schema and the
 # example with its name as the default; a fragment names a kind's folder by
 # its setting, never a fixed name (Navidrome read media/music whatever
-# MEDIA_DIR_MUSIC said, found Dec 2026); every mount of a kind's folder, root
-# folder and download label is in the kind's row, and every row's mount is in
-# its fragment
+# MEDIA_DIR_MUSIC said, found Dec 2026); which app files into or shows which
+# kind is its mediastack.kinds label, held both ways to its mounts, its root
+# folder and its download label
 kind_rows=$(grep -vE '^(#|[[:space:]]*$)' lib/kinds.tsv || true)
 [[ -n "$kind_rows" ]] || { echo "FAIL kinds: lib/kinds.tsv was not read"; rc=1; }
-declare -A kset=() kcat=() kwho=()   # setting -> kind; category -> kinds; kind -> its writers and readers
-while IFS=$'\t' read -r k s c w r v extra; do
+declare -A kset=() kcat=() kname=()   # setting -> kind; category -> kind; kind -> 1
+while IFS=$'\t' read -r k s c v extra; do
     [[ -n "$k" ]] || continue
-    [[ -z "$extra" && -n "$v" ]] || { echo "FAIL kinds: $k's row does not have its six columns"; rc=1; continue; }
+    [[ -z "$extra" && -n "$v" ]] || { echo "FAIL kinds: $k's row does not have its four columns"; rc=1; continue; }
     [[ "$k" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "FAIL kinds: '$k' is not a kind's name (lower case, digits, -)"; rc=1; }
-    [[ -z "${kwho[$k]+x}" ]] || { echo "FAIL kinds: $k is listed twice"; rc=1; }
+    [[ -z "${kname[$k]:-}" ]] || { echo "FAIL kinds: $k is listed twice"; rc=1; }
     [[ "$v" == yes || "$v" == no ]] || { echo "FAIL kinds: $k's video column says '$v' — yes or no"; rc=1; }
     [[ "$(awk -F'\t' -v s="$s" '$1 == s { print $2 "|" $5 }' lib/env.schema.tsv)" == "dirname|$k" ]] \
         || { echo "FAIL kinds: $k's setting $s is not in lib/env.schema.tsv as a dirname defaulting to $k"; rc=1; }
     grep -qx "$s=$k" .env.example || { echo "FAIL kinds: .env.example has no line $s=$k"; rc=1; }
-    kset[$s]=$k; kwho[$k]=" $w $r "; [[ "$c" == - ]] || kcat[$c]+=" $k"
+    kset[$s]=$k; kname[$k]=1
+    if [[ "$c" != - ]]; then
+        [[ -z "${kcat[$c]:-}" ]] || { echo "FAIL kinds: the download folder $c is both ${kcat[$c]}'s and $k's"; rc=1; }
+        kcat[$c]=$k
+    fi
 done <<<"$kind_rows"
 kind_of() { # kind_of '${MEDIA_DIR_X:-name}' -> the kind it names, or nothing
     local re='^\$\{([A-Z0-9_]+):-([a-z0-9-]+)\}$'
@@ -366,6 +370,24 @@ kind_of() { # kind_of '${MEDIA_DIR_X:-name}' -> the kind it names, or nothing
 }
 for f in services/*/compose.yml; do
     svc=${f#services/}; svc=${svc%/compose.yml}
+    kl=$(sed -nE 's/^ +mediastack\.kinds: "([^"]*)".*/\1/p' "$f")
+    declare -A said=()   # its label's entries: "kind" (through /data) and "kind path ro|rw"
+    said=()
+    for e in $kl; do
+        k=${e%%:*}; p=${e#"$k"}; p=${p#:}; ro=rw
+        [[ "$p" == *:ro ]] && { ro=ro; p=${p%:ro}; }
+        [[ -n "${kname[$k]:-}" ]] || { echo "FAIL kinds: $svc's mediastack.kinds names '$k', which is no kind in lib/kinds.tsv"; rc=1; continue; }
+        if [[ -z "$p" ]]; then
+            said[$k]=1
+            grep -qE '^ +- \$\{DATA_ROOT\}:/data$' "$f" || { echo "FAIL kinds: $svc files into $k through /data (mediastack.kinds), but does not mount \${DATA_ROOT}:/data whole"; rc=1; }
+        else
+            said["$k $p $ro"]=1
+            s=$(awk -F'\t' -v k="$k" '$1 == k { print $2 }' <<<"$kind_rows")
+            ros=""; [[ "$ro" == rw ]] || ros=":ro"
+            want="^ +- \\\$\{DATA_ROOT\}/media/\\\$\{$s:-$k\}:$p$ros\$"
+            grep -qE "$want" "$f" || { echo "FAIL kinds: $svc's mediastack.kinds says it mounts $k's folder at $p ($ro), which $f does not"; rc=1; }
+        fi
+    done
     while IFS= read -r m; do
         [[ -n "$m" ]] || continue
         rest=${m#*/media}
@@ -376,33 +398,45 @@ for f in services/*/compose.yml; do
         k=$(kind_of "$ref" || true)
         [[ -n "$k" ]] || { echo "FAIL kinds: $f names the media folder '$ref' — name a kind's folder by its setting (lib/kinds.tsv), e.g. \${MEDIA_DIR_MUSIC:-music}"; rc=1; continue; }
         case "$m" in
-            '${DATA_ROOT}'*:*)   # a mount: svc:/target in the row
-                tgt=${rest#:}; tgt=${tgt%%:*}
-                [[ "${kwho[$k]}" == *" $svc:$tgt "* ]] || { echo "FAIL kinds: $svc mounts $k's folder at $tgt, which its row in lib/kinds.tsv does not list ($svc:$tgt)"; rc=1; } ;;
-            *) [[ "${kwho[$k]}" == *" $svc "* ]] || { echo "FAIL kinds: $svc files into $k ($m), which its row in lib/kinds.tsv does not list as a writer"; rc=1; } ;;
+            '${DATA_ROOT}'*:*)   # a mount: in its mediastack.kinds, as it is
+                tgt=${rest#:}; ro=rw; [[ "$tgt" == *:ro ]] && ro=ro; tgt=${tgt%%:*}
+                [[ -n "${said["$k $tgt $ro"]:-}" ]] || { echo "FAIL kinds: $svc mounts $k's folder at $tgt ($ro), which its mediastack.kinds does not say"; rc=1; } ;;
+            *) [[ -n "${said[$k]:-}" ]] || { echo "FAIL kinds: $svc files into $k ($m), which its mediastack.kinds does not name"; rc=1; } ;;
         esac
     done < <(grep -oE '(\$\{DATA_ROOT\}|/data)/media[^[:space:]"]*"?' "$f" | sed 's/"$//' || true)
     c=$(sed -nE 's/^ +mediastack\.category: "([^"]*)".*/\1/p' "$f")
     if [[ -n "$c" ]]; then
-        ok_c=""; for k in ${kcat[$c]:-}; do [[ "${kwho[$k]}" == *" $svc "* || "${kwho[$k]}" == *" $svc:"* ]] && ok_c=1; done
-        [[ -n "$ok_c" ]] || { echo "FAIL kinds: $svc sends downloads as '$c', which is not the category of a kind it writes in lib/kinds.tsv"; rc=1; }
+        k=${kcat[$c]:-}
+        [[ -n "$k" && ( -n "${said[$k]:-}" || -n "$(printf '%s\n' "${!said[@]}" | grep -E "^$k [^ ]+ rw$" || true)" ) ]] \
+            || { echo "FAIL kinds: $svc sends downloads as '$c', which is not the category of a kind it writes (its mediastack.kinds)"; rc=1; }
     fi
+    unset said
 done
-for k in "${!kwho[@]}"; do
-    for e in ${kwho[$k]}; do
-        [[ "$e" == - ]] && continue
-        svc=${e%%:*}
-        [[ -f "services/$svc/compose.yml" ]] || { echo "FAIL kinds: $k's row names $svc, which has no services/$svc/compose.yml"; rc=1; continue; }
-        if [[ "$e" == *:* ]]; then
-            s=$(awk -F'\t' -v k="$k" '$1 == k { print $2 }' <<<"$kind_rows")
-            grep -qE "^ +- \\\$\{DATA_ROOT\}/media/\\\$\{$s:-$k\}:${e#*:}(:ro)?\$" "services/$svc/compose.yml" \
-                || { echo "FAIL kinds: $k's row says $svc mounts its folder at ${e#*:}, which services/$svc/compose.yml does not"; rc=1; }
-        else
-            grep -qE '^ +- \$\{DATA_ROOT\}:/data$' "services/$svc/compose.yml" \
-                || { echo "FAIL kinds: $k's row says $svc files into it through /data, which services/$svc/compose.yml does not mount whole"; rc=1; }
-        fi
-    done
+# the label catalogue (lib/labels.tsv): every mediastack.* label a fragment
+# sets is in it, with a value of its type — doctor holds a service of yours
+# to the same list, so a typo cannot hide; and every label in it is set by a
+# fragment or read by the code (none left over)
+# shellcheck source=lib/labels.sh
+SCRIPT_DIR=. source lib/labels.sh
+lab_rows=$(label_rows || true)
+[[ -n "$lab_rows" ]] || { echo "FAIL labels: lib/labels.tsv was not read"; rc=1; }
+while IFS=$'\t' read -r l t a m extra; do
+    [[ -n "$l" ]] || continue
+    [[ -z "$extra" && -n "$m" ]] || { echo "FAIL labels: $l's row does not have its four columns"; rc=1; }
+    [[ "$a" =~ ^(-|access|vpn|ports|folders|identity|extras)$ ]] || { echo "FAIL labels: $l's asked column says '$a'"; rc=1; }
+    lrc=0; label_value_ok "$t" x || lrc=$?
+    (( lrc < 2 )) || { echo "FAIL labels: $l's value type '$t' is none lib/labels.sh knows"; rc=1; }
+    grep -rqF -- "$l" services/*/compose.yml lib/*.sh services/*/*.sh mediastack.sh \
+        || { echo "FAIL labels: $l is in lib/labels.tsv but no fragment sets it and no code reads it"; rc=1; }
+done <<<"$lab_rows"
+for f in services/*/compose.yml; do
+    # each label line, its value unquoted and compose's ${X:-default} read as the default
+    p=$(sed -nE "s/^ +(mediastack\.[a-z0-9_.-]+): *(\"([^\"]*)\"|'([^']*)'|([^ #]+)).*/\1\t\3\4\5/p" "$f" \
+        | sed -E 's/\$\{[A-Z0-9_]+:-([^}]*)\}/\1/g; s/\$\{[A-Z0-9_]+\}/x/g' | label_problems "$f")
+    [[ -z "$p" ]] || { sed 's/^/FAIL labels: /' <<<"$p"; rc=1; }
 done
+scripts/labels-doc.sh --check 2>&1 | sed 's/^/FAIL labels: /' || true
+scripts/labels-doc.sh --check >/dev/null 2>&1 || rc=1
 
 (( rc == 0 )) && echo "OK registries: every listed name has its function under services/"
 exit $rc

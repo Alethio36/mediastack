@@ -22,7 +22,8 @@ ENV_FILE="$SCRIPT_DIR/.env"
 # generates in local/ (delete local/ and the script rebuilds it).
 CUSTOM_DIR="$SCRIPT_DIR/custom"
 OVERRIDE_FILE="$CUSTOM_DIR/override.yml"          # your patches to shipped services
-DROPIN_DIR="$CUSTOM_DIR/compose.d"                # your own services, one file each
+DROPIN_DIR="$CUSTOM_DIR/compose.d"                # your own services, one file each (the old way: still read)
+USER_SERVICES_DIR="$CUSTOM_DIR/services"          # your own services, a folder each: compose.yml, env.tsv, README.md, icon.png — no code
 PROXY_DIR="$CUSTOM_DIR/proxy.d"                   # your own Traefik routes
 TRASH_OVERRIDES="$CUSTOM_DIR/trash-overrides.yml" # your TRaSH score overrides
 LOCAL_DIR="$SCRIPT_DIR/local"
@@ -60,6 +61,8 @@ source "$SCRIPT_DIR/lib/addr.sh"
 source "$SCRIPT_DIR/lib/networks.sh"
 # shellcheck source=lib/kinds.sh
 source "$SCRIPT_DIR/lib/kinds.sh"
+# shellcheck source=lib/labels.sh
+source "$SCRIPT_DIR/lib/labels.sh"
 # shellcheck source=lib/datamark.sh
 source "$SCRIPT_DIR/lib/datamark.sh"
 # shellcheck source=lib/ini.sh
@@ -146,9 +149,42 @@ user_compose_files() { # -f args for what you wrote: each drop-in service (sorte
   then retry — nothing was started."
     dropins_check
     USER_FILES=()
-    local f
-    for f in "$DROPIN_DIR"/*.yml; do [[ -e "$f" ]] && USER_FILES+=(-f "$f"); done
+    local f; local -a dfs
+    mapfile -t dfs < <(dropin_files)
+    for f in "${dfs[@]}"; do USER_FILES+=(-f "$f"); done
     [[ -e "$OVERRIDE_FILE" ]] && USER_FILES+=(-f "$OVERRIDE_FILE")
+    return 0
+}
+
+dropin_files() { # your services' compose files, one a line: each folder's (custom/services/<name>/compose.yml), then the old single files (custom/compose.d/*.yml)
+    local f
+    for f in "$USER_SERVICES_DIR"/*/compose.yml "$DROPIN_DIR"/*.yml; do [[ -e "$f" ]] && echo "$f"; done
+    return 0
+}
+svc_dir() { # svc_dir SVC -> its folder: services/<svc> (shipped), else custom/services/<svc> (yours); none: empty
+    if [[ -d "$SCRIPT_DIR/services/$1" ]]; then echo "$SCRIPT_DIR/services/$1"
+    elif [[ -d "$USER_SERVICES_DIR/$1" ]]; then echo "$USER_SERVICES_DIR/$1"; fi
+}
+
+user_service_problems() { # what is wrong with your service folders, one line each: the rules a folder of yours keeps
+    local d n f k u
+    for d in "$USER_SERVICES_DIR"/*/; do
+        [[ -d "$d" ]] || continue
+        d=${d%/}; n=${d##*/}
+        [[ "$n" =~ ^[a-z0-9][a-z0-9-]*$ ]] || echo "custom/services/$n: a folder's name is its service's: lower case, digits, dashes"
+        [[ -f "$d/compose.yml" ]] || echo "custom/services/$n: no compose.yml — the service itself"
+        # wire and the timers run as root: code in a folder of yours would run as root
+        for f in "$d"/*.sh "$d"/*/*.sh; do [[ -e "$f" ]] && echo "custom/services/$n: ${f#"$d"/} — no code in a folder of yours: the stack runs as root and would run it as root"; done
+        [[ "$d" =~ [[:space:]] ]] && echo "custom/services/$n: its path holds a space"
+        [[ -f "$d/compose.yml" && -n "$(yaml_services "$d/compose.yml")" ]] && ! yaml_services "$d/compose.yml" | grep -x -- "$n" >/dev/null \
+            && echo "custom/services/$n: its compose.yml has no service '$n' — the folder is named after its main service"
+        [[ -f "$d/env.tsv" ]] || continue
+        uvar_to u "$n"
+        while IFS=$'\t' read -r k _; do
+            [[ -n "$k" && "$k" != \#* ]] || continue
+            [[ "$k" == "${u}_"* ]] || echo "custom/services/$n/env.tsv: $k — a setting of yours starts with ${u}_, so it never clashes with the stack's"
+        done < "$d/env.tsv"
+    done
     return 0
 }
 
@@ -167,13 +203,16 @@ dropins_check() { # a drop-in adds services — it never redefines a shipped one
     local f s owner any=0
     local -A seen=()
     # no drop-in: nothing to compare (it ran in every render, ~125 ms over every shipped file)
-    for f in "$DROPIN_DIR"/*.yml; do [[ -e "$f" ]] && any=1; done
+    local up; up=$(user_service_problems)   # first: a folder without its compose.yml lists no file below
+    [[ -z "$up" ]] || die "your services' folders break their rules — nothing was started:
+$(sed 's/^/  /' <<<"$up")"
+    [[ -z "$(dropin_files)" ]] || any=1
     (( any )) || return 0
     for f in services/*/compose.yml; do
         for s in $(yaml_services "$f"); do seen[$s]="shipped ($f)"; done
     done
-    for f in "$DROPIN_DIR"/*.yml; do
-        [[ -e "$f" ]] || continue
+    local -a dfs; mapfile -t dfs < <(dropin_files)
+    for f in "${dfs[@]}"; do
         [[ -n "$(yaml_services "$f")" ]] || die "$f defines no services (expected a top-level 'services:' block).
   Fix or remove it, then retry."
         for s in $(yaml_services "$f"); do
@@ -785,8 +824,9 @@ port_collisions() { # port_collisions [profiles] -> one line per host port publi
     jq -r --arg prof ",${1:-$(env_get COMPOSE_PROFILES)}," '
         .services as $all
         | ($all | to_entries
-            | map(select((.value.network_mode // "") == "service:gluetun")
-                  | {key: (.value.labels["mediastack.port"] // ""), value: .key})
+            | map(select((.value.network_mode // "") == "service:gluetun") | .key as $s
+                  | ((.value.labels["mediastack.port"] // ""), ((.value.labels["mediastack.ports.extra"] // "") | split(" ")[] | sub("^[0-9]+:"; "") | sub("/.*$"; "")))
+                  | select(. != "") | {key: ., value: $s})
             | from_entries) as $owner
         | [ $all | to_entries[]
             | .key as $s

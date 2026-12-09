@@ -44,7 +44,7 @@ brand_yours() { # brand_yours icon|logo|background -> your file of that kind, if
 }
 brand_app_icon() { # brand_app_icon SVC -> that app's card icon, a path (yours, else the shipped one; none: nothing)
     if [[ -e "$BRAND_DIR/icons/$1.png" ]]; then echo "$BRAND_DIR/icons/$1.png"
-    elif [[ -e "$SCRIPT_DIR/services/$1/icon.png" ]]; then echo "$SCRIPT_DIR/services/$1/icon.png"; fi
+    elif [[ -e "$(svc_dir "$1")/icon.png" ]]; then echo "$(svc_dir "$1")/icon.png"; fi
     return 0
 }
 
@@ -205,7 +205,7 @@ brand_app_icon_set() { # brand_app_icon_set SVC FILE|default
     load_env
     if [[ "$2" == default ]]; then
         [[ -e "$f" ]] || { ok "$s's card already has the shipped icon"; return 0; }
-        rm -f "$f"; ok "$s's card: the shipped icon again$([[ -e "$SCRIPT_DIR/services/$s/icon.png" ]] || echo " (none ships: authentik's letter)")"
+        rm -f "$f"; ok "$s's card: the shipped icon again$([[ -e "$(svc_dir "$s")/icon.png" ]] || echo " (none ships: authentik's letter)")"
     else
         p=$(brand_icon_problem "$2"); [[ -z "$p" ]] || die "$p"
         brand_file_put "$2" "$f"

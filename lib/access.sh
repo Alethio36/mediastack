@@ -181,7 +181,7 @@ credentials_full() { # SERVICE [all] — everything it holds: its logins, its li
         shown+="$v"$'\n'
         one=$(printf '    %s\n      %s\n' "$key" "$v"; cred_wrap "      · " "        " "$meaning")
         if [[ "$writer" == script ]]; then own+=$'\n'"$one"; else yours+=$'\n'"$one"; fi
-    done < <(cat "$SCRIPT_DIR/services/$s/env.tsv" "$SCRIPT_DIR/services/$s"/providers/*/env.tsv 2>/dev/null | grep -v '^#' || true)   # soft read: a service with no settings of its own
+    done < <(cat "$(svc_dir "$s")/env.tsv" "$(svc_dir "$s")"/providers/*/env.tsv 2>/dev/null | grep -v '^#' || true)   # soft read: a service with no settings of its own
     [[ -z "$own" ]] || out+=$'\n'"  the stack's own — rotate-secrets changes these; changed by hand, what holds them breaks:$own"
     [[ -z "$yours" ]] || out+=$'\n'"  yours, as you gave them:$yours"
     out=$(sed '/^$/d' <<<"$out")

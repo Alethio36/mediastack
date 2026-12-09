@@ -281,7 +281,39 @@ traefik_service_middlewares() { # each catalogue service's own middleware past t
         f="${s//-/_}_login_middleware"
         if declare -F "$f" >/dev/null; then "$f"; fi
     done
+    edge_generic_middlewares
     return 0
+}
+
+edge_generic_middlewares() { # the sign-in levels a service declares by label alone (a service of yours): mediastack.auth.login, mediastack.auth.header
+    local s r h l u p
+    while IFS=$'\t' read -r s h l; do
+        [[ -n "$s" ]] || continue
+        r=$(edge_router_name "$s")
+        if [[ -n "$l" ]]; then
+            read -r u p <<<"$l"
+            # its stored login while it runs and the portal guards it, a no-op otherwise (transmission_login_middleware's form)
+            if svc_enabled "$s" && gate_planned "$s"; then
+                printf '    %s-login:\n      headers:\n        customRequestHeaders:\n          Authorization: "Basic %s"\n' \
+                    "$r" "$(printf '%s:%s' "$(env_get "$u")" "$(env_get "$p")" | base64 -w0)"
+            else
+                printf '    %s-login:\n      headers:\n        customResponseHeaders:\n          X-Mediastack-Login: "own"\n' "$r"
+            fi
+        fi
+        [[ -n "$h" ]] || continue
+        # a client's own copy of the header, gone: the app trusts it as a sign-in
+        printf '    %s-strip:\n      headers:\n        customRequestHeaders:\n          %s: ""\n' "$r" "$h"
+        if signin_is authentik; then
+            # the gate, copying the header from authentik's answer too (the app's provider adds it: authentik_app_header)
+            printf '    %s-gate:\n      forwardAuth:\n        address: "http://authentik:9000/outpost.goauthentik.io/auth/traefik"\n        trustForwardHeader: true\n        authResponseHeaders:\n' "$r"
+            printf '          - %s\n' X-authentik-username X-authentik-groups X-authentik-email X-authentik-name X-authentik-uid
+            [[ "$h" == X-authentik-username ]] || printf '          - %s\n' "$h"
+        else
+            # no portal: nobody is signed in — the header stays empty, the app asks for its own login
+            printf '    %s-gate:\n      headers:\n        customResponseHeaders:\n          X-Mediastack-Gate: "off"\n' "$r"
+        fi
+    done < <(render; jq -r '.services | to_entries[] | .value.labels as $l | select(($l["mediastack.auth.header"] // "") != "" or ($l["mediastack.auth.login"] // "") != "")
+        | [.key, ($l["mediastack.auth.header"] // ""), ($l["mediastack.auth.login"] // "")] | join("\t")' <<<"$RENDERED_JSON" | sort)
 }
 
 traefik_gate_middleware() { # mediastack-gate: what a router with mediastack.auth=gate passes through
@@ -433,8 +465,8 @@ EDGE_GENERATED=(10-routes.yml 05-pages.yml)   # what the stack writes into Traef
 edge_generated_files() { local f croot; croot=$(env_get CONFIG_ROOT); for f in "${EDGE_GENERATED[@]}"; do printf '%s ' "$croot/traefik/dynamic/$f"; done; }
 EDGE_ROUTES_LIVE=traefik/dynamic/${EDGE_GENERATED[0]}   # under CONFIG_ROOT
 edge_router_name() { echo "$1" | tr -cd 'a-z0-9'; }   # compose svc name -> traefik router name
-edge_route_labels() {   # <rname> <sub> <cport> <stem> <auth> <bypass> <ownlogin> <inject> -> its routes as label pairs, KEY<TAB>VALUE, the host resolved as compose would (<STEM>_HOST, else <sub>)
-    local r="$1" sub="$2" cp="$3" stem="$4" auth="${5:-}" bypass="${6:-}" ownlogin="${7:-}" inject="${8:-}" host dom
+edge_route_labels() {   # <rname> <sub> <cport> <stem> <auth> <bypass> <ownlogin> <inject> <header> <login> -> its routes as label pairs, KEY<TAB>VALUE, the host resolved as compose would (<STEM>_HOST, else <sub>)
+    local r="$1" sub="$2" cp="$3" stem="$4" auth="${5:-}" bypass="${6:-}" ownlogin="${7:-}" inject="${8:-}" header="${9:-}" login="${10:-}" host dom
     host=$(env_get "${stem}_HOST"); host=${host:-$sub}
     dom=$(env_get STACK_DOMAIN); dom=${dom:-unset.invalid}
     printf '%s\t%s\n' "traefik.http.routers.${r}.rule" "Host(\`$host.$dom\`)" \
@@ -448,7 +480,12 @@ edge_route_labels() {   # <rname> <sub> <cport> <stem> <auth> <bypass> <ownlogin
     if [[ "$auth" == gate && "$ownlogin" == false ]]; then printf '%s\t%s\n' "traefik.http.routers.${r}.middlewares" "mediastack-portal-only@file"
     # mediastack.auth.inject: true -> past the gate, Traefik adds the tool's own
     # login (<rname>-login, its <svc>_login_middleware; docs/design-logins.md)
-    elif [[ "$auth" == gate && "$inject" == true ]]; then printf '%s\t%s\n' "traefik.http.routers.${r}.middlewares" "mediastack-gate@file,${r}-login@file"
+    # (mediastack.auth.login: the same, from two .env settings — edge_generic_middlewares)
+    elif [[ "$auth" == gate && ( "$inject" == true || -n "$login" ) ]]; then printf '%s\t%s\n' "traefik.http.routers.${r}.middlewares" "mediastack-gate@file,${r}-login@file"
+    # mediastack.auth.header: a client's own copy of the header goes first, then
+    # the gate sets the portal's username in it (its own forwardAuth, which
+    # copies that header from authentik's answer)
+    elif [[ "$auth" == gate && -n "$header" ]]; then printf '%s\t%s\n' "traefik.http.routers.${r}.middlewares" "${r}-strip@file,${r}-gate@file"
     elif [[ "$auth" == gate ]]; then printf '%s\t%s\n' "traefik.http.routers.${r}.middlewares" "mediastack-gate@file"; fi
     # mediastack.auth.bypass: a path that skips the gate — only where each
     # client signs in as its own person (Navidrome's music apps) or nobody
@@ -552,18 +589,19 @@ def fail($m): error($m);
 '
 
 edge_routes_json() { # edge_routes_json BASE-JSON ENABLED(,a,b,) -> Traefik's routes for the enabled services (JSON — its file provider reads it as YAML); rc 1 with the reason
-    local bj=$1 on=$2 s cname gname port sub auth bypass ownlogin inject defv host lines="" out fb act
+    local bj=$1 on=$2 s cname gname port sub auth bypass ownlogin inject defv header login host lines="" out fb act
     gname=$(jq -r '.services.gluetun.container_name // "gluetun"' <<<"$bj")   # addr-ok: a container name, resolved on the stack's networks
     # the apps whose routes the stack makes: a mediastack.subdomain and a VPN switch (vpn_gen's toggles)
-    while IFS=$'\x1f' read -r s cname port sub auth bypass ownlogin inject defv; do
+    while IFS=$'\x1f' read -r s cname port sub auth bypass ownlogin inject defv header login; do
         [[ -n "$s" ]] || continue
         host=$cname; [[ "$(vpn_effective "$s" "$defv")" == true ]] && host=$gname
-        lines+=$(edge_route_labels "$(edge_router_name "$s")" "$sub" "$port" "$(uvar "$s")" "$auth" "$bypass" "$ownlogin" "$inject" | sed "s/^/$s"$'\t'"$host"$'\t'"/")$'\n'
+        lines+=$(edge_route_labels "$(edge_router_name "$s")" "$sub" "$port" "$(uvar "$s")" "$auth" "$bypass" "$ownlogin" "$inject" "$header" "$login" | sed "s/^/$s"$'\t'"$host"$'\t'"/")$'\n'
     done < <(jq -r --arg on "$on" '.services | to_entries[] | .value.labels as $l
         | select($l["mediastack.vpntoggle"] == "true" and ($l["mediastack.subdomain"] // "") != "")
         | select((.value.profiles // []) as $pr | ($pr | length) == 0 or any($pr[]; . as $p | $on | contains("," + $p + ",")))
         | [.key, (.value.container_name // .key), $l["mediastack.port"], $l["mediastack.subdomain"], ($l["mediastack.auth"] // ""),
-           ($l["mediastack.auth.bypass"] // ""), ($l["mediastack.auth.ownlogin"] // ""), ($l["mediastack.auth.inject"] // ""), ($l["mediastack.vpn"] // "false")]
+           ($l["mediastack.auth.bypass"] // ""), ($l["mediastack.auth.ownlogin"] // ""), ($l["mediastack.auth.inject"] // ""), ($l["mediastack.vpn"] // "false"),
+           ($l["mediastack.auth.header"] // ""), ($l["mediastack.auth.login"] // "")]
         | join("\u001f")' <<<"$bj")
     # every other enabled container that asks for routes: its own traefik.* labels (a fragment's, a drop-in of yours)
     lines+=$(jq -r --arg on "$on" --arg g "$gname" '.services | to_entries[] | .value.labels as $l

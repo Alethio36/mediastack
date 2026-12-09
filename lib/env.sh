@@ -18,14 +18,14 @@ ENV_SCHEMA_TEXT=""
 env_schema_load() { # the whole schema into ENV_SCHEMA_TEXT, once per process: the files are the repo's own, and a pulled checkout runs in a new process (upgrade execs)
     (( ${#ENV_SCHEMA_TEXT} )) && return 0
     local f t
-    for f in "$ENV_SCHEMA_FILE" "$SCRIPT_DIR"/services/*/env.tsv "$SCRIPT_DIR"/services/*/providers/*/env.tsv; do
+    for f in "$ENV_SCHEMA_FILE" "$SCRIPT_DIR"/services/*/env.tsv "$SCRIPT_DIR"/services/*/providers/*/env.tsv "$USER_SERVICES_DIR"/*/env.tsv; do
         [[ -e "$f" ]] || continue
         t=""; IFS= read -r -d '' t < "$f" || true
         [[ -z "$t" || "$t" == *$'\n' ]] || t+=$'\n'   # a last line with no newline stays its own row
         ENV_SCHEMA_TEXT+=$t
     done
 }
-env_schema_all() { # the whole schema: the shared rows, then every service's (services/<name>/env.tsv) and its providers' (services/<name>/providers/<p>/env.tsv)
+env_schema_all() { # the whole schema: the shared rows, then every service's (services/<name>/env.tsv), its providers' (services/<name>/providers/<p>/env.tsv), and yours (custom/services/<name>/env.tsv)
     env_schema_load
     printf '%s' "$ENV_SCHEMA_TEXT"
 }
@@ -77,7 +77,8 @@ env_stems() { # every service's variable stem, from the compose files themselves
     # pipeline per service were ~250 ms, paid by every env_schema_known
     local f s u out=""
     local -a files=()
-    for f in services/*/compose.yml "$DROPIN_DIR"/*.yml "$OVERRIDE_FILE"; do [[ -e "$f" ]] && files+=("$f"); done
+    local -a dfs; mapfile -t dfs < <(dropin_files)
+    for f in services/*/compose.yml "${dfs[@]}" "$OVERRIDE_FILE"; do [[ -e "$f" ]] && files+=("$f"); done
     (( ${#files[@]} )) || return 0
     while read -r s; do uvar_to u "$s"; out+="$u "; done < <(yaml_services "${files[@]}" | sort -u)
     printf '%s' "$out"

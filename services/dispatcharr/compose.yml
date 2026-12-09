@@ -49,6 +49,7 @@ services:
       mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
       mediastack.links: "livetv"
       mediastack.managed: "true"
+      mediastack.kinds: "recordings:/data/recordings"   # the kind it records into, from a mount of its own
       mediastack.port: "9191"
       mediastack.desc: "Live TV — IPTV channels and their guide, one tuner in Jellyfin"
       mediastack.vpn: "false"

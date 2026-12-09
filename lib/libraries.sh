@@ -25,7 +25,7 @@ libraries_load() { # rc 0: INI_ROWS holds the folders (none without the file); r
         at="$shown:${INI_LINE[$s]}: [$s]"
         k=$(ini_get "$s" kind); p=$(ini_get "$s" path); j=$(ini_get "$s" jellyfin); l=$(ini_get "$s" label)
         [[ -z "${main[$s]:-}" ]] || ini_problem "$at is the name of a main folder (media/$s, ${main[$s]}) — give it a name of its own"
-        [[ -z "$j" || "$(kind_field "$k" 6)" == yes ]] || ini_problem "$at sets jellyfin, but $k is not a video kind — Jellyfin's video libraries take $(kind_rows | awk -F'\t' '$6 == "yes" { print $1 }' | paste -sd' ')"
+        [[ -z "$j" || "$(kind_field "$k" 4)" == yes ]] || ini_problem "$at sets jellyfin, but $k is not a video kind — Jellyfin's video libraries take $(kind_rows | awk -F'\t' '$4 == "yes" { print $1 }' | paste -sd' ')"
         [[ -z "$l" || "$j" == own || "$k" == music ]] || ini_problem "$at sets a label, but it has no library of its own to name (jellyfin = own, or music)"
         [[ -n "$p" ]] || continue
         [[ "$p" == /* ]] || { ini_problem "$at path = $p — want a full path, from /"; continue; }
@@ -49,7 +49,8 @@ libraries_load() { # rc 0: INI_ROWS holds the folders (none without the file); r
     return 1
 }
 
-libraries_require() { # libraries_load, or die listing every problem: nothing is used from a file with one
+libraries_require() { # libraries_load, or die listing every problem: nothing is used from a file with one (custom/kinds.tsv first: the kinds it names)
+    kinds_require
     libraries_load && return 0
     die "custom/libraries.ini has $(( ${#INI_PROBLEMS[@]} )) problem(s) — nothing was used from it:
 $(printf '  %s\n' "${INI_PROBLEMS[@]}")
@@ -93,11 +94,10 @@ libraries_folders() { # the folders every app's mounts follow: the file's, then 
 lib_host() { # lib_host NAME PATH(-) -> where the folder is on this host
     if [[ "$2" == - ]]; then echo "$(env_get DATA_ROOT)/media/$1"; else echo "$2"; fi
 }
-lib_arrs() { # lib_arrs KIND -> the arr instances that file into it (its writers with an arr type), managed here
-    local e
-    for e in $(kind_field "$1" 4); do
-        [[ "$e" != *:* && "$e" != - ]] || continue
-        svc_exists "$e" && [[ -n "$(svc_label "$e" mediastack.arrtype)" ]] && echo "$e"
+lib_arrs() { # lib_arrs KIND -> the arr instances that file into it (an arr type, the kind in its mediastack.kinds through /data)
+    render
+    kinds_of_json "$RENDERED_JSON" | awk -F'\t' -v k="$1" '$2 == k && $3 == "-" { print $1 }' | sort -u | while read -r s; do
+        [[ -n "$(svc_label "$s" mediastack.arrtype)" ]] && echo "$s"
     done
     return 0
 }
@@ -110,27 +110,24 @@ libraries_binds() { # libraries_binds BASE-JSON -> each mount the folders add: S
     lib_binds_all "$1" | awk '!seen[$0]++'   # an app that both writes and shows a kind (Audiobookshelf's podcasts): one mount
 }
 lib_binds_all() {
-    local bj=$1 droot n k p _st host e svc tgt ro dir; droot=$(env_get DATA_ROOT)
+    local bj=$1 droot n k p _st host svc kk tgt ro; droot=$(env_get DATA_ROOT)
+    local kl; kl=$(kinds_of_json "$bj")   # service TAB kind TAB path TAB ro|rw: who files into or shows which kind
     while IFS=$'\t' read -r n k p _st; do
         [[ -n "$n" ]] || continue
-        host=$(lib_host "$n" "$p"); dir=$(kind_dir "$k")
-        # an app that mounts the kind's folder by itself: the folder beside it, as that mount is
-        for e in $(kind_field "$k" 4) $(kind_field "$k" 5); do
-            [[ "$e" == *:* ]] || continue
-            svc=${e%%:*}; tgt=${e#*:}
-            ro=$(jq -r --arg s "$svc" --arg src "$droot/media/$dir" --arg t "$tgt" \
-                '[.services[$s].volumes[]? | select(.type == "bind" and .source == $src and .target == $t)][0] | if . == null then "" elif .read_only then ":ro" else "-" end' <<<"$bj")
-            [[ -n "$ro" ]] || continue   # not here (a drop-in removed it): nothing to add
-            [[ "$ro" == - ]] && ro=""
-            tgt=${tgt%/*}/$n
-            printf '%s\t      - %s\n' "$svc" "$(yaml_dq "$host:$tgt$ro")"
-        done
-        [[ "$p" != - ]] || continue   # inside the data root: /data and /media show it already
-        # its own place: the apps that see the data root whole see it where the others are
-        for svc in $(kind_field "$k" 4 | tr ' ' '\n' | grep -v ':' | grep -vx -- -) $([[ "$(kind_field "$k" 6)" == yes ]] && echo bazarr); do
-            jq -e --arg s "$svc" --arg src "$droot" '[.services[$s].volumes[]? | select(.type == "bind" and .source == $src and .target == "/data")] | length > 0' <<<"$bj" >/dev/null || continue
-            printf '%s\t      - %s\n' "$svc" "$(yaml_dq "$host:/data/media/$n")"
-        done
+        host=$(lib_host "$n" "$p")
+        while IFS=$'\t' read -r svc kk tgt ro; do
+            [[ "$kk" == "$k" ]] || continue
+            if [[ "$tgt" != - ]]; then
+                # its own mount of the kind's folder: this folder beside it, as that mount is
+                printf '%s\t      - %s\n' "$svc" "$(yaml_dq "$host:${tgt%/*}/$n$([[ "$ro" == ro ]] && echo :ro)")"
+            elif [[ "$p" != - ]]; then
+                # through /data: a folder of its own place where the others are (inside the data root, /data shows it already)
+                jq -e --arg s "$svc" --arg src "$droot" '[.services[$s].volumes[]? | select(.type == "bind" and .source == $src and .target == "/data")] | length > 0' <<<"$bj" >/dev/null || continue
+                printf '%s\t      - %s\n' "$svc" "$(yaml_dq "$host:/data/media/$n")"
+            fi
+        done <<<"$kl"
+        [[ "$p" != - ]] || continue
+        # the apps that see media/ whole (Jellyfin, ErsatzTV): where the others are
         while IFS=$'\t' read -r svc tgt ro; do
             [[ -n "$svc" ]] || continue
             printf '%s\t      - %s\n' "$svc" "$(yaml_dq "$host:$tgt/$n${ro:+:ro}")"

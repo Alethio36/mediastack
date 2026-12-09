@@ -40,6 +40,7 @@ services:
       <<: *no-foreign-watchtower
       mediastack.zone: "frontend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
       mediastack.managed: "true"
+      mediastack.kinds: "books:/books:ro comics:/comics:ro manga:/manga:ro"   # the kinds it shows, from mounts of its own
       mediastack.port: "5000"
       traefik.enable: "true"
       traefik.http.routers.kavita.rule: "Host(`${KAVITA_HOST:-books}.${STACK_DOMAIN:-unset.invalid}`)"

@@ -41,6 +41,7 @@ services:
       mediastack.arrtype: "radarr"
       mediastack.category: "movies-4k"
       mediastack.rootfolder: "/data/media/${MEDIA_DIR_MOVIES_4K:-movies-4k}"
+      mediastack.kinds: "movies-4k"   # the kind it files into, through /data (lib/labels.tsv)
     healthcheck:
       test: ["CMD", "curl", "-fsS", "--max-time", "5", "http://127.0.0.1:7879/ping"]
       interval: 30s

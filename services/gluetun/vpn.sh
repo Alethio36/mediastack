@@ -374,6 +374,14 @@ vpn_port_line() {   # <stem> <cport> <auth> [local|people] -> one published port
     echo "      - \"${bind}\${${1}_PORT:-${2}}:${2}\""
 }
 
+vpn_extra_port_lines() { # vpn_extra_port_lines "[host:]port/proto …" (mediastack.ports.extra) -> its published lines, on the LAN
+    local e h
+    for e in $1; do
+        h=${e%%/*}; [[ "$h" == *:* ]] || h="$h:$h"   # the host side: the container's own, unless the label maps it
+        echo "      - \"${h}/${e##*/}\""
+    done
+}
+
 gluetun_control_key() { # the control server's closing key: made once (its compose line refuses an empty one)
     [[ -n "$(env_get GLUETUN_CONTROL_APIKEY)" ]] || env_set GLUETUN_CONTROL_APIKEY "$(gen_secret 32)"
 }
@@ -424,23 +432,25 @@ vpn_gen() {
             ($l["mediastack.hostport"] // "true"), ($l["mediastack.auth"] // ""), ($l["mediastack.auth.bypass"] // ""),
             ($l["mediastack.auth.ownlogin"] // ""), ($l["mediastack.auth.inject"] // ""), ($l["mediastack.zone"] // ""),
             ($l["mediastack.bridges"] // ""), ($l["mediastack.links"] // ""), ($l["mediastack.reached_by"] // ""),
-            ($l["mediastack.torrent"] // ""), ($l["mediastack.arrtype"] // "") ] | join("\u001f")' <<<"$bj" | sort -t $'\x1f' -k1,1)
+            ($l["mediastack.torrent"] // ""), ($l["mediastack.arrtype"] // ""), ($l["mediastack.ports.extra"] // ""), ($l["mediastack.auth.header"] // "") ] | join("\u001f")' <<<"$bj" | sort -t $'\x1f' -k1,1)
     local NET_KNOWN
     # shellcheck disable=SC2034  # read by net_members_of, called below (dynamic scope): it checks names against it, in bash
     NET_KNOWN=" $(net_names | paste -sd' ') "
     # Build the sections up front so empty ones can be omitted (an empty
     # `ports:` mapping is invalid YAML). Routes are not here: they are a file
     # of Traefik's (edge_routes_gen, below), never a container's labels.
-    local gports="" stanzas="" s kind stem cport sub defv eff hp auth ownlogin zone bridges links reach torrent arrtype c
+    local gports="" stanzas="" s kind stem cport sub defv eff hp auth ownlogin zone bridges links reach torrent arrtype extra header c
     local -A bridged=()   # a consumer that joins the backend to reach a provider behind the VPN -> those providers
     # hostport=false => traefik-only, no host port published (serving apps
     # whose container port would collide on the host, e.g. :80 vs Traefik).
     # Default true preserves direct host access for the acquisition apps.
-    while IFS=$'\x1f' read -r s kind cport sub defv hp auth _ ownlogin _ zone bridges links reach torrent arrtype; do   # the gate's bypass and inject: the routes file's (edge_routes_json)
+    while IFS=$'\x1f' read -r s kind cport sub defv hp auth _ ownlogin _ zone bridges links reach torrent arrtype extra header; do   # the gate's bypass and inject: the routes file's (edge_routes_json)
         [[ "$kind" == toggle ]] || continue
         stem=$(uvar "$s")
         # no login of its own: its port is this host's only, portal or not
         [[ "$ownlogin" == false && "$hp" != false ]] && hp=local
+        # it trusts a header as a sign-in: anything reaching its port past Traefik could fake it — this host's only
+        [[ -n "$header" && "$hp" != false ]] && hp=local
         [[ -n "$cport" ]] || die "vpn: $s carries no mediastack.port label"
         [[ -n "$sub"   ]] || die "vpn: $s carries no mediastack.subdomain label"
         eff=$(vpn_effective "$s" "$defv")
@@ -452,6 +462,7 @@ vpn_gen() {
             done
             if [[ "$on" == *",$s,"* ]]; then   # enabled: published on gluetun (see above)
                 [[ "$hp" != false ]] && gports+="$(vpn_port_line "$stem" "$cport" "$auth" "$hp")"$'\n'
+                [[ -z "$extra" ]] || gports+="$(vpn_extra_port_lines "$extra")"$'\n'
             fi
             stanzas+="  ${s}:"$'\n'"    network_mode: \"service:gluetun\""$'\n'
             stanzas+="    depends_on:"$'\n'"      gluetun:"$'\n'"        condition: service_healthy"$'\n'   # addr-ok: a YAML key, no address
@@ -464,7 +475,11 @@ vpn_gen() {
             # (docs/adding-a-service.md); on it, gluetun's is shared instead.
             # Its networks: its labels' (lib/networks.sh)
             stanzas+="  ${s}:"$'\n'"    networks: [$(net_members_of "$s" "$zone" "$bridges" "$links")]"$'\n'"    dns_search: [\".\"]"$'\n'
-            [[ "$hp" != false ]] && stanzas+="    ports:"$'\n'"$(vpn_port_line "$stem" "$cport" "$auth" "$hp")"$'\n'
+            if [[ "$hp" != false || -n "$extra" ]]; then
+                stanzas+="    ports:"$'\n'
+                [[ "$hp" == false ]] || stanzas+="$(vpn_port_line "$stem" "$cport" "$auth" "$hp")"$'\n'
+                [[ -z "$extra" ]] || stanzas+="$(vpn_extra_port_lines "$extra")"$'\n'
+            fi
             stanzas+="    labels:"$'\n'"      mediastack.vpn: \"false\""$'\n'
         fi
         # an app that imports downloads, while ClamAV is on: the import gate and ClamAV's folder (services/clamav)

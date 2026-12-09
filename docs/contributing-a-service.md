@@ -59,9 +59,11 @@ evaluation and the decisions go under "Decisions pending" in
   has levels. VPN off by default for anything that serves people.
 - **Media by kind:** a folder of media is mounted by its kind's setting
   (`${DATA_ROOT}/media/${MEDIA_DIR_MUSIC:-music}:/music:ro`), never a fixed
-  name, and listed in its row of [lib/kinds.tsv](../lib/kinds.tsv); a new
-  kind is a row there and its `MEDIA_DIR_*` setting (check-registries holds
-  the three together). An app that imports or moves files mounts
+  name, and said in the service's `mediastack.kinds` label (`music:/music:ro`;
+  a kind alone for an importer writing through `/data`) — check-registries
+  holds the label and the mounts together. A new kind is a row of
+  [lib/kinds.tsv](../lib/kinds.tsv), its `MEDIA_DIR_*` setting and a
+  migration. An app that imports or moves files mounts
   `${DATA_ROOT}:/data` whole: a second mount inside it breaks hardlinks and
   moves.
 - **Outside the folder:** its `include:` line in `docker-compose.yml`, in
