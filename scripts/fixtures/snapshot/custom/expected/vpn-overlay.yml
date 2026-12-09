@@ -137,8 +137,8 @@ services:
     networks: [mediastack-scan]
   cleanuparr:
     networks: [mediastack-backend]
-  cloudflared:
-    networks: [mediastack-edge]
+  crowdsec:
+    networks: [mediastack-crowdsec, mediastack-notify]
   ersatztv:
     networks: [mediastack-backend, mediastack-livetv]
   jellyfin:

@@ -21,7 +21,7 @@
 #   purpose    who is on it, and why
 #
 # name	kind	internal	addresses	purpose
-edge	zone	no	auto	the DMZ, what faces the internet: Traefik, NPM and Cloudflared (a hijacked tunnel reaches the edge alone)
+edge	zone	no	CLOUDFLARED_EDGE_ADDRESS	the DMZ, what faces the internet: Traefik, NPM and Cloudflared (a hijacked tunnel reaches the edge alone); Cloudflared's address fixed, the one Traefik believes forwarded visitors from
 frontend	zone	no	TRAEFIK_FRONTEND_ADDRESS	what the household opens (TRAEFIK_FRONTEND_ADDRESS: the edge's, Traefik's or NPM's): Jellyfin, Seerr, Wizarr, Audiobookshelf, Kavita, Navidrome, JellySearch
 backend	zone	no	TRAEFIK_BACKEND_ADDRESS GLUETUN_ADDRESS	the tools behind the portal, gluetun and its namespace, the portal itself
 livetv	link	yes	auto	Jellyfin and its tuners (Dispatcharr, ErsatzTV)
@@ -31,3 +31,4 @@ pages	link	yes	auto	the edge's own pages (a down app, an unknown name) and Traef
 panel	link	no	auto	the web panel and the edge: while the portal runs, the panel's identity headers come from the gate alone
 notify	link	yes	auto	the notification hub and the household-side apps that send to it (Audiobookshelf): the hub's configuration locked, they can only send
 scan	link	no	auto	ClamAV alone (the import gate's scanner): it reads what strangers made, so it reaches its signature mirrors and nothing of the stack's
+crowdsec	link	no	auto	CrowdSec and Traefik, its decisions' one reader; with a way out: CrowdSec fetches its parsers, and the community's list while sharing

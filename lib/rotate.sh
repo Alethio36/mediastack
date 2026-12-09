@@ -56,6 +56,7 @@ ROTATE_EXTERNAL=(
 # CI holds every secret the scripts write (env.tsv, writer "script") to a
 # rotator, a login (set-credentials' job), or this list.
 ROTATE_NOT=(
+    "CROWDSEC_BOUNCER_KEY|CrowdSec's key for Traefik: it never leaves this host (CrowdSec's own link, Traefik's 600 config), and Traefik takes a new one only at a restart — to replace it, empty it in .env, run ./mediastack.sh configure (a new one is made), then ./mediastack.sh up (it registers it and restarts Traefik, asking first if someone is watching)"
     "WIZARR_API_KEY|Wizarr's API key: made in Wizarr's own UI, no API makes one — a new one there (Settings → General, at the bottom), then ./mediastack.sh wire wizarr — it asks for it"
 )
 

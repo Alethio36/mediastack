@@ -86,6 +86,7 @@ service needs is refused with an explanation.
 | [watchstate](services/watchstate/README.md) | per-person watch history, synced and backed up |
 | [dispatcharr](services/dispatcharr/README.md) / [ersatztv](services/ersatztv/README.md) | Live TV: IPTV playlists / channels built from your library |
 | [traefik](services/traefik/README.md) | the HTTPS edge: a name and a certificate for every app; [npm](services/npm/README.md) is the hand-built alternative |
+| [crowdsec](services/crowdsec/README.md) | optional: an address that probes or guesses passwords stopped at the edge, for every app (Traefik only; its terms shown first) |
 | [authentik](services/authentik/README.md) | the portal and the gate — one login for every app |
 | [wizarr](services/wizarr/README.md) | invitation links — the simple alternative to the portal |
 | [apprise](services/apprise/README.md) | the notification hub (ops / users) |
@@ -700,6 +701,7 @@ through the same list:
 | `add-mount` | an `/etc/fstab` entry (marked `# mediastack add-mount`), `/etc/mediastack-cifs-*` for SMB, the mountpoint | offered one at a time, default No |
 | `install` | Docker's apt source and key, the packages it installed | kept — your host may use them |
 | `system-updates` | with `os-tool`: `/etc/apt/apt.conf.d/52mediastack-updates` (its update window runs unattended-upgrades); unattended-upgrades and `20auto-upgrades` if they were missing | the window's file removed — nothing upgraded is rolled back, and unattended-upgrades and its switch are kept: the OS goes on with its own security updates |
+| `enable crowdsec` | `/etc/logrotate.d/mediastack-edge-log` (Traefik's access log trimmed daily, a week kept); logrotate itself is the host's | removed, with `disable crowdsec` too |
 
 CI fails a change that writes anywhere else outside the repo.
 

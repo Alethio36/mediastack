@@ -1,0 +1,436 @@
+{
+  "networks": {
+    "mediastack-backend": {
+      "ipam": {
+        "config": [
+          {
+            "ip_range": "172.31.250.128/25",
+            "subnet": "172.31.250.0/24"
+          }
+        ]
+      },
+      "name": "mediastack-backend"
+    },
+    "mediastack-crowdsec": {
+      "name": "mediastack-crowdsec"
+    },
+    "mediastack-edge": {
+      "ipam": {
+        "config": [
+          {
+            "ip_range": "172.31.249.128/25",
+            "subnet": "172.31.249.0/24"
+          }
+        ]
+      },
+      "name": "mediastack-edge"
+    },
+    "mediastack-frontend": {
+      "ipam": {
+        "config": [
+          {
+            "ip_range": "172.31.251.128/25",
+            "subnet": "172.31.251.0/24"
+          }
+        ]
+      },
+      "name": "mediastack-frontend"
+    },
+    "mediastack-livetv": {
+      "name": "mediastack-livetv"
+    },
+    "mediastack-notify": {
+      "name": "mediastack-notify"
+    },
+    "mediastack-pages": {
+      "name": "mediastack-pages"
+    },
+    "mediastack-panel": {
+      "name": "mediastack-panel"
+    }
+  },
+  "services": {
+    "apprise": {
+      "cap_drop": [
+        "NET_RAW"
+      ],
+      "container_name": "mediastack-apprise",
+      "dns_search": [
+        "."
+      ],
+      "environment": {
+        "APPRISE_ASSET_HTML_NOTIFY_MAP": "{\"info\":\"#3AA3E3\",\"success\":\"#3AA337\",\"warning\":\"#CACF29\",\"failure\":\"#A32037\"}",
+        "APPRISE_CONFIG_LOCK": "yes",
+        "APPRISE_STATEFUL_MODE": "simple",
+        "PGID": "13000",
+        "PUID": "13022",
+        "TZ": "Etc/UTC",
+        "UWSGI_MASTER": "1",
+        "UWSGI_PROCESSES": "4"
+      },
+      "image": "lscr.io/linuxserver/apprise-api:latest",
+      "labels": {
+        "com.centurylinklabs.watchtower.enable": "false",
+        "mediastack.auth": "gate",
+        "mediastack.auth.ownlogin": "false",
+        "mediastack.config": "true",
+        "mediastack.desc": "one notification hub for the whole stack",
+        "mediastack.links": "notify",
+        "mediastack.managed": "true",
+        "mediastack.port": "8000",
+        "mediastack.subdomain": "notify",
+        "mediastack.vpn": "false",
+        "mediastack.vpntoggle": "true",
+        "mediastack.zone": "backend"
+      },
+      "networks": {
+        "mediastack-backend": {},
+        "mediastack-notify": {}
+      },
+      "ports": [
+        {
+          "host_ip": "127.0.0.1",
+          "protocol": "tcp",
+          "published": "8000",
+          "target": 8000
+        }
+      ],
+      "profiles": [
+        "apprise"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "volumes": [
+        {
+          "source": "@REPO@/services/apprise/config/apprise",
+          "target": "/config",
+          "type": "bind"
+        }
+      ]
+    },
+    "cloudflared": {
+      "cap_drop": [
+        "NET_RAW"
+      ],
+      "command": [
+        "tunnel",
+        "run"
+      ],
+      "container_name": "mediastack-cloudflared",
+      "dns_search": [
+        "."
+      ],
+      "environment": {
+        "TUNNEL_METRICS": "127.0.0.1:60123",
+        "TUNNEL_TOKEN": "fixture-secret-tunnel",
+        "TZ": "Etc/UTC"
+      },
+      "image": "cloudflare/cloudflared:latest",
+      "labels": {
+        "com.centurylinklabs.watchtower.enable": "false",
+        "mediastack.config": "false",
+        "mediastack.desc": "expose services without port-forwarding",
+        "mediastack.managed": "true",
+        "mediastack.networks.fixed": "true",
+        "mediastack.vpn": "false",
+        "mediastack.zone": "edge"
+      },
+      "networks": {
+        "mediastack-edge": {
+          "ipv4_address": "172.31.249.3"
+        }
+      },
+      "profiles": [
+        "cloudflared"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ]
+    },
+    "crowdsec": {
+      "cap_drop": [
+        "NET_RAW"
+      ],
+      "container_name": "mediastack-crowdsec",
+      "depends_on": {
+        "traefik": "service_started"
+      },
+      "dns_search": [
+        "."
+      ],
+      "environment": {
+        "COLLECTIONS": "crowdsecurity/traefik",
+        "CUSTOM_HOSTNAME": "mediastack",
+        "DISABLE_ONLINE_API": "false",
+        "TZ": "Etc/UTC"
+      },
+      "image": "crowdsecurity/crowdsec:v1.8.3",
+      "labels": {
+        "com.centurylinklabs.watchtower.enable": "false",
+        "mediastack.config": "true",
+        "mediastack.desc": "stops an address that probes or guesses passwords, at the edge, for every app (Traefik only)",
+        "mediastack.links": "crowdsec notify",
+        "mediastack.managed": "true",
+        "mediastack.vpn": "false"
+      },
+      "networks": {
+        "mediastack-crowdsec": {},
+        "mediastack-notify": {}
+      },
+      "profiles": [
+        "crowdsec"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "volumes": [
+        {
+          "source": "@REPO@/services/crowdsec/config/crowdsec/config",
+          "target": "/etc/crowdsec",
+          "type": "bind"
+        },
+        {
+          "source": "@REPO@/services/crowdsec/config/crowdsec/data",
+          "target": "/var/lib/crowdsec/data",
+          "type": "bind"
+        },
+        {
+          "read_only": true,
+          "source": "@REPO@/services/crowdsec/config/traefik/access-log",
+          "target": "/var/log/traefik",
+          "type": "bind"
+        }
+      ]
+    },
+    "jellyfin": {
+      "cap_drop": [
+        "NET_RAW"
+      ],
+      "container_name": "mediastack-jellyfin",
+      "dns_search": [
+        "."
+      ],
+      "environment": {
+        "JELLYFIN_PublishedServerUrl": "",
+        "TZ": "Etc/UTC"
+      },
+      "image": "jellyfin/jellyfin:latest",
+      "labels": {
+        "com.centurylinklabs.watchtower.enable": "false",
+        "mediastack.auth": "native",
+        "mediastack.cache": "true",
+        "mediastack.config": "true",
+        "mediastack.desc": "the media server your users watch",
+        "mediastack.guide": "Watch films and shows: here in your browser, or in the Jellyfin app on your phone, tablet, TV, Fire TV or Roku (give it the address above as its server).",
+        "mediastack.guide.order": "10",
+        "mediastack.guide.signin": "your {portal} username and password",
+        "mediastack.links": "livetv",
+        "mediastack.managed": "true",
+        "mediastack.people": "follow",
+        "mediastack.port": "8096",
+        "mediastack.preset": "standard",
+        "mediastack.subdomain": "jellyfin",
+        "mediastack.tier": "frontend",
+        "mediastack.transcode": "true",
+        "mediastack.user_facing": "true",
+        "mediastack.vpn": "false",
+        "mediastack.zone": "frontend",
+        "traefik.enable": "true",
+        "traefik.http.routers.jellyfin.entrypoints": "websecure",
+        "traefik.http.routers.jellyfin.rule": "Host(`jellyfin.media.example.com`)",
+        "traefik.http.routers.jellyfin.tls": "true",
+        "traefik.http.services.jellyfin.loadbalancer.server.port": "8096"
+      },
+      "networks": {
+        "mediastack-frontend": {},
+        "mediastack-livetv": {}
+      },
+      "ports": [
+        {
+          "host_ip": "127.0.0.1",
+          "protocol": "tcp",
+          "published": "8096",
+          "target": 8096
+        }
+      ],
+      "profiles": [
+        "jellyfin"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "user": "13010:13000",
+      "volumes": [
+        {
+          "source": "@REPO@/services/jellyfin/config/jellyfin",
+          "target": "/config",
+          "type": "bind"
+        },
+        {
+          "source": "@REPO@/services/jellyfin/cache/jellyfin",
+          "target": "/cache",
+          "type": "bind"
+        },
+        {
+          "source": "@REPO@/services/jellyfin/transcodes/jellyfin",
+          "target": "/cache/transcodes",
+          "type": "bind"
+        },
+        {
+          "read_only": true,
+          "source": "@REPO@/services/jellyfin/data/media",
+          "target": "/media",
+          "type": "bind"
+        }
+      ]
+    },
+    "traefik": {
+      "cap_drop": [
+        "NET_RAW"
+      ],
+      "container_name": "mediastack-traefik",
+      "depends_on": {
+        "traefik-pages": "service_started"
+      },
+      "dns_search": [
+        "."
+      ],
+      "environment": {
+        "CF_DNS_API_TOKEN": "fixture-cloudflare-token",
+        "TZ": "Etc/UTC"
+      },
+      "image": "traefik:v3",
+      "labels": {
+        "com.centurylinklabs.watchtower.enable": "false",
+        "mediastack.backup": "true",
+        "mediastack.conflicts": "npm",
+        "mediastack.desc": "HTTPS names for every service, one certificate through Cloudflare DNS (recommended)",
+        "mediastack.managed": "true",
+        "mediastack.networks.fixed": "true",
+        "mediastack.port": "443",
+        "mediastack.zone": "edge"
+      },
+      "networks": {
+        "mediastack-backend": {
+          "aliases": [
+            "ldap.media.example.com",
+            "portal.media.example.com"
+          ],
+          "ipv4_address": "172.31.250.2"
+        },
+        "mediastack-crowdsec": {},
+        "mediastack-edge": {},
+        "mediastack-frontend": {
+          "aliases": [
+            "ldap.media.example.com",
+            "portal.media.example.com"
+          ],
+          "ipv4_address": "172.31.251.2"
+        },
+        "mediastack-pages": {},
+        "mediastack-panel": {}
+      },
+      "ports": [
+        {
+          "protocol": "tcp",
+          "published": "80",
+          "target": 80
+        },
+        {
+          "protocol": "tcp",
+          "published": "443",
+          "target": 443
+        }
+      ],
+      "profiles": [
+        "traefik"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "volumes": [
+        {
+          "read_only": true,
+          "source": "@REPO@/services/traefik/config/traefik/traefik.yml",
+          "target": "/etc/traefik/traefik.yml",
+          "type": "bind"
+        },
+        {
+          "source": "@REPO@/services/traefik/config/traefik/acme",
+          "target": "/letsencrypt",
+          "type": "bind"
+        },
+        {
+          "read_only": true,
+          "source": "@REPO@/services/traefik/config/traefik/certs",
+          "target": "/certs",
+          "type": "bind"
+        },
+        {
+          "read_only": true,
+          "source": "@REPO@/services/traefik/config/traefik/dynamic",
+          "target": "/dynamic",
+          "type": "bind"
+        },
+        {
+          "source": "@REPO@/services/traefik/config/traefik/access-log",
+          "target": "/access-log",
+          "type": "bind"
+        },
+        {
+          "read_only": true,
+          "source": "@REPO@/services/traefik/config/traefik/plugins-local",
+          "target": "/plugins-local",
+          "type": "bind"
+        },
+        {
+          "read_only": true,
+          "source": "@REPO@/services/traefik/config/traefik/secrets",
+          "target": "/secrets",
+          "type": "bind"
+        }
+      ]
+    },
+    "traefik-pages": {
+      "cap_drop": [
+        "ALL"
+      ],
+      "container_name": "mediastack-traefik-pages",
+      "dns_search": [
+        "."
+      ],
+      "image": "nginxinc/nginx-unprivileged:stable-alpine",
+      "labels": {
+        "com.centurylinklabs.watchtower.enable": "false",
+        "mediastack.links": "pages",
+        "mediastack.shard": "traefik",
+        "mediastack.shard.readonly": "true"
+      },
+      "networks": {
+        "mediastack-pages": {}
+      },
+      "profiles": [
+        "traefik"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "user": "101:101",
+      "volumes": [
+        {
+          "read_only": true,
+          "source": "@REPO@/services/traefik/config/traefik/pages",
+          "target": "/usr/share/nginx/html",
+          "type": "bind"
+        },
+        {
+          "read_only": true,
+          "source": "@REPO@/services/traefik/config/traefik/pages/default.conf",
+          "target": "/etc/nginx/conf.d/default.conf",
+          "type": "bind"
+        }
+      ]
+    }
+  }
+}

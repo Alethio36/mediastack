@@ -15,6 +15,7 @@ include:   # in name order (check-registries holds it)
   - services/clamav/compose.yml
   - services/cleanuparr/compose.yml
   - services/cloudflared/compose.yml
+  - services/crowdsec/compose.yml
   - services/deluge/compose.yml
   - services/dispatcharr/compose.yml
   - services/ersatztv/compose.yml
@@ -51,6 +52,12 @@ networks:
   # the DMZ: what faces the internet
   mediastack-edge:
     name: mediastack-edge
+    # a fixed range: Cloudflared's address here is the one Traefik believes
+    # forwarded visitors from (outside the pool, never the gateway)
+    ipam:
+      config:
+        - subnet: ${MEDIASTACK_EDGE_SUBNET:-172.31.249.0/24}
+          ip_range: ${MEDIASTACK_EDGE_IP_RANGE:-172.31.249.128/25}
   # what the household opens. A fixed range: Traefik keeps one address here,
   # the one Jellyfin's known proxies and Navidrome's header trust name
   mediastack-frontend:
@@ -96,3 +103,7 @@ networks:
   # its signature mirrors and nothing of the stack's
   mediastack-scan:
     name: mediastack-scan
+  # CrowdSec and Traefik, its decisions' one reader; with a way out: CrowdSec
+  # fetches its parsers, and the community's list while sharing
+  mediastack-crowdsec:
+    name: mediastack-crowdsec

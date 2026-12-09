@@ -640,7 +640,7 @@ TRUSTED=1; out=$(arr_login sonarr)
 [[ "$out" == *'match=no'*'"authenticationMethod":"external"'* ]] || fail_ "trusted: switch to external: $out"; pass
 TRUSTED=;  [[ "$(arr_login sonarr)" == "FORMS sonarr" ]] || fail_ "not trusted: its own forms login"; pass
 # Traefik's dashboard: behind the gate with the portal, its own password without
-AK_ON=1; grep -q 'middlewares: \[$(signin_is authentik && echo mediastack-gate || echo dash-auth)\]' services/traefik/edge.sh \
+AK_ON=1; grep -q 'middlewares: \[$(crowdsec_live && printf '"'"'crowdsec, '"'"')$(signin_is authentik && echo mediastack-gate || echo dash-auth)\]' services/traefik/edge.sh \
     || fail_ "the dashboard router chooses the gate or its password by account model"; pass
 
 # disabling the portal: every arr's own login is verified BEFORE the profile

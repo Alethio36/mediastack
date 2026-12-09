@@ -22,7 +22,8 @@ services:
       - TUNNEL_METRICS=127.0.0.1:60123   # its /ready, for the healthcheck (inside it only)
     labels:
       <<: *no-foreign-watchtower
-      mediastack.zone: "edge"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
+      mediastack.zone: "edge"   # its side of the stack (lib/networks.tsv)
+      mediastack.networks.fixed: "true"   # its network is in this fragment: one fixed address on the edge
       mediastack.managed: "true"
       mediastack.desc: "expose services without port-forwarding"
       mediastack.vpn: "false"
@@ -35,6 +36,12 @@ services:
       timeout: 10s
       retries: 3
       start_period: 30s
+    networks:   # its own (mediastack.networks.fixed): one fixed address, on the edge
+      mediastack-edge:
+        # outside the pool the edge's containers draw from, and never its gateway:
+        # Traefik believes the visitor's address it forwards from here alone
+        # (services/traefik/edge.sh: edge_forwarded_yaml)
+        ipv4_address: ${CLOUDFLARED_EDGE_ADDRESS:-172.31.249.3}
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md
     restart: unless-stopped

@@ -30,8 +30,9 @@ FOOTPRINT_PREFIXES=(
     /etc/audit/rules.d/99-mediastack "$FSTAB" "$CIFS_CRED_PREFIX" /var/log/audit
     /etc/apt/keyrings /etc/apt/sources.list.d/docker
     /etc/apt/apt.conf.d/52mediastack- /etc/apt/apt.conf.d/20auto-upgrades
+    /etc/logrotate.d/mediastack-
 )
-FOOTPRINT_FEATURES=(timers panel audit mounts users deps leakcheck system)
+FOOTPRINT_FEATURES=(timers panel audit mounts users deps leakcheck system edgelog)
 
 # the packages `install` added because they were missing — only these are
 # purged on uninstall; one you already had stays yours. Inside the repo, so
@@ -95,6 +96,11 @@ fp_system() { # system-updates (lib/system.sh): only its own glue goes — upgra
     printf 'system\tfile\t%s\tremove\n' "$SYSTEM_UU_OVERRIDE"
     printf 'system\tfile\t%s\tkeep\n' "$SYSTEM_UU_AUTO"
     printf 'system\tpkg\tunattended-upgrades\tkeep\n'
+}
+
+fp_edgelog() { # CrowdSec (services/crowdsec): the trimming of Traefik's access log — logrotate itself is the host's
+    printf 'edgelog\tfile\t%s\tremove\n' "$CROWDSEC_LOGROTATE"
+    printf 'edgelog\tpkg\tlogrotate\tkeep\n'
 }
 
 fp_leakcheck() { # the host tools leak-test reads the traffic with (services/gluetun/leak.sh: LEAK_TOOLS)

@@ -49,7 +49,7 @@ grep -q 'transmission-login:' <<<"$y" && ! grep -q 'Authorization' <<<"$y" || fa
 # ---- Traefik's file: every enabled service's hook ----
 o=$( svc_managed() { printf '%s\n' sonarr transmission; }; transmission_login_middleware() { echo HOOK; }; traefik_service_middlewares )
 [[ "$o" == HOOK ]] || fail_ "each catalogue service's <svc>_login_middleware, enabled or not, nothing else: $o"; pass
-grep -q '^\$(traefik_service_middlewares)$' services/traefik/edge.sh || fail_ "traefik_gen writes them under http.middlewares"; pass
+grep -q '^\$(traefik_service_middlewares)\$csm$' services/traefik/edge.sh || fail_ "traefik_gen writes them under http.middlewares"; pass
 
 # ---- disable authentik: its own login proven to still ask ----
 tg() { ( WIRE_FAILS=0; CODE=$1; transmission_code_anon() { echo "$CODE"; }; transmission_gate_login > "$T/tg" 2>&1; echo "fails=$WIRE_FAILS" ); }

@@ -53,6 +53,10 @@ ENABLE_CLEANUPARR=
 #   yes | no — recommended: no
 ENABLE_CLOUDFLARED=
 
+# stops an address that probes or guesses passwords, at the edge, for every app (Traefik only)
+#   yes | no — recommended: no
+ENABLE_CROWDSEC=
+
 # extra torrent client (most people do not need it)
 #   yes | no — recommended: no
 ENABLE_DELUGE=
@@ -278,6 +282,24 @@ LDAP_APP_PASSWORDS=
 # Cloudflare tunnel token (cloudflared)
 #   a secret on one line, with no control characters (a newline or a tab) — optional: blank leaves it unset — a secret: keep this file yours alone (chmod 600)
 CLOUDFLARE_TUNNEL_TOKEN=
+
+# ------------------------------------------------------------ crowdsec --
+
+# false: CrowdSec shares a signal for each address it stops and gets the community's blocklist; true: nothing shared, no list (enable crowdsec asks, after its terms)
+#   yes | no — no recommendation — asked when it applies; with no terminal it must be written
+CROWDSEC_LOCAL_ONLY=
+
+# who serves the captcha a password guesser gets instead of a ban (off: a ban)
+#   off | hcaptcha | turnstile — recommended: off
+CROWDSEC_CAPTCHA=
+
+# the captcha's site key (from hCaptcha's or Cloudflare Turnstile's dashboard)
+#   any single-line text — optional: blank leaves it unset
+CROWDSEC_CAPTCHA_SITE_KEY=
+
+# the captcha's secret key (from the same dashboard)
+#   a secret on one line, with no control characters (a newline or a tab) — optional: blank leaves it unset — a secret: keep this file yours alone (chmod 600)
+CROWDSEC_CAPTCHA_SECRET=
 
 # ------------------------------------------------------------ deluge --
 

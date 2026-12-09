@@ -20,6 +20,7 @@
 #   vpn-provider.yml         local/vpn-provider.yml (the VPN provider's settings for gluetun)
 #   traefik/                 the static and dynamic config, your proxy.d routes
 #   authentik-templates/     the email templates with the portal's name in them
+#   crowdsec/                what CrowdSec reads and decides, its ops message, your allowlist
 #   compose.json             the render, cut to what mediastack owns (below)
 # and once for the host (_host/expected/): what frontdoor-install writes — the
 # panel's OliveTin config (its password hash replaced), theme, wrapper,
@@ -69,6 +70,7 @@ t_fail() { echo "ERROR $*" >&2; exit 1; }
 # written to out/ and never reach systemd
 sudo() { "$@"; }
 systemctl() { :; }
+crowdsec_plugin_ensure() { :; }   # fetched from GitHub by a real run: no network here
 # a zone no fixture uses: the render must take .env's TZ, never the shell's
 export TZ=Pacific/Chatham
 
@@ -115,6 +117,13 @@ snap_case() { # snap_case CASE OUT — one fixture through the up order, outputs
         mkdir -p "$out/traefik/dynamic"
         normalize < "$croot/traefik/traefik.yml" > "$out/traefik/traefik.yml"
         for f in "$croot"/traefik/dynamic/*.yml; do normalize < "$f" > "$out/traefik/dynamic/${f##*/}"; done
+    fi
+    if svc_enabled crowdsec; then   # what it reads and decides, and its ops message
+        mkdir -p "$out/crowdsec"
+        crowdsec_acquis > "$out/crowdsec/acquis.yaml"
+        crowdsec_profiles > "$out/crowdsec/profiles.yaml"
+        crowdsec_notification | normalize > "$out/crowdsec/notification.yaml"
+        crowdsec_allow_parser > "$out/crowdsec/allow.yaml"
     fi
     if signin_is authentik; then
         mkdir -p "$out/authentik-templates"

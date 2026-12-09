@@ -225,6 +225,21 @@ once they are three days old ("its signatures are N days old").
 fragment's tag, prove `enable clamav`, `wire clamav` and a refused test
 download (the EICAR test file) on a test box.
 
+### CrowdSec's release, its plugin and its parsers *(Dec 2026, watched)*
+
+CrowdSec is pinned to a release (`crowdsecurity/crowdsec:v1.8.3`: upstream
+tags no feature release), and its Traefik plugin to a commit
+(`CROWDSEC_PLUGIN_VERSION`/`_COMMIT`, services/crowdsec/crowdsec.sh: `up`
+refuses a tag that moved). Neither moves by itself, so both age. Its parsers
+and scenarios do move: CrowdSec updates them from its hub at each start, so
+a hub change can change what it catches (none seen yet).
+**Revisit when:** a CrowdSec or plugin release fixes something that matters
+here, a Traefik release breaks the plugin (doctor: "Traefik last fetched its
+decisions … ago", or routes down), or step 14 moves versions into the repo.
+To move the plugin, change the version and the commit together, then prove
+on a test box that `enable crowdsec` loads it (Traefik's log: "Plugins
+loaded") and an address given a decision by hand is refused at the edge.
+
 ### gluetun's malware block list *(Dec 2026, watched)*
 
 gluetun blocks known malware domains itself (`BLOCK_MALICIOUS`, its default),

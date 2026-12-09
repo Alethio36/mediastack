@@ -849,6 +849,26 @@ catch.
 ./mediastack.sh audit report --since 2026-11-01 --path "Breaking Bad"
 ```
 
+### crowdsec
+`crowdsec [decisions|unban <address>]`
+
+CrowdSec at the edge (`enable crowdsec`, [its page](../services/crowdsec/README.md)):
+the addresses it has stopped, and letting one through again — someone of
+yours who tripped it away from home.
+
+**Sub-commands**
+- `crowdsec` / `crowdsec decisions` — the addresses it has stopped, why and
+  for how long (its own; the community's list is not shown).
+- `crowdsec unban <address>` — let it through again: Traefik takes it at its
+  next fetch, within a minute. For good, add it to `CROWDSEC_ALLOW` in `.env`,
+  then `up`.
+
+**Examples**
+```
+./mediastack.sh crowdsec
+./mediastack.sh crowdsec unban 203.0.113.7
+```
+
 ### leak-test
 `leak-test [--killswitch|--local]`
 

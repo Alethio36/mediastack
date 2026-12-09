@@ -425,6 +425,7 @@ cmd_nuke() {
     audit_teardown yes
     footprint_remove leakcheck
     footprint_remove system   # system-updates: its glue only — nothing upgraded is rolled back, the OS keeps its own security updates
+    footprint_remove edgelog  # CrowdSec's trimming of Traefik's access log
     footprint_mounts_list
     sudo docker ps -aq --filter "label=com.docker.compose.project=mediastack" \
         | xargs -r sudo docker rm -f -v >/dev/null   # gate-ok: nuke, the end you typed out
@@ -485,6 +486,7 @@ cmd_uninstall() {
     audit_off
     footprint_remove leakcheck
     footprint_remove system   # system-updates: its glue only — nothing upgraded is rolled back, the OS keeps its own security updates
+    footprint_remove edgelog  # CrowdSec's trimming of Traefik's access log
     echo; echo "Mounts added by add-mount (each kept unless you say otherwise):"
     footprint_mounts_offer
     echo; echo "Tier 2: remove the service system users + group"

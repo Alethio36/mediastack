@@ -51,6 +51,7 @@ done < <(grep -hoE 'svc_(addr|host|cport) [a-z][a-z0-9-]*' lib/wire.sh lib/addr.
 # the hub's address handed to an app (its Apprise URL, its notify address): that app's role re-points it
 while read -r f; do
     r=${f#services/}; r=${r%%/*}
+    grep -q '# repoint-ok: [^ ]' "$f" && continue   # written again by every up, which a toggle needs anyway (it says why)
     [[ " ${WIRE_CALLERS[apprise]} " == *" $r "* ]] || fail_ "$f hands an app the hub's address, but WIRE_CALLERS[apprise] has no '$r' — a toggle of the hub would not re-point it"
 done < <(grep -lE 'hub_(notify|apprise|stateless)_url' services/*/*.sh | grep -v '^services/apprise/'); pass
 
