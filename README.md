@@ -714,7 +714,7 @@ with the exact values to paste: [services/wizarr/README.md](services/wizarr/READ
 |---|---|---|
 | repo root | the code (`mediastack.sh`, `lib/`, `services/` — one folder per service, `docs/`) | the project — `upgrade` replaces it |
 | `.env` | every setting | you (and `configure`) |
-| `custom/` | `override.yml` (changes to shipped services), `compose.d/` (your own services, one file each), `proxy.d/` (your own Traefik routes), `trash-overrides.yml`, `libraries.ini` (extra library folders) | you — never touched by the script's upgrades, saved in every restore point |
+| `custom/` | `override.yml` (changes to shipped services), `services/` (your own services, a folder each; older single files in `compose.d/` still work), `proxy.d/` (your own Traefik routes), `trash-overrides.yml`, `libraries.ini` (extra library folders) | you — never touched by the script's upgrades, saved in every restore point |
 | `local/` | the VPN overlay, Traefik's routes, pinned images, `.env` backups (the first and the newest 9), a marker while a backup has services stopped, `state/` (what the script remembers between runs — the version applied among it), and `runs/`: a record of every run (below) | the script — delete it and it is rebuilt (pins and backups excepted) |
 | `config/` `cache/` `transcodes/` `data/` `backups/` | the default roots | the apps — move them with `configure` |
 
@@ -800,16 +800,25 @@ root is refused with where it belongs.
 
 ### Adding your own services
 
-`./mediastack.sh new-service <name>` asks for the image, container port,
-hostname, VPN membership, folders and permissions, writes a complete
-service into `custom/compose.d/<name>.yml` — untracked, upgrade-safe, yours
-to extend (a file can hold the database an app needs too) — then enables
-and starts it and prints its URL. Its HTTPS route and VPN membership are generated like a
-shipped service's (`vpn <name> on|off` works immediately). Never add
-services to `services/` or edit `docker-compose.yml`: those are the repo's
-territory and local changes there block `upgrade` by design.
+```
+./mediastack.sh new-service <name>                  # questions
+./mediastack.sh new-service <name> --from <file>    # the compose example from the app's docs
+./mediastack.sh new-service <name> --answers <file> # unattended
+```
 
-Adding a service to mediastack itself, for everyone:
+writes `custom/services/<name>/` — its compose file on the stack's label
+contract, its settings, a README of what was decided — then enables and
+starts it: behind the portal at one of four sign-in levels, its card on the
+right shelf, backed up, updated, watched by `doctor`, `vpn <name> on|off`
+like any app. Untracked and upgrade-safe: yours to edit. The plain guide:
+[docs/your-own-app.md](docs/your-own-app.md); the reference:
+[docs/adding-a-service.md](docs/adding-a-service.md). Never add services to
+`services/` or edit `docker-compose.yml`: those are the repo's territory and
+local changes there block `upgrade` by design.
+
+Adding a service to mediastack itself, for everyone: services come as
+issues — open one with the *Submit a service* template and paste your
+folder; the recipe the maintainer follows is
 [docs/contributing-a-service.md](docs/contributing-a-service.md).
 
 ## Project
@@ -824,8 +833,8 @@ invite management (Wizarr) · notification hub (Apprise) · download
 cleanup (cleanuparr) · credential rotation, including one-password mode
 (`set-credentials all`) · tunnel interface binding · runtime audits in
 `doctor` · drift checks (`wire --verify`, `trash-sync --dry-run`) ·
-manual grabs from Prowlarr · user services as drop-in files
-(`custom/compose.d/`) · service URLs in `status` · watch-state
+manual grabs from Prowlarr · services of your own, from questions or an
+app's compose example (`custom/services/`) · service URLs in `status` · watch-state
 sync and backup (WatchState) · a dedicated music server (Navidrome) ·
 audiobook/podcast and ebook/comic serving (Audiobookshelf, Kavita) ·
 a web control panel over the safe verbs (OliveTin front door) · the portal

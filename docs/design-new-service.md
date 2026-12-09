@@ -1,7 +1,12 @@
 # Design: your own services (`new-service`, refurbished)
 
-*Status: agreed in discussion (9 Dec 2026), step 12a.9; for the owner's final
-review before it is built. Nothing below exists yet unless it says so.*
+*Status: agreed in discussion (9 Dec 2026), step 12a.9; built 9 Dec 2026 in
+two batches — the contract (catalogue, kinds by label, folders, extra ports,
+sign-in levels), then the verb (questions, `--from`, `--answers`), doctor's
+checks and the guide ([your-own-app.md](your-own-app.md)). To prove on
+anzac4: section 17. Known limits: an app's database joins the app's zone
+(a link network of its own would need a registry row: lib/networks.tsv is
+the stack's); the header level's same-zone reach (section 6).*
 
 `new-service` was one of the first verbs (Sept 2026). It writes a single
 compose file into `custom/compose.d/` from ten questions. Since then the

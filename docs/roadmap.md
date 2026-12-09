@@ -16,7 +16,7 @@ condition that would reopen it.
   through it, never raw `docker compose` mid-session (that is the VPN safety
   boundary).
 - **Modular by service.** One folder per service under `services/` (its fragment, `compose.yml`), explicitly
-  included; user services live in `custom/compose.d/` (one file each) and
+  included; user services live in `custom/services/<name>/` (a folder each) and
   changes to shipped ones in `custom/override.yml` — both survive upgrades.
 - **Safe by construction.** VPN-gated, leak-tested torrent path; a front door
   that runs only allowlisted verbs; fail-loud over silent fallbacks; changes are
@@ -1448,8 +1448,10 @@ agreed first:
        example from the app's docs translated (`--from`), four sign-in
        levels, extra TCP/UDP ports, one folder vocabulary, settings from the
        example's variables, a label catalogue, kinds of your own, services
-       shared as issues. *Agreed in discussion 9 Dec 2026, for final review*
-       ([design-new-service.md](design-new-service.md)).
+       shared as issues. *Agreed in discussion 9 Dec 2026*
+       ([design-new-service.md](design-new-service.md)). *Built 9 Dec 2026 in
+       two batches (the contract, then the verb, `--from`, doctor and the
+       guide); to prove on anzac4 (design section 17).*
     Weeks of work, not days: it moves step 13 out by a month or more.
 13. **Validation** — soak stages 2 (synthetic media) and 3 (mishaps); the
     dependency layers below; Wizarr sign-in live; the household's own preset

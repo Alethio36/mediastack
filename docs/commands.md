@@ -934,15 +934,22 @@ The command list; with a command, its section of this page.
 ```
 
 ### new-service
-`new-service <name>`
+`new-service <name> [--from <compose file>] [--answers <file>]`
 
-Adds a service of your own: asks for its image, port, VPN and folders, writes
-it to `custom/compose.d/<name>.yml`, then enables and starts it
-([adding-a-service.md](adding-a-service.md)).
+Adds an app of your own as `custom/services/<name>/` — its compose file on
+the stack's label contract, its settings (`env.tsv`) and a README — then
+enables and starts it. From questions at a terminal, from the compose
+example in the app's docs (`--from`: translated, its database a member of
+its shard, anything the stack cannot carry refused with why), or
+unattended (`--answers`: `key=value` lines; a key left out takes its
+default). The guide: [your-own-app.md](your-own-app.md); the reference:
+[adding-a-service.md](adding-a-service.md).
 
 **Examples**
 ```
 ./mediastack.sh new-service mealie
+./mediastack.sh new-service calibre-web --from calibre-web.yml
+./mediastack.sh new-service mealie --answers mealie.answers
 ```
 
 ### frontdoor-install

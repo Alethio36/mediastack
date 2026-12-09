@@ -1,39 +1,68 @@
 # Adding a service
 
-Your services live in `custom/compose.d/`, one file each — untracked, passed
-to compose on every stack operation, and upgrade-safe. Never add services to
-`services/` or edit `docker-compose.yml`: those are the repo's territory,
-and local changes there block `upgrade` by design. (What you change about a
-*shipped* service goes in `custom/override.yml` — see below.)
+*The plain-language guide is [your-own-app.md](your-own-app.md); this page
+is the technical reference.*
 
-`./mediastack.sh new-service myapp` does the whole thing at a terminal:
+Your services live in `custom/services/<name>/`, one folder each —
+untracked, passed to compose on every stack operation, and upgrade-safe:
 
-1. asks for the image (verified against its registry — an unverifiable
-   image is a question, not a silent accept), the port the app listens on
-   inside its container, the HTTPS hostname (default: the name), a
-   description, VPN membership (default off — acquisition apps in, serving
-   apps out), whether it has a config folder, its data access (none /
-   media read-only for serving / torrent+media read-write as one mount for
-   acquisition, so imports hardlink), and how the image takes its user
-   (PUID/PGID, `user:`, or neither for root-by-design images — see
-   *Identity* below; `doctor` fails a service whose processes don't run as
-   its UID);
-2. writes a complete service into `custom/compose.d/<name>.yml` on the
-   toggle model (metadata labels only — `vpn_gen` generates its network,
-   host port and Traefik route), verifies it renders and rolls back if not;
-3. refuses a host port that something enabled already publishes and asks
-   for another (`MYAPP_PORT` in `.env`), allocates `MYAPP_UID`/`MYAPP_UPDATE`
-   like any new fragment, then — on "Start it now?" — enables it (system
-   user, folders, start), waits for it to report healthy and prints its URL.
-   "n" prints the `enable` command for later.
+```
+custom/services/<name>/
+  compose.yml   the service on the label contract below — plain compose, yours to edit
+  env.tsv       its settings, rows of the .env schema (lib/env.schema.tsv's columns), each starting <NAME>_
+  README.md     what was decided, replaced or refused, what to set in the app by hand
+  icon.png      optional: its portal card (else a letter)
+```
 
-The result is an ordinary compose file: edit it any time — add environment
-variables, devices, volumes, or the other containers an app needs (a
-database, a cache: one file can hold several services) — and `upgrade` never
-touches it. You can also write a file there by hand or drop in one someone
-shared; the label contract below is what makes the stack manage it.
+No code in it: `wire` and the timers run as root, and a script there would
+run as root too — a `.sh` file is refused. The older single files,
+`custom/compose.d/<name>.yml`, still work; `doctor` names each with the
+move. Never add services to `services/` or edit `docker-compose.yml`: those
+are the repo's territory, and local changes there block `upgrade` by
+design. (What you change about a *shipped* service goes in
+`custom/override.yml` — see below.)
 
-Rules for a file in `custom/compose.d/`:
+`./mediastack.sh new-service <name>` writes the folder three ways — from
+questions at a terminal, from the compose example in the app's docs
+(`--from <file>`), or unattended (`--answers <file>`); the design is
+[design-new-service.md](design-new-service.md). It:
+
+1. asks (or reads) who opens it (household, admins, nobody), how sign-in
+   works (the portal then its own login; the portal only; the portal plus
+   your username in a header; the portal plus a stored login), its VPN
+   side, its web port and other ports (TCP or UDP), its folders (config,
+   cache, transcode, kinds of media, all media, the data root, downloads,
+   folders of yours, the Docker socket past a warning), how the image takes
+   its user (PUID/PGID, `user:`, or neither) and its id (the next free one
+   from 13000, checked against the host's users and groups), the variables
+   it needs (a secret-looking one generated) and the extras;
+2. with `--from`, translates the example through `docker compose config
+   --no-interpolate`: each field translated, kept, replaced (said) or
+   refused (`network_mode: host`, `privileged`, `build:`, host `pid`/`ipc`/
+   `userns_mode`, `volumes_from` — nothing written); a field outside those
+   lists asked; its other containers members of its shard
+   (`mediastack.shard`), renamed `<name>-<x>` with the addresses naming them
+   rewritten; its variables settings of the service; a placeholder secret
+   never kept;
+3. writes the folder, renders it (compose must accept it, its labels must
+   be the catalogue's), refuses a host port already published and asks for
+   another (`<NAME>_PORT`), marks a folder of yours on a share (up and the
+   5-minute check hold it to its marker), allocates its UID, then enables
+   it and waits for Docker's verdict. Anything failing before the stack is
+   touched removes the folder and its settings.
+
+The result is ordinary compose: edit it any time — environment variables,
+devices, a healthcheck, another container — and `upgrade` never touches it.
+You can also write a folder by hand or drop in one someone shared; the
+label contract below is what makes the stack manage it.
+
+**The header sign-in's limit.** With `mediastack.auth.header`, the app
+trusts the header from whoever reaches it. The edge strips a client's copy
+and the app gets no LAN port, but a container on the same zone network
+could still reach it directly with a forged header. Use it for apps you
+would trust on that side.
+
+Rules for a service file of yours (a folder's `compose.yml`, or an old `custom/compose.d/` file):
 
 * it has a top-level `services:` block (block YAML, as `new-service` writes);
 * it adds services — a name already used by a shipped service or another of
@@ -142,7 +171,7 @@ service's port counts against gluetun, which publishes it), naming both;
 
 ```
 ./mediastack.sh disable myapp --purge  # its container, what other apps hold for it, its config folder (asks first)
-rm custom/compose.d/myapp.yml          # its definition
+rm -r custom/services/myapp            # its definition (an old single file: custom/compose.d/myapp.yml)
 sed -i '/^MYAPP_/d' .env               # its UID/UPDATE/PORT/VPN/HOST variables
 ./mediastack.sh up                     # regenerates local/vpn-overlay.yml without it
 ```

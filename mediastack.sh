@@ -128,6 +128,8 @@ source "$SCRIPT_DIR/lib/system.sh"
 source "$SCRIPT_DIR/lib/rotate.sh"
 # shellcheck source=lib/newservice.sh
 source "$SCRIPT_DIR/lib/newservice.sh"
+# shellcheck source=lib/composeimport.sh
+source "$SCRIPT_DIR/lib/composeimport.sh"
 env_defaults_load   # the .env schema's defaults, read once here: every $( ) inherits them
 
 load_env() {
@@ -833,10 +835,12 @@ port_collisions() { # port_collisions [profiles] -> one line per host port publi
             | select($prof | contains("," + $s + ","))
             | .value.ports[]?
             | select((.published // "") != "")
-            | { port: "\(.host_ip // "")\(.published)/\(.protocol // "tcp")",
+            | { port: "\(.published)/\(.protocol // "tcp")", ip: (.host_ip // ""),
                 who:  (if $s == "gluetun" and ($owner[.target|tostring] // "") != ""
                        then "\($owner[.target|tostring]) (via gluetun)" else $s end) } ]
-        | group_by(.port) | map(select(length > 1))[]
+        # one port, two binds: 127.0.0.1:80 beside every address :80 clash too (Docker refuses the second);
+        # only two different addresses of their own share it
+        | group_by(.port) | map(select(length > 1 and (any(.ip == "") or ((map(.ip) | unique | length) < length))))[]
         | "\(.[0].port): \(map(.who) | join(" and "))"' <<<"$RENDERED_JSON"
 }
 require_free_ports() { # require_free_ports [profiles]; dies before docker can fail mid-apply
@@ -1633,7 +1637,7 @@ VERBS=(
     "leak-test~leak-test [--killswitch|--local]~allow=--killswitch,--local max=1~Check~Prove no VPN'd service can leak; a leak stops them (--killswitch: disruptive proof; --local: no outside party).~lock"
     "vpn~vpn [svc on|off] [--i-know]~max=3~Check~Show or change which services run behind the VPN; apply with: up.~lock"
     "fix-perms~fix-perms [svc]~max=1~Check~Repair ownership of a service's config/cache/transcode folders from the UID map.~lock"
-    "new-service~new-service <name>~max=1~Other~Add your own service: asks image/port/VPN/folders, then enables and starts it.~lock"
+    "new-service~new-service <name> [--from <compose file>] [--answers <file>]~max=5~Other~Add an app of your own as custom/services/<name>/: from questions, from the compose example in its docs (--from), or unattended (--answers); then enables and starts it.~lock"
     "frontdoor-install~frontdoor-install~none~Other~Install the OliveTin web panel over the safe verbs.~lock"
     "uninstall~uninstall [--nuke]~allow=--nuke~Other~Remove the stack (tiered; --nuke: one confirmed shot). Media and backups are never touched.~lock"
     "menu~menu~none~Other~Interactive menu wrapping the common verbs.~read"
