@@ -68,6 +68,8 @@ port_collisions() { render; (( RENDER_GEN == OVERLAY_GEN )) || rec "STALE port c
     if [[ -n "${EXTRA_COLLIDES:-}" ]]; then echo "7359/udp: myapp and jellyfin"
     elif [[ -n "${COLLIDE:-}" ]] && { [[ -z "$(env_get "${NSSTEM}_PORT")" ]] || [[ -n "${STILL:-}" ]]; }; then echo "8080/tcp: qbittorrent and myapp"; fi; }
 _configure_selfheal() { rec selfheal; }
+own_folder_mark() { rec "mark $1 $2"; }
+findmnt() { [[ "${*: -1}" == "$T/host/drive"* ]] && echo "$T/host/drive" || echo /; }   # host/drive: a mount of its own; the rest: the system disk
 cmd_enable() { rec "enable $*"; }
 wait_verdict() { rec "verdict $1"; }
 svc_url() { echo "https://$1.example.com"; }
@@ -75,7 +77,7 @@ env_defaults_load
 NSNAME=$1; NSSTEM=$(uvar "$1")
 cmd_new_service "$@"
 NS
-reset() { rm -rf "${T:?}/custom" "$T/host"; : > "$T/calls"; : > "$T/env"; mkdir -p "$T/host/scans"; }
+reset() { rm -rf "${T:?}/custom" "$T/host"; : > "$T/calls"; : > "$T/env"; mkdir -p "$T/host/scans" "$T/host/drive/photos"; }
 ns() { # ns ANSWERS NAME [ARGS...] — at a terminal, one answer a line (\n); rc in $rc, the screen in $T/out
     reset
     typed "$1" | env ${NSENV:-} LIB="$PWD/$lib" script -qec "bash $T/ns.sh ${*:2}" /dev/null 2>&1 | tr -d '\r' > "$T/out"; rc=${PIPESTATUS[1]}
@@ -157,6 +159,9 @@ done
 na "${BASE/folders=/folders=$T/host/scans:/scans:rw}socket=yes\nsocket_sure=yes\n" myapp
 [[ $rc == 0 ]] && has "      - \"$T/host/scans:/scans\"" && has '      - "/var/run/docker.sock:/var/run/docker.sock"' && grep -q "Docker's socket gives the app root on this host" "$T/out" \
     || fail_ "--answers: a host folder of yours written (rw), the socket past its warning: $(cat "$F")"; pass
+na "${BASE/folders=/folders=$T/host/drive/photos:/photos $T/host/scans:/scans}" myapp
+[[ $rc == 0 && "$(calls)" == *"mark myapp $T/host/drive/photos"* && "$(calls)" != *"mark myapp $T/host/scans"* ]] && grep -q "photos is on a drive or share of its own: marked" "$D/README.md" \
+    || fail_ "--answers: a folder on a mount of its own marked (up and the 5-minute check hold it), one on the system disk not: $(calls)"; pass
 na "${BASE}socket=yes\n" myapp; [[ $rc == 0 ]] && ! grep -q docker.sock "$F" || fail_ "--answers: the socket asked for without socket_sure: not mounted: $(cat "$F")"; pass
 
 # ---- reverted: compose cannot render it; its labels break the catalogue; a port that still collides ----

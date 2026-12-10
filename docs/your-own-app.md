@@ -51,7 +51,9 @@ folder *of yours* — scans, photos, a second drive — needs three things:
   Why it matters: if the drive is missing and Docker is asked to mount the
   folder, Docker *creates an empty one on your system disk* and the app
   fills that instead. So `new-service` refuses a folder that is not there,
-  and the 5-minute check stops the app if a share disappears.
+  and a folder on a drive or share of its own is marked: `up` will not
+  start the app without it, and the 5-minute check stops the app if it
+  disappears.
 - **The app can read it** (and write, if you said it writes). Files the app
   shares with others belong to the `mediacenter` group:
   `sudo chgrp -R mediacenter /srv/scans && sudo chmod -R g+rwX /srv/scans`.

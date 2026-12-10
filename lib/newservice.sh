@@ -275,7 +275,7 @@ folders     folders of yours on this host (/srv/scans:/scans:rw) — made by you
     if [[ -z "${NS[folders]+x}" ]]; then
         ns_ask folders ns_folders "Folders of yours, HOST:/target[:ro|:rw] (read-only unless :rw; Enter = none)" "" "existing folders, not the system's or the stack's"; NS[folders]=$REPLY_VAL
     fi
-    local e h; for e in ${NS[folders]}; do h=${e%%:*}; [[ "$(fstype_of "$h")" =~ ^(nfs|nfs4|cifs|smb3)$ ]] && NS_SAID+=("$h is on a share: marked ('$DATA_MARK'), so up refuses to start $name without it and the 5-minute check stops $name if it goes."); done
+    local e h; for e in ${NS[folders]}; do h=${e%%:*}; ! ns_own_mount "$h" || NS_SAID+=("$h is on a drive or share of its own: marked ('$DATA_MARK'), so up refuses to start $name without it and the 5-minute check stops $name if it goes."); done
     if [[ "${NS[socket]:-}" == true ]] || { [[ -z "${NS[socket]+x}" ]] && ns_yes socket "Does it need Docker's socket (/var/run/docker.sock)?" n; }; then
         warn "Docker's socket gives the app root on this host: anything that takes over the app takes over the machine. Give it only to an app you trust with that."
         if ns_yes socket_sure "Mount Docker's socket into $name anyway?" n; then NS[socket]=true
@@ -284,6 +284,11 @@ folders     folders of yours on this host (/srv/scans:/scans:rw) — made by you
 }
 ns_dq() { local v=${1//\\/\\\\}; v=${v//\"/\\\"}; printf '"%s"' "$v"; }   # ns_dq TEXT -> a YAML double-quoted scalar, compose syntax kept (${VAR} read, $$ a literal $)
 ns_explain() { (( NS_ANSWERS )) || explain "$@"; }   # at a terminal only: an answers file's run is its transcript
+ns_own_mount() { # ns_own_mount PATH — rc 0 when PATH lives on a mount of its own (a drive, a share), not the system disk's:
+    # gone, Docker would make it again on the system disk and the app would fill that (a USB drive the same as a share)
+    local m; m=$(findmnt -n -o TARGET -T "$1" 2>/dev/null) || return 1
+    [[ -n "$m" && "$m" != / ]]
+}
 ns_folder_target() { [[ "$1" =~ ^/[^[:space:]:]*$ ]]; }
 ns_kind_names() { local k; for k in $1; do [[ -n "$(kind_field "$k" 1)" ]] || return 1; done; }
 
@@ -513,9 +518,9 @@ $(sed 's/^/  /' <<<"$p")"; }
         ok "host port $REPLY_VAL (${stem}_PORT in .env)"
     fi
     local e h
-    for e in ${NS[folders]:-}; do   # a folder of yours on a share: marked, so up and the 5-minute check know it is there
+    for e in ${NS[folders]:-}; do   # a folder of yours on a drive or share of its own: marked, so up and the 5-minute check know it is there
         h=${e%%:*}
-        if [[ "$(fstype_of "$h")" =~ ^(nfs|nfs4|cifs|smb3)$ ]]; then own_folder_mark "$name" "$h"; fi
+        if ns_own_mount "$h"; then own_folder_mark "$name" "$h"; fi
     done
     _configure_selfheal   # its user's id, allocated free (or the one you gave)
     if ! ns_yes start "Start it now?" y; then

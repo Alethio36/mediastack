@@ -74,7 +74,7 @@ lib_retired_done() { # lib_retired_done APP NAME — taken out of it
     if [[ -n "$rest" ]]; then state_set "libraries-retired-$1" "$rest"; else state_del "libraries-retired-$1"; fi
 }
 lib_id_key() { echo "library-id-$1"; }   # the state key holding a path folder's marker id
-OWN_FOLDERS=own-folders   # folders of yours on a share (new-service): path TAB marker id TAB its service — up and the 5-minute check hold them to their marker like a library folder
+OWN_FOLDERS=own-folders   # folders of yours on a drive or share of their own (new-service): path TAB marker id TAB its service — up and the 5-minute check hold them to their marker like a library folder
 own_folder_mark() { # own_folder_mark SVC PATH — its marker written (or one there adopted), recorded
     data_mark_ensure "$1's folder" "$2" "own:$1" "$(state_get "$OWN_FOLDERS" | awk -F'\t' -v p="$2" '$1 == p { print $2 }')"
     state_set "$OWN_FOLDERS" "$(state_get "$OWN_FOLDERS" | awk -F'\t' -v p="$2" 'NF && $1 != p'; printf '%s\t%s\t%s' "$2" "$DATA_MARK_ID" "$1")"
