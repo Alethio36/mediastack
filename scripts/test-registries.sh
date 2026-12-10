@@ -224,4 +224,14 @@ broken "a page without its known gaps" \
     "sed -i 's/^## Known gaps$/## Gaps/' services/jellyfin/README.md" \
     "FAIL pages: services/jellyfin/README.md has no '## Known gaps' heading"
 
+# the label table under every awk the stack may meet: a -v value's escapes differ — CI's gawk dropped a cell's "\|"
+# where mawk kept it, so the table written here failed there (found 10 Dec 2026)
+awkdir=$(mktemp -d); trap 'rm -rf "$awkdir"' EXIT
+for a in mawk gawk; do
+    command -v "$a" >/dev/null || continue
+    mkdir -p "$awkdir/$a"; ln -sf "$(command -v "$a")" "$awkdir/$a/awk"
+    out=$(PATH="$awkdir/$a:$PATH" scripts/labels-doc.sh --check 2>&1) || fail_ "the label table under $a: $out"
+    [[ -z "$out" ]] || fail_ "the label table under $a: it said $out"; pass
+done
+
 echo "OK registries: $checks checks"

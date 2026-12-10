@@ -17,7 +17,8 @@ table=$(
         printf '| `%s` | `%s` | %s | %s |\n' "$l" "$t" "$a" "$m"
     done
 )
-new=$(awk -v b="$BEGIN" -v e="$END" -v t="$table" '$0 == b { print; print t; skip = 1; next } $0 == e { skip = 0 } !skip' "$DOC")
+# the table through the environment, not -v: awk reads escapes in a -v value, and gawk and mawk differ on "\|" (a cell's pipe) — CI's gawk dropped the backslash (found 10 Dec 2026)
+new=$(LD_TABLE="$table" awk -v b="$BEGIN" -v e="$END" '$0 == b { print; print ENVIRON["LD_TABLE"]; skip = 1; next } $0 == e { skip = 0 } !skip' "$DOC")
 if [[ "${1:-}" == --check ]]; then
     [[ "$new" == "$(cat "$DOC")" ]] || { echo "labels-doc: the label table in $DOC is not lib/labels.tsv's — run scripts/labels-doc.sh" >&2; exit 1; }
     exit 0
