@@ -28,13 +28,23 @@ data_mark_write() { # data_mark_write DIR ROLE -> the new marker's id; never ove
     echo "$id"
 }
 
+data_mount_hint() { # data_mount_hint PATH -> how to bring back the mount PATH lives on: the /etc/fstab line holding it (the longest), else that none does
+    # PATH may be a folder below its mount point (a folder of yours on a drive): naming PATH itself to mount would fail
+    local t best=""
+    while IFS= read -r t; do
+        t=${t//\\x20/ }
+        if [[ "$t" != / && ( "$1" == "$t" || "$1" == "$t"/* ) ]] && (( ${#t} > ${#best} )); then best=$t; fi
+    done < <(findmnt --fstab -rn -o TARGET 2>/dev/null)
+    if [[ -n "$best" ]]; then echo "'sudo mount $best', or check the NAS"
+    else echo "no line in /etc/fstab mounts it, so it would not come back at boot either: mount its drive or share where it belongs, and add it to /etc/fstab (a NAS: ./mediastack.sh add-mount)"; fi
+}
 data_mark_verify() { # data_mark_verify DIR ROLE WANT -> rc 0 when DIR carries the marker WANT with ROLE; else why on stdout, rc 1 (WANT empty: rc 0)
     local path=$1 role=$2 want=$3 got id r
     [[ -n "$want" ]] || return 0
     got=$(data_mark_read "$path") || { echo "its marker could not be read in 5 seconds — a stale or hung network mount. Fix the share (e.g. 'sudo umount -l $path', then mount it again) and retry."; return 1; }
     read -r id r _ <<<"$got"
     if [[ -z "$got" ]]; then
-        echo "it has no marker ($DATA_MARK): its drive or share is not mounted there, and this is the folder under it on the system disk. Mount it ('sudo mount $path', or check the NAS), then retry.
+        echo "it has no marker ($DATA_MARK): its drive or share is not mounted there, and this is the folder under it on the system disk. Bring it back — $(data_mount_hint "$path") — then retry.
   A new or restored drive that is the right one: ./mediastack.sh configure marks it (it asks)."
         return 1
     fi

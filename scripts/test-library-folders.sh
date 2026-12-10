@@ -122,6 +122,11 @@ libraries_watch >/dev/null
     || fail_ "a folder of yours on a share gone: its service stopped, ops told; one whose service is off not checked: $(cat "$T/calls")"; pass
 out=$( libraries_mounts_check 2>&1 ) && fail_ "up starts with a folder of yours gone"
 [[ "$out" == *"paperless's folder (/srv/scans): it has no marker"* ]] || fail_ "up refuses with a folder of yours gone, saying which: $out"; pass
+# disable --purge: its rows go, another service's stay (found on anzac4: the row outlived the service)
+own_folder_forget paperless >/dev/null
+[[ "$(cat "$STATE_DIR/own-folders")" == $'/srv/old\tcccccccccccccccc\tgone-app' ]] || fail_ "purge forgets its folders of yours, keeps another's: $(cat "$STATE_DIR/own-folders")"; pass
+own_folder_forget gone-app >/dev/null; [[ ! -e "$STATE_DIR/own-folders" ]] || fail_ "the last row gone: the state removed"; pass
+own_folder_forget nobody >/dev/null || fail_ "a service holding none: nothing to do"; pass
 rm -f "$STATE_DIR/own-folders" "$STATE_DIR/libraries-held" "$T/gone"; unset -f svc_enabled
 grep -q '^    local held; held=" $(libraries_held' services/gluetun/gate.sh && grep -q 'held" != \*" $s "\*' services/gluetun/gate.sh \
     || fail_ "the VPN supervisor leaves the held services stopped"; pass

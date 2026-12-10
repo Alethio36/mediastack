@@ -114,4 +114,12 @@ printf 'ENV_SCHEMA=62\nMEDIA_DIR_COMICS=bd\n' > "$ENV_FILE"
 [[ "$(grep -c '^MEDIA_DIR_' "$ENV_FILE")" == 6 && "$(env_get MEDIA_DIR_COMICS)" == bd && "$(grep -c '^MEDIA_DIR_BOOKS=books$' "$ENV_FILE")" == 1 ]] \
     || fail_ "62 -> 63 adds the six settings, keeping yours: $(grep MEDIA_DIR_ "$ENV_FILE" | paste -sd' ')"; pass
 
+# --- the way back names the mount, not the folder below it (found on anzac4: "sudo mount /mnt/ms-proof/scans" for a drive at /mnt/ms-proof)
+findmnt() { printf '/\n/mnt/drive\n/mnt/drive/inner\n/mnt/my\\x20nas\n'; }
+[[ "$(data_mount_hint /mnt/drive/scans)" == "'sudo mount /mnt/drive', or check the NAS" ]] || fail_ "a folder below a mount: its fstab mount point named: $(data_mount_hint /mnt/drive/scans)"; pass
+[[ "$(data_mount_hint /mnt/drive/inner/x)" == "'sudo mount /mnt/drive/inner', or check the NAS" && "$(data_mount_hint "/mnt/my nas/tv")" == "'sudo mount /mnt/my nas', or check the NAS" ]] \
+    || fail_ "the longest mount holding it; a space in fstab's target read back: $(data_mount_hint /mnt/drive/inner/x) / $(data_mount_hint "/mnt/my nas/tv")"; pass
+[[ "$(data_mount_hint /srv/scans)" == "no line in /etc/fstab mounts it"* ]] || fail_ "no fstab line holding it (/ never counts): said: $(data_mount_hint /srv/scans)"; pass
+unset -f findmnt
+
 echo "test-datamark: $checks checks passed"
