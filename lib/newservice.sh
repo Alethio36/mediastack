@@ -199,9 +199,12 @@ nothing. Flip it any time: ./mediastack.sh vpn $name on|off"
     if [[ -z "${NS[extra]+x}" ]]; then
         ns_ask ports ns_ports "Other ports it needs, with their protocol (e.g. 7359/udp 6881/tcp; Enter = none)" "" "ports like 7359/udp, space-separated"; NS[extra]=$REPLY_VAL
     fi
-    if [[ -n "${NS[extra]}" && "${NS[vpn]}" == true ]]; then   # proven on anzac4: behind the VPN, a reply to the LAN leaves by the tunnel
-        warn "behind the VPN, its other ports (${NS[extra]}) are not published at all: gluetun sends every reply outside the stack's network into the tunnel (the leak protection), so nothing on your LAN would get an answer. They come back when it is off the VPN: ./mediastack.sh vpn $name off"
-        NS_SAID+=("Behind the VPN its other ports (${NS[extra]}) are not published — gluetun answers nothing outside the stack's network but through the tunnel. Off the VPN they open on the LAN.")
+    if [[ -n "${NS[extra]}" && "${NS[vpn]}" == true ]]; then   # proven on anzac4: behind the VPN a UDP reply leaves by the tunnel; a TCP one comes back
+        vpn_extra_split "${NS[extra]}"
+        if [[ -n "$EXTRA_UDP" ]]; then
+            warn "behind the VPN, its UDP ports ($EXTRA_UDP) are not published: a UDP reply leaves by the tunnel, so nothing on your LAN would get an answer${EXTRA_TCP:+ (its TCP ones, $EXTRA_TCP, are)}. They open when it is off the VPN: ./mediastack.sh vpn $name off"
+            NS_SAID+=("Behind the VPN its UDP ports ($EXTRA_UDP) are not published — a UDP reply leaves by the tunnel. Off the VPN they open on the LAN.")
+        fi
     fi
     # --- folders
     ns_folders_ask "$name"

@@ -164,16 +164,21 @@ own switch usually is; the switch is the app's, not the stack's.
 - **Extra ports, TCP or UDP** — a new label (`mediastack.ports.extra:
   "7359/udp 1900/udp 6881/tcp 6881/udp"`): published on the service, each
   held to the port audit, UDP included.
-- **The LAN, and not behind the VPN.** An extra port opens on the LAN.
-  Behind the VPN it is not published at all: gluetun routes every reply
-  outside the stack's network into the tunnel — the leak protection the
-  leak gate proves — so a LAN client's packet arrives and its answer leaves
-  by `tun0` (proven on anzac4, 9 Dec 2026, with a UDP echo: answered off the
-  VPN, from inside gluetun's namespace, and through 127.0.0.1; never from
-  the LAN; `ip route get <LAN address>` in gluetun: `dev tun0`). Opening a
-  LAN route into gluetun would be the leak itself, so `vpn_gen`,
-  `new-service` and the README say it instead. A port the VPN provider
-  forwards is VPN depth's (FIREWALL_VPN_INPUT_PORTS), and unaffected.
+- **The LAN; behind the VPN, TCP only.** An extra port opens on the LAN.
+  Behind the VPN a TCP port is published on gluetun and a UDP port nowhere.
+  gluetun routes what leaves from its own stack address back out `eth0`
+  (`ip rule`: `from <its eth0 address> lookup 200`), and a TCP reply always
+  leaves from the address the connection came in on. A UDP reply from a
+  socket on every address takes the route to its destination instead —
+  the tunnel, the leak protection the leak gate proves — and never reaches
+  the LAN (proven on anzac4, 9–10 Dec 2026: a UDP echo answered off the
+  VPN, inside gluetun's namespace and through 127.0.0.1, never from the
+  LAN; `ip route get <LAN>` in gluetun: `dev tun0`, `… from <its eth0
+  address>`: `dev eth0`). The same holds for a VPN'd app's own web port: TCP,
+  so it answers. Opening a LAN route into gluetun would be the leak itself,
+  so `vpn_gen`, `new-service` and the README say it instead. A port the VPN
+  provider forwards is VPN depth's (FIREWALL_VPN_INPUT_PORTS), and
+  unaffected.
 
 ## 8. Folders
 

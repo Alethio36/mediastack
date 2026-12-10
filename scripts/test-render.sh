@@ -353,7 +353,7 @@ rm custom/libraries.ini; env_set COMPOSE_PROFILES "$prof"; env_set DATA_ROOT "$w
 cmp -s "$OVERLAY_FILE" "$work/overlay.first" || t_fail "the file gone: the overlay as it was"
 echo "OK each app sees the extra folders where it looks, beside the import gate; gone, the overlay as before"
 
-echo ":: 15. a service of yours (custom/services/<name>/): read, its extra ports published with their protocol, none behind the VPN (said), a header-trusting one on this host only"
+echo ":: 15. a service of yours (custom/services/<name>/): read, its extra ports published with their protocol, TCP ones only behind the VPN (UDP said), a header-trusting one on this host only"
 prof=$(env_get COMPOSE_PROFILES)
 mkdir -p custom/services/myapp
 cat > custom/services/myapp/compose.yml <<'YML'
@@ -373,28 +373,30 @@ services:
       mediastack.auth.header: "Remote-User"
       mediastack.zone: "frontend"
       mediastack.port: "8080"
-      mediastack.ports.extra: "7359/udp 1901:1900/udp"
+      mediastack.ports.extra: "7359/udp 1901:1900/udp 6881/tcp"
 YML
 env_set COMPOSE_PROFILES "$prof,myapp"
 RENDERED_JSON=""; vpn_gen
 all=$(sudo docker compose --project-directory "$work" -f docker-compose.yml -f custom/services/myapp/compose.yml -f "$OVERLAY_FILE" --profile "*" config --format json) \
     || t_fail "a service of yours with extra ports does not render"
 pts() { jq -r --arg s "$1" '[.services[$s].ports[]? | "\(.host_ip // ""):\(.published)>\(.target)/\(.protocol)"] | sort | join(" ")' <<<"$all"; }
-[[ "$(pts myapp)" == "127.0.0.1:8080>8080/tcp :1901>1900/udp :7359>7359/udp" ]] \
+[[ "$(pts myapp)" == "127.0.0.1:8080>8080/tcp :1901>1900/udp :6881>6881/tcp :7359>7359/udp" ]] \
     || t_fail "outside the VPN: its web port on this host only (it trusts a header), its extra ports on the LAN: $(pts myapp)"
 env_set MYAPP_VPN true; RENDERED_JSON=""; out=$(vpn_gen 2>&1)
 all=$(sudo docker compose --project-directory "$work" -f docker-compose.yml -f custom/services/myapp/compose.yml -f "$OVERLAY_FILE" --profile "*" config --format json)
-# behind the VPN a reply to the LAN leaves by the tunnel (proven on anzac4, 9 Dec 2026): its other ports are published nowhere, and that is said
-[[ "$(pts gluetun)" != *"7359"* && "$(pts gluetun)" != *"1900"* && -z "$(pts myapp)" && "$out" == *"myapp is behind the VPN — its other ports (7359/udp 1901:1900/udp) are not published"* ]] \
-    || t_fail "behind the VPN: its extra ports published nowhere, said: gluetun $(pts gluetun) / myapp $(pts myapp) / $out"
+# behind the VPN a UDP reply leaves by the tunnel, a TCP one comes back by eth0 (proven on anzac4, 9-10 Dec 2026):
+# its TCP port on gluetun, its UDP ports nowhere, and that is said
+[[ "$(pts gluetun)" == *":6881>6881/tcp"* && "$(pts gluetun)" != *"7359"* && "$(pts gluetun)" != *"1900"* && -z "$(pts myapp)" \
+   && "$out" == *"myapp is behind the VPN — its UDP ports (7359/udp 1901:1900/udp) are not published"* ]] \
+    || t_fail "behind the VPN: its TCP port on gluetun, its UDP ones nowhere, said: gluetun $(pts gluetun) / myapp $(pts myapp) / $out"
 env_del MYAPP_VPN
 # a helper nobody opens (new-service's "nobody"): no address, no host port, still a VPN switch — its extra UDP port only (found live: vpn_gen asked it for an address)
 sed -i '/mediastack.subdomain/d; /mediastack.auth/d; s/mediastack.zone: "frontend"/mediastack.zone: "backend"\n      mediastack.hostport: "false"/' custom/services/myapp/compose.yml
 RENDERED_JSON=""; ( vpn_gen ) >/dev/null 2>&1 || t_fail "a helper nobody opens (no address, no host port): vpn_gen refused it"
 all=$(sudo docker compose --project-directory "$work" -f docker-compose.yml -f custom/services/myapp/compose.yml -f "$OVERLAY_FILE" --profile "*" config --format json)
-[[ "$(pts myapp)" == ":1901>1900/udp :7359>7359/udp" ]] || t_fail "a helper nobody opens: its extra ports only, no web port: $(pts myapp)"
+[[ "$(pts myapp)" == ":1901>1900/udp :6881>6881/tcp :7359>7359/udp" ]] || t_fail "a helper nobody opens: its extra ports only, no web port: $(pts myapp)"
 sed -i '/mediastack.hostport/d' custom/services/myapp/compose.yml
 RENDERED_JSON=""; out=$( ( vpn_gen ) 2>&1 ) && t_fail "a VPN switch with a host port and no address: taken"
 [[ "$out" == *"myapp carries no mediastack.subdomain label"* ]] || t_fail "a host port and no address: said: $out"
 rm -rf custom/services; env_set COMPOSE_PROFILES "$prof"; RENDERED_JSON=""; vpn_gen
-echo "OK a service of yours: its folder read, extra ports with their protocol, none behind the VPN (said), a header-trusting one on this host only, a helper with no address"
+echo "OK a service of yours: its folder read, extra ports with their protocol, TCP ones only behind the VPN (UDP said), a header-trusting one on this host only, a helper with no address"

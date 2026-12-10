@@ -374,6 +374,11 @@ vpn_port_line() {   # <stem> <cport> <auth> [local|people] -> one published port
     echo "      - \"${bind}\${${1}_PORT:-${2}}:${2}\""
 }
 
+EXTRA_TCP=""; EXTRA_UDP=""
+vpn_extra_split() { # vpn_extra_split "[host:]port/proto …" -> EXTRA_TCP, EXTRA_UDP: the label's ports by protocol, in its order
+    local e; EXTRA_TCP=""; EXTRA_UDP=""
+    for e in $1; do if [[ "$e" == */udp ]]; then EXTRA_UDP+="${EXTRA_UDP:+ }$e"; else EXTRA_TCP+="${EXTRA_TCP:+ }$e"; fi; done
+}
 vpn_extra_port_lines() { # vpn_extra_port_lines "[host:]port/proto …" (mediastack.ports.extra) -> its published lines, on the LAN
     local e h
     for e in $1; do
@@ -463,10 +468,15 @@ vpn_gen() {
             done
             if [[ "$on" == *",$s,"* ]]; then   # enabled: published on gluetun (see above)
                 [[ "$hp" != false ]] && gports+="$(vpn_port_line "$stem" "$cport" "$auth" "$hp")"$'\n'
-                # its other ports are not published: gluetun routes every reply outside the stack's
-                # network into the tunnel (the leak protection), so nothing on the LAN would get an answer
-                # (proven on anzac4, 9 Dec 2026: the packet arrives, the reply leaves by tun0)
-                [[ -z "$extra" ]] || warn "vpn: $s is behind the VPN — its other ports ($extra) are not published: gluetun sends every reply outside the stack's network into the tunnel, so nothing on your LAN would get an answer. Take it off the VPN if they matter: ./mediastack.sh vpn $s off" >&2
+                # its other ports: TCP on gluetun, UDP nowhere. A TCP reply leaves from gluetun's own stack
+                # address, which gluetun routes back out eth0 (ip rule: from <it> lookup 200); a UDP reply
+                # from a socket on every address takes the tunnel's route and never reaches the LAN
+                # (both proven on anzac4, 9-10 Dec 2026)
+                if [[ -n "$extra" ]]; then
+                    vpn_extra_split "$extra"
+                    [[ -z "$EXTRA_TCP" ]] || gports+="$(vpn_extra_port_lines "$EXTRA_TCP")"$'\n'
+                    [[ -z "$EXTRA_UDP" ]] || warn "vpn: $s is behind the VPN — its UDP ports ($EXTRA_UDP) are not published: a UDP reply leaves by the tunnel, so nothing on your LAN would get an answer (its TCP ones are). Take it off the VPN if they matter: ./mediastack.sh vpn $s off" >&2
+                fi
             fi
             stanzas+="  ${s}:"$'\n'"    network_mode: \"service:gluetun\""$'\n'
             stanzas+="    depends_on:"$'\n'"      gluetun:"$'\n'"        condition: service_healthy"$'\n'   # addr-ok: a YAML key, no address

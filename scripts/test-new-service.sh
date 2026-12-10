@@ -135,9 +135,11 @@ na "$BASE" myapp
 stale; pass
 na "${BASE/port=8080\\n/}" myapp; [[ $rc != 0 && ! -e "$D" ]] && grep -q "no answer for 'port'.*add port=… to the answers file" "$T/out" || fail_ "--answers: a key with no default left out stops, naming it (rc=$rc): $(cat "$T/out")"; pass
 na "${BASE}vpn=maybe\n" myapp; [[ $rc != 0 ]] && grep -q "the answers file's vpn=maybe — want yes or no" "$T/out" || fail_ "--answers: a wrong value stops, naming the key: $(cat "$T/out")"; pass
-na "$(printf '%s' "$BASE" | sed 's/vpn=no/vpn=yes/; s|ports=|ports=7359/udp|')" myapp
-[[ $rc == 0 ]] && grep -q "behind the VPN, its other ports (7359/udp) are not published at all" "$T/out" && grep -q "Behind the VPN its other ports (7359/udp) are not published" "$D/README.md" \
-    || fail_ "--answers: other ports behind the VPN — said they are not published (a reply to the LAN leaves by the tunnel), in its README too: $(cat "$T/out")"; pass
+na "$(printf '%s' "$BASE" | sed 's/vpn=no/vpn=yes/; s|ports=|ports=7359/udp 6881/tcp|')" myapp
+[[ $rc == 0 ]] && grep -q "behind the VPN, its UDP ports (7359/udp) are not published: .* (its TCP ones, 6881/tcp, are)" "$T/out" && grep -q "Behind the VPN its UDP ports (7359/udp) are not published" "$D/README.md" \
+    || fail_ "--answers: UDP ports behind the VPN — said they are not published (a UDP reply leaves by the tunnel), TCP ones are, in its README too: $(cat "$T/out")"; pass
+na "$(printf '%s' "$BASE" | sed 's/vpn=no/vpn=yes/; s|ports=|ports=6881/tcp|')" myapp
+[[ $rc == 0 ]] && ! grep -q "are not published" "$T/out" "$D/README.md" || fail_ "--answers: only TCP ports behind the VPN — nothing to say: $(cat "$T/out")"; pass
 na "${BASE/audience=admins/audience=nobody}" myapp
 [[ $rc == 0 ]] && has '      mediastack.hostport: "false"   # nobody opens it: no address, no card, no host port' && has '      mediastack.port: "8080"' && ! grep -q 'subdomain\|mediastack.auth\|tier' "$F" \
     || fail_ "--answers: nobody opens it — no address, no gate, no host port; its port for the apps that use it: $(cat "$F")"; pass
