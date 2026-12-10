@@ -326,5 +326,5 @@ host`).
   forged `Remote-User` straight to the app's port refused — it has none on
   the LAN — and through Traefik replaced by the portal's).
 - Extra ports outside and behind the VPN; a UDP collision refused.
-- A host folder on a share: gone, the service stopped by the 5-minute check.
+- A host folder on a drive or share of its own (anzac4: a loop-mounted image): gone, the service stopped by the 5-minute check.
 - A UID taken on the host skipped.

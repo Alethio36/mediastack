@@ -46,7 +46,7 @@ questions at a terminal, from the compose example in the app's docs
    never kept;
 3. writes the folder, renders it (compose must accept it, its labels must
    be the catalogue's), refuses a host port already published and asks for
-   another (`<NAME>_PORT`), marks a folder of yours on a share (up and the
+   another (`<NAME>_PORT`), marks a folder of yours on a drive or share of its own (up and the
    5-minute check hold it to its marker), allocates its UID, then enables
    it and waits for Docker's verdict. Anything failing before the stack is
    touched removes the folder and its settings.
