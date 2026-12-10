@@ -3,8 +3,8 @@
 *Status: agreed in discussion (9 Dec 2026), step 12a.9; built 9 Dec 2026 in
 two batches — the contract (catalogue, kinds by label, folders, extra ports,
 sign-in levels), then the verb (questions, `--from`, `--answers`), doctor's
-checks and the guide ([your-own-app.md](your-own-app.md)). To prove on
-anzac4: section 17. Known limits: an app's database joins the app's zone
+checks and the guide ([your-own-app.md](your-own-app.md)). Proven on
+anzac4 10 Dec 2026 (section 17; what was found: the roadmap, 12a.9). Known limits: an app's database joins the app's zone
 (a link network of its own would need a registry row: lib/networks.tsv is
 the stack's); the header level's same-zone reach (section 6).*
 

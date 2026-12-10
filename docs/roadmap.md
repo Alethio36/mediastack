@@ -1451,7 +1451,19 @@ agreed first:
        shared as issues. *Agreed in discussion 9 Dec 2026*
        ([design-new-service.md](design-new-service.md)). *Built 9 Dec 2026 in
        two batches (the contract, then the verb, `--from`, doctor and the
-       guide); to prove on anzac4 (design section 17).*
+       guide).* **Proven on anzac4 10 Dec 2026:** header sign-in (Remote-User
+       from the portal; LAN port closed; a forged header 302s), `--from` with a
+       database member (one shared secret, the address rewritten), extra UDP
+       ports off the VPN and a collision reverted, a taken UID skipped, a
+       folder on a drive of its own marked, stopped when gone, back once.
+       Found and fixed on the way: the port check read a stale render;
+       Compose v5 keeps environment as a list; a helper with no address
+       stopped vpn_gen; any failure before the start now reverts; extra ports
+       behind the VPN answer into the tunnel, so they are not published (said);
+       marking covers any drive, not only shares. **Carried:** `up`'s refusal
+       names the folder, not its mount point; `disable --purge` leaves its
+       `own-folders` row; a VPN'd app's own LAN web port is likely dead the
+       same way (unproven).
     Weeks of work, not days: it moves step 13 out by a month or more.
 13. **Validation** — soak stages 2 (synthetic media) and 3 (mishaps); the
     dependency layers below; Wizarr sign-in live; the household's own preset
