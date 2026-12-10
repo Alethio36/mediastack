@@ -79,6 +79,13 @@ own_folder_mark() { # own_folder_mark SVC PATH — its marker written (or one th
     data_mark_ensure "$1's folder" "$2" "own:$1" "$(state_get "$OWN_FOLDERS" | awk -F'\t' -v p="$2" '$1 == p { print $2 }')"
     state_set "$OWN_FOLDERS" "$(state_get "$OWN_FOLDERS" | awk -F'\t' -v p="$2" 'NF && $1 != p'; printf '%s\t%s\t%s' "$2" "$DATA_MARK_ID" "$1")"
 }
+own_folder_forget() { # own_folder_forget SVC — its folders no longer held (disable --purge); the marker in each stays, in a folder of yours
+    local rows; rows=$(state_get "$OWN_FOLDERS")
+    awk -F'\t' -v s="$1" '$3 == s { f = 1 } END { exit !f }' <<<"$rows" || return 0
+    rows=$(awk -F'\t' -v s="$1" 'NF && $3 != s' <<<"$rows")
+    if [[ -n "$rows" ]]; then state_set "$OWN_FOLDERS" "$rows"; else state_del "$OWN_FOLDERS"; fi
+    ok "$1: its folders of yours no longer held by up and the 5-minute check (their $DATA_MARK stays: delete it by hand if the folder is done with)"
+}
 own_folder_rows() { # the recorded folders of yours whose service is enabled: path TAB id TAB service
     local p id s
     while IFS=$'\t' read -r p id s; do [[ -n "$p" ]] && svc_enabled "$s" && printf '%s\t%s\t%s\n' "$p" "$id" "$s"; done < <(state_get "$OWN_FOLDERS")

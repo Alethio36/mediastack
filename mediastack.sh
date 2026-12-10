@@ -1160,7 +1160,7 @@ disable_purge_confirm() { # SVC YES — what --purge deletes, said; the service'
     [[ "$ans" == "$s" ]] || die "nothing deleted ('$ans' is not '$s')"
 }
 
-disable_purge_rest() { # SVC — the rest --purge deletes: its download-client entries in the arrs, its portal group, its config folder(s)
+disable_purge_rest() { # SVC — the rest --purge deletes: its download-client entries in the arrs, its portal group, its hold on folders of yours, its config folder(s)
     local s="$1" a name base key list id m d
     if [[ -f "services/$s/provides/download-client.arr.json" ]]; then
         name=$(role_entry_name "$s" download-client arr)
@@ -1177,6 +1177,7 @@ disable_purge_rest() { # SVC — the rest --purge deletes: its download-client e
     if signin_is authentik && [[ "$(c_state "$(svc_cname authentik)")" == running ]]; then
         ak_app_group_delete "$s"
     fi
+    own_folder_forget "$s"
     d=$(env_get CONFIG_ROOT)
     for m in $(svc_shard "$s"); do
         [[ -n "$m" && -n "$d" ]] || continue
