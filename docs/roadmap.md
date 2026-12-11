@@ -1458,12 +1458,17 @@ agreed first:
        folder on a drive of its own marked, stopped when gone, back once.
        Found and fixed on the way: the port check read a stale render;
        Compose v5 keeps environment as a list; a helper with no address
-       stopped vpn_gen; any failure before the start now reverts; extra ports
-       behind the VPN answer into the tunnel, so they are not published (said);
-       marking covers any drive, not only shares. **Carried:** `up`'s refusal
-       names the folder, not its mount point; `disable --purge` leaves its
-       `own-folders` row; a VPN'd app's own LAN web port is likely dead the
-       same way (unproven).
+       stopped vpn_gen; any failure before the start now reverts; marking
+       covers any drive, not only shares. **The carried three, fixed 10 Dec
+       2026:** `up`'s refusal names the drive's mount point; `disable
+       --purge` forgets its `own-folders` rows; behind the VPN, gluetun's
+       policy rule (`from` its own address, table 200 via eth0 — read on
+       anzac4) routes a TCP reply back to the LAN, while a wildcard UDP
+       socket's reply goes into the tunnel — so extra TCP ports are
+       published on gluetun and extra UDP ports are not (said). A live TCP
+       check behind the VPN moves to step 13. **Promoted 10 Dec 2026**
+       (86c0ee0), CI green on GitHub's runner after its newer Compose found
+       three tests pinned to the older one's output.
     Weeks of work, not days: it moves step 13 out by a month or more.
 13. **Validation** — soak stages 2 (synthetic media) and 3 (mishaps); the
     dependency layers below; Wizarr sign-in live; the household's own preset
@@ -1488,9 +1493,50 @@ agreed first:
     matrix: its presets are passes. One round a night (~6 h with the soak);
     each night's `summary.txt` kept beside the last, so a pass that turns
     red is a regression with a date.
+    *Brought up to date (10 Dec 2026)* — the matrix was built on 30 Nov,
+    before about 150 commits. A baseline night first (11 passes x 2 rounds,
+    unchanged, started 10 Dec): investigate before fixing. Then:
+    - **The matrix itself:** it runs from its own copy and installs into a
+      clone it manages (an upgrade pass checks out an old version — in its
+      own folder that would replace `matrix.sh` mid-run); the reset between
+      passes is proven, not listed: the folder must equal a clean clone
+      (`git status --porcelain --ignored` empty), or the run stops —
+      today's list misses `custom/`, so an own service or `libraries.ini`
+      would leak into the next pass; the leftovers after nuke judged by the
+      footprint registry (`footprint_leftovers`) plus Docker's objects and
+      `/etc` before and after, not the hand-written subset.
+    - **New passes:** Traefik and authentik (`TLS_SOURCE=own`: a
+      throwaway CA and a certificate for a test domain resolved on the box
+      — to confirm nothing needs the domain to resolve publicly), bringing
+      CrowdSec, the sign-in levels, the edge's pages and file routes;
+      Cloudflared stays out (it publishes to the internet). Own services
+      from answers files — one per sign-in level, one behind the VPN with
+      an extra TCP port (the live check from 12a.9), one `--from` with a
+      member — churned, then purged (their `own-folders` rows gone). The
+      data root and an extra library folder on a loop-mounted image, a
+      share from an NFS export on the box itself through `add-mount
+      --answers`; the matrix removes the mounts (nuke never does) and
+      checks fstab is as before; the mishap: the drive unmounted — `up`
+      refuses, the watch says so, back once mounted. Each default-off
+      feature in some pass: ClamAV, Unbound, CrowdSec, `SYSTEM_UPDATES`,
+      the VPN's DNS resolvers. Upgrade passes: an older `stable` installed
+      and judged, `upgrade` to the tip, judged again.
+    - **add-mount, brought to the later verbs' rules:** `--answers` (the
+      SMB password from the answers file, mode 600); the share test-mounted
+      before fstab is written, every failure reverted; its packages
+      recorded in `host-packages`. Then a design note: the share's role
+      (data root, an extra library folder, a folder of an own service)
+      asked at the end, its marker and entry written, so it is guarded
+      from its first `up`.
+    About 18 passes, one round a night (~7 h); the short soak inside each
+    pass waits until a round has room.
     *The gate before a household's migration (step 15):* that household's
-    own answers file as a matrix pass with the long soak, green — the same
-    configuration the move lands on, proven on the test box first.
+    own answers file as a matrix pass, then on the test box: 14 simulated
+    days (~4 h: two update nights, the daily restore points pruned for a
+    week), the same with a short retention (every tier's pruning reached),
+    and a 48-hour real-time drift run — the simulated clock moves only the
+    night jobs, never the containers, so months are proven by the drift
+    run's trend, not by simulating them. A long weekend of the test box.
     *Checksum manifests, before the rollout (agreed 6 Dec 2026, from a
     review):* the media manifest knows a file's size, time and inode, not
     its contents — a file that rots on the disk keeps all three, and its
@@ -1500,7 +1546,10 @@ agreed first:
     configuration, with Renovate's report-only trial; see its section. With
     it `SCRIPT_UPDATES=auto` (moved from step 7, 19 Nov 2026): the switch on
     the nightly walk, which already carries the restore point, the health
-    gate and the hand-over to each release's script.
+    gate and the hand-over to each release's script. *Rings, automated
+    (agreed 10 Dec 2026):* anzac3 the canary, then the owner's household,
+    then every other — each ring's own judges move a release on or hold it,
+    so no one has to read a message to stop a bad one; see its section.
 15. **`migrate`** — the first household. Then, with the household on it, a
     day-long census (`scripts/audit-live.sh --census 1440`, left running):
     the first one (1–2 Dec 2026) saw an idle stack only, never what
@@ -1709,8 +1758,31 @@ arrive on their own, as with watchtower, but validated first.
   and Recyclarr majors frozen; lsio tags need a versioning rule. Its config
   is read from the default branch (`stable`), so config changes take effect on
   promotion. The Dependency Dashboard issue is the view of what upstream has.
-- **The canary validates** — testhost follows `unstable` nightly; a bump that
-  breaks it is never promoted.
+- **Rings, each moved by the one before it** *(agreed 10 Dec 2026)* — a
+  release reaches a household only after every ring before it judged it
+  green; nothing waits on a person reading a message:
+  1. **The canary — anzac3**, long-lived and built from the owner's
+     household answers file (fresh installs are the matrix's, on anzac4:
+     the canary is the other half, a stack with history — weeks of
+     restore points, databases and settings, where migrations break). It
+     follows `unstable` nightly, runs the judges (doctor, `wire
+     --verify`, leak-test, containers, drift) and posts its verdict to
+     ops; synthetic media and a test person on it close part of what a
+     canary misses (load, real data, hardware, real clients).
+  2. **The owner's household** follows a `candidate` branch, moved by a
+     scheduled Action once CI and two canary nights in a row are green
+     (`promote.sh`'s rule, on a schedule).
+  3. **Every other household** follows `stable`, moved by the owner's box
+     after three green days on it, and signed there.
+  Each box records its verdict on the commit as a GitHub commit status,
+  with a token that can write statuses on this repo and nothing else.
+  `promote.sh` stays as the owner's override; a hold flag in the repo
+  stops every ring at once.
+- **A household rolls itself back** — the walk's health gate failing is
+  undone at once (`restore --all` to the pre-walk point) and the install
+  holds at its last good release, said in its own ops stream. Households
+  never report to the owner (the privacy rule stands): a bump that only
+  breaks one household's setup is caught by that household's box.
 - **CVE scanning, beside Renovate** *(agreed 4 Dec 2026)* — a weekly
   scheduled workflow scans every pinned digest with Trivy (FOSS) and reports
   the critical and high CVEs that have a fix, split into "fixed in a newer
@@ -1734,20 +1806,32 @@ arrive on their own, as with watchtower, but validated first.
   point. authentik keeps `authentik_step` as the runtime net.
 - **Installs follow their channel nightly** — the update timer runs the walk;
   `UPDATE_CHANNEL=manual` opts out.
-- **Signed releases** *(second phase)* — auto-follow means whoever can push
-  `stable` gets root on every install (the timers run the tree as root), so
-  `promote.sh` signs and `upgrade` verifies against a key pinned in `local/` at
-  install, never one read from the repo. Costs: key management, a rotation
-  procedure.
+- **Signed releases — before any household follows automatically**
+  *(moved up from the second phase, 10 Dec 2026)* — auto-follow means
+  whoever can push `stable` gets root on every install (the timers run the
+  tree as root). The owner's box signs a release when it moves `stable`
+  (ring 3), so the box that approves is the box that signs and the key is
+  never on GitHub; `upgrade` verifies against a key pinned in `local/` at
+  install, never one read from the repo. A stolen GitHub account cannot
+  ship to a household. Costs: the key on an always-on box at home, a
+  rotation procedure, an offline copy (the box lost: no release until it
+  is restored).
+- **Renovate's commits are the owner's** — its git author set to the
+  owner's noreply address, so the repo keeps one contributor; the GitHub
+  App's token only pushes them.
 - **Jellyfin plugins the same way** *(third phase)* — a tracked lock (plugin,
   version, checksum) bumped in the same commit as the server, for the plugins
   mediastack itself installs only (LDAP, Webhook — see "Jellyfin plugins"
   below: the rest are watched, never managed); `wire` installs exactly
   those, doctor reports drift. A third-party repo can prune a locked
   version: install fails loud.
-- **Costs** — the owner reviews majors and promotes; security fixes arrive at
-  that cadence (state it in the README); if promotion stops, installs freeze.
-  Estimated ~300 lines with tests for pins, Renovate, tags and the walk.
+- **Costs** — the owner reviews majors (a few times a year per app, 30-60
+  min each; authentik most often) and reads the canary's red nights; most
+  weeks need nothing. If promotion stops, installs hold, then take their
+  floating tags after the grace window. Estimated 800-1200 lines with
+  tests (pins, Renovate, tags, the walk, the rings' statuses and Action,
+  the rollback, signing) — several batches, not one; the self-rollback
+  first, worth having alone.
 
 ### Jellyfin plugins — watch every one, guard what mediastack owns, manage none (agreed 30 Nov 2026)
 *7 Dec 2026: step 12a.* Plugin updates are checked every night on their own,
