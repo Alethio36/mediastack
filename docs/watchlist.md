@@ -435,7 +435,7 @@ household asks for — each is checked in its app's source first, then built
 the way step 9's slices were (a spike on the test box, then the kit's rule:
 set only while it is the app's own or mediastack's last).
 
-### Deferring for other apps' sessions
+### Deferring for other apps' sessions *(built another way, Dec 2026)*
 
 *Built another way (step 12a.4, Dec 2026):* asking each app was set aside in
 Sept 2026 — their session reporting is spotty, each a check and a key of its
