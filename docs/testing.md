@@ -188,10 +188,22 @@ cat ~/matrix-*/summary.txt               # the verdict, when it is done
   sudo — a power cut leaves it: remove `/etc/sudoers.d/zz-mediastack-matrix`
   by hand. Every other fixture's answers can be checked the same way before
   a night: `questionnaire --fresh --answers` on each, in a scratch copy.
+* **The portal pass** (`12-portal`: authentik, Traefik, every sign-in by
+  LDAP and OIDC) says `# needs: edge`: it runs only with `--edge FILE`, mode
+  600 — `STACK_DOMAIN`, `TLS_SOURCE=own`, `TLS_CERT_FILE`, `TLS_KEY_FILE`. A
+  real certificate for the domain and its wildcard, made once and reused (a
+  Let's Encrypt request a pass would meet its weekly limit; staging's is
+  refused by the apps that check the portal's certificate); the domain's
+  names must lead to the box. Without `--edge` it is left out, said at the
+  start; the preflight checks the certificate too. From a Traefik
+  `acme.json` (its certificate for the domain and its wildcard):
+  `jq -r '.[].Certificates[0].certificate' acme.json | base64 -d >
+  fullchain.pem` and `….key` likewise for `privkey.pem`. It must have more
+  than 7 days left, or configure refuses it.
 * **It runs from its own copy** (`~/matrix-<time>/tool`): a pass that checks
   out another version of the repo cannot replace the script mid-run. Still,
   **leave the folder alone while it runs** — no `git pull` there.
-* **About 20 minutes a pass** on anzac4 (Dec 2026); two rounds of the eleven
+* **About 20 minutes a pass** on anzac4 (Dec 2026); two rounds of the twelve
   are a night. `--rounds 2`: a failure in both rounds is a finding, one in
   one round a race or a flake. `--only NAME,…` reruns some passes;
   `--keep-last` leaves the last install standing.

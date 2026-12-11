@@ -65,6 +65,10 @@ The ones that touch Transmission; every option is in
 - **Its login**, carried by its container from `.env`; `wire` recreates it if
   the running one does not take it.
 - **Downloads on the data tree** (`data/torrent`), finished ones in place.
+- **Its web page and RPC on IPv4** — `rpc-bind-address` 0.0.0.0 in its
+  `settings.json`, set before it starts. Transmission 4.1's own default,
+  `[::]`, never opens where IPv6 is off, and gluetun's network has none;
+  `doctor` fails on any other value.
 
 ## What stays yours
 
@@ -89,3 +93,8 @@ The ones that touch Transmission; every option is in
 
 - `./mediastack.sh wire transmission` — says each step.
 - `./mediastack.sh leak-test` — the proof its traffic stays in the tunnel.
+- **Its API never answers** ("never became ready … HTTP 000"; the container
+  "running, unhealthy" with no restarts; its log repeating `getaddrinfo: no
+  address associated with nodename`): its web port is bound to an address
+  that cannot open. `./mediastack.sh doctor` names it; `./mediastack.sh down
+  && ./mediastack.sh up` sets it back before it starts.

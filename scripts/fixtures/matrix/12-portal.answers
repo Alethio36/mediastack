@@ -1,0 +1,37 @@
+# matrix pass 12-portal — the portal and Traefik with a real certificate: sign-in through authentik (Jellyfin's LDAP, Kavita, Audiobookshelf and Cleanuparr by OIDC, Navidrome's household gate), the arrs behind the gate
+# (scripts/matrix.sh adds the VPN lines from your secrets file, and the domain and certificate from --edge; every other answer takes its recommendation)
+# needs: edge
+# churn: kavita audiobookshelf
+CONFIGURE_MODE=quick
+START=yes
+SIGNIN=authentik
+DOWNLOAD_CLIENT=qbittorrent
+ENABLE_APPRISE=yes
+ENABLE_AUDIOBOOKSHELF=yes
+ENABLE_BAZARR=no
+ENABLE_CLEANUPARR=yes
+ENABLE_CLOUDFLARED=no
+ENABLE_DELUGE=no
+ENABLE_DISPATCHARR=no
+ENABLE_ERSATZTV=no
+ENABLE_FLARESOLVERR=no
+ENABLE_GLUETUN=yes
+ENABLE_JELLYFIN=yes
+ENABLE_JELLYSEARCH=no
+ENABLE_KAVITA=yes
+ENABLE_LAZYLIBRARIAN=no
+ENABLE_LIDARR=no
+ENABLE_MEILISEARCH=no
+ENABLE_NAVIDROME=yes
+ENABLE_NPM=no
+ENABLE_PIHOLE=no
+ENABLE_PROWLARR=yes
+ENABLE_QBITTORRENT=yes
+ENABLE_RADARR=yes
+ENABLE_RADARR_4K=no
+ENABLE_SEERR=yes
+ENABLE_SONARR=yes
+ENABLE_SONARR_ANIME=no
+ENABLE_TRAEFIK=yes
+ENABLE_TRANSMISSION=no
+ENABLE_WATCHSTATE=no

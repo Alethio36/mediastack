@@ -1470,6 +1470,42 @@ agreed first:
        (86c0ee0), CI green on GitHub's runner after its newer Compose found
        three tests pinned to the older one's output.
     Weeks of work, not days: it moves step 13 out by a month or more.
+12b. **Wire from each folder** (*agreed 11 Dec 2026, the owner's: before
+    the MVP, so step 13 validates wiring once*). Each service folder says,
+    in its compose labels, what it needs and offers; `wire` connects the
+    enabled ones; the core stops naming services. The design and its
+    costs: "Wire from each folder" (after the services' design notes). In
+    this order:
+    0. **First, in batch 2:** the matrix proven on batch 1 (11 Dec); the
+       first night's fixes (Transmission's IPv4 bind, Radarr's cache race;
+       Prowlarr's FlareSolverr proxy, refused on its put-back with the
+       reason swallowed, then made new by the same wire: a failed put-back
+       now carries the app's answer, and Prowlarr's lands on an entry of
+       its name — the refusal's cause is for the next run to show); a pass with the portal and
+       Traefik (`12-portal`, `--edge`) — no pass had either, and 12b
+       rewires the portal's sign-in; `scripts/check-core-names.sh` in
+       report mode (352 namings in code, 11 Dec); from now, new wiring
+       between two services comes as connect, disconnect and check.
+    1. **The design** — label names, the connect/disconnect/check contract,
+       required and optional needs, the order from `tsort`, the hook
+       names; a short doc, agreed before code.
+    2. **The engine and the relations already data** — download clients
+       and live TV onto it, order from declarations beside `WIRE_ROLES`;
+       proven on the passes that wire them.
+    3. **The portal's sign-in, notifications, indexers, the media
+       server** — authentik's per-app clients into the apps' folders,
+       every disconnect written, every put-back onto an entry of the same
+       name when one is there (Prowlarr's since 11 Dec; Seerr's,
+       Cleanuparr's and Jellyfin's can still make a twin after a failed
+       put-back); qBittorrent's API keys for Sonarr,
+       Radarr, Prowlarr and Cleanuparr come here, as the download-client
+       relation's (Lidarr's master and LazyLibrarian have no field: their
+       login stays). The hard batch.
+    4. **`WIRE_ROLES` and the hand-kept lists gone**, check-core-names a
+       ceiling that only falls; the full matrix, two rounds.
+    About a week of nights: 3–4 batches, one overnight proof each, plus
+    what the matrix finds. A wire bug from here shows in step 13's runs
+    like any other.
 13. **Validation** — soak stages 2 (synthetic media) and 3 (mishaps); the
     dependency layers below; Wizarr sign-in live; the household's own preset
     from an answers file; and soak stage 5 (from step 3, added 24 Nov 2026):
@@ -2108,49 +2144,51 @@ household decides what runs.
   may run outside the tunnel (a house-rule exception, decided in the open);
   its own kind or folder. A design document after the spike.
 
-### Wire from each folder, and tiers of services — proposed (11 Dec 2026, the owner's direction)
-After the MVP. Two ideas; the second needs the first.
+### Wire from each folder — agreed (11 Dec 2026), MVP step 12b; tiers of services after the MVP
+**Each service folder says what it needs and offers; `wire` connects the
+enabled ones.** Today what joins apps together lives in the core: the order
+of the roles in `lib/wire.sh` (`WIRE_ROLES`), each OIDC client in
+authentik's blueprint and its secret in `services/authentik/env.tsv`,
+Apprise's consumers in `lib/addr.sh`, the apps doctor knows in
+`lib/doctor.sh` — `scripts/check-core-names.sh` counts 352 namings of a
+service in core code (11 Dec 2026). Download clients and live TV already
+work the other way (`lib/roles.sh`: a provider ships a template per
+consumer), and this extends it — kept simple, the owner's way: a loop.
+- **Declarations are labels** in each service's `compose.yml` — already
+  read, checked against the label catalogue and documented from it:
+  `mediastack.needs` (required, or optional — Kavita works without the
+  portal), `mediastack.offers`, `mediastack.after`; quirks in a fragment
+  file beside it (Kavita's front-channel sign-out, Audiobookshelf's phone
+  redirect). A new verb, `explain <svc>`, says what it needs, offers and
+  was given.
+- **The loop:** the enabled services, providers first (`tsort`, which stops
+  on a cycle); for each need, the provider's `<relation>_connect PROVIDER
+  CONSUMER`, living in the provider's folder. `disable` calls
+  `<relation>_disconnect`; `wire --verify` calls `<relation>_check`. A
+  required need nothing enabled offers fails loud; an optional one is left.
+- **Gathers too:** some relations collect from every enabled service — the
+  portal's OIDC clients and dashboard cards, Apprise's targets, Synapse's
+  appservice list (generated whole: design-matrix.md, section 2).
+- **A service setting itself up stays its own code** — Jellyfin's
+  libraries, qBittorrent's settings, Seerr's setup: `<svc>_wire`, ordered
+  with the rest. Only what joins two services moves.
+- **Fixed hook names**, found by presence: `<svc>_ready`, `_wire`,
+  `_verify`, `_unwire`, `_people_follow`, `_in_use`, `_doctor` — they
+  replace the hand-kept lists.
+- **A ceiling:** check-core-names reports today; once 12b lands its total
+  may only fall (migrations, history, are not counted).
+- **Bash stays:** no big data structure, only loops, `jq` and `tsort`.
+  Revisit the language only on evidence: the engine past ~800 lines, or a
+  `wire` slower by more than ~10 s.
+- **Costs, said:** the engine is small, the move is not — 43 `wire_`
+  functions (~1,500 lines in them, more in their helpers), authentik's
+  hand-written clients, disconnects that mostly never existed; order that
+  `WIRE_ROLES` encodes without saying will surface as matrix failures. One
+  relation at a time beside the old list, never a big switch. A new wire
+  on an install the old one set up finds its connections and leaves them
+  (every step checks before it acts).
 
-**Each service folder says what it needs and what it offers; `wire`
-connects whatever is enabled.** Today what joins apps together lives in the
-hubs, not in the apps: the order of the 19 roles in `lib/wire.sh`
-(`WIRE_ROLES`), each OIDC client in authentik's blueprint and its secret in
-`services/authentik/env.tsv`, Apprise's consumers in `lib/addr.sh`, the apps
-doctor knows in `lib/doctor.sh`. Adding ROMM with portal sign-in edits five
-files ROMM does not own. Download clients and live TV already work the other
-way (`lib/roles.sh`: a provider ships a template per consumer — a new client
-is one folder); this extends that to everything.
-- **A manifest in each folder** — what the service *needs* (sign-in through
-  the portal, notifications, a download client, an indexer, a media server)
-  and *offers* (the same names, from the other side), and what it must come
-  *after*. `wire` reads the manifests of the enabled services, matches needs
-  to offers, orders the steps from them (a cycle fails loud), and connects;
-  `wire --verify` and the undoing on `disable` read the same manifests.
-  Nothing in the core lists apps.
-- **Two shapes of relation.** *Pairs* — one provider, one consumer, the
-  provider's template for that kind of consumer (`roles.sh` today).
-  *Gathers* — one service collects from every enabled one: the portal's OIDC
-  clients and dashboard cards, Apprise's targets, Synapse's appservice list
-  (which must be generated whole: design-matrix.md, section 2).
-- **Quirks as fragments, not a language.** Each app's quirks (Kavita's
-  front-channel sign-out, Audiobookshelf's phone redirect and role scope)
-  stay as a file in the app's folder — its piece of the portal's blueprint,
-  say — which the gathering service collects. Steps that are really code
-  (Jellyfin's libraries, Seerr's setup) stay `wire_<name>`, named in the
-  manifest and ordered with the rest.
-- **First slice: portal sign-in.** Kavita, Audiobookshelf and Cleanuparr move
-  their OIDC clients into their own folders (the matrix's results must not
-  change); then ROMM, ErsatzTV and Matrix's MAS come with theirs. Then the
-  order from manifests, then the rest of the relations, a role at a time.
-- **Costs, said:** tracing why something was wired means reading manifests
-  and fragments as well as code; the portal's blueprint becomes generated (a
-  folder of fragments authentik loads, not one file); the manifest becomes a
-  contract — a format version in it from day one, more so once others write
-  manifests (below); migrating 19 roles is real work, one at a time. The
-  backup engine's per-service declarations (Backups, above) live in the
-  same manifest — one per-folder format, not two.
-
-**Tiers of services** (worth exploring; to refine):
+**Tiers of services** (after the MVP; worth exploring, to refine):
 
 | Tier | Where | Proven by | Supported by |
 |---|---|---|---|
@@ -2159,22 +2197,21 @@ is one folder); this extends that to everything.
 | Own | the household's `custom/` | nothing | the household |
 
 A catalogue service installs with `new-service --from <catalogue>/<name>`
-and takes part fully once wire reads manifests (sign-in, notifications) —
-without that, every catalogue app would either be second-class or need core
-edits, i.e. be core. It is how "ship anything, the household decides" stays
-affordable: a core service costs matrix passes and support; a catalogue one
-a review. Promotion is a matrix fixture and a review. (Not to be confused
-with the *label* catalogue, `lib/labels.tsv`.)
-- **Other repositories' catalogues** (the owner's idea): a household adds a
-  catalogue by its git address. Its folders are data only — compose, the
-  manifest, fragments; a folder carrying code (a hook, a script) is refused,
-  since it would run with the stack's sudo; pinned to a commit, an update
-  shown as a diff before it applies; every service through `new-service`'s
-  checks; doctor and `status` name each service's origin; images pinned (a
-  catalogue's services are outside step 14's rings).
+and, once wire reads labels, takes part fully (sign-in, notifications) —
+without that it would be second-class or need core edits, i.e. be core. It
+is how "ship anything, the household decides" stays affordable: a core
+service costs matrix passes and support, a catalogue one a review.
+Promotion is a matrix fixture and a review. (Not the *label* catalogue,
+`lib/labels.tsv`.)
+- **Other repositories' catalogues** (the owner's idea): added by git
+  address; data only — compose, labels, fragments; a folder carrying code
+  is refused (it would run with the stack's sudo); pinned to a commit, an
+  update shown as a diff before it applies; every service through
+  `new-service`'s checks; doctor and `status` name each service's origin;
+  images pinned. Needs a format version in the labels from 12b on.
 - *Open:* who reviews the project's catalogue; how a catalogue service's
-  breakage is reported and by whom; whether own services may carry code
-  (`custom/`, the household's own risk) when catalogue ones may not.
+  breakage is reported; whether own services may carry code when
+  catalogue ones may not.
 
 ### Decisions pending
 - **Updating mediastack itself** — *`notify` done (step 7, 19 Nov 2026);
