@@ -2076,7 +2076,7 @@ household decides what runs.
   authentik upstream of MAS (one account for media and chat; Wizarr or
   none: MAS's own sign-ups); `server_name` immutable, gated at install; the
   signing key a tier-1 backup; images pinned from day one (one-way
-  migrations). *Its design document to bring into `docs/` before building.*
+  migrations). *Its design: [design-matrix.md](design-matrix.md).*
   *Compare at build time — what the stack has gained since (Dec 2026):* the
   shard pattern with healthy `depends_on` and members (12a.9); networks by
   zone and link (the shard's own internal network is a link now, not new
@@ -2107,6 +2107,74 @@ household decides what runs.
   pinned versions (a fast lane, said); YouTube blocks many VPN exits, so it
   may run outside the tunnel (a house-rule exception, decided in the open);
   its own kind or folder. A design document after the spike.
+
+### Wire from each folder, and tiers of services — proposed (11 Dec 2026, the owner's direction)
+After the MVP. Two ideas; the second needs the first.
+
+**Each service folder says what it needs and what it offers; `wire`
+connects whatever is enabled.** Today what joins apps together lives in the
+hubs, not in the apps: the order of the 19 roles in `lib/wire.sh`
+(`WIRE_ROLES`), each OIDC client in authentik's blueprint and its secret in
+`services/authentik/env.tsv`, Apprise's consumers in `lib/addr.sh`, the apps
+doctor knows in `lib/doctor.sh`. Adding ROMM with portal sign-in edits five
+files ROMM does not own. Download clients and live TV already work the other
+way (`lib/roles.sh`: a provider ships a template per consumer — a new client
+is one folder); this extends that to everything.
+- **A manifest in each folder** — what the service *needs* (sign-in through
+  the portal, notifications, a download client, an indexer, a media server)
+  and *offers* (the same names, from the other side), and what it must come
+  *after*. `wire` reads the manifests of the enabled services, matches needs
+  to offers, orders the steps from them (a cycle fails loud), and connects;
+  `wire --verify` and the undoing on `disable` read the same manifests.
+  Nothing in the core lists apps.
+- **Two shapes of relation.** *Pairs* — one provider, one consumer, the
+  provider's template for that kind of consumer (`roles.sh` today).
+  *Gathers* — one service collects from every enabled one: the portal's OIDC
+  clients and dashboard cards, Apprise's targets, Synapse's appservice list
+  (which must be generated whole: design-matrix.md, section 2).
+- **Quirks as fragments, not a language.** Each app's quirks (Kavita's
+  front-channel sign-out, Audiobookshelf's phone redirect and role scope)
+  stay as a file in the app's folder — its piece of the portal's blueprint,
+  say — which the gathering service collects. Steps that are really code
+  (Jellyfin's libraries, Seerr's setup) stay `wire_<name>`, named in the
+  manifest and ordered with the rest.
+- **First slice: portal sign-in.** Kavita, Audiobookshelf and Cleanuparr move
+  their OIDC clients into their own folders (the matrix's results must not
+  change); then ROMM, ErsatzTV and Matrix's MAS come with theirs. Then the
+  order from manifests, then the rest of the relations, a role at a time.
+- **Costs, said:** tracing why something was wired means reading manifests
+  and fragments as well as code; the portal's blueprint becomes generated (a
+  folder of fragments authentik loads, not one file); the manifest becomes a
+  contract — a format version in it from day one, more so once others write
+  manifests (below); migrating 19 roles is real work, one at a time. The
+  backup engine's per-service declarations (Backups, above) live in the
+  same manifest — one per-folder format, not two.
+
+**Tiers of services** (worth exploring; to refine):
+
+| Tier | Where | Proven by | Supported by |
+|---|---|---|---|
+| Core | `services/` | the install matrix, every release | the project |
+| Catalogue | a catalogue folder in the repo | CI (it renders, its labels, ports and privileges checked) | best effort |
+| Own | the household's `custom/` | nothing | the household |
+
+A catalogue service installs with `new-service --from <catalogue>/<name>`
+and takes part fully once wire reads manifests (sign-in, notifications) —
+without that, every catalogue app would either be second-class or need core
+edits, i.e. be core. It is how "ship anything, the household decides" stays
+affordable: a core service costs matrix passes and support; a catalogue one
+a review. Promotion is a matrix fixture and a review. (Not to be confused
+with the *label* catalogue, `lib/labels.tsv`.)
+- **Other repositories' catalogues** (the owner's idea): a household adds a
+  catalogue by its git address. Its folders are data only — compose, the
+  manifest, fragments; a folder carrying code (a hook, a script) is refused,
+  since it would run with the stack's sudo; pinned to a commit, an update
+  shown as a diff before it applies; every service through `new-service`'s
+  checks; doctor and `status` name each service's origin; images pinned (a
+  catalogue's services are outside step 14's rings).
+- *Open:* who reviews the project's catalogue; how a catalogue service's
+  breakage is reported and by whom; whether own services may carry code
+  (`custom/`, the household's own risk) when catalogue ones may not.
 
 ### Decisions pending
 - **Updating mediastack itself** — *`notify` done (step 7, 19 Nov 2026);
@@ -2343,6 +2411,33 @@ an off-site copy), retention at each destination, how a copy is proven
 restorable, and how it relates to the selective media backups under Maybe.
 Its file shares one format, parser and checker with the library folders'
 (Storage layout) — decided there first.
+
+**The engine itself, reworked** *(designed Nov 2026 for Matrix —
+[design-matrix.md](design-matrix.md), section 10; for the whole stack; first
+after the MVP, 11 Dec 2026)*. Today a restore point is the stack stopped, a
+gzip tar of each service's folder, unencrypted, whole every time; excludes
+hard-coded; nothing under `DATA_ROOT`. The design: **capture** by copying
+first and stopping briefly — each folder rsynced into a root-only staging
+mirror beside `CONFIG_ROOT` while it runs, then per service or shard a stop,
+a final rsync of seconds, a start (shards and the VPN group together; the
+whole stack never down at once); **storage** in restic — encrypted,
+deduplicated, tagged by kind, the GFS knobs mapped to `restic forget`,
+`restic check` beside the checksums, an off-site copy as a second repository
+(this item's destinations); **keys** — the password in `local/`, a recovery
+kit shown once and confirmed stored offline before the first backup, doctor
+warning while unconfirmed; **per-service declarations** in each service's
+folder — its data paths and whether each is backed up (whichever root it
+sits in), excludes, a restore policy (`forward-only` for databases that
+migrate one way: `rollback` refuses them, only `restore --disaster` with its
+consequences printed), one-off items; **an update guard** — a dump before a
+forward-only service's image changes, restored automatically only if the
+migration failed and the service never served. Existing tar.gz points
+imported once or read until they age out. Rejected: filesystem snapshots
+(not on every host), app-native hot backups (one method per app). Why after
+the MVP, not in it: it replaces a capture path the matrix and soak have
+proven, and would put the MVP's validation back to the start. Open: backup
+frequency defaults and the installer's questions; retention for deleted
+uploads; the declarations' format (one with "Wire from each folder" below).
 
 ### End-user experience
 - **VPN depth** — *done (step 8, 23 Nov 2026)*: a folder per provider,

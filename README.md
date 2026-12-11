@@ -895,7 +895,8 @@ what would reopen it, in [docs/watchlist.md](docs/watchlist.md).
   [run records and the support bundle](docs/design-runs.md),
   [every VPN provider](docs/design-vpn.md),
   [several library folders per media type](docs/design-libraries.md),
-  [services of your own](docs/design-new-service.md)
+  [services of your own](docs/design-new-service.md),
+  [household chat on Matrix](docs/design-matrix.md) (after the MVP; not built)
 
 ### License
 
