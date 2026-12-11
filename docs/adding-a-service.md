@@ -172,7 +172,7 @@ service's port counts against gluetun, which publishes it), naming both;
 ```
 ./mediastack.sh disable myapp --purge  # its container, what other apps hold for it, its config folder (asks first)
 rm -r custom/services/myapp            # its definition (an old single file: custom/compose.d/myapp.yml)
-sed -i '/^MYAPP_/d' .env               # its UID/UPDATE/PORT/VPN/HOST variables
+sed -i '/^MYAPP_/d' .env               # its UID/UPDATE/PORT/VPN/HOST/NOTIFY variables
 ./mediastack.sh up                     # regenerates local/vpn-overlay.yml without it
 ```
 

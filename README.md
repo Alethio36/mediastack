@@ -771,6 +771,7 @@ through the same list:
 | deletion attribution | `/etc/audit/rules.d/99-mediastack.rules`, its units; auditd itself if mediastack installed it | removed (auditd: asked) |
 | service users | one system user per service, the `mediacenter` group | asked (tier 2) |
 | `add-mount` | an `/etc/fstab` entry (marked `# mediastack add-mount`), `/etc/mediastack-cifs-*` for SMB, the mountpoint | offered one at a time, default No |
+| `add-mount` | the share client it installed (`nfs-common`, `cifs-utils`) | removed once no mount of its kind is left |
 | `install` | Docker's apt source and key, the packages it installed | kept — your host may use them |
 | `system-updates` | with `os-tool`: `/etc/apt/apt.conf.d/52mediastack-updates` (its update window runs unattended-upgrades); unattended-upgrades and `20auto-upgrades` if they were missing | the window's file removed — nothing upgraded is rolled back, and unattended-upgrades and its switch are kept: the OS goes on with its own security updates |
 | `enable crowdsec` | `/etc/logrotate.d/mediastack-edge-log` (Traefik's access log trimmed daily, a week kept); logrotate itself is the host's | removed, with `disable crowdsec` too |
@@ -847,10 +848,20 @@ and proven in one run (`rotate-secrets`) · each person's email their own, chang
 (`set-email`, `users`) · optional outgoing email for the portal (any SMTP
 service, `email test`) · deletion attribution and the media manifest · the
 arr recycle bin · restore points that keep a shard (authentik's four
-containers) together · containers that ignore the host's search domain.
+containers) together · containers that ignore the host's search domain ·
+live TV (Dispatcharr, ErsatzTV) · every VPN provider gluetun knows, OpenVPN,
+server choices and port forwarding · the import gate (ClamAV) and the
+tunnel's own resolver (Unbound), both opt-in · Traefik's routes from a file
+(no Docker API) with the edge's own pages for a down app · CrowdSec at the
+edge, opt-in · interruptions that wait for people in an app · Jellyfin's
+plugins watched and updated · the host's own updates, your choice ·
+extra library folders per kind of media, each drive marked and watched ·
+`upgrade` from any version, with a restore point and the way back printed.
 
-**Pre-alpha.** The first household rollout comes next (see the roadmap);
-changes from here are fixes, polish and the rollout itself. Project goals and forward direction live
+**Pre-alpha.** Validation comes next — the install matrix and the soak on a
+test box (docs/testing.md) — then versions pinned in the repo with a canary,
+then the first household (see the roadmap); changes from here are fixes,
+polish and those steps. Project goals and forward direction live
 in [docs/roadmap.md](docs/roadmap.md); what was evaluated and set aside, and
 what would reopen it, in [docs/watchlist.md](docs/watchlist.md).
 
@@ -873,7 +884,8 @@ what would reopen it, in [docs/watchlist.md](docs/watchlist.md).
 * [docs/watchlist.md](docs/watchlist.md) — rejected, parked and deferred items, each with what would reopen it
 * [docs/frontdoor.md](docs/frontdoor.md) — the OliveTin web panel: what it is, enabling it, the buttons
 * [docs/frontdoor-safety.md](docs/frontdoor-safety.md) — the front door's safety model and what is (and isn't) exposable
-* [docs/testing.md](docs/testing.md) — the checks CI runs, the config matrix, and the soak harness that simulates days of use on a test box
+* [docs/testing.md](docs/testing.md) — the checks CI runs, the config matrix, the install matrix (one configuration after another, overnight on a test box) and the soak harness that simulates days of use on one
+* [docs/your-own-app.md](docs/your-own-app.md) — running an app of your own beside the stack: the questions `new-service` asks, in plain words
 * Design records — why it is built as it is, and the decisions taken:
   [access per tool and app passwords](docs/design-access.md),
   [the answers file](docs/design-answers.md),
@@ -881,7 +893,9 @@ what would reopen it, in [docs/watchlist.md](docs/watchlist.md).
   [one login for the remaining tools](docs/design-logins.md),
   [rotate-secrets](docs/design-rotate.md),
   [run records and the support bundle](docs/design-runs.md),
-  [every VPN provider](docs/design-vpn.md)
+  [every VPN provider](docs/design-vpn.md),
+  [several library folders per media type](docs/design-libraries.md),
+  [services of your own](docs/design-new-service.md)
 
 ### License
 

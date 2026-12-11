@@ -154,7 +154,9 @@ app's tracker whether it can run without it.
 `--answers FILE` runs without questions — for a second machine, or to keep
 the decisions in a file. One `key=value` a line, `#` comments. A key left
 out takes its question's default, and the run says so; a question without a
-default stops and names the key.
+default stops and names the key. The file must be yours alone (`chmod 600`),
+as configure's is: it can hold a login's password or an app's secret, and
+one others can read is refused before anything is written.
 
 ```
 image=lscr.io/linuxserver/mealie:latest

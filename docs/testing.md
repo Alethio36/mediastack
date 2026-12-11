@@ -1,8 +1,9 @@
 # Testing
 
-Three layers, from cheap to slow: the checks CI runs on every push, the
-config matrix inside them, and the soak harness that lives on a test box for
-an hour and simulates days of use.
+Four layers, from cheap to slow: the checks CI runs on every push, the
+config matrix inside them, the install matrix that installs one
+configuration after another on a test box overnight, and the soak harness
+that simulates days of use on one.
 
 ## CI: every push
 
@@ -147,6 +148,61 @@ Code-level dependencies are covered by `test-wire`: every wire step and
 credential rotation first checks its service is enabled, and nothing a wire
 step calls can end the whole run (see
 [adding-a-service.md](adding-a-service.md#its-code)).
+
+## The install matrix (test box only)
+
+`scripts/test-matrix.sh` renders shapes; `scripts/matrix.sh` installs them.
+Each answers file in `scripts/fixtures/matrix/` (`scripts/matrix.sh --list`
+names them and what each covers) is installed unattended on the test box,
+judged, nuked, and the folder reset for the next — overnight, one pass after
+another. A pass is judged on:
+
+* the install: exit 0, every step done, no FAIL line beyond the known ones
+* `doctor` and `wire --verify`: nothing beyond the known (no indexers on a
+  fresh install; Wizarr's API key, made in its UI only)
+* `leak-test`: every check proven; containers: all running, none
+  unhealthy, none restarted
+* its churn (`# churn: SVC…` in the fixture): each disabled and enabled
+  again, then judged again — what disable took out comes back
+* nuke: exit 0; no container, network or unit of the stack's; nothing the
+  footprint registry lists (nuke's own closing check); nothing in `/etc`
+  changed by the pass (every path and checksum, before and after — never
+  contents; `KNOWN_ETC` names what changes by design); and the folder a
+  clean clone again (`git status --porcelain --ignored` empty — a reset it
+  cannot make stops the run, since the next pass would start from it)
+
+```
+# the VPN's lines only, yours alone — the fixtures never hold a secret
+( umask 077; grep -E '^(VPN_[A-Z_]+|WIREGUARD_[A-Z_]+|OPENVPN_[A-Z_]+|NORDVPN_TOKEN)=.' ~/answers.env > ~/matrix-secrets.env )
+scripts/matrix.sh --test-box --secrets ~/matrix-secrets.env --rounds 2
+tail -n 5 ~/matrix-*/progress.log        # where it is, from any session
+cat ~/matrix-*/summary.txt               # the verdict, when it is done
+```
+
+* **It starts only from a clean clone** with no stack container: each pass
+  resets the folder to one, so anything else in it would go.
+* **It checks the first pass's answers through the real questions** before
+  it detaches (a wrong token fails then, not at every pass), asks sudo once,
+  then runs detached (`setsid nohup`): the session may close. A sudoers
+  drop-in for the run, removed when it ends, lets the detached passes use
+  sudo — a power cut leaves it: remove `/etc/sudoers.d/zz-mediastack-matrix`
+  by hand. Every other fixture's answers can be checked the same way before
+  a night: `questionnaire --fresh --answers` on each, in a scratch copy.
+* **It runs from its own copy** (`~/matrix-<time>/tool`): a pass that checks
+  out another version of the repo cannot replace the script mid-run. Still,
+  **leave the folder alone while it runs** — no `git pull` there.
+* **About 20 minutes a pass** on anzac4 (Dec 2026); two rounds of the eleven
+  are a night. `--rounds 2`: a failure in both rounds is a finding, one in
+  one round a race or a flake. `--only NAME,…` reruns some passes;
+  `--keep-last` leaves the last install standing.
+* **The evidence** is in `~/matrix-<time>/r<round>-<pass>/`: each step's
+  log, the run records, `/etc`'s changes, and on a problem each container's
+  last lines. `summary.txt` holds no secret; the install logs can — keep the
+  folder yours.
+* Its own judges are tested on a throwaway clone (`scripts/test-matrix-run.sh`).
+
+What it found on its first night (30 Nov 2026, 22 passes, every one red) is
+in the roadmap ("Finding hidden service dependencies").
 
 ## Dry runs touch nothing (live, on the test box)
 

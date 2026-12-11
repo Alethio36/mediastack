@@ -1,7 +1,7 @@
 # Design: the data layout, several library folders, and pools
 
-*Status: built (9 Dec 2026), step 12a.8; to prove on anzac4, and in step 13
-the two questions below (Jellyfin's watched state after a move; Jellyfin
+*Status: built (9 Dec 2026), step 12a.8; proven on anzac4 and promoted
+9 Dec 2026 (roadmap, 12a.8). Still for step 13: the two questions below (Jellyfin's watched state after a move; Jellyfin
 with an unreachable folder during a scan). Built differently from the text
 below, on purpose: up asks before marking any empty unmarked folder, not only
 an empty mountpoint (an unmounted drive leaves a plain empty folder); the

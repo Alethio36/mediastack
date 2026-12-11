@@ -61,7 +61,12 @@ The ones that touch the VPN; every option is in
   enabled app's port is published on gluetun, so enabling or disabling one
   behind the VPN recreates gluetun at the next `up` or update. Its route
   reaches it at gluetun's address, from Traefik's routes file — never a
-  label on gluetun.
+  label on gluetun. An app's other ports (`mediastack.ports.extra`) follow it
+  in: its TCP ones are published on gluetun too; its UDP ones are not —
+  gluetun's policy routing sends a reply from its own address back to the
+  LAN, but a UDP reply from a socket bound to every address leaves by the
+  tunnel, so a LAN client would never hear back (proven on anzac4, 10 Dec
+  2026). An app whose UDP ports matter (discovery, DLNA) stays outside.
 - **Port forwarding**, where your provider gives a port: the download client
   listens on it (`VPN_PORT_FORWARDING`).
 - **A fixed address** on the stack's network, so no other container's traffic

@@ -5,8 +5,10 @@ after a live spike; slice 1 (the website refuses them) built and proven
 live 15 Nov 2026; slice 2 (the switch) built and proven live 15 Nov 2026;
 slice 3 (`signout`) built and proven live 16 Nov 2026; slice 4 (the how-to)
 written 16 Nov 2026 — part 1 done. Part 2 (tiers, an authentik provider per
-app, grants) designed in outline 9 Nov 2026 (roadmap, "Access per tool") — its
-details are agreed here before it is built. Portal mode only: with Wizarr or
+app, grants) and part 3 (every app under the same rule) agreed 16 Nov 2026
+and built slice by slice, each proven live 16–18 Nov 2026 — step 5 done
+18 Nov 2026 (roadmap, step 5); Seerr's and Kavita's open sessions are kept
+gaps (watchlist). Portal mode only: with Wizarr or
 no accounts, each app keeps its own logins and none of this applies, except
 `signout`.*
 
