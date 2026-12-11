@@ -240,10 +240,10 @@ has '  myapp-db:' && has '      DB_HOST: "myapp-db"' && has '      DATABASE_URL:
 has '      DB_PASSWORD: "${MYAPP_DB_PASSWORD}"' && has '      POSTGRES_PASSWORD: "${MYAPP_DB_PASSWORD}"' && has '      POSTGRES_USER: "${MYAPP_DB_USER:?the database user}"' \
     && grep -qE '^MYAPP_DB_PASSWORD=[A-Za-z0-9]{32}$' "$T/env" && grep -qx 'MYAPP_DB_USER=myapp' "$T/env" && ! grep -q changeme "$T/env" \
     || fail_ "--from: one placeholder secret, one generated setting for both; a required variable a setting of its own: $(cat "$T/env")"; pass
-grep -q 'DATABASE_URL\|changeme' "$D/README.md" || true
 has '      - "${CONFIG_ROOT}/myapp:/config"' && has '      - "${DATA_ROOT}/media/${MEDIA_DIR_COMICS:-comics}:/comics"' && has '      - "${CONFIG_ROOT}/myapp/thumbs:/thumbs"' \
-    && has '      - "${CONFIG_ROOT}/myapp/db:/var/lib/postgresql/data"' && has '    tmpfs: ["/run/scratch"]' && has '    shm_size: "134217728"' && ! grep -q 'init:' "$F" \
+    && has '      - "${CONFIG_ROOT}/myapp/db:/var/lib/postgresql/data"' && has '    tmpfs: ["/run/scratch"]' && grep -qxE '    shm_size: "(128mb|134217728)"' "$F" && ! grep -q 'init:' "$F" \
     || fail_ "--from: config, a kind, named volumes into the config folder, tmpfs and shm_size kept, init left out as answered: $(cat "$F")"; pass
+# shm_size is kept as Compose gives it: an older one writes bytes, a newer one (GitHub's runner, 10 Dec 2026) the example's "128mb" — both valid compose
 grep -q 'BASE_URL = http://localhost:8080 was kept as written' "$D/README.md" && grep -q "its restart was replaced by the stack's own" "$D/README.md" \
     || fail_ "--from: the README says what was kept and replaced: $(cat "$D/README.md")"; pass
 NSENV=ENVFILE_FIELD=1 na "$FROM" myapp --from "$T/ex/compose.yml"
