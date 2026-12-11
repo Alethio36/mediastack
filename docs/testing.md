@@ -80,7 +80,8 @@ Rules these taught, Nov 2026:
 `stable` moves only through `scripts/promote.sh`: it waits for CI to be green
 on exactly the commit it fast-forwards to. If the push of `stable` fails, it
 puts you back on `unstable` and GitHub's `stable` is unchanged: run it again.
-A GitHub call that fails is tried again, five times in all; failing
+It waits up to 45 minutes for CI (a full run takes over 20). A GitHub
+call that fails is tried again, five times 30 seconds apart; failing
 throughout, it promotes nothing and says so. It calls the API signed in
 when it can — `GITHUB_TOKEN`, else `gh`'s login (`gh auth login`) — because
 the anonymous limit of 60 calls an hour runs out over a few promotes; the

@@ -1015,8 +1015,8 @@ update_gate() { # (one targets) — who is using what this run stops: a timer's 
 }
 
 update_household_start() { # (one) -> ntitle ndone notify_users; the household warned before a restart it would notice
-    # Only when this run bounces a user-facing service (is_user_facing: the
-    # mediastack.user_facing label, with a per-install set-user-facing
+    # Only when this run bounces a user-facing service (notifies_users: the
+    # mediastack.user_facing label, with a per-install notify route
     # override). Full update / gluetun bounce the whole stack; a targeted update
     # bounces only $one. Wording matches the scope. The NOTIFY_GRACE pause
     # follows only when someone was using it (interrupt_notice).
@@ -1031,7 +1031,7 @@ update_household_start() { # (one) -> ntitle ndone notify_users; the household w
         nstart="${one^} is restarting briefly for maintenance — back in a moment."
         ndone="${one^} is back up. It can take a few minutes to fully warm up, so if something isn't loading yet, give it a moment."
     fi
-    for u in $(interrupt_expand "$scope"); do is_user_facing "$u" && { notify_users=1; break; }; done
+    for u in $(interrupt_expand "$scope"); do notifies_users "$u" && { notify_users=1; break; }; done
     (( notify_users )) || return 0
     interrupt_notice "$ntitle" "$nstart" "$scope"
 }

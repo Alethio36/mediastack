@@ -27,7 +27,7 @@ svc_exists() { svc_enabled "$1"; }; svc_shard() { printf '%s\n' "$@"; }
 env_get() { case "$1" in RADARR_UPDATE) echo "${RADARR_UPDATE:-}" ;; NOTIFY_GRACE) echo 0 ;; esac; }
 svc_cname() { echo "c-$1"; }; svc_image() { echo "img/$1:latest"; }; svc_digest() { cat "$T/digest-$1" 2>/dev/null || echo old; }
 c_version() { cat "$T/version-$1" 2>/dev/null || echo 1.0; }
-is_user_facing() { [[ "$1" == jellyfin ]]; }; jellyfin_sessions_active() { return 1; }
+notifies_users() { [[ "$1" == jellyfin ]]; }; jellyfin_sessions_active() { return 1; }
 notify_interruption() { step "household: $1"; }; notify() { step "notify $1: $2"; }
 preupdate_backup() { step "point scoped $1"; }; backup_take() { step "point full $1"; }
 pin_shard_to() { step "pin $1 $2"; }; authentik_release_check() { :; }; image_store_init() { :; }

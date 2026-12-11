@@ -1530,6 +1530,21 @@ agreed first:
       from its first `up`.
     About 18 passes, one round a night (~7 h); the short soak inside each
     pass waits until a round has room.
+    *Batch 1 built 10 Dec 2026:* the matrix runs from its own copy
+    (`$OUT/tool`), starts only from a clean clone, proves each reset (one
+    it cannot make stops the run), and judges nuke by its own footprint
+    check and `/etc` before and after (`scripts/test-matrix-run.sh`);
+    add-mount takes `--answers` (the answers helpers shared with
+    new-service, one rule for both: the file yours alone), mounts the
+    share on its own before fstab is written, undoes every step on a
+    failure, and records its client for uninstall. With them, from a
+    review of the verbs: `traefik-setup --hosts` offers each web name from
+    its label (it searched the compose files for `${X_HOST:-y}`, missed
+    every app routed from a file and offered the portal's mail server);
+    `set-user-facing` became `notify route <svc> users|ops`, which is all
+    it ever changed (schema 64 carries the setting over); `menu` is built
+    from the command registry; promote waits 45 minutes for CI and retries
+    30 seconds apart.
     *The gate before a household's migration (step 15):* that household's
     own answers file as a matrix pass, then on the test box: 14 simulated
     days (~4 h: two update nights, the daily restore points pruned for a

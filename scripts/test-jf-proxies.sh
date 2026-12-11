@@ -26,7 +26,7 @@ TRAEFIK=on POST_OK=1 LOSE=0
 env_get()      { [[ $1 == TRAEFIK_FRONTEND_ADDRESS ]] && echo 172.31.251.2; }   # Traefik reaches it from the frontend (lib/networks.tsv)
 NPM=off
 svc_enabled()  { [[ ( $1 == traefik && $TRAEFIK == on ) || ( $1 == npm && $NPM == on ) ]]; }
-is_user_facing() { return 1; }
+notifies_users() { return 1; }
 jf_ready()     { :; }
 DC()           { echo "DC $*" >> "$T/dc"; (( LOSE )) && echo '{"KnownProxies":[]}' > "$T/net.json"; return 0; }
 jf_code()      { cat "$T/code" 2>/dev/null || echo 200; }

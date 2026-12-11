@@ -379,6 +379,68 @@ ask() { # ask VAR "prompt" "default" -> sets REPLY_VAL
     REPLY_VAL="${ans:-$def}"
 }
 
+# A verb's answers file (--answers; new-service, add-mount): KEY=value lines, # comments.
+# va_ask and va_yes take an answer from it first; a key it leaves out takes its
+# question's default (said, never silent), and one with no default stops the run
+# naming the key. With no answers file they ask at a terminal, and refuse without one.
+declare -gA VA=()   # the answers file's keys
+VA_ON=0             # 1: unattended (an answers file was given)
+VA_VERB=""          # whose answers: the verb, in every message
+
+va_load() { # va_load FILE — into VA (quotes around a value taken off); VA_ON=1. Yours alone, as configure's
+    # answers file (lib/answers.sh): one can hold a password, a share's login or an app's secret
+    local l k v n=0
+    [[ -f "$1" ]] || die "$VA_VERB: the answers file '$1' is not there"
+    [[ "$(stat -c %u "$1")" == "$(id -u)" ]] || die "$VA_VERB: $1 is not yours — an answers file can hold secrets: make it yours (chown) and readable by you alone (chmod 600)"
+    (( 8#$(stat -c %a "$1") & 8#077 )) && die "$VA_VERB: $1 can be read by others ($(stat -c %a "$1")) — an answers file can hold secrets: chmod 600 $1"
+    VA=()
+    while IFS= read -r l || [[ -n "$l" ]]; do
+        n=$((n + 1)); l=${l%$'\r'}
+        [[ -z "${l//[[:space:]]/}" || "$l" =~ ^[[:space:]]*# ]] && continue
+        [[ "$l" =~ ^[[:space:]]*([A-Za-z0-9_./-]+)[[:space:]]*=(.*)$ ]] || die "$VA_VERB: $1:$n is no KEY=value line: $l"
+        k=${BASH_REMATCH[1]}; v=${BASH_REMATCH[2]}
+        v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
+        [[ "$v" =~ ^\"(.*)\"$ || "$v" =~ ^\'(.*)\'$ ]] && v=${BASH_REMATCH[1]}
+        VA[$k]=$v
+    done < "$1"
+    VA_ON=1
+}
+
+va_ask() { # va_ask KEY CHECK "prompt" "default" "what it must be" -> REPLY_VAL: the answers file's, else asked until CHECK passes
+    # CHECK is a function, with arguments of its own ahead of the answer ("ns_one_of 80 81"): split on purpose
+    # shellcheck disable=SC2086
+    local key=$1 check=$2 q=$3 def=$4 want=$5
+    if [[ -n "${VA[$key]+x}" ]]; then
+        REPLY_VAL=${VA[$key]}
+        [[ -z "$REPLY_VAL" && -n "$def" ]] && REPLY_VAL=$def
+        $check "$REPLY_VAL" || die "$VA_VERB: the answers file's $key=$REPLY_VAL — want $want"
+        return 0
+    fi
+    if (( VA_ON )) && [[ -n "$def" ]]; then   # an answers file leaves out what it takes as the default: said, never silent
+        REPLY_VAL=$def
+        $check "$REPLY_VAL" || die "$VA_VERB: $key's default '$def' is not $want — add $key=… to the answers file"
+        info "$key=$def (not in the answers file: its default)"
+        return 0
+    fi
+    [[ -t 0 ]] && (( ! VA_ON )) || die "$VA_VERB: no answer for '$key' ($q) — add $key=… to the answers file, or run it at a terminal"
+    while true; do
+        ask REPLY_VAL "$q" "$def"
+        $check "$REPLY_VAL" && return 0
+        fail "'$REPLY_VAL' is not $want."
+    done
+}
+
+va_yes() { # va_yes KEY "question" y|n -> rc 0 for yes: the answers file's (yes/no/y/n/true/false), else asked
+    local key=$1 q=$2 def=$3 v
+    if [[ -n "${VA[$key]+x}" ]]; then
+        v=${VA[$key],,}; [[ -n "$v" ]] || v=$def
+        case "$v" in y|yes|true) return 0 ;; n|no|false) return 1 ;; *) die "$VA_VERB: the answers file's $key=${VA[$key]} — want yes or no" ;; esac
+    fi
+    if (( VA_ON )); then info "$key=$( [[ "$def" == y ]] && echo yes || echo no) (not in the answers file: its default)"; [[ "$def" == y ]]; return; fi
+    [[ -t 0 ]] || die "$VA_VERB: no answer for '$key' ($q) — add $key=yes|no to the answers file, or run it at a terminal"
+    if [[ "$def" == y ]]; then confirm_yes "$q"; else confirm "$q"; fi
+}
+
 ask_token() { # ask_token "prompt" "current" [optional] -> REPLY_VAL; pasted secrets:
     # hidden input, single entry (no typo-confirm — it's pasted), Enter
     # keeps the current value when one exists, skips ("") when optional,

@@ -256,7 +256,7 @@ interrupt_agree() { # interrupt_agree LINES — this run goes ahead over these: 
 
 interrupt_notice() { # interrupt_notice TITLE BODY SVC...|everyone — the household told before a restart it would notice; a pause when someone is in it
     local title=$1 body=$2 s fac=0 grace; shift 2
-    for s in $(interrupt_expand "$@"); do is_user_facing "$s" && { fac=1; break; }; done
+    for s in $(interrupt_expand "$@"); do notifies_users "$s" && { fac=1; break; }; done
     (( fac )) || return 0
     notify_interruption "$title" "$body"
     [[ -n "$INTERRUPT_AGREED" ]] || return 0

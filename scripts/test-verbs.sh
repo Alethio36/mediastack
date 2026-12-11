@@ -7,7 +7,8 @@
 # app stops it naming the app, and the right one reaches the right helper
 # with its arguments.
 #   apply-timer, traefik-setup (and its --hosts, --certs), manifest,
-#   set-email, audit, signout, reset-password, brand, menu, access, logs,
+#   set-email, audit, signout, reset-password, brand, menu (generated from
+#   the registry: every command but Internal, its arguments asked), access, logs,
 #   leak-test (its exit is the verdict), doctor (every section runs; the
 #   timer's run ends 0), frontdoor-refresh (the panel's lists, whole),
 #   frontdoor-install (its sudo targets locked before sudo is granted),
@@ -128,11 +129,27 @@ v cmd_logs; no_ "usage: logs" "logs with no service: refused"
 v cmd_logs a b; no_ "logs takes one service" "logs with two services: refused"
 v cmd_logs jellyfin -n; no_ "unknown option '-n'" "logs with an unknown option: refused"
 
-# ---- menu: each pick through the dispatcher, a process of its own; exit ends it ----
+# ---- menu: generated from the registry; each pick through the dispatcher, its arguments asked ----
 mkdir -p "$T/fake"; printf '#!/usr/bin/env bash\necho "ran $*" >> "$T/calls"\n[[ "$1" != doctor ]]\n' > "$T/fake/mediastack.sh"; chmod +x "$T/fake/mediastack.sh"
-export T; : > "$T/calls"; rc=0; printf '3\n42\nnope\n4\n10\n' | ( SCRIPT_DIR=$T/fake; cmd_menu ) > "$T/out" 2>&1 || rc=$?
-[[ $rc == 0 && "$(calls)" == "ran status|ran doctor" ]] && [[ "$(grep -c 'Pick 1-10' "$T/out")" == 2 ]] && grep -q "'doctor' exited with an error" "$T/out" \
-    || fail_ "menu: picks run through the dispatcher, a wrong pick asks again, a failed one said, exit ends it (rc=$rc): $(calls) $(cat "$T/out")"; pass
+export T
+menu() { : > "$T/calls"; rc=0; printf "$1" | ( SCRIPT_DIR=$T/fake; cmd_menu ) > "$T/out" 2>&1 || rc=$?; }
+menu 'q\n'
+listed=$(sed -nE 's/^ +[0-9]+\) ([a-z-]+) .*/\1/p' "$T/out" | sort | paste -sd' ')
+want=$(for e in "${VERBS[@]}"; do IFS='~' read -r vv _ _ gg _ <<<"$e"; [[ "$gg" == Internal || "$vv" == menu ]] || echo "$vv"; done | sort | paste -sd' ')
+[[ $rc == 0 && -n "$listed" && "$listed" == "$want" ]] || fail_ "menu: every command of the registry but Internal and menu itself, once each (rc=$rc): got [$listed] want [$want]"; pass
+num() { sed -nE "s/^ +([0-9]+)\) $1 .*/\1/p" "$T/out"; }
+st=$(num status); en=$(num enable); dr=$(num doctor); n=$(grep -cE '^ +[0-9]+\) ' "$T/out")
+menu "$st\n\n$en\n\n$en\nradarr\n999\nnope\n$dr\n\nq\n"
+[[ $rc == 0 && "$(calls)" == "ran status|ran enable radarr|ran doctor" ]] && grep -q "'enable' needs arguments: enable <svc>" "$T/out" \
+    && [[ "$(grep -c "Pick 1-$n, or q" "$T/out")" == 2 ]] && grep -q "'doctor' exited with an error" "$T/out" && grep -q 'usage: enable <svc>' "$T/out" \
+    || fail_ "menu: optional arguments may be empty, required ones are asked again, a wrong pick asks again, a failed one said, q ends it (rc=$rc): $(calls) $(tail -n 30 "$T/out")"; pass
+menu "$st\n\n"; [[ $rc == 0 && "$(calls)" == "ran status" ]] || fail_ "menu: the end of input ends it (rc=$rc)"; pass
+for u in "enable <svc>" "restore --service <svc>|--all [--from TS]" "new-service <name> [--from <compose file>] [--answers <file>]"; do
+    menu_needs_args "${u%% *}" "$u" || fail_ "menu: '$u' needs arguments"; pass
+done
+for u in "update [svc] [--to TAG] [--dry-run|--now]" "access [list [user]] | access tier <app> frontend|admin [--yes]" "backup [--note TEXT] | verify [TS] | list [svc]" "status [svc]"; do
+    ! menu_needs_args "${u%% *}" "$u" || fail_ "menu: '$u' runs bare"; pass
+done
 
 # ---- leak-test: its exit says the verdict ----
 lt() { ( leak_test_run() { echo "run $*" >> "$T/calls"; return "${LT_RC:-0}"; }; leak_verdict() { :; }; LT_FAIL=2 LT_UNPROVEN=1; v cmd_leak_test "$@"; echo "$rc" ) ; }
@@ -187,6 +204,19 @@ th 'tv\nBad_Name\ntv\nreq\n\n'
     && grep -q "'Bad_Name' is not a valid DNS label" "$T/out" && grep -q "'tv' is already taken by JELLYFIN" "$T/out" \
     || fail_ "traefik-setup --hosts: a bad label and a taken one asked again, Enter keeps the name, then the config (rc=$rc): $(paste -sd' ' "$T/env") $(cat "$T/out")"; pass
 th '\n' DOMAIN=; [[ $rc != 0 && -z "$(calls)" ]] && grep -q 'no domain configured yet' "$T/out" || fail_ "traefik-setup --hosts with no domain: refused (rc=$rc)"; pass
+
+# the names it offers: every enabled service with a web name (mediastack.subdomain, yours too), the
+# portal's LDAP name with the portal, the dashboard — never another *_HOST setting (10 Dec 2026: it
+# searched the compose files for ${X_HOST:-y}, missed every app routed from a file and offered SMTP_HOST)
+hv() { LIB="$PWD/$lib" ENABLED="$1" bash -c 'source "$LIB"; render() { :; }
+    svc_enabled() { [[ ",$ENABLED," == *",$1,"* ]]; }
+    RENDERED_JSON='"'"'{"services": {"radarr": {"labels": {"mediastack.subdomain": "radarr"}}, "radarr-4k": {"labels": {"mediastack.subdomain": "radarr-4k"}},
+        "myapp": {"labels": {"mediastack.subdomain": "my-app"}}, "myapp-db": {"labels": {}}, "gluetun": {}, "authentik": {"labels": {"mediastack.subdomain": "portal"}}}}'"'"'
+    traefik_host_vars' 2>&1; }
+r=$(hv radarr,authentik | paste -sd'|')
+[[ "$r" == "AUTHENTIK_HOST portal|MYAPP_HOST my-app|RADARR_HOST radarr|RADARR_4K_HOST radarr-4k|AUTHENTIK_LDAP_HOST ldap|TRAEFIK_DASH_HOST dash" ]] \
+    || fail_ "traefik-setup --hosts offers each web name from its label (an own app's too), LDAP with the portal, the dashboard: $r"; pass
+r=$(hv radarr | paste -sd'|'); [[ "$r" != *LDAP* && "$r" != *SMTP* ]] || fail_ "no portal: no LDAP name; never the mail server: $r"; pass
 
 cat > "$T/certs.sh" <<'CERTS'
 source "$LIB"

@@ -32,8 +32,7 @@ CALL cmd_configure [1] x
 ## add-mount
 CALL cmd_add_mount [0]
 ## add-mount x
-ERROR 'add-mount' takes no arguments (got: x)
-rc=1
+CALL cmd_add_mount [1] x
 ## up
 CALL cmd_up [0]
 ## up x

@@ -38,7 +38,7 @@ Each section below starts with the command's usage line, as `help` prints it:
 - **Setup:** [install](#install) · [configure](#configure) · [add-mount](#add-mount)
 - **Run:** [up](#up) · [down](#down) · [enable](#enable) · [disable](#disable) · [status](#status) · [logs](#logs)
 - **Maintain:** [update](#update) · [system-updates](#system-updates) · [apply-timer](#apply-timer) · [backup](#backup) · [manifest](#manifest) · [restore](#restore) · [rollback](#rollback) · [unpin](#unpin) · [upgrade](#upgrade)
-- **Connect:** [wire](#wire) · [invite](#invite) · [credentials](#credentials) · [set-credentials](#set-credentials) · [rotate-secrets](#rotate-secrets) · [reset-password](#reset-password) · [signout](#signout) · [access](#access) · [set-email](#set-email) · [users](#users) · [email](#email) · [link-account](#link-account) · [notify](#notify) · [brand](#brand) · [set-user-facing](#set-user-facing) · [traefik-setup](#traefik-setup) · [trash-sync](#trash-sync)
+- **Connect:** [wire](#wire) · [invite](#invite) · [credentials](#credentials) · [set-credentials](#set-credentials) · [rotate-secrets](#rotate-secrets) · [reset-password](#reset-password) · [signout](#signout) · [access](#access) · [set-email](#set-email) · [users](#users) · [email](#email) · [link-account](#link-account) · [notify](#notify) · [brand](#brand) · [traefik-setup](#traefik-setup) · [trash-sync](#trash-sync)
 - **Check:** [support](#support) · [doctor](#doctor) · [audit](#audit) · [leak-test](#leak-test) · [vpn](#vpn) · [fix-perms](#fix-perms)
 - **Other:** [help](#help) · [new-service](#new-service) · [frontdoor-install](#frontdoor-install) · [uninstall](#uninstall) · [menu](#menu)
 - **Internal** (run by timers, the panel and system units — not by hand): [list](#list) · [vpn-apply](#vpn-apply) · [vpn-guard](#vpn-guard) · [vpn-watch](#vpn-watch) · [questionnaire](#questionnaire) · [host-identity](#host-identity) · [unit-failed](#unit-failed) · [activity](#activity) · [frontdoor-refresh](#frontdoor-refresh) · [audit-extract](#audit-extract) · [people-sync](#people-sync)
@@ -95,17 +95,28 @@ stack, connects the apps and checks the result. Options as `install`'s.
 ```
 
 ### add-mount
-`add-mount`
+`add-mount [--answers FILE]`
 
-A guided NFS or SMB mount on this host, for media on a NAS: it writes the
-`fstab` line (mounted when first used, so a slow NAS never blocks boot) and
-makes the empty mount folder untouchable, so if the share is ever missing the
-stack's writes fail instead of quietly filling the local disk. The share must
-already exist on the NAS. Removing a mount: README, "Removing a mount".
+A guided NFS or SMB mount on this host, for media on a NAS. It mounts the
+share once on its own first; only then does it write the `fstab` line
+(mounted when first used, so a slow NAS never blocks boot) and make the
+empty mount folder untouchable, so if the share is ever missing the stack's
+writes fail instead of quietly filling the local disk. If any step fails,
+every step before it is undone: no `fstab` line, no stored login, no folder
+it made. The share must already exist on the NAS. The client it needs
+(`nfs-common`, `cifs-utils`) is installed if missing, and uninstall removes
+it again once no mount of yours needs it. Removing a mount: README,
+"Removing a mount".
+
+`--answers FILE` runs it unattended, from `KEY=value` lines: `type` (`nfs`
+or `cifs`), `remote` (`server:/export` or `//server/share`), `mountpoint`,
+and for SMB `smb_user` and `smb_password`. The file must be yours alone
+(`chmod 600`), as configure's is: it can hold the share's password.
 
 **Examples**
 ```
 ./mediastack.sh add-mount
+./mediastack.sh add-mount --answers ~/nas.answers
 ```
 
 ## Run
@@ -673,7 +684,7 @@ needs them to sign in once, within 10 minutes).
 ```
 
 ### notify
-`notify [status|test [stream|all]|set <stream>|clear <stream>|send <stream> <title> <message> [--type T]]`
+`notify [status|test [stream|all]|set <stream>|clear <stream>|send <stream> <title> <message> [--type T]|route [<svc> users|ops]]`
 
 The notification hub's two streams: **ops** (you: errors, updates, backups,
 requests) and **users** (the household: new media, restarts, invites).
@@ -689,10 +700,17 @@ requests) and **users** (the household: new media, restarts, invites).
 - `notify clear <stream>` — remove a stream's destinations.
 - `notify send <stream> <title> <message> [--type T]` — send your own message;
   `T` is `info`, `success`, `warning` or `failure` (its colour).
+- `notify route [<svc> users|ops]` — which stream an app's update and
+  restart notices reach: `users` (the household, and ops) or `ops` alone.
+  Bare, it lists every enabled app's. The default is the app's own
+  (`mediastack.user_facing`); this changes only where its notices go — the
+  portal's household cards are `access`'s. (It replaced `set-user-facing`,
+  10 Dec 2026: `upgrade` carries an old setting over.)
 
 **Examples**
 ```
 ./mediastack.sh notify test
+./mediastack.sh notify route kavita ops
 ./mediastack.sh notify set ops
 ./mediastack.sh notify send users "Movie night" "The server restarts at 9" --type warning
 ```
@@ -727,18 +745,6 @@ The name is `PORTAL_TITLE`, asked by `configure`.
 ./mediastack.sh brand app-icon jellyfin default
 ```
 
-### set-user-facing
-`set-user-facing [<svc> true|false]`
-
-Which services the household hears about when they update (the users
-stream). Bare, it lists them.
-
-**Examples**
-```
-./mediastack.sh set-user-facing
-./mediastack.sh set-user-facing kavita true
-```
-
 ### traefik-setup
 `traefik-setup [--hosts|--certs]`
 
@@ -747,7 +753,7 @@ its certificate, staging or production certificates, the dashboard login
 ([edge.md](edge.md), [certificates.md](certificates.md)). Apply with `up`.
 
 **Options**
-- `--hosts` — rename the services' addresses (`jellyfin.<domain>` → anything).
+- `--hosts` — rename the services' addresses (`jellyfin.<domain>` → anything): every enabled service with a web name, yours included, the portal's LDAP name and the dashboard.
 - `--certs` — where the certificate comes from: Let's Encrypt, your own
   files, or staging.
 
@@ -985,8 +991,12 @@ did not is named at the end.
 ### menu
 `menu`
 
-A numbered menu of the everyday commands, for when you'd rather pick than
-type.
+A numbered menu of every command, grouped as `help` groups them, each with
+its one line — for when you'd rather pick than type. Picking one shows its
+usage and asks for its arguments (Enter for none; a command that needs them
+asks again). Arguments are split on spaces, so one with a space in it (a
+`notify send` title) needs the command line. It is built from the same
+registry as `help`: a new command appears in it by itself.
 
 **Examples**
 ```

@@ -11,8 +11,18 @@
 #   * churn (a fixture's "# churn: SVC..." line): each disabled, then enabled
 #     again — every step exit 0, and doctor and wire --verify as above after
 #     it (what disable took out is put back, nothing drifts)
-#   * nuke: exit 0, and nothing of the stack's left — no container, network,
-#     unit, user or group of its, no config, cache or transcode folder
+#   * nuke: exit 0, and nothing of the stack's left — no container, network
+#     or unit of its; nothing the footprint registry lists (nuke's own
+#     closing check, lib/footprint.sh: units, sudoers, users, packages…);
+#     nothing in /etc changed by the pass (every file's checksum and every
+#     path, before the pass and after its nuke — KNOWN_ETC names the
+#     expected); and the folder reset to a clean clone (git status
+#     --porcelain --ignored empty: custom/ included, which a list missed)
+# It runs from its own copy ($OUT/tool: this script and the fixtures) and
+# installs into this folder: a pass that checks out another version of the
+# repo here cannot replace the script that runs it. It starts only from a
+# clean clone, and a folder that cannot be reset to one stops the run — the
+# next pass would start from what this one left.
 # Every step has a time limit: a step that hangs is a problem, and the run
 # goes on to the next pass. --rounds N runs the whole set N times (a race or
 # a flaky wait shows up in one round, not the other).
@@ -38,7 +48,7 @@
 # detached passes use sudo — a sudo ticket is tied to the terminal — and it is
 # removed when the run ends, however it ends (a power cut leaves it: remove it
 # by hand). Nothing asks after that.
-# It starts only on a box with no stack (no .env, no stack container), keeps
+# It starts only on a box with no stack (a clean clone, no stack container), keeps
 # the pulled images between passes (Docker Hub's limits; nuke keeps them
 # too), and ends with the box as it found it unless --keep-last leaves the
 # last install standing.
@@ -46,13 +56,52 @@
 #   scripts/matrix.sh --test-box --secrets FILE [--only NAME,...] [--rounds N] [--keep-last]
 #   scripts/matrix.sh --list                      the passes, and what each covers
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
-REPO=$PWD
-FIX=scripts/fixtures/matrix
+SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+if [[ -n "${MATRIX_CHILD:-}" ]]; then
+    REPO=${MATRIX_STACK:?the detached run is told the folder of the stack}; FIX=$SELF_DIR/fixtures   # its own copy
+else
+    REPO=$(cd "$SELF_DIR/.." && pwd); FIX=$REPO/scripts/fixtures/matrix
+fi
+cd "$REPO"
 # doctor and install FAIL lines a fresh install has by design: no indexers until the owner adds them
 KNOWN='No indexers (available|enabled)|^FAIL doctor: [0-9]+ problem'
 # drift an unattended install has by design: Wizarr's API key is made in its UI only
 KNOWN_DRIFT='store \+ verify a wizarr API key'
+# what in /etc changes on any host over a pass, by design: the dynamic linker's cache (a package
+# installed or removed — nuke purges the leak-test tools the install added), and the backups
+# useradd and userdel keep of the account files (passwd- and the rest: the last state but one —
+# the account files themselves must come back as they were)
+KNOWN_ETC='^/etc/(ld\.so\.cache|(passwd|group|shadow|gshadow|subuid|subgid)-)$'
+
+# ---- the judges and the reset: functions only up to the guard (scripts/test-matrix-run.sh sources them) ----
+PROBLEMS=()
+say() { if [[ -n "${OUT:-}" ]]; then printf '%s %s\n' "$(date +%T)" "$*" | tee -a "$OUT/progress.log"; else printf '%s %s\n' "$(date +%T)" "$*"; fi; }
+problem() { PROBLEMS+=("$*"); say "  PROBLEM: $*"; }
+
+clone_dirt() { # what in this folder is not the repo as cloned: untracked, ignored, changed — git's short lines, none for a clean clone
+    git -C "$REPO" status --porcelain --ignored --untracked-files=all
+}
+
+reset_folder() { # the repo as cloned: what the pass made goes (root-owned roots through sudo), then proven: rc 1 with what is left
+    sudo rm -rf -- "$REPO/.env" "$REPO/local" "$REPO/data" "$REPO/backups" "$REPO/config" "$REPO/cache" "$REPO/transcodes"
+    git -C "$REPO" checkout -q -- . 2>/dev/null || true
+    git -C "$REPO" clean -ffdxq 2>/dev/null || true
+    [[ -z "$(clone_dirt)" ]]
+}
+
+etc_snapshot() { # etc_snapshot FILE — every path in /etc with its type, and every file's checksum (no contents)
+    { sudo find /etc -xdev -printf '%y %p\n'; sudo find /etc -xdev -type f -print0 | sudo xargs -0 -r sha256sum 2>/dev/null; } | LC_ALL=C sort > "$1"
+}
+
+etc_changed() { # etc_changed BEFORE AFTER -> the /etc paths that differ, one a line (KNOWN_ETC left out)
+    diff "$1" "$2" | sed -nE 's/^[<>] (\S+ )?(\/etc\/\S*|\/etc)$/\2/p; s/^[<>] [0-9a-f]{64}  (\/etc\/.*)$/\1/p' | LC_ALL=C sort -u | grep -vE "$KNOWN_ETC" || true
+}
+
+nuke_left() { # nuke_left NUKE-LOG -> what nuke's own closing check found left (lib/footprint.sh footprint_leftovers), one a line
+    awk '/still on this host, though uninstall removes it:/ { f = 1; next } f && /^  / { sub(/^  /, ""); print; next } { f = 0 }' "$1"
+}
+
+[[ -z "${MATRIX_SOURCED:-}" ]] || return 0
 
 
 die() { echo "matrix: $*" >&2; exit 1; }
@@ -87,7 +136,12 @@ if [[ -n "$ONLY" ]]; then
     for p in ${ONLY//,/ }; do [[ -f "$FIX/$p.answers" ]] || die "no pass '$p' (scripts/matrix.sh --list)"; sel+=("$p"); done
     PASSES=("${sel[@]}")
 fi
-[[ ! -e .env ]] || die "a stack is set up here (.env exists): start from a clean box (revert its snapshot, or nuke and remove .env, local/, data/, backups/)"
+dirt=$(clone_dirt)
+if [[ -n "$dirt" ]]; then
+    n=$(wc -l <<<"$dirt")
+    die "this folder is not a clean clone — each pass resets it to one, so whatever is here would go: move it out, or nuke and remove what is left. Not the repo's ($n):
+$(sed -n '1,12s/^/  /p' <<<"$dirt")"
+fi
 if command -v docker >/dev/null && [[ -n "$(sudo docker ps -aq --filter label=com.docker.compose.project=mediastack 2>/dev/null)" ]]; then
     die "stack containers exist: start from a clean box"
 fi
@@ -137,8 +191,10 @@ if [[ -z "${MATRIX_CHILD:-}" ]]; then
     sudo -k
     sudo -n true 2>/dev/null || { sudo -v && sudo -n rm -f "$SUDOERS"; die "sudo still asks with the drop-in in place — another rule outranks it (sudo -l lists them)"; }
     OUT=$HOME/matrix-$(date +%Y%m%d-%H%M%S)
-    ( umask 077; mkdir -p "$OUT" )
-    MATRIX_CHILD=1 MATRIX_OUT=$OUT setsid nohup bash "$REPO/scripts/matrix.sh" "${ARGS[@]}" > "$OUT/run.log" 2>&1 < /dev/null &
+    ( umask 077; mkdir -p "$OUT/tool/fixtures" )
+    # its own copy runs: a pass that checks out another version here cannot replace it mid-run
+    cp "$SELF_DIR/matrix.sh" "$OUT/tool/"; cp "$FIX"/*.answers "$OUT/tool/fixtures/"
+    MATRIX_CHILD=1 MATRIX_OUT=$OUT MATRIX_STACK=$REPO setsid nohup bash "$OUT/tool/matrix.sh" "${ARGS[@]}" > "$OUT/run.log" 2>&1 < /dev/null &
     trap - EXIT   # the detached run removes the drop-in when it ends
     echo "matrix: started in the background (pid $!) — ${#PASSES[@]} pass(es) x $ROUNDS round(s)"
     echo "  watch it:    tail -f $OUT/progress.log"
@@ -153,7 +209,6 @@ ANS=""   # the pass's answers file (the VPN's secret in it): gone however the ru
 trap 'sudo -n rm -f "$SUDOERS" 2>/dev/null || true; [[ -z "$ANS" ]] || rm -f "$ANS"' EXIT
 trap 'exit 130' INT TERM
 
-say() { printf '%s %s\n' "$(date +%T)" "$*" | tee -a "$OUT/progress.log"; }
 # each step's time limit, in minutes: a hang is a problem, not a lost night
 LIMIT_INSTALL=90 LIMIT_STEP=30 LIMIT_ENABLE=45
 ms() { # ms MINUTES LOG ARG... — ./mediastack.sh ARG..., no input, its output in LOG; rc 124: out of time
@@ -161,8 +216,6 @@ ms() { # ms MINUTES LOG ARG... — ./mediastack.sh ARG..., no input, its output 
     timeout --kill-after=60 "$((m * 60))" ./mediastack.sh "$@" </dev/null > "$log" 2>&1
 }
 timed_out() { (( $1 == 124 || $1 == 137 )); }
-PROBLEMS=()
-problem() { PROBLEMS+=("$*"); say "  PROBLEM: $*"; }
 unknown_fails() { grep -E '^([0-9:]+ )?FAIL ' "$1" | sed -E 's/^[0-9:]+ //' | grep -vE "$KNOWN" || true; }   # FILE -> its FAIL lines beyond the known
 
 stack_containers() { sudo docker ps -aq --filter label=com.docker.compose.project=mediastack; }
@@ -189,18 +242,15 @@ evidence_logs() { # EV — every stack container's last lines, kept before the n
     done
 }
 
-nuke_judge() { # EV — nothing of the stack's left
-    local left=""
+nuke_judge() { # EV ETC-BEFORE — nothing of the stack's left: Docker's and systemd's, the registry's, /etc's
+    local ev=$1 left="" f
     [[ -z "$(stack_containers)" ]] || left+="containers "
     [[ -z "$(sudo docker network ls --format '{{.Name}}' | grep '^mediastack-' || true)" ]] || left+="networks($(sudo docker network ls --format '{{.Name}}' | grep '^mediastack-' | tr '\n' ' ')) "
     [[ -z "$(systemctl list-unit-files 'mediastack*' --no-legend 2>/dev/null)" ]] || left+="units($(systemctl list-unit-files 'mediastack*' --no-legend | awk '{print $1}' | tr '\n' ' ')) "
-    ! getent group mediacenter >/dev/null || left+="group-mediacenter "
-    local d; for d in config cache transcodes; do [[ ! -e "$REPO/$d" ]] || left+="$d/ "; done
     [[ -z "$left" ]] || problem "nuke left: $left"
-}
-
-reset_folder() { # the repo as cloned: what the install made inside it goes (the fixtures keep every root inside it)
-    sudo rm -rf -- "$REPO/.env" "$REPO/local" "$REPO/data" "$REPO/backups" "$REPO/config" "$REPO/cache" "$REPO/transcodes"
+    f=$(nuke_left "$ev/nuke.log"); [[ -z "$f" ]] || problem "nuke left what the footprint registry lists: $(wc -l <<<"$f") entr(ies): $(head -3 <<<"$f" | tr '\n' '|')"
+    etc_snapshot "$OUT/.etc-after"
+    f=$(etc_changed "$2" "$OUT/.etc-after"); [[ -z "$f" ]] || { printf '%s\n' "$f" > "$ev/etc-changed.txt"; problem "/etc changed by the pass: $(wc -l <<<"$f") path(s): $(head -3 <<<"$f" | tr '\n' '|') (etc-changed.txt)"; }
 }
 
 judge_stack() { # EV TAG — doctor, wire --verify (and after the install: leak-test, containers)
@@ -257,6 +307,7 @@ for p in "${PASSES[@]}"; do
     say "── [$n/$total] round $round, $p: $(sed -n '1s/^# matrix pass [^ ]* — //p' "$FIX/$p.answers")"
     t0=$(date +%s)
 
+    etc_snapshot "$OUT/.etc-before"
     ANS=$(umask 077; mktemp --suffix=.env "$REPO/answers-matrix.XXXXXX")   # answers*.env: git-ignored
     cat "$FIX/$p.answers" "$SECRETS" > "$ANS"
     say "  install (unattended)"
@@ -283,8 +334,11 @@ for p in "${PASSES[@]}"; do
         say "  nuke"
         rc=0; printf 'nuke mediastack\n' | timeout --kill-after=60 "$((LIMIT_STEP * 60))" ./mediastack.sh uninstall --nuke > "$ev/nuke.log" 2>&1 || rc=$?
         (( rc == 0 )) || problem "nuke: exit $rc (nuke.log)"
-        nuke_judge "$ev"
-        reset_folder
+        nuke_judge "$ev" "$OUT/.etc-before"
+        if ! reset_folder; then
+            problem "the folder could not be reset to a clean clone — the run stops (the next pass would start from it): $(clone_dirt | sed -n '1,3p' | tr '\n' '|')"
+            stop=1
+        fi
     fi
 
     mins=$(( ($(date +%s) - t0 + 59) / 60 ))

@@ -53,7 +53,7 @@ mediastack.tier	enum:frontend|admin	access	who may open it by default, under the
 mediastack.people	enum:follow|none|source	-	**required on every app people sign in to**: what happens to their accounts there. `follow` — they follow the portal (bring `<svc>_people_follow`); `none` — nothing to follow, with a comment saying why; `source` — it is where people come from (authentik, Wizarr). CI holds the function and the label together
 mediastack.access.of	name	-	(an app with its own login that signs people in through another app) its portal card follows that app's rule — Seerr's follows Jellyfin's
 mediastack.card.path	path	extras	where its portal card opens past its address: its own sign-in start, when its page would otherwise detour through an "unauthorized" notice (Kavita: `/oidc/login`)
-mediastack.user_facing	true	access	household-facing: an update to it tells the `users` stream, not just `ops` (`set-user-facing` overrides it per install)
+mediastack.user_facing	true	access	household-facing: an update to it tells the `users` stream, not just `ops` (`notify route` overrides that per install); also the portal's household cards and its Getting started page
 mediastack.guide	text	extras	(required with `user_facing`) its entry on the portal's Getting started page, in the household's words: what it is for — `{portal}` stands for the portal's name
 mediastack.guide.signin	text	extras	(required with `user_facing`) how the household signs in to it, for the Getting started page
 mediastack.guide.order	number	extras	where its Getting started entry sits (lowest first, else 50; Jellyfin 10, Seerr 20)

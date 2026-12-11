@@ -379,10 +379,19 @@ GATE
 
 # hostname map is discovered from the fragments' own router labels
 # (${X_HOST:-default}), so it self-maintains as services are added
-traefik_host_vars() {
-    grep -hoE '\$\{[A-Z0-9_]+_HOST:-[a-z0-9-]+\}' services/*/compose.yml \
-        | sed -E 's/^\$\{([A-Z0-9_]+_HOST):-([a-z0-9-]+)\}$/\1 \2/' | sort -u
-    echo "TRAEFIK_DASH_HOST dash"
+traefik_host_vars() { # "<STEM>_HOST default" for each name traefik-setup --hosts offers: every enabled
+    # service with a web name (mediastack.subdomain — shipped and yours: the routes read <STEM>_HOST,
+    # else the label), the portal's LDAP name, the dashboard. From the labels, not a search of the
+    # compose files for ${X_HOST:-y}: since the routes moved to files (7 Dec 2026) most apps have no
+    # such line, and the search offered the portal's mail server as a web name (10 Dec 2026)
+    local s sub
+    render
+    while IFS=$'\t' read -r s sub; do
+        printf '%s_HOST %s\n' "$(uvar "$s")" "$sub"
+    done < <(jq -r '.services | to_entries[] | select((.value.labels["mediastack.subdomain"] // "") != "")
+        | "\(.key)\t\(.value.labels["mediastack.subdomain"])"' <<<"$RENDERED_JSON" | sort)
+    signin_is authentik && echo "AUTHENTIK_LDAP_HOST ${ENV_DEFAULT[AUTHENTIK_LDAP_HOST]:?the schema has no default for AUTHENTIK_LDAP_HOST}"
+    echo "TRAEFIK_DASH_HOST ${ENV_DEFAULT[TRAEFIK_DASH_HOST]:?the schema has no default for TRAEFIK_DASH_HOST}"
 }
 
 cmd_traefik_hosts() {
