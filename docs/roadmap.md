@@ -1633,6 +1633,8 @@ an overhaul, not a flag); networks generated from the wire roles; several
 library folders per media type; metadata through the VPN as a switch;
 Pinchflat, Calibre-Web-Automated and Whisparr; the Matrix shard (the harder,
 multi-container test of adding a shard, after Dispatcharr's); pre-transcoding.
+Design notes for ROMM, an intake folder per kind, Matrix and YouTube: "Services
+after the MVP — design notes", below.
 Tabled: hardware transcoding (no GPU to test), the Jellyfin sign-in time.
 Watching: Navidrome LDAP/OIDC ([watchlist.md](watchlist.md#navidrome-ldap)).
 Lower priority: RAM and system requirements, measured on the rebuilt box.
@@ -2044,6 +2046,67 @@ watchlist, "Deferring for other apps' sessions").
   Jellyfin's own while JellySearch is down (12a.2). Without a terminal (the
   panel) a command that would interrupt someone does nothing and says so.
   Not counted yet: Dispatcharr's streams (its paths unproven).
+
+### Services after the MVP — design notes (11 Dec 2026, the owner's)
+Game plans, not an order: what each will have to settle, written down while
+fresh. The owner's stance: mediastack is modular, so anything may ship and the
+household decides what runs.
+- **ROMM (games)** — a shard (`romm`, `romm-db` MariaDB, `romm-cache`
+  Valkey; watchlist). *Agreed:* a kind of its own in `lib/kinds.tsv`
+  (`media/games/<platform>/`, a BIOS folder), so the data drive's marker,
+  library folders, backups and the mount watch cover it with no new code;
+  sign-in through the portal by OIDC; admins upload, the household plays
+  (the tiers). *To settle:* the portal asserting `email_verified` on its
+  provider, and portal emails unique — a portal policy that Kavita's
+  sign-in by email wants too; IGDB (and ScreenScraper) keys as secrets
+  `configure` asks and `rotate-secrets` leaves to the owner; no
+  acquisition — a library, never a downloader.
+- **An intake folder for every kind** (the owner's, from ROMM's uploads) —
+  `data/intake/<kind>/` for what the household brings by hand, generalising
+  books' drop folder (built, 6 Dec 2026): each kind's importer named in
+  `lib/kinds.tsv` (books → LazyLibrarian's Alternate Directory, games →
+  ROMM, music → Lidarr's manual import, films and series → the arrs' manual
+  import), each file through the import gate (ClamAV, the file checks)
+  before it lands. One worker, one table, the same review queue to ops for
+  what an importer cannot match. Absorbs the books intake worker (Security &
+  access, a maybe).
+- **Matrix (household chat)** — *decided (Nov 2026, a design discussion
+  outside this repo):* a mediastack shard after the MVP — Synapse, MAS,
+  PostgreSQL, `.well-known`, the web clients, calls (LiveKit and lk-jwt);
+  authentik upstream of MAS (one account for media and chat; Wizarr or
+  none: MAS's own sign-ups); `server_name` immutable, gated at install; the
+  signing key a tier-1 backup; images pinned from day one (one-way
+  migrations). *Its design document to bring into `docs/` before building.*
+  *Compare at build time — what the stack has gained since (Dec 2026):* the
+  shard pattern with healthy `depends_on` and members (12a.9); networks by
+  zone and link (the shard's own internal network is a link now, not new
+  work); Traefik's routes from files (the public-ingress mode it needs — TCP
+  passthrough or PROXY protocol from a relay — is still open); CrowdSec at
+  the edge (an internet-facing homeserver wants it on); the leak gate holds
+  only the VPN group (chat is never stopped by a tunnel); interruptions
+  that wait for people (a call is someone in use — its paths to prove);
+  versions from the repo and the rings (step 14 — its pinning is the
+  stack's, no longer a shard exception); a household rolling itself back
+  (one-way migrations make a restore the only way back: a restore point
+  before each Synapse or MAS bump). Still open from the design: offboarding
+  (does MAS end sessions when the portal disables someone), sign-ups in
+  Wizarr or none mode, voice's UDP and TURN exposure, and the relay for a
+  household behind CGNAT.
+- **YouTube, YouTube Music and Spotify** (the owner's: wanted, the tool
+  open) — channels archived for Jellyfin, and music for Navidrome where the
+  arrs cannot find a track. *Candidates to spike:* video — ytdl-sub (no UI of
+  its own; mediastack can be its UI: a verb and answers), TubeArchivist
+  (maintained, heavy: Elasticsearch), MeTube (one-off downloads), Pinchflat
+  (no release since Sep 2025, watched); music — Tubifarry (a Lidarr plugin
+  sourcing from YouTube; plugins run on Lidarr's develop branch only, Dec
+  2026), spotDL (a Spotify playlist matched to YouTube Music audio), ytdl-sub
+  music presets. *Constraints whichever wins:* Spotify only as a source of
+  playlists and metadata — its audio is DRM-protected, and DRM is never
+  stripped (a standing rule); YouTube's audio is lossy (a quality ceiling to
+  say); yt-dlp must update faster than YouTube changes, against step 14's
+  pinned versions (a fast lane, said); YouTube blocks many VPN exits, so it
+  may run outside the tunnel (a house-rule exception, decided in the open);
+  its own kind or folder. A design document after the spike.
 
 ### Decisions pending
 - **Updating mediastack itself** — *`notify` done (step 7, 19 Nov 2026);
