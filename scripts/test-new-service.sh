@@ -44,7 +44,9 @@ sudo() {
     case "$*" in
         "docker manifest inspect "*) [[ "${*: -1}" != *private* ]] ;;
         # LIST_FORM: a Compose that keeps environment and depends_on as lists, as anzac4's did (9 Dec 2026)
-        "docker compose "*) if [[ -n "${LIST_FORM:-}" ]]; then command sudo -n "$@" | jq '.services[] |= ((.environment |= (if type == "object" then to_entries | map(if .value == null then .key else "\(.key)=\(.value)" end) else . end))
+        # ENVFILE_FIELD: a Compose that leaves env_file a field and its keys out of environment, as GitHub's runner's did (10 Dec 2026)
+        "docker compose "*) if [[ -n "${ENVFILE_FIELD:-}" ]]; then command sudo -n "$@" | jq --arg f "$T/ex/app.env" '(.services.app.environment |= del(.APP_MODE)) | .services.app.env_file = [{path: $f, required: true}]'
+            elif [[ -n "${LIST_FORM:-}" ]]; then command sudo -n "$@" | jq '.services[] |= ((.environment |= (if type == "object" then to_entries | map(if .value == null then .key else "\(.key)=\(.value)" end) else . end))
                                 | (.depends_on |= (if type == "object" then keys else . end)))'; else command sudo -n "$@"; fi ;;
         "test -d "*) command test -d "${*: -1}" ;;
         *) echo "unexpected sudo $*" >&2; return 1 ;;
@@ -244,6 +246,8 @@ has '      - "${CONFIG_ROOT}/myapp:/config"' && has '      - "${DATA_ROOT}/media
     || fail_ "--from: config, a kind, named volumes into the config folder, tmpfs and shm_size kept, init left out as answered: $(cat "$F")"; pass
 grep -q 'BASE_URL = http://localhost:8080 was kept as written' "$D/README.md" && grep -q "its restart was replaced by the stack's own" "$D/README.md" \
     || fail_ "--from: the README says what was kept and replaced: $(cat "$D/README.md")"; pass
+NSENV=ENVFILE_FIELD=1 na "$FROM" myapp --from "$T/ex/compose.yml"
+[[ $rc == 0 ]] && has '      APP_MODE: "production"' || fail_ "--from: a Compose that leaves env_file a field — its keys read all the same (rc=$rc): $(grep -n APP_MODE "$F" || tail -n 3 "$T/out")"; pass
 NSENV=LIST_FORM=1 na "$FROM" myapp --from "$T/ex/compose.yml"
 [[ $rc == 0 ]] && has '      DB_HOST: "myapp-db"' && has '      POSTGRES_PASSWORD: "${MYAPP_DB_PASSWORD}"' && has '      myapp-db:' && has '        condition: service_healthy' && has '      PUID: ${MYAPP_UID}' \
     || fail_ "--from: environment and depends_on as lists (a newer Compose) read as maps (rc=$rc): $(tail -n 3 "$T/out")"; pass

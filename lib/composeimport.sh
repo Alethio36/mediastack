@@ -32,6 +32,7 @@ ns_import() { # ns_import NAME FILE — fills NS, NS_ENV, NS_KEEP, NS_MEMBERS, N
     # Compose keeps both as the lists the file wrote — anzac4's did, 9 Dec 2026)
     j=$(jq '.services[] |= ((if (.environment | type) == "array" then .environment |= (map(capture("^(?<k>[^=]+)(?<e>=?)(?<v>.*)$"; "s") | {(.k): (if .e == "" then null else .v end)}) | add // {}) else . end)
         | (if (.depends_on | type) == "array" then .depends_on |= (map({(.): {condition: "service_started"}}) | add // {}) else . end))' <<<"$j")
+    j=$(ns_import_env_files "$j")
     NS_VARMAP=([TZ]=TZ [PUID]="$(uvar "$name")_UID" [PGID]=MEDIA_GROUP_GID); NS_LITSECRET=(); NS_RENAME=(); NS_VOLS=(); NS_TMPFS=()
     ns_import_refuse "$j"
     NS_IMPORT_NAME=$name
@@ -52,6 +53,33 @@ ns_import() { # ns_import NAME FILE — fills NS, NS_ENV, NS_KEEP, NS_MEMBERS, N
         [[ "$s" == "$primary" ]] || ns_import_member "$name" "$s" "$j"
     done
     ok "translated $(jq '.services | length' <<<"$j") container(s) from $file — what changed is in its README"
+}
+
+ns_import_env_files() { # JSON -> JSON: each env_file read into its service's environment, what environment sets winning
+    # an older Compose merges them (interpolated: a ${VAR} in one is lost); a newer one leaves env_file a field
+    # and its keys nowhere (GitHub's runner, 10 Dec 2026) — read here, as written, the same either way
+    local j=$1 s f req l k v e
+    for s in $(jq -r '.services | to_entries[] | select(.value.env_file != null) | .key' <<<"$j"); do
+        e='{}'
+        while IFS=$'\x1f' read -r f req; do
+            [[ -n "$f" ]] || continue
+            if [[ ! -f "$f" ]]; then
+                [[ "$req" == false ]] && continue
+                die "new-service: '$s' reads the env_file $f, which is not there — put it beside the example"
+            fi
+            while IFS= read -r l || [[ -n "$l" ]]; do
+                l=${l%$'\r'}; l="${l#"${l%%[![:space:]]*}"}"; l=${l#export }
+                [[ -z "$l" || "$l" == \#* || "$l" != *=* ]] && continue
+                k=${l%%=*}; v=${l#*=}
+                k="${k%"${k##*[![:space:]]}"}"
+                [[ "$v" =~ ^\"(.*)\"$ || "$v" =~ ^\'(.*)\'$ ]] && v=${BASH_REMATCH[1]}
+                e=$(jq --arg k "$k" --arg v "$v" '. + {($k): $v}' <<<"$e")
+            done < "$f"
+        done < <(jq -r --arg s "$s" '.services[$s].env_file | if type == "array" then .[] else . end
+            | if type == "object" then [.path, (.required // true | tostring)] else [., "true"] end | join("\u001f")' <<<"$j")
+        j=$(jq --arg s "$s" --argjson e "$e" '.services[$s].environment = ($e + (.services[$s].environment // {})) | del(.services[$s].env_file)' <<<"$j")
+    done
+    printf '%s' "$j"
 }
 
 ns_import_refuse() { # stop on what the stack cannot carry, every reason at once
