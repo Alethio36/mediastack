@@ -5,8 +5,9 @@ Which services run inside the VPN is an operator choice, changed with the
 generated into `local/vpn-overlay.yml` and applied on the next `up`. Your
 own services get the same treatment: `new-service` writes them on the
 toggle model, so `vpn <name> on|off` works for them from day one. (Removing
-one of yours: delete its block, then `up` — the overlay is regenerated
-before anything renders; see docs/adding-a-service.md.)
+one of yours: `disable <name> --purge`, remove its folder
+`custom/services/<name>/`, then `up` — the overlay is regenerated before
+anything renders; see docs/adding-a-service.md, "Removing your service".)
 
 Two views show membership: `./mediastack.sh vpn` (this listing, with the
 recommended setting per service) and `./mediastack.sh status` (its `VPN`

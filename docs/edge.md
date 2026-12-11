@@ -62,10 +62,11 @@ transmission — all under `STACK_DOMAIN`. Rename any of them with the guided pa
 
     ./mediastack.sh traefik-setup --hosts
 
-It walks every routed service (discovered from the fragments' own labels,
-so new services appear automatically), validates names, refuses
-collisions, and Enter keeps the current value. Equivalent by hand:
-`<SERVICE>_HOST` in `.env` (e.g. `SEERR_HOST=watch`). Either way, apply
+It walks every enabled service with a web name (its `mediastack.subdomain`
+label, so new services — yours too — appear by themselves), the portal's
+LDAP name and the dashboard; it validates names, refuses collisions, and
+Enter keeps the current value. Equivalent by hand: `<SERVICE>_HOST` in
+`.env` (e.g. `SEERR_HOST=ask`). Either way, apply
 with `up`; the wildcard certificate covers any name. No container is
 recreated for it.
 

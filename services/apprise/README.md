@@ -38,6 +38,8 @@ The ones that touch the hub; every option is in
 ./mediastack.sh notify set ops                # replace a stream's URLs (hidden input), then test it
 ./mediastack.sh notify clear ops              # remove a stream's URLs
 ./mediastack.sh notify send users "Maintenance tonight" "Jellyfin is down 8-9pm"
+./mediastack.sh notify route                  # where each app's update and restart notices go: users (and ops) or ops alone
+./mediastack.sh notify route kavita ops       # keep one app's notices off the household's stream
 ./mediastack.sh brand colour success '#2E8B57' # a message type's colour on every card
 ./mediastack.sh vpn apprise on                # inside the VPN (off, the default: outside)
 ```
