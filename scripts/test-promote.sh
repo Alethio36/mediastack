@@ -6,11 +6,15 @@
 #     it says so, GitHub's stable is unchanged, and you end on unstable
 #   * GitHub unreachable for a call (Git Bash's curl): tried again, up to five
 #     times; unreachable throughout: nothing promoted
+#   * signed in from GITHUB_TOKEN, else gh's login, else anonymous — the
+#     token reaches curl in a file, never on its command line (found Dec 2026:
+#     anonymous calls ran out over a few promotes in an hour)
 #
 #   scripts/test-promote.sh     run (exit 1 on the first failed check)
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+unset GITHUB_TOKEN   # the caller's own stays out of this
 checks=0
 pass()  { checks=$((checks+1)); }
 fail_() { echo "FAIL: $*" >&2; exit 1; }
@@ -25,6 +29,7 @@ g add -A; g commit -qm base; git push -q origin HEAD:stable HEAD:unstable 2>/dev
 g checkout -qb unstable --track origin/unstable 2>/dev/null || g checkout -q unstable
 echo x > f; g add f; g commit -qm change; git push -q origin unstable 2>/dev/null
 mkdir -p "$T/bin"; printf '#!/usr/bin/env bash\necho %s\n' "'{\"total_count\": 1, \"status\": \"completed\", \"conclusion\": \"success\"}'" > "$T/bin/curl"; chmod +x "$T/bin/curl"
+printf '#!/bin/sh\nexit 1\n' > "$T/bin/gh"; chmod +x "$T/bin/gh"   # not logged in (the real gh stays out of this)
 
 # the push of stable fails: refused by the origin
 printf '#!/bin/sh\nwhile read o n r; do [ "$r" = refs/heads/stable ] && exit 1; done; exit 0\n' > "$T/origin.git/hooks/pre-receive"; chmod +x "$T/origin.git/hooks/pre-receive"
@@ -48,5 +53,23 @@ PATH="$T/bin:$PATH" bash scripts/promote.sh > "$T/out" 2>&1 || fail_ "green: pro
 [[ "$(git --git-dir="$T/origin.git" rev-parse stable)" == "$(git rev-parse unstable)" && "$(git rev-parse --abbrev-ref HEAD)" == unstable ]] \
     || fail_ "green: stable is unstable's tip, you end on unstable"; pass
 [[ "$(cat "$T/tries")" == 3 && "$(grep -c 'trying again' "$T/out")" == 2 ]] || fail_ "two failed calls, each said and tried again: $(cat "$T/out")"; pass
+
+# signed in: GITHUB_TOKEN first, else gh's login; the token never on curl's command line
+spy() { printf '#!/usr/bin/env bash\nfor a; do printf "%%s\\n" "$a" >> %q; [[ $a == @* ]] && cat "${a#@}" >> %q; done\n%s\n' "$T/args" "$T/hdrs" "$1" > "$T/bin/curl"; chmod +x "$T/bin/curl"; }
+reset_() { g push -q --force origin "$(git rev-parse unstable)~1:stable" 2>/dev/null; rm -f "$T/args" "$T/hdrs"; }
+reset_; spy "$(tail -1 <<<"$good")"
+out=$(PATH="$T/bin:$PATH" GITHUB_TOKEN=tok-from-env bash scripts/promote.sh 2>&1) || fail_ "GITHUB_TOKEN: promoted — $out"; pass
+[[ "$out" == *"signed in (GITHUB_TOKEN)"* ]] && grep -qx 'Authorization: Bearer tok-from-env' "$T/hdrs" && ! grep -q tok-from-env "$T/args" \
+    || fail_ "GITHUB_TOKEN: sent in a header file, not on the command line: $out / $(cat "$T/args")"; pass
+printf '#!/bin/sh\n[ "$*" = "auth token" ] && echo tok-from-gh\n' > "$T/bin/gh"
+reset_
+out=$(PATH="$T/bin:$PATH" bash scripts/promote.sh 2>&1) || fail_ "gh: promoted — $out"; pass
+[[ "$out" == *"signed in (gh's login)"* ]] && grep -qx 'Authorization: Bearer tok-from-gh' "$T/hdrs" && ! grep -q tok-from-gh "$T/args" \
+    || fail_ "gh's login: used when GITHUB_TOKEN is unset, in a header file: $out / $(cat "$T/args")"; pass
+[[ -e "$(awk '/^@/ && !n { n = 1; print substr($0, 2) }' "$T/args")" ]] && fail_ "the header file is removed afterwards"; pass
+printf '#!/bin/sh\nexit 1\n' > "$T/bin/gh"
+reset_; spy "echo '{\"message\": \"API rate limit exceeded for 1.2.3.4.\"}'"
+out=$(PATH="$T/bin:$PATH" bash scripts/promote.sh 2>&1) && fail_ "rate limited: promote fails"; pass
+[[ "$out" == *"GitHub API anonymous"*"rate limit hit"*"gh auth login"* && ! -s "$T/hdrs" ]] || fail_ "anonymous, rate limited: says how to sign in: $out"; pass
 
 echo "test-promote: $checks checks passed"

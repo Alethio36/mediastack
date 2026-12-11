@@ -81,7 +81,10 @@ Rules these taught, Nov 2026:
 on exactly the commit it fast-forwards to. If the push of `stable` fails, it
 puts you back on `unstable` and GitHub's `stable` is unchanged: run it again.
 A GitHub call that fails is tried again, five times in all; failing
-throughout, it promotes nothing and says so. When this machine cannot reach
+throughout, it promotes nothing and says so. It calls the API signed in
+when it can — `GITHUB_TOKEN`, else `gh`'s login (`gh auth login`) — because
+the anonymous limit of 60 calls an hour runs out over a few promotes; the
+token reaches curl in a file, never on its command line. When this machine cannot reach
 GitHub's API at all (Git Bash's curl on Harkon1 could not start its lookup
 thread, Dec 2026), its steps by hand are the same bar: CI green on the commit
 in the browser, then

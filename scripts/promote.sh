@@ -3,8 +3,10 @@
 # stable's bar is "CI green on exactly what is promoted"; this makes the bar
 # mechanical instead of a glance at the Actions tab. Standalone on purpose:
 # it runs on the git authority, not a stack host (Git Bash on Windows is
-# enough: bash, git, curl — no jq, no docker). GITHUB_TOKEN, if set, lifts
-# the API's anonymous rate limit.
+# enough: bash, git, curl — no jq, no docker). The API is called signed in
+# when it can be — GITHUB_TOKEN, else gh's login (gh auth login) — since the
+# anonymous limit (60 calls an hour) runs out over a few promotes in an hour.
+# The token goes to curl in a file of its own, never on its command line.
 set -euo pipefail
 die() { echo "promote: $*" >&2; exit 1; }
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -19,7 +21,16 @@ if [[ "$(git rev-parse origin/stable)" == "$sha" ]]; then echo "stable already i
 git merge-base --is-ancestor origin/stable "$sha" \
     || die "stable is not behind unstable — only a fast-forward promotes; reconcile the branches first"
 
-auth=(); [[ -n "${GITHUB_TOKEN:-}" ]] && auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+token=${GITHUB_TOKEN:-}; via=GITHUB_TOKEN
+if [[ -z "$token" ]] && command -v gh >/dev/null; then token=$(gh auth token 2>/dev/null) || token=""; via="gh's login"; fi
+auth=()
+if [[ -n "$token" ]]; then
+    hdr=$(mktemp); trap 'rm -f "$hdr"' EXIT; chmod 600 "$hdr"
+    printf 'Authorization: Bearer %s\n' "$token" > "$hdr"; unset token
+    auth=(-H "@$hdr"); echo "GitHub API signed in ($via)"
+else
+    echo "GitHub API anonymous (60 calls an hour) — gh auth login, or GITHUB_TOKEN, lifts that"
+fi
 checks_get() { # the check runs of $sha into $json — a call that fails is tried again: Git Bash's curl
     # now and then cannot start its name lookup ("getaddrinfo() thread failed to start", found three
     # times on Harkon1, Dec 2026) and one such blip stopped a promote while CI was still running
@@ -35,7 +46,7 @@ count() { awk -v p="$1" '$0 ~ p { n++ } END { print n + 0 }' <<<"$json"; }   # a
 echo "waiting for CI on ${sha:0:7} ($(git log -1 --format=%s "$sha"))"
 for (( i = 0; i < 40; i++ )); do   # up to 20 minutes, one call per 30s
     checks_get
-    grep -q '"message": *"API rate limit' <<<"$json" && die "GitHub API rate limit hit — set GITHUB_TOKEN, or retry later"
+    grep -q '"message": *"API rate limit' <<<"$json" && die "GitHub API rate limit hit — sign in (gh auth login, or set GITHUB_TOKEN), or retry within the hour"
     total=$(awk '/"total_count":/ { gsub(/[^0-9]/, ""); print; exit }' <<<"$json")
     if (( ${total:-0} == 0 )); then echo "  no CI run registered yet"; sleep 30; continue; fi
     bad=$(count '"conclusion": *"(failure|cancelled|timed_out|action_required|startup_failure)"')
