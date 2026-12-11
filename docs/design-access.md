@@ -529,6 +529,10 @@ reach a session already open.
     arriving without a portal session); deleting their rows in Seerr's own
     database (rejected: another app's private tables, silently broken by an
     update). The README says so; the watchlist holds what would close it.
+    *Reconsidered 11 Dec 2026* (every app behind the gate): kept — Jellyfin,
+    Audiobookshelf and Kavita have apps and readers that cannot pass the
+    gate, Wizarr's invitees have no portal account; Seerr alone could be
+    gated, left as decided for now.
 
 15. **Kavita's open tab is a known gap, kept** (*decided 18 Nov 2026*).
     Its slice proved a tab already open keeps reading until it reloads
