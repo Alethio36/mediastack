@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034  # globals set here are read by the sourced libraries
-# test-listings.sh — status, list and set-user-facing, each run whole
+# test-listings.sh — status, list and notify route, each run whole
 # (scripts/coverage.sh found none of them run by a test, Dec 2026):
 #   * status: a row per enabled service — its VPN side (on, off, self for
 #     gluetun, * when moved off the recommended), pinned or not, its state —
@@ -10,8 +10,10 @@
 #     refused, the known ones named
 #   * list: each subset, --json one {"name"} a line (any characters safe),
 #     pinned from the pins file, an unknown subset refused
-#   * set-user-facing: bare lists; to the shipped default clears the
-#     override, otherwise stores it; an unknown service or value refused
+#   * notify route (set-user-facing until 10 Dec 2026): bare lists each
+#     enabled app's stream, an override marked; to the label's default clears
+#     the setting, otherwise stores it; an unknown service or stream refused;
+#     the migration carries each old USER_FACING value over, named
 #
 #   scripts/test-listings.sh     run (exit 1 on the first failed check)
 set -euo pipefail
@@ -79,14 +81,22 @@ v cmd_list vpntoggle; [[ "$(cat "$T/out")" == radarr ]] || fail_ "list vpntoggle
 v cmd_list wire; [[ "$(tail -n 1 "$T/out")" == all ]] && (( $(wc -l < "$T/out") > 1 )) || fail_ "list wire: the roles, then all: $(cat "$T/out")"; pass
 v cmd_list everything; [[ $rc != 0 ]] && grep -q 'usage: list' "$T/out" || fail_ "list with an unknown subset: refused (rc=$rc)"; pass
 
-# ---- set-user-facing ----
-user_facing_list() { echo LISTED; }
-v cmd_set_user_facing; [[ "$(cat "$T/out")" == LISTED ]] || fail_ "set-user-facing bare: the list"; pass
-v cmd_set_user_facing radarr on; grep -qx 'RADARR_USER_FACING=true' "$T/env" || fail_ "set-user-facing radarr on: the override stored: $(cat "$T/env")"; pass
-v cmd_set_user_facing radarr no; ! grep -q RADARR_USER_FACING "$T/env" && grep -q 'override cleared' "$T/out" || fail_ "set-user-facing to the shipped default: the override cleared: $(cat "$T/env")"; pass
-v cmd_set_user_facing jellyfin false; grep -qx 'JELLYFIN_USER_FACING=false' "$T/env" || fail_ "set-user-facing off where the default is on: stored: $(cat "$T/env")"; pass
+# ---- notify route ----
+v notify_route radarr users; grep -qx 'RADARR_NOTIFY=users' "$T/env" || fail_ "notify route radarr users: stored: $(cat "$T/env")"; pass
+v notify_route; grep -qE '^  jellyfin +users$' "$T/out" && grep -qE '^  radarr +users  \(yours; its default: ops\)$' "$T/out" && grep -qE '^  sonarr +ops$' "$T/out" \
+    || fail_ "notify route bare: each enabled app's stream, an override marked: $(cat "$T/out")"; pass
+v notify_route radarr ops; ! grep -q RADARR_NOTIFY "$T/env" && grep -q 'its default — no setting kept' "$T/out" || fail_ "notify route to the label's default: cleared: $(cat "$T/env")"; pass
+v notify_route jellyfin ops; grep -qx 'JELLYFIN_NOTIFY=ops' "$T/env" || fail_ "notify route ops where the default is users: stored: $(cat "$T/env")"; pass
+notifies_users jellyfin && fail_ "jellyfin routed to ops: no household notice"; pass
 cp "$T/env" "$T/before"
-v cmd_set_user_facing radar on; [[ $rc != 0 ]] && cmp -s "$T/env" "$T/before" && grep -q "no such service 'radar'" "$T/out" || fail_ "set-user-facing, an unknown service: refused, nothing written"; pass
-v cmd_set_user_facing radarr maybe; [[ $rc != 0 ]] && cmp -s "$T/env" "$T/before" && grep -q 'usage:' "$T/out" || fail_ "set-user-facing, a value neither true nor false: refused, nothing written"; pass
+v notify_route radar users; [[ $rc != 0 ]] && cmp -s "$T/env" "$T/before" && grep -q "no such service 'radar'" "$T/out" || fail_ "notify route, an unknown service: refused, nothing written"; pass
+v notify_route radarr true; [[ $rc != 0 ]] && cmp -s "$T/env" "$T/before" && grep -q 'not a stream' "$T/out" || fail_ "notify route, a value neither users nor ops: refused, nothing written"; pass
+v cmd_notify route radarr; [[ $rc != 0 ]] && grep -q 'usage: notify route' "$T/out" || fail_ "notify route with a service and no stream: refused"; pass
+# the migration: each old value carried over and named, an odd one removed and said
+printf 'ENV_SCHEMA=63\nRADARR_USER_FACING=true\nJELLYFIN_USER_FACING=false\nSONARR_USER_FACING=maybe\nKEEP=1\n' > "$T/env"; ENV_FILE=$T/env
+v migrate_env_63_to_64
+[[ "$(grep -v ENV_SCHEMA "$T/env" | sort | paste -sd' ')" == "JELLYFIN_NOTIFY=ops KEEP=1 RADARR_NOTIFY=users" ]] \
+    && grep -q 'RADARR_USER_FACING=true is now RADARR_NOTIFY=users' "$T/out" && grep -q 'SONARR_USER_FACING=maybe was neither' "$T/out" \
+    || fail_ "migration 63 -> 64: USER_FACING carried over as NOTIFY, each named: $(paste -sd' ' "$T/env") / $(cat "$T/out")"; pass
 
 echo "OK listings: $checks checks"

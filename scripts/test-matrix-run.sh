@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# test-matrix-run.sh — scripts/matrix.sh's own judges and its reset, on a
+# throwaway clone (the passes themselves run on a test box only):
+#   * a clean clone has no dirt; what a pass makes — .env, data/, an own
+#     service under custom/ (a list of folders missed it, Dec 2026), a changed
+#     tracked file — is dirt, and the reset takes all of it away, an empty
+#     folder too (git shows none: it is no dirt, but goes)
+#   * a folder the reset cannot clean says so (the run stops on it)
+#   * what nuke's own closing check found left (lib/footprint.sh) is read
+#     from its log, path by path; a clean nuke's log yields nothing
+#   * /etc before and after: a changed file, an added one and a removed one
+#     each named once, the dynamic linker's cache and useradd's backups
+#     (KNOWN_ETC) not; the same
+#     /etc twice: nothing
+#
+#   scripts/test-matrix-run.sh     run (exit 1 on the first failed check)
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+repo=$PWD
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+checks=0
+pass()  { checks=$((checks+1)); }
+fail_() { echo "FAIL: $*" >&2; exit 1; }
+
+g() { git -c user.name=t -c user.email=t@t -c init.defaultBranch=main "$@"; }
+g init -q "$T/clone"
+printf 'local/\ndata/\n.env\n' > "$T/clone/.gitignore"; mkdir -p "$T/clone/custom"; echo tracked > "$T/clone/custom/README.md"
+g -C "$T/clone" add -A; g -C "$T/clone" commit -qm base
+
+sudo() { "$@"; }   # the reset's root-owned roots: here, the clone's own
+# shellcheck disable=SC1091  # the script itself, its functions only
+MATRIX_SOURCED=1 MATRIX_CHILD=1 MATRIX_STACK=$T/clone source "$repo/scripts/matrix.sh"
+set +e +E
+
+[[ -z "$(clone_dirt)" ]] || fail_ "a clean clone: no dirt: $(clone_dirt)"; pass
+echo x > .env; mkdir -p data/movies custom/services/myapp; echo m > data/movies/film.mkv; mkdir -p custom/empty; echo y > custom/services/myapp/compose.yml; echo changed > custom/README.md
+d=$(clone_dirt | paste -sd'|')
+[[ "$d" == *".env"* && "$d" == *"data/"* && "$d" == *"custom/services/myapp/compose.yml"* && "$d" == *"custom/README.md"* ]] \
+    || fail_ "what a pass makes is dirt — .env, data/, an own service, a changed tracked file: $d"; pass
+reset_folder || fail_ "the reset: a clean clone again: $(clone_dirt)"; pass
+[[ -z "$(clone_dirt)" && "$(cat custom/README.md)" == tracked && ! -e custom/services && ! -e custom/empty ]] || fail_ "the reset: every file back as committed, the own service gone, an empty folder too (git cannot show one)"; pass
+
+mkdir -p custom/stuck; echo z > custom/stuck/file
+git() { if [[ " $* " == *" clean "* ]]; then return 1; fi; command git "$@"; }   # a file the reset cannot remove
+reset_folder && fail_ "a folder the reset cannot clean: rc 1"; pass
+[[ "$(clone_dirt)" == *"custom/stuck/file"* ]] || fail_ "and what is left is named: $(clone_dirt)"; pass
+unset -f git; reset_folder || fail_ "cleaned up after: $(clone_dirt)"
+
+# nuke's closing check, as its log has it (lib/footprint.sh footprint_leftovers, through warn)
+printf '%s\n' "21:02:11 OK Nuked. Media and backups untouched." \
+    "21:02:12 WARN still on this host, though uninstall removes it:" \
+    "  /etc/systemd/system/mediastack-update.timer (timers)" \
+    "  /etc/sudoers.d/mediastack-panel (panel)" \
+    "21:02:13 OK done" > "$T/nuke.log"
+[[ "$(nuke_left "$T/nuke.log" | paste -sd'|')" == "/etc/systemd/system/mediastack-update.timer (timers)|/etc/sudoers.d/mediastack-panel (panel)" ]] \
+    || fail_ "nuke's leftovers read from its log, one a line: $(nuke_left "$T/nuke.log")"; pass
+printf '%s\n' "21:02:12 OK nothing mediastack placed outside this folder is left, apart from what is listed as kept" > "$T/nuke.log"
+[[ -z "$(nuke_left "$T/nuke.log")" ]] || fail_ "a clean nuke: nothing left"; pass
+
+# /etc before and after
+h() { printf '%064d' "$1"; }
+{ echo "d /etc"; echo "f /etc/fstab"; echo "f /etc/group"; echo "f /etc/ld.so.cache"; echo "f /etc/old.conf"; echo "f /etc/passwd-"
+  echo "$(h 1)  /etc/fstab"; echo "$(h 2)  /etc/group"; echo "$(h 3)  /etc/ld.so.cache"; echo "$(h 4)  /etc/old.conf"; echo "$(h 6)  /etc/passwd-"; } | LC_ALL=C sort > "$T/before"
+{ echo "d /etc"; echo "f /etc/fstab"; echo "f /etc/group"; echo "f /etc/ld.so.cache"; echo "f /etc/sudoers.d/new"; echo "f /etc/passwd-"
+  echo "$(h 1)  /etc/fstab"; echo "$(h 9)  /etc/group"; echo "$(h 8)  /etc/ld.so.cache"; echo "$(h 5)  /etc/sudoers.d/new"; echo "$(h 7)  /etc/passwd-"; } | LC_ALL=C sort > "$T/after"
+[[ "$(etc_changed "$T/before" "$T/after" | paste -sd'|')" == "/etc/group|/etc/old.conf|/etc/sudoers.d/new" ]] \
+    || fail_ "/etc: a changed, a removed and an added file each named once, the linker's cache and passwd- (useradd's backup) not: $(etc_changed "$T/before" "$T/after" | paste -sd'|')"; pass
+etc_snapshot "$T/e1"; etc_snapshot "$T/e2"
+[[ -s "$T/e1" && -z "$(etc_changed "$T/e1" "$T/e2")" ]] || fail_ "the same /etc twice: nothing changed: $(etc_changed "$T/e1" "$T/e2" | sed -n '1,3p')"; pass
+grep -qE '^[0-9a-f]{64}  /etc/' "$T/e1" && ! grep -qvE '^([a-z] /etc|[0-9a-f]{64}  /etc)' "$T/e1" || fail_ "a snapshot holds types, paths and checksums only — no contents"; pass
+
+echo "test-matrix-run: $checks checks passed"

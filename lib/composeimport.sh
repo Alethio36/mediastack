@@ -105,7 +105,7 @@ ns_import_primary() { # ns_import_primary NAME JSON -> NS_PRIMARY: the service t
     if grep -x "$name" <<<"$all" >/dev/null; then NS_PRIMARY=$name; return; fi
     cands=$(jq -r '.services | to_entries[] | select([.value.ports // [] | .[] | select(.protocol == "tcp")] | length > 0) | .key' <<<"$j")
     if [[ -n "$cands" && $(wc -l <<<"$cands") == 1 ]]; then NS_PRIMARY=$cands; return; fi
-    ns_ask primary "ns_one_of $(paste -sd' ' <<<"$all")" "Which container is the app itself — the one you open ($(paste -sd/ <<<"$all"))" "$(head -1 <<<"${cands:-$all}")" "one of: $(paste -sd' ' <<<"$all")"
+    va_ask primary "ns_one_of $(paste -sd' ' <<<"$all")" "Which container is the app itself — the one you open ($(paste -sd/ <<<"$all"))" "$(head -1 <<<"${cands:-$all}")" "one of: $(paste -sd' ' <<<"$all")"
     NS_PRIMARY=$REPLY_VAL
 }
 ns_one_of() { local v=${*: -1} o; for o in "${@:1:$#-1}"; do [[ "$o" == "$v" ]] && return 0; done; return 1; }
@@ -132,7 +132,7 @@ ns_import_image_vars() { # an image naming a variable (a tag): its default taken
     for s in $(jq -r '.services | keys[]' <<<"$j"); do
         img=$(jq -r --arg s "$s" '.services[$s].image' <<<"$j")
         [[ "$img" == *'$'* ]] || continue
-        ns_ask "IMAGE.$s" ns_image "The image of '$s' names a variable ($img) — the image to use" "" "an image name"
+        va_ask "IMAGE.$s" ns_image "The image of '$s' names a variable ($img) — the image to use" "" "an image name"
         j=$(jq --arg s "$s" --arg i "$REPLY_VAL" '.services[$s].image = $i' <<<"$j")
     done
     printf '%s' "$j"
@@ -157,10 +157,10 @@ ns_import_vars() { # every variable the example reads (outside the stack's own k
             ns_setting_secret "$key" "$v for the app" "SETTING.$v"
         else
             local chk=ns_any; (( req > 0 )) && [[ "$def" == - ]] && chk=ns_nonempty
-            ns_ask "SETTING.$v" "$chk" "$v for the app ($( (( req > 0 )) && echo required || echo "Enter = ${def/#-/empty}"))" "$( [[ "$def" == - ]] || echo "$def")" "a value"
+            va_ask "SETTING.$v" "$chk" "$v for the app ($( (( req > 0 )) && echo required || echo "Enter = ${def/#-/empty}"))" "$( [[ "$def" == - ]] || echo "$def")" "a value"
             ns_setting "$key" text "$v for the app" "$REPLY_VAL" "$def"
         fi
-        unset "NSA[SETTING.$v]"
+        unset "VA[SETTING.$v]"
     done
 }
 
@@ -179,7 +179,7 @@ ns_import_secrets() { # ns_import_secrets STEM JSON -> NS_LITSECRET: each secret
         [[ -z "${NS_LITSECRET[$v]:-}" ]] || continue
         key=$(ns_key "$stem" "$k"); NS_LITSECRET[$v]=$key
         ns_setting_secret "$key" "$k for the app" "SETTING.$k"
-        unset "NSA[SETTING.$k]"
+        unset "VA[SETTING.$k]"
         NS_SAID+=("$k: the example's value was not kept — a secret of its own in .env ($key; ./mediastack.sh credentials).")
     done < <(jq -r '.services[] | .environment // {} | to_entries[] | [.key, (.value | tostring)] | join("\u001f")' <<<"$j")
     return 0
@@ -217,7 +217,7 @@ ns_import_fields() { # ns_import_fields SVC JSON -> NS_IFIELDS: the fields kept 
         elif [[ "$NS_FIELDS_REPLACED" == *" $f "* ]]; then
             [[ "$f" == networks ]] || NS_SAID+=("$s: its $f was replaced by the stack's own.")
         elif [[ "$NS_FIELDS_TRANSLATED" != *" $f "* ]]; then
-            if ns_yes "KEEP.$s.$f" "'$s' sets $f: $(jq -c --arg s "$s" --arg f "$f" '.services[$s][$f]' <<<"$j" | cut -c1-80) — keep it as it is?" y; then
+            if va_yes "KEEP.$s.$f" "'$s' sets $f: $(jq -c --arg s "$s" --arg f "$f" '.services[$s][$f]' <<<"$j" | cut -c1-80) — keep it as it is?" y; then
                 NS_IFIELDS+=("$f"$'\t'"$(jq -c --arg s "$s" --arg f "$f" '.services[$s][$f]' <<<"$j")")
             else NS_SAID+=("$s: its $f was left out (asked)."); fi
         fi
@@ -232,7 +232,7 @@ ns_import_primary_fields() { # the app itself: image, ports, environment, identi
     tcp=$(jq -r --arg s "$s" '[.services[$s].ports // [] | .[] | select(.protocol == "tcp") | .target] | unique | .[]' <<<"$j")
     if [[ $(grep -c . <<<"$tcp") == 1 ]]; then web=$tcp
     elif [[ -n "$tcp" ]]; then
-        ns_ask web_port "ns_one_of $(paste -sd' ' <<<"$tcp")" "It publishes TCP ports $(paste -sd' ' <<<"$tcp") — which is its web page" "$(head -1 <<<"$tcp")" "one of: $(paste -sd' ' <<<"$tcp")"; web=$REPLY_VAL
+        va_ask web_port "ns_one_of $(paste -sd' ' <<<"$tcp")" "It publishes TCP ports $(paste -sd' ' <<<"$tcp") — which is its web page" "$(head -1 <<<"$tcp")" "one of: $(paste -sd' ' <<<"$tcp")"; web=$REPLY_VAL
     fi
     if [[ -n "${web:-}" ]]; then
         NS[port]=$web
@@ -261,7 +261,7 @@ ns_import_volumes() { # each mount of the app onto the folder vocabulary — by 
         if [[ "$src" == /var/run/docker.sock || "$t" == /var/run/docker.sock ]]; then NS[socket]=true; continue; fi
         if [[ "$src" == /etc/localtime || "$src" == /etc/timezone ]]; then NS_SAID+=("$src was not mounted: the stack sets TZ."); continue; fi
         guess=$(ns_volume_guess "$t")
-        ns_ask "VOLUME.$t" ns_volume_answer "'$( [[ "$ty" == volume ]] && echo "volume $src" || echo "$src")' at $t — what is it (config, cache, transcode, kind <kind>, media, data, downloads <folder>, folder <host path>, sub = a folder of its config, skip)" "$guess" "one of the words, a kind or folder after kind/downloads/folder"
+        va_ask "VOLUME.$t" ns_volume_answer "'$( [[ "$ty" == volume ]] && echo "volume $src" || echo "$src")' at $t — what is it (config, cache, transcode, kind <kind>, media, data, downloads <folder>, folder <host path>, sub = a folder of its config, skip)" "$guess" "one of the words, a kind or folder after kind/downloads/folder"
         read -r what rest <<<"$REPLY_VAL"
         ros=""; [[ "$ro" != true ]] || ros=:ro
         case "$what" in

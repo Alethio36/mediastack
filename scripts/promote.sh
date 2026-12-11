@@ -33,22 +33,25 @@ else
 fi
 checks_get() { # the check runs of $sha into $json — a call that fails is tried again: Git Bash's curl
     # now and then cannot start its name lookup ("getaddrinfo() thread failed to start", found three
-    # times on Harkon1, Dec 2026) and one such blip stopped a promote while CI was still running
+    # times on Harkon1, Dec 2026) and one such blip stopped a promote while CI was still running;
+    # 30s apart, since five tries 10s apart all failed in one burst (10 Dec 2026)
     local try rc
     for (( try = 1; try <= 5; try++ )); do
         rc=0; json=$(curl -sS -H 'Accept: application/vnd.github+json' "${auth[@]}"             "https://api.github.com/repos/$repo/commits/$sha/check-runs?per_page=100") || rc=$?
         (( rc )) || return 0
-        (( try < 5 )) && { echo "  GitHub unreachable (curl exit $rc) — trying again ($try/5)"; sleep "${PROMOTE_RETRY_SLEEP:-10}"; }
+        (( try < 5 )) && { echo "  GitHub unreachable (curl exit $rc) — trying again ($try/5)"; sleep "${PROMOTE_RETRY_SLEEP:-30}"; }
     done
     die "GitHub API unreachable (curl exit $rc, 5 tries) — nothing promoted; run this again"
 }
 count() { awk -v p="$1" '$0 ~ p { n++ } END { print n + 0 }' <<<"$json"; }   # awk: a zero count is not a failure (grep | wc is, under pipefail)
 echo "waiting for CI on ${sha:0:7} ($(git log -1 --format=%s "$sha"))"
-for (( i = 0; i < 40; i++ )); do   # up to 20 minutes, one call per 30s
+POLL=${PROMOTE_POLL_SLEEP:-30}
+# up to 45 minutes, one call per 30s: a full CI run takes over 20 (10 Dec 2026, once no step stopped it early)
+for (( i = 0; i < 90; i++ )); do
     checks_get
     grep -q '"message": *"API rate limit' <<<"$json" && die "GitHub API rate limit hit — sign in (gh auth login, or set GITHUB_TOKEN), or retry within the hour"
     total=$(awk '/"total_count":/ { gsub(/[^0-9]/, ""); print; exit }' <<<"$json")
-    if (( ${total:-0} == 0 )); then echo "  no CI run registered yet"; sleep 30; continue; fi
+    if (( ${total:-0} == 0 )); then echo "  no CI run registered yet"; sleep "$POLL"; continue; fi
     bad=$(count '"conclusion": *"(failure|cancelled|timed_out|action_required|startup_failure)"')
     (( bad == 0 )) || die "CI is RED on ${sha:0:7} — see https://github.com/$repo/commit/$sha/checks — nothing promoted"
     done_n=$(count '"status": *"completed"')
@@ -66,6 +69,6 @@ for (( i = 0; i < 40; i++ )); do   # up to 20 minutes, one call per 30s
         echo "stable -> ${sha:0:7}"
         exit 0
     fi
-    echo "  $done_n/$total complete"; sleep 30
+    echo "  $done_n/$total complete"; sleep "$POLL"
 done
-die "CI still running after 20 minutes — retry"
+die "CI still running after 45 minutes — nothing promoted; run this again"

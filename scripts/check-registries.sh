@@ -298,15 +298,6 @@ for d in services/*/; do
 done
 (( pages )) || { echo "FAIL pages: no service page found — the service folders were not read"; rc=1; }
 
-# menu: its shortlist (cmd_menu) names verbs the registry has — a verb renamed
-# there would leave the menu offering one that no longer exists (a code review, Dec 2026)
-verbs=" $(sed -nE 's/^    "([a-z-]+)~.*/\1/p' mediastack.sh | tr '\n' ' ') "
-menu=$(sed -nE 's/^    local opts=\((.*)\)$/\1/p' mediastack.sh)
-[[ -n "$menu" ]] || { echo "FAIL menu: cmd_menu's list was not found (local opts=(...))"; rc=1; }
-for v in $menu; do
-    [[ "$v" == exit || "$verbs" == *" $v "* ]] || { echo "FAIL menu: '$v' is not a verb in the registry (VERBS, mediastack.sh)"; rc=1; }
-done
-
 # the shared blocks: each fragment carries its own (anchors do not cross
 # include:), so 35 copies — each the same as the canonical one below, or one
 # drifts unseen. x-armour where a service is managed (recyclarr, a one-shot

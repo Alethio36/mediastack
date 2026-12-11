@@ -6,6 +6,7 @@
 #     it says so, GitHub's stable is unchanged, and you end on unstable
 #   * GitHub unreachable for a call (Git Bash's curl): tried again, up to five
 #     times; unreachable throughout: nothing promoted
+#   * CI still running: it waits up to 45 minutes (90 calls), then promotes nothing
 #   * signed in from GITHUB_TOKEN, else gh's login, else anonymous — the
 #     token reaches curl in a file, never on its command line (found Dec 2026:
 #     anonymous calls ran out over a few promotes in an hour)
@@ -49,7 +50,7 @@ printf '#!/usr/bin/env bash\nn=$(cat %q 2>/dev/null || echo 0); echo $((n + 1)) 
 git checkout -q unstable
 
 # CI green (after two failed calls), the push goes through
-PATH="$T/bin:$PATH" bash scripts/promote.sh > "$T/out" 2>&1 || fail_ "green: promoted — $(cat "$T/out")"; pass
+PATH="$T/bin:$PATH" PROMOTE_RETRY_SLEEP=0 bash scripts/promote.sh > "$T/out" 2>&1 || fail_ "green: promoted — $(cat "$T/out")"; pass
 [[ "$(git --git-dir="$T/origin.git" rev-parse stable)" == "$(git rev-parse unstable)" && "$(git rev-parse --abbrev-ref HEAD)" == unstable ]] \
     || fail_ "green: stable is unstable's tip, you end on unstable"; pass
 [[ "$(cat "$T/tries")" == 3 && "$(grep -c 'trying again' "$T/out")" == 2 ]] || fail_ "two failed calls, each said and tried again: $(cat "$T/out")"; pass
@@ -71,5 +72,12 @@ printf '#!/bin/sh\nexit 1\n' > "$T/bin/gh"
 reset_; spy "echo '{\"message\": \"API rate limit exceeded for 1.2.3.4.\"}'"
 out=$(PATH="$T/bin:$PATH" bash scripts/promote.sh 2>&1) && fail_ "rate limited: promote fails"; pass
 [[ "$out" == *"GitHub API anonymous"*"rate limit hit"*"gh auth login"* && ! -s "$T/hdrs" ]] || fail_ "anonymous, rate limited: says how to sign in: $out"; pass
+
+# CI still running throughout: 90 calls (45 minutes at 30s), then nothing promoted
+reset_; spy "echo '{\"total_count\": 1, \"status\": \"in_progress\", \"conclusion\": null}'"
+out=$(PATH="$T/bin:$PATH" PROMOTE_POLL_SLEEP=0 bash scripts/promote.sh 2>&1) && fail_ "still running: promote fails"; pass
+[[ "$out" == *"after 45 minutes"*"nothing promoted"* && "$(grep -c 'check-runs' "$T/args")" == 90 \
+    && "$(git --git-dir="$T/origin.git" rev-parse stable)" != "$(git rev-parse unstable)" ]] \
+    || fail_ "still running: 90 calls, then it says nothing was promoted ($(grep -c 'check-runs' "$T/args") calls): ${out: -200}"; pass
 
 echo "test-promote: $checks checks passed"

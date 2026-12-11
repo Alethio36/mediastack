@@ -10,7 +10,8 @@
 #     on the contract (its user, folders, kinds, extra ports, VPN side, the
 #     gate), env.tsv (a variable the app needs, a secret generated), README;
 #     a description that cannot break out of its YAML string
-#   * --answers: unattended; a key left out takes its default and says so, one
+#   * --answers: an answers file others can read refused (it can hold secrets);
+#     unattended; a key left out takes its default and says so, one
 #     with none stops naming the key; nobody (no address), the header and
 #     login sign-in levels, a typed user id held to the host, a host folder
 #     (refused for a system folder, a missing one, one of the stack's), the
@@ -88,7 +89,7 @@ ns() { # ns ANSWERS NAME [ARGS...] — at a terminal, one answer a line (\n); rc
     typed "$1" | env ${NSENV:-} LIB="$PWD/$lib" script -qec "bash $T/ns.sh ${*:2}" /dev/null 2>&1 | tr -d '\r' > "$T/out"; rc=${PIPESTATUS[1]}
 }
 na() { # na ANSWERS-FILE-TEXT NAME [ARGS...] — unattended (--answers), no terminal
-    reset; printf '%b' "$1" > "$T/ans"
+    reset; rm -f "$T/ans"; ( umask 077; printf '%b' "$1" > "$T/ans" )
     env ${NSENV:-} LIB="$PWD/$lib" bash "$T/ns.sh" "${@:2}" --answers "$T/ans" < /dev/null > "$T/out" 2>&1; rc=$?
 }
 typed() { # typed ANSWERS — one line at a time, as a person types: readline (read -e) takes what is
@@ -109,6 +110,11 @@ na "$BASE" jellyfin; [[ $rc != 0 ]] && grep -q "A service 'jellyfin' already exi
 reset; mkdir -p "$T/custom/compose.d"; echo keep > "$T/custom/compose.d/myapp.yml"
 LIB="$PWD/$lib" bash "$T/ns.sh" myapp --answers /dev/null < /dev/null > "$T/out" 2>&1
 [[ "$(cat "$T/custom/compose.d/myapp.yml")" == keep ]] && grep -q 'already exists — pick another name' "$T/out" || fail_ "an old custom/compose.d/<name>.yml: never overwritten: $(cat "$T/out")"; pass
+
+# an answers file can hold secrets: one others can read is refused before anything is written, as configure's is
+reset; printf '%b' "$BASE" > "$T/ans"; chmod 644 "$T/ans"
+LIB="$PWD/$lib" bash "$T/ns.sh" myapp --answers "$T/ans" < /dev/null > "$T/out" 2>&1; rc=$?
+[[ $rc != 0 && ! -e "$T/custom/services/myapp" ]] && grep -q 'can be read by others (644)' "$T/out" || fail_ "--answers readable by others: refused, nothing written (rc=$rc): $(cat "$T/out")"; pass
 
 # ---- the questions at a terminal ----
 # image (a placeholder first), description, audience, port (0 first), sign-in, VPN, other ports,

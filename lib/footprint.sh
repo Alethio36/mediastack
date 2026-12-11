@@ -32,7 +32,7 @@ FOOTPRINT_PREFIXES=(
     /etc/apt/apt.conf.d/52mediastack- /etc/apt/apt.conf.d/20auto-upgrades
     /etc/logrotate.d/mediastack-
 )
-FOOTPRINT_FEATURES=(timers panel audit mounts users deps leakcheck system edgelog)
+FOOTPRINT_FEATURES=(timers panel audit mounts mountpkgs users deps leakcheck system edgelog)
 
 # the packages `install` added because they were missing — only these are
 # purged on uninstall; one you already had stays yours. Inside the repo, so
@@ -78,6 +78,19 @@ fp_mounts() { # the entries add-mount marked: the fstab entry, its credentials f
         cred=$(grep -oE 'credentials=[^, ]+' <<<"$line" | cut -d= -f2 || true)   # NFS entries have none
         [[ -n "$cred" ]] && printf 'mounts\tfile\t%s\task\n' "$cred"
     done < <(fstab_marked)
+    return 0
+}
+fp_mountpkgs() { # the share clients add-mount installed: removed once no marked mount of their kind is left (a mount you kept keeps its client)
+    local p t
+    for p in nfs-common:nfs4 cifs-utils:cifs; do
+        t=${p#*:}; p=${p%%:*}
+        host_pkg_ours "$p" || continue
+        if (( $(fstab_marked | awk -F'\t' -v t="$t" '{ split($2, f, /[ \t]+/); if (f[3] == t) n++ } END { print n + 0 }') > 0 )); then
+            printf 'mountpkgs\tpkg\t%s\tkeep\n' "$p"
+        else
+            printf 'mountpkgs\tpkg\t%s\tremove\n' "$p"
+        fi
+    done
     return 0
 }
 fp_users() {
@@ -183,9 +196,7 @@ mount_remove() { # mount_remove MOUNTPOINT — unmount, drop the fstab entry, it
         return 0
     fi
     cred=$(grep -oE 'credentials=[^, ]+' <<<"$line" | cut -d= -f2 || true)
-    local tmp; tmp=$(mktemp)
-    awk -v mark="$FSTAB_MARK $m" -v entry="$line" '$0 == mark || $0 == entry { next } { print }' "$FSTAB" > "$tmp"
-    sudo install -m 0644 -o root -g root "$tmp" "$FSTAB"; rm -f "$tmp"
+    fstab_drop "$m" "$line"
     sudo systemctl daemon-reload
     [[ -n "$cred" ]] && sudo rm -f "$cred"
     sudo chattr -i "$m" 2>/dev/null || true   # set by add-mount only where the filesystem supports it
@@ -195,6 +206,12 @@ mount_remove() { # mount_remove MOUNTPOINT — unmount, drop the fstab entry, it
         ok "$m unmounted (its fstab entry${cred:+ and stored credentials} removed; the share itself is untouched)"
         warn "$m is not empty after unmounting — the folder is kept"
     fi
+}
+
+fstab_drop() { # fstab_drop MOUNTPOINT ENTRY — the marked entry and its marker line out of fstab, nothing else
+    local tmp; tmp=$(mktemp)
+    awk -v mark="$FSTAB_MARK $1" -v entry="$2" '$0 == mark || $0 == entry { next } { print }' "$FSTAB" > "$tmp"
+    sudo install -m 0644 -o root -g root "$tmp" "$FSTAB"; rm -f "$tmp"
 }
 
 footprint_mounts_offer() { # uninstall: each marked mount, offered one at a time (default No)

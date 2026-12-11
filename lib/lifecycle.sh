@@ -427,6 +427,7 @@ cmd_nuke() {
     footprint_remove system   # system-updates: its glue only — nothing upgraded is rolled back, the OS keeps its own security updates
     footprint_remove edgelog  # CrowdSec's trimming of Traefik's access log
     footprint_mounts_list
+    footprint_remove mountpkgs   # nuke keeps every mount: a client one needs stays
     sudo docker ps -aq --filter "label=com.docker.compose.project=mediastack" \
         | xargs -r sudo docker rm -f -v >/dev/null   # gate-ok: nuke, the end you typed out
     # shellcheck disable=SC2034  # the inspect cache lives in the entrypoint (CACHE RULE at c_inspect)
@@ -489,6 +490,7 @@ cmd_uninstall() {
     footprint_remove edgelog  # CrowdSec's trimming of Traefik's access log
     echo; echo "Mounts added by add-mount (each kept unless you say otherwise):"
     footprint_mounts_offer
+    footprint_remove mountpkgs   # the share clients add-mount installed, unless a mount kept above needs one
     echo; echo "Tier 2: remove the service system users + group"
     if confirm "Also remove users/group?"; then
         stack_users_remove
@@ -506,8 +508,20 @@ cmd_uninstall() {
     ok "Uninstall finished. Media in DATA_ROOT and backups in BACKUP_ROOT were never touched."
 }
 
-cmd_add_mount() {
-    explain "Add a host mount (NFS / SMB)" \
+cmd_add_mount() { # add-mount [--answers FILE] — a network share on this host, the safe way: tried before
+    # fstab is written, and every step undone when one fails (the share itself is never touched)
+    local answers=""
+    while (( $# )); do
+        case "$1" in
+            --answers) answers=${2:?--answers needs a file}; shift 2 ;;
+            *) die "usage: add-mount [--answers FILE]" ;;
+        esac
+    done
+    [[ -n "$answers" || -t 0 ]] || die "add-mount asks questions — run it at a terminal, or give it --answers <file>."
+    # shellcheck disable=SC2034  # read by va_load, va_ask and va_yes (lib/common.sh)
+    VA_VERB=add-mount; VA_ON=0; VA=()
+    [[ -z "$answers" ]] || va_load "$answers"
+    (( VA_ON )) || explain "Add a host mount (NFS / SMB)" \
 "Sets up a network share on THIS host the safe way:
   * /etc/fstab entry with systemd automount — boot never hangs on the NAS,
     the share attaches on first access and survives NAS reboots.
@@ -515,77 +529,111 @@ cmd_add_mount() {
   * poison layer — the empty mountpoint is made immutable, so if the share
     is ever down, writes FAIL LOUDLY instead of silently filling your
     system disk behind the mount.
+  * tried first — the share is mounted once on its own before fstab is
+    written; if that fails, nothing is left behind.
 The share itself (NFS export / SMB share on the NAS) must already exist —
 server-side setup is out of scope here."
     local mtype remote mpoint
-    while true; do
-        ask MOUNT_TYPE "Share type (nfs/cifs)" "nfs"
-        mtype="$REPLY_VAL"; [[ "$mtype" == nfs || "$mtype" == cifs ]] && break
-        fail "Answer 'nfs' or 'cifs' (cifs = SMB/Samba/Windows share)."
-    done
-    if [[ "$mtype" == nfs ]]; then
-        explain "Remote path" "NFS form:  server:/export/path   e.g. 192.168.1.50:/volume1/media"
-    else
-        explain "Remote path" "SMB form:  //server/share        e.g. //192.168.1.50/media"
+    va_ask type mount_type_ok "Share type (nfs/cifs)" nfs "nfs or cifs (cifs = SMB/Samba/Windows share)"; mtype=$REPLY_VAL
+    if (( ! VA_ON )); then
+        if [[ "$mtype" == nfs ]]; then explain "Remote path" "NFS form:  server:/export/path   e.g. 192.168.1.50:/volume1/media"
+        else explain "Remote path" "SMB form:  //server/share        e.g. //192.168.1.50/media"; fi
     fi
-    ask MOUNT_REMOTE "Remote" ""
-    remote="$REPLY_VAL"; [[ -n "$remote" ]] || die "Remote path is required."
-    ask MOUNT_POINT "Local mountpoint (e.g. /mnt/media)" ""
-    mpoint=$(realpath -ms -- "$(abspath "${REPLY_VAL:?mountpoint required}")")   # one spelling: /mnt/media/ is /mnt/media
+    va_ask remote "mount_remote_ok $mtype" "Remote" "" "$( [[ "$mtype" == nfs ]] && echo "server:/export/path" || echo "//server/share")"; remote=$REPLY_VAL
+    va_ask mountpoint mount_point_ok "Local mountpoint (e.g. /mnt/media)" "" "an absolute path, not / and not a system folder"
+    mpoint=$(realpath -ms -- "$REPLY_VAL")   # one spelling: /mnt/media/ is /mnt/media
     # an entry's own mountpoint field, as fstab spells it (a trailing / aside); a commented-out line is none
     awk -v m="$mpoint" '$1 !~ /^#/ { p = $2; if (p != "/") sub(/\/+$/, "", p); if (p == m) f = 1 } END { exit !f }' "$FSTAB" 2>/dev/null \
         && die "$mpoint already has an fstab entry. Edit $FSTAB manually or pick another path."
     findmnt -rn "$mpoint" >/dev/null 2>&1 && die "$mpoint is already a mountpoint."
-    local credfile=""
+    if sudo test -d "$mpoint" && [[ -n "$(sudo ls -A "$mpoint")" ]]; then die "$mpoint is not empty — mounting would hide its contents. Move them first."; fi
+    local credfile="" smbuser="" smbpass="" opts fsline fstype gid
     if [[ "$mtype" == cifs ]]; then
         # named for the whole mountpoint (/mnt/a/media -> mnt-a-media): two shares at .../media never share one
         credfile=${mpoint#/}; credfile="$CIFS_CRED_PREFIX${credfile//\//-}"
         [[ ! -e "$credfile" ]] || die "$credfile already exists — another mount's login, or one left behind: remove it, or pick another mountpoint."
-    fi
-
-    if [[ "$mtype" == nfs ]]; then
-        info "Installing nfs-common..."
-        sudo apt-get install -y -qq nfs-common >/dev/null
+        va_ask smb_user mount_nonempty "SMB username" "" "a username"; smbuser=$REPLY_VAL
+        if [[ -n "${VA[smb_password]+x}" ]]; then smbpass=${VA[smb_password]}
+        elif (( VA_ON )); then die "add-mount: no answer for 'smb_password' — add smb_password=… to the answers file (it is yours alone: chmod 600)"
+        else IFS= read -r -s -p "SMB password: " smbpass; echo; fi   # IFS=: the NAS's password as typed, a space at either end included
+        gid=$(env_get MEDIA_GROUP_GID)   # no .env yet: the schema's default
+        # SMB has no POSIX ownership: map files to the shared media group.
+        fstype=cifs; opts="_netdev,x-systemd.automount,hard,nofail,credentials=$credfile,uid=0,gid=$gid,file_mode=0664,dir_mode=2775,iocharset=utf8"
     else
-        info "Installing cifs-utils..."
-        sudo apt-get install -y -qq cifs-utils >/dev/null
+        fstype=nfs4; opts="_netdev,x-systemd.automount,hard,nfsvers=4.2,nofail"
     fi
+    fsline="$remote $mpoint $fstype $opts 0 0"
+    mount_pkg_install "$mtype"
 
-    sudo mkdir -p "$mpoint"
-    [[ -z "$(sudo ls -A "$mpoint")" ]] || die "$mpoint is not empty — mounting would hide its contents. Move them first."
+    # from here every step is undone if one fails: the run's exit hook (lib/common.sh on_exit)
+    AM_RB=1; AM_RB_CRED=$credfile; AM_RB_POINT=""; AM_RB_FSTAB=""; on_exit add_mount_rollback_hook
+    if [[ -n "$credfile" ]]; then
+        # made 600: tee made it under root's umask (644, the password readable) until the chmod after it (a code review, Dec 2026)
+        printf 'username=%s\npassword=%s\n' "$smbuser" "$smbpass" | sudo sh -c 'umask 077; cat > "$1"' sh "$credfile"
+    fi
+    mount_trial "$fstype" "$opts" "$remote" || die "the share did not mount — nothing was written to $FSTAB.
+  Check: server reachable? export/share name right? credentials right? (the error is above)"
+    if ! sudo test -d "$mpoint"; then sudo mkdir -p "$mpoint"; AM_RB_POINT=$mpoint; fi
     sudo chattr +i "$mpoint" 2>/dev/null \
         && ok "poison layer set (mountpoint immutable while unmounted)" \
         || warn "filesystem does not support chattr +i — poison layer skipped"
-
-    local opts fsline
-    if [[ "$mtype" == nfs ]]; then
-        opts="_netdev,x-systemd.automount,hard,nfsvers=4.2,nofail"
-        fsline="$remote $mpoint nfs4 $opts 0 0"
-    else
-        local smbuser smbpass gid
-        ask SMB_USER "SMB username" ""
-        smbuser="$REPLY_VAL"
-        IFS= read -r -s -p "SMB password: " smbpass; echo   # IFS=: the NAS's password as typed, a space at either end included
-        # made 600: tee made it under root's umask (644, the password readable) until the chmod after it (a code review, Dec 2026)
-        printf 'username=%s\npassword=%s\n' "$smbuser" "$smbpass" | sudo sh -c 'umask 077; cat > "$1"' sh "$credfile"
-        ok "credentials stored at $credfile (root-only)"
-        gid=$(env_get MEDIA_GROUP_GID)   # no .env yet: the schema's default
-        # SMB has no POSIX ownership: map files to the shared media group.
-        opts="_netdev,x-systemd.automount,hard,nofail,credentials=$credfile,uid=0,gid=$gid,file_mode=0664,dir_mode=2775,iocharset=utf8"
-        fsline="$remote $mpoint cifs $opts 0 0"
-    fi
     # the marker line lets uninstall and doctor tell this entry from your own
-    printf '%s %s\n%s\n' "$FSTAB_MARK" "$mpoint" "$fsline" | sudo tee -a "$FSTAB" >/dev/null
-    ok "fstab entry written (marked as mediastack's)"
+    printf '%s %s\n%s\n' "$FSTAB_MARK" "$mpoint" "$fsline" | sudo tee -a "$FSTAB" >/dev/null; AM_RB_FSTAB=$fsline
     sudo systemctl daemon-reload
-    if sudo mount "$mpoint" 2>/dev/null && findmnt -rn "$mpoint" >/dev/null; then
-        ok "$mpoint mounted from $remote"
-        info "Use this path in './mediastack.sh configure' — the wizard will record and guard it."
-    else
-        fail "Mount FAILED. The fstab entry is kept (it is boot-safe: nofail+automount).
-  Check: server reachable? export/share name right? credentials right?
-  Retry with: sudo mount '$mpoint'
-  Or remove the line from /etc/fstab to abandon it."
-        exit 1
+    sudo mount "$mpoint" 2>/dev/null && findmnt -rn "$mpoint" >/dev/null || die "$mpoint did not mount from its fstab entry, though the share mounted on its own a moment ago — undone."
+    AM_RB=0
+    [[ -z "$credfile" ]] || ok "credentials stored at $credfile (root-only)"
+    ok "fstab entry written (marked as mediastack's)"
+    ok "$mpoint mounted from $remote"
+    info "Use this path in './mediastack.sh configure' — the wizard will record and guard it."
+}
+
+# the answers add-mount checks
+mount_type_ok()   { [[ "$1" == nfs || "$1" == cifs ]]; }
+mount_nonempty()  { [[ -n "$1" && "$1" != *$'\n'* ]]; }
+mount_remote_ok() { # mount_remote_ok TYPE REMOTE — server:/path for NFS, //server/share for SMB
+    case "$1" in
+        nfs)  [[ "$2" =~ ^[^[:space:]/:]+:/[^[:space:]]*$ ]] ;;
+        cifs) [[ "$2" =~ ^//[^[:space:]/]+/[^[:space:]]+$ ]] ;;
+        *) return 1 ;;
+    esac
+}
+mount_point_ok() { # an absolute path below a folder of its own: never / nor a system folder
+    local p; [[ "$1" == /* && "$1" != *$'\n'* ]] || return 1
+    p=$(realpath -ms -- "$1")
+    case "$p" in /|/bin|/boot|/dev|/etc|/home|/lib|/lib64|/proc|/root|/run|/sbin|/sys|/tmp|/usr|/var) return 1 ;; esac
+}
+
+mount_pkg_install() { # mount_pkg_install nfs|cifs — the client a share needs; one this install put on the host is recorded (uninstall removes it once no marked mount needs it)
+    local p; p=$( [[ "$1" == nfs ]] && echo nfs-common || echo cifs-utils )
+    if host_pkg_installed "$p"; then return 0; fi
+    info "Installing $p..."
+    sudo apt-get install -y -qq "$p" >/dev/null || die "apt could not install $p (its error is above)."
+    host_pkg_mark "$p"
+}
+
+mount_trial() { # mount_trial FSTYPE OPTS REMOTE — the share mounted once on its own, in a scratch folder, then let go: rc 0 when it mounts
+    local dir rc=0 o="" x
+    for x in ${2//,/ }; do case "$x" in _netdev|x-systemd.*|nofail) ;; *) o+=${o:+,}$x ;; esac; done   # fstab's own options: not mount's
+    dir=$(sudo mktemp -d "${MOUNT_TRIAL_BASE:-/run}/mediastack-mount.XXXXXX")
+    info "Trying the share on its own first ($3)..."
+    sudo timeout 90 mount -t "$1" -o "$o" "$3" "$dir" || rc=$?
+    if (( rc == 0 )); then sudo umount "$dir" || warn "the trial mount at $dir could not be let go: sudo umount $dir"; fi
+    sudo rmdir "$dir" 2>/dev/null || true
+    (( rc == 0 )) || { (( rc != 124 )) || fail "the share did not answer within 90 seconds"; return 1; }
+}
+
+AM_RB=0; AM_RB_CRED=""; AM_RB_POINT=""; AM_RB_FSTAB=""
+add_mount_rollback_hook() { # the run ended with a failure while add-mount was writing: each step it took undone
+    (( $1 != 0 && AM_RB )) || return 0
+    AM_RB=0
+    local m=""
+    if [[ -n "$AM_RB_FSTAB" ]]; then
+        m=$(awk '{ print $2 }' <<<"$AM_RB_FSTAB")
+        sudo umount "$m" 2>/dev/null || true
+        fstab_drop "$m" "$AM_RB_FSTAB"; sudo systemctl daemon-reload
     fi
+    [[ -z "$AM_RB_CRED" ]] || sudo rm -f "$AM_RB_CRED"
+    if [[ -n "$AM_RB_POINT" ]]; then sudo chattr -i "$AM_RB_POINT" 2>/dev/null || true; sudo rmdir "$AM_RB_POINT" 2>/dev/null || true; fi
+    warn "add-mount: undone — no fstab entry${AM_RB_CRED:+, no stored login}${AM_RB_POINT:+, the mountpoint folder it made removed}"
 }

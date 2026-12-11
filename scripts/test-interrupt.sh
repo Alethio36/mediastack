@@ -200,7 +200,7 @@ unset -f svc_enabled svc_cname sudo svc_label jellyfin_playing
 # ---- the household's notice ----
 notify_interruption() { echo "notice: $1" >> "$T/notice"; }
 interrupt_expand() { printf '%s\n' "$@"; }
-is_user_facing() { [[ "$1" == jellyfin ]]; }
+notifies_users() { [[ "$1" == jellyfin ]]; }
 printf 'NOTIFY_GRACE=30\n' > "$ENV_FILE"; rm -f "$T/notice" "$T/slept"
 INTERRUPT_AGREED="" interrupt_notice "T" "B" qbittorrent >/dev/null
 [[ ! -e "$T/notice" ]] || fail_ "nothing user-facing reached: no notice"; pass
@@ -208,7 +208,7 @@ INTERRUPT_AGREED="" interrupt_notice "Jellyfin maintenance" "B" jellyfin >/dev/n
 [[ "$(cat "$T/notice")" == "notice: Jellyfin maintenance" && ! -e "$T/slept" ]] || fail_ "user-facing: the notice; nobody in it: no pause"; pass
 INTERRUPT_AGREED=jellyfin interrupt_notice "Jellyfin maintenance" "B" jellyfin >/dev/null
 [[ "$(cat "$T/slept")" == "slept 30" ]] || fail_ "someone in it: the pause after the notice"; pass
-restore interrupt_expand; unset -f is_user_facing
+restore interrupt_expand; unset -f notifies_users
 
 # ---- what up recreates ----
 render() { RENDERED_JSON='{"services": {"jellyfin": {"image": "jellyfin/jellyfin:10"}, "kavita": {"image": "kavita:1"},

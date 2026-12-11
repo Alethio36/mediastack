@@ -339,8 +339,8 @@ full update or `update gluetun` bounces the whole stack ("Mediastack
 maintenance"); a targeted `update <svc>` notifies only if that service
 is user-facing, named for it. Which services count is the
 `mediastack.user_facing` label (jellyfin, navidrome, audiobookshelf,
-kavita and seerr by default) — change it per deployment with
-`set-user-facing <svc> true|false`. Services that aren't user-facing
+kavita and seerr by default) — change where one app's notices go with
+`notify route <svc> users|ops`. Services that aren't user-facing
 (the arrs, prowlarr, torrent clients, …) update quietly to `ops` only.
 
 **Interruptions wait for people.** Anything that would restart, recreate or

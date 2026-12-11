@@ -241,8 +241,37 @@ cmd_notify() {
         set)    (( $# == 1 )) || die "usage: notify set ops|users"; notify_set "$1" || exit 1 ;;   # its test failed: said
         clear)  (( $# == 1 )) || die "usage: notify clear ops|users"; notify_clear "$1" ;;
         send)   notify_send_cmd "$@" ;;
-        *) die "unknown 'notify' action '$action' (accepts: status, test, set, clear, send)" ;;
+        route)  notify_route "$@" ;;
+        *) die "unknown 'notify' action '$action' (accepts: status, test, set, clear, send, route)" ;;
     esac
+}
+
+notify_route() { # notify route [<svc> users|ops] — which stream an app's update and interruption notices
+    # reach: users (the household, and ops) or ops alone. The app's label is the default
+    # (mediastack.user_facing); ${STEM}_NOTIFY is written only when it differs, cleared when it matches
+    load_env
+    local svc="${1:-}" to="${2:-}" s stem def
+    if [[ -z "$svc" ]]; then
+        (( $# == 0 )) || die "usage: notify route [<svc> users|ops]"
+        render
+        echo "where each app's update notices go (users: the household and ops; ops: ops alone):"
+        for s in $(svc_enabled_managed); do
+            def=ops; [[ "$(svc_label "$s" mediastack.user_facing)" == true ]] && def=users
+            to=ops; notifies_users "$s" && to=users
+            printf '  %-20s %s%s\n' "$s" "$to" "$([[ "$to" == "$def" ]] || echo "  (yours; its default: $def)")"
+        done
+        return 0
+    fi
+    (( $# == 2 )) || die "usage: notify route [<svc> users|ops]"
+    svc_exists "$svc" || die "notify route: no such service '$svc' (./mediastack.sh list names them)"
+    [[ "$to" == users || "$to" == ops ]] || die "notify route: '$to' is not a stream — users or ops"
+    stem=$(uvar "$svc")
+    def=ops; [[ "$(svc_label "$svc" mediastack.user_facing)" == true ]] && def=users
+    if [[ "$to" == "$def" ]]; then
+        env_del "${stem}_NOTIFY"; ok "notify route: $svc -> $to (its default — no setting kept)"
+    else
+        env_set "${stem}_NOTIFY" "$to"; ok "notify route: $svc -> $to (kept in .env as ${stem}_NOTIFY)"
+    fi
 }
 
 notify_need_hub() {

@@ -303,6 +303,23 @@ migrate_env_58_to_59() {
 }
 migrate_env_59_to_60() { :; } # UPDATE_DEFER_SKIP_MAX and JELLYFIN_PLUGIN_UPDATES added: their defaults (2; mediastack) stand for existing installs
 migrate_env_60_to_61() { :; } # SYSTEM_UPDATES, SYSTEM_UPDATES_ORIGINS and SYSTEM_REBOOT added: off, security, off — nothing changes on an existing host
+migrate_env_63_to_64() {
+    # set-user-facing's override (<STEM>_USER_FACING=true|false) only ever chose
+    # which stream an app's update notices reach, while the label grew other
+    # meanings (the portal's cards, Getting started): it became notify route,
+    # <STEM>_NOTIFY=users|ops — each value carried over, each one named
+    local line k v
+    while IFS= read -r line; do
+        [[ "$line" =~ ^([A-Z0-9_]+)_USER_FACING=(.*)$ ]] || continue
+        k=${BASH_REMATCH[1]}; v=${BASH_REMATCH[2]}
+        case "$v" in
+            true)  env_set "${k}_NOTIFY" users; info "migration: ${k}_USER_FACING=true is now ${k}_NOTIFY=users (notify route)" ;;
+            false) env_set "${k}_NOTIFY" ops;   info "migration: ${k}_USER_FACING=false is now ${k}_NOTIFY=ops (notify route)" ;;
+            *)     warn "migration: ${k}_USER_FACING=$v was neither true nor false — removed; set it again: ./mediastack.sh notify route <service> users|ops" ;;
+        esac
+        env_del "${k}_USER_FACING"
+    done < <(grep -E '^[A-Z0-9_]+_USER_FACING=' "$ENV_FILE" || true)
+}
 migrate_env_62_to_63() {
     # every kind of media names its folder by a setting (lib/kinds.tsv): the
     # values written are the names every existing install already uses

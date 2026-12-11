@@ -37,7 +37,7 @@ CGROUP_FILE=/proc/self/cgroup                     # scheduled_run reads it (a te
 STATE_DIR="$LOCAL_DIR/state"                      # pending work: one file per marker (state_get/state_set)
 ENV_BACKUP_DIR="$LOCAL_DIR/env-backups"           # .env before each schema migration
 ENV_BACKUP_KEEP=10                                # the oldest (your original) + the newest 9
-SCRIPT_SCHEMA=63
+SCRIPT_SCHEMA=64
 
 # Libraries — sourced, never executed (mode 644); every source line lives
 # here so the load order is visible in one place. Each lib says at its top
@@ -357,12 +357,13 @@ svc_managed_where() { # svc_managed_where LABEL VALUE — managed services whose
 }
 svc_enabled_managed()  { _svc_managed_by_profile true; }
 svc_disabled_managed() { _svc_managed_by_profile false; }
-# is_user_facing <svc> — true when the service is household-facing (updates
-# notify the 'users' stream). A ${STEM}_USER_FACING override in .env (set via
-# set-user-facing) wins over the fragment's mediastack.user_facing default.
-is_user_facing() {
-    local ov; ov=$(env_get "$(uvar "$1")_USER_FACING")
-    [[ -n "$ov" ]] && { [[ "$ov" == true ]]; return; }
+# notifies_users <svc> — its update and interruption notices go to the household's
+# 'users' stream too, not only 'ops': the mediastack.user_facing label, unless a
+# ${STEM}_NOTIFY override in .env (notify route) says otherwise. The label's other
+# meanings (the portal's cards, Getting started) are not overridden here.
+notifies_users() {
+    local ov; ov=$(env_get "$(uvar "$1")_NOTIFY")
+    [[ -n "$ov" ]] && { [[ "$ov" == users ]]; return; }
     [[ "$(svc_label "$1" mediastack.user_facing)" == true ]]
 }
 _svc_managed_by_profile() { # one env read + one jq, same test as svc_enabled per service
@@ -584,19 +585,51 @@ cmd_help() { # rendered from VERBS: one line per verb, grouped; with a verb, its
     echo "and examples: ./mediastack.sh help <command>  (all of them: $COMMANDS_DOC)"
 }
 
-cmd_menu() {
-    local opts=(up down status doctor update backup leak-test configure help exit)
+cmd_menu() { # the commands from VERBS, grouped as help groups them (Internal and menu itself left out):
+    # a number runs one through the dispatcher, its arguments asked first — a command added to the
+    # registry is in the menu with no other change (test-verbs holds the menu to the registry)
+    local -a names usages args
+    local g e v usage grp desc i pick
     while true; do
         echo; hr "Mediastack menu"
-        local i=1; for o in "${opts[@]}"; do echo "  $i) $o"; ((i++)); done
-        local pick; read -r -p "Choice: " pick
-        [[ "$pick" =~ ^[0-9]+$ ]] && (( pick>=1 && pick<=${#opts[@]} )) || { warn "Pick 1-${#opts[@]}"; continue; }
-        local cmd="${opts[$((pick-1))]}"
-        [[ "$cmd" == exit ]] && return 0
+        names=(); usages=(); i=0
+        for g in Setup Run Maintain Connect Check Other; do
+            echo "$g"
+            for e in "${VERBS[@]}"; do
+                IFS='~' read -r v usage _ grp desc _ <<<"$e"
+                [[ "$grp" == "$g" && "$v" != menu ]] || continue
+                i=$((i + 1)); names+=("$v"); usages+=("$usage")
+                printf '  %2d) %-18s %s\n' "$i" "$v" "$desc"
+            done
+        done
+        echo "   q) quit"
+        read -r -p "Choice: " pick || return 0   # the end of input: as q
+        [[ "$pick" == q ]] && return 0
+        [[ "$pick" =~ ^[0-9]+$ ]] && (( pick >= 1 && pick <= i )) || { warn "Pick 1-$i, or q"; continue; }
+        v=${names[pick-1]}; usage=${usages[pick-1]}; args=()
+        if [[ "$usage" != "$v" ]]; then
+            echo "  usage: $usage"
+            echo "  (arguments are split on spaces: one with a space in it needs the command line)"
+            read -r -a args -p "  arguments (Enter for none): " || return 0
+        fi
+        if (( ${#args[@]} == 0 )) && menu_needs_args "$v" "$usage"; then
+            warn "'$v' needs arguments: $usage"; continue
+        fi
         # each through the dispatcher, a process of its own: it takes the lock as its
         # registry line says, and lets go when it ends (the menu itself holds nothing)
-        bash "$SCRIPT_DIR/mediastack.sh" "$cmd" || warn "'$cmd' exited with an error (see above)"
+        bash "$SCRIPT_DIR/mediastack.sh" "$v" "${args[@]}" || warn "'$v' exited with an error (see above)"
     done
+}
+
+menu_needs_args() { # menu_needs_args VERB USAGE — rc 0 when no form of USAGE is the verb alone:
+    # its optional parts ([...], nested) dropped, then each form between " | " looked at
+    local v=$1 u=$2 prev="" form
+    while [[ "$u" != "$prev" ]]; do prev=$u; u=$(sed -E 's/ *\[[^][]*\]//g' <<<"$u"); done
+    while IFS= read -r form; do
+        form=${form#"${form%%[![:space:]]*}"}; form=${form%"${form##*[![:space:]]}"}
+        [[ "$form" == "$v" || -z "$form" ]] && return 1
+    done < <(sed 's/ | /\n/g' <<<"$u")
+    return 0
 }
 
 
@@ -1527,43 +1560,6 @@ status_one() {
 
 
 
-# ------------------------------------------ user-facing (update notices) --
-user_facing_list() {
-    render; local s tag
-    echo "user-facing services — updates notify the household ('users' stream):"
-    for s in $(svc_managed); do
-        is_user_facing "$s" || continue
-        [[ -n "$(env_get "$(uvar "$s")_USER_FACING")" ]] && tag=" (override)" || tag=""
-        printf '  %s%s\n' "$s" "$tag"
-    done
-}
-# set-user-facing [<svc> true|false] — no args lists the set; otherwise toggles
-# whether a service notifies the household on update. Mirrors `vpn`'s idiom: the
-# fragment ships the default (mediastack.user_facing), and a ${STEM}_USER_FACING
-# line is written to .env ONLY when it deviates (cleared when it matches), so the
-# choice is upgrade-safe and no tracked fragment is ever rewritten.
-cmd_set_user_facing() {
-    load_env
-    local svc="${1:-}" act="${2:-}"
-    [[ -z "$svc" ]] && { user_facing_list; return; }
-    svc_exists "$svc" || die "set-user-facing: no such service '$svc'"
-    local target
-    case "$act" in
-        true|on|yes)  target=true ;;
-        false|off|no) target=false ;;
-        *) die "usage: ./mediastack.sh set-user-facing [<svc> true|false]" ;;
-    esac
-    local stem default
-    stem=$(uvar "$svc")
-    default=$(svc_label "$svc" mediastack.user_facing); default=${default:-false}
-    if [[ "$target" == "$default" ]]; then
-        env_del "${stem}_USER_FACING"
-        ok "set-user-facing: $svc = $target (matches shipped default — override cleared)"
-    else
-        env_set "${stem}_USER_FACING" "$target"
-        ok "set-user-facing: $svc = $target (override stored in .env)"
-    fi
-}
 
 
 # ------------------------------------------------------------ dispatcher --
@@ -1598,7 +1594,7 @@ VERBS=(
     "help~help [command]~max=1~Other~This list; with a command, its usage, options and examples (docs/commands.md).~read"
     "install~install [--answers FILE] [--domain D] [--services a,b] [--signin X]~free~Setup~Install host dependencies (docker, jq, ...), then configure; with answers given it asks nothing (docs/design-answers.md). Run once.~lock"
     "configure~configure [--answers FILE] [--domain D] [--services a,b] [--signin X]~free~Setup~Interactive setup wizard, quick or full: .env, users, folders; --answers: questions answered ahead (docs/design-answers.md). Safe to re-run.~lock"
-    "add-mount~add-mount~none~Setup~Guided NFS/SMB mount on this host (fstab automount + poison layer).~lock"
+    "add-mount~add-mount [--answers FILE]~free~Setup~Guided NFS/SMB mount on this host (tried first, fstab automount + poison layer; undone if a step fails).~lock"
     "up~up~none~Run~Start the stack (everything enabled in COMPOSE_PROFILES).~lock"
     "down~down~none~Run~Stop the stack and pause its scheduled jobs until up. Configs and data are untouched.~lock"
     "enable~enable <svc>~max=1~Run~Turn one service on (dependencies come along) and start it as up does (the leak gate first).~lock"
@@ -1626,9 +1622,8 @@ VERBS=(
     "users~users~none~Connect~The portal's people: username, name, email, groups, and whether they can sign in.~read"
     "email~email [status|test <address>]~free~Connect~The portal's outgoing email: status, or send a real test message (docs/email.md).~read"
     "link-account~link-account <portal-user>~max=1~Connect~A person's existing Jellyfin/Kavita/Audiobookshelf accounts become their portal account (history kept).~lock"
-    "notify~notify [status|test [stream|all]|set <stream>|clear <stream>|send <stream> <title> <message> [--type T]]~free~Connect~Notification streams (ops, users): status, test, change or clear a stream's URLs, send your own message.~lock"
+    "notify~notify [status|test [stream|all]|set <stream>|clear <stream>|send <stream> <title> <message> [--type T]|route [<svc> users|ops]]~free~Connect~Notification streams (ops, users): status, test, change or clear a stream's URLs, send your own message, and which stream an app's update notices reach.~lock"
     "brand~brand [status|colour <type> <#hex>|default|accent <#hex>|default|icon|logo|background <file>|default|app-icon <svc> <file.png>|default]~free~Connect~The household's kit: the name, icon, logo, background, app icons and colours — show them, or change one (checked, then applied at once to the messages and the portal).~lock"
-    "set-user-facing~set-user-facing [<svc> true|false]~max=2~Connect~Show or change which services notify the household on update (the 'users' stream).~lock"
     "traefik-setup~traefik-setup [--hosts|--certs]~allow=--hosts,--certs max=1~Connect~Configure the HTTPS edge (domain, token, staging/production, dashboard login).~lock"
     "trash-sync~trash-sync [--dry-run]~allow=--dry-run~Connect~Sync TRaSH Guides quality profiles to the arrs (--dry-run previews drift).~lock"
     "support~support [--note TEXT] [--logs SVC,...] [--custom] [--host-events]~free~Check~One text file to send to whoever helps you: the system, settings (no secrets), the stack, reachability, doctor, wire --verify and recent runs — redacted, checked, never sent by itself (--logs, --custom, --host-events add more).~read"
@@ -1641,7 +1636,7 @@ VERBS=(
     "new-service~new-service <name> [--from <compose file>] [--answers <file>]~max=5~Other~Add an app of your own as custom/services/<name>/: from questions, from the compose example in its docs (--from), or unattended (--answers); then enables and starts it.~lock"
     "frontdoor-install~frontdoor-install~none~Other~Install the OliveTin web panel over the safe verbs.~lock"
     "uninstall~uninstall [--nuke]~allow=--nuke~Other~Remove the stack (tiered; --nuke: one confirmed shot). Media and backups are never touched.~lock"
-    "menu~menu~none~Other~Interactive menu wrapping the common verbs.~read"
+    "menu~menu~none~Other~A numbered menu of every command, its arguments asked.~read"
     "list~list [all|managed|enabled|disabled|vpntoggle|wire|pinned] [--json]~free~Internal~Services by set, one per line — managed by default (--json: panel entity records).~read"
     "vpn-apply~vpn-apply <svc> on|off~max=2~Internal~Set a service's VPN membership AND apply it (panel button).~lock"
     "vpn-guard~vpn-guard [--boot]~allow=--boot~Internal~Start the VPN group through the leak gate (boot/daemon unit).~own"
