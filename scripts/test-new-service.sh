@@ -44,8 +44,11 @@ sudo() {
     case "$*" in
         "docker manifest inspect "*) [[ "${*: -1}" != *private* ]] ;;
         # LIST_FORM: a Compose that keeps environment and depends_on as lists, as anzac4's did (9 Dec 2026)
-        # ENVFILE_FIELD: a Compose that leaves env_file a field and its keys out of environment, as GitHub's runner's did (10 Dec 2026)
-        "docker compose "*) if [[ -n "${ENVFILE_FIELD:-}" ]]; then command sudo -n "$@" | jq --arg f "$T/ex/app.env" '(.services.app.environment |= del(.APP_MODE)) | .services.app.env_file = [{path: $f, required: true}]'
+        # ENVFILE_FIELD: GitHub's runner's Compose (10 Dec 2026) — env_file left a field, its keys out of environment,
+        # and environment a list; the stub makes that shape from whichever form this machine's Compose gives
+        "docker compose "*) if [[ -n "${ENVFILE_FIELD:-}" ]]; then command sudo -n "$@" | jq --arg f "$T/ex/app.env" '.services.app.env_file = [{path: $f, required: true}]
+                                | .services[].environment |= ((if type == "object" then to_entries | map(if .value == null then .key else "\(.key)=\(.value)" end) else . end)
+                                    | map(select(startswith("APP_MODE=") | not)))'
             elif [[ -n "${LIST_FORM:-}" ]]; then command sudo -n "$@" | jq '.services[] |= ((.environment |= (if type == "object" then to_entries | map(if .value == null then .key else "\(.key)=\(.value)" end) else . end))
                                 | (.depends_on |= (if type == "object" then keys else . end)))'; else command sudo -n "$@"; fi ;;
         "test -d "*) command test -d "${*: -1}" ;;
