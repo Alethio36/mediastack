@@ -2532,8 +2532,9 @@ all built; what each still leaves open is noted below.
   session. Spike first: whether authentik's events tell `wire`'s token
   calls (akadmin's token) from someone using the screens; if not, `wire`
   records its own run windows and the warning skips them.
-- **Traefik without the Docker socket** *(recommended, Oct 2026; step 12a,
-  7 Dec 2026)*. *Status:* the socket left Traefik on 28 Nov 2026 (step 11,
+- **Traefik without the Docker socket** *(recommended, Oct 2026; built 7 Dec
+  2026, step 12a.2: routes from files — the socket proxy, its network and the
+  Docker provider gone)*. *Status before it:* the socket left Traefik on 28 Nov 2026 (step 11,
   H1: `traefik-socket`, a read-only proxy) — the hole below stays, since the
   proxy must pass inspects. Approved: routes from files, the proxy, its
   network and the Docker provider gone; nothing else reads them (checked 7
@@ -2799,7 +2800,8 @@ all built; what each still leaves open is noted below.
   and `admin`, each service's default a label (`access tier`), grants per
   person outside their tier (`access grant|revoke`, groups `app-<svc>`), an
   authentik application per gated app ([design-access.md](design-access.md)).
-- **LDAP app passwords** *(option, later)*: authentik lets a user bind with a
+- **LDAP app passwords** *(built, Nov 2026 — plan step 5: the switch
+  `LDAP_APP_PASSWORDS`, off by default)*: authentik lets a user bind with a
   per-device app password (a TV gets its own, revocable without changing the
   main password). Breaks "one password for everything", so an option, not a
   default.
@@ -2823,7 +2825,8 @@ all built; what each still leaves open is noted below.
   email is unique and only an admin changes it (Oct 2026) — it needs a scope
   mapping of mediastack's own asserting `email_verified`, the same one ROMM
   needs (authentik's default sends false).
-- **Credential coverage** *(audit Sept 2026 — the rest later)*: every login the
+- **Credential coverage** *(done, 14 Nov 2026 — plan step 4; Wizarr's admin and
+  its API key stay its own UI's, Navidrome's music-app logins an upstream gap)*: every login the
   stack stores rotates with `set-credentials` (arr, qBittorrent, Jellyfin admin,
   Pi-hole, Traefik dashboard, Audiobookshelf root, Kavita's admin, the portal's
   akadmin), and a locked-out portal user comes back with `reset-password`. Still
@@ -2928,7 +2931,8 @@ all built; what each still leaves open is noted below.
 - **Network segmentation** *(after MVP, Oct 2026 — hardening, not a hole;
   a maybe, 7 Dec 2026)*. *Status:* the zones are done (step 11, H2: edge,
   frontend, backend, and links for authentik's database, search, live TV,
-  the socket proxy), so what is left buys little. Two small wins, to check
+  the edge's pages, the panel, the hub, the import gate and CrowdSec; the
+  socket proxy's link went with it, 7 Dec 2026), so what is left buys little. Two small wins, to check
   first: Seerr and WatchState join a whole zone to reach an app or two —
   Seerr's backend bridge reaches Apprise's login-less API, which may hand
   back the webhook URLs — narrow links instead; and Apprise reached only
