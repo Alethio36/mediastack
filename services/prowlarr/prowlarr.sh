@@ -288,12 +288,22 @@ prowlarr_links() { # PROVIDER -> its app (an arr, LazyLibrarian) or its proxy (F
     jq -c --arg n "$name" --arg k "$kind" '.[]? | select(.name == $n) | {kind: $k, entry: .}' <<<"$out"
 }
 prowlarr_link_drop() { api DELETE "$(arr_url prowlarr)/api/v1/$1/$(jq -r '.id' <<<"$2")" "$(arr_key prowlarr)" >/dev/null; }   # KIND ENTRY
-prowlarr_link_restore() { # PROVIDER KIND ENTRY — as saved, with the provider's current key (Prowlarr shows it masked)
-    local p="$1" kind="$2" e="$3" k=""
+prowlarr_link_restore() { # PROVIDER KIND ENTRY — as saved, with the provider's current key (Prowlarr shows it masked); rc 1 with Prowlarr's answer on stdout
+    local p="$1" kind="$2" e="$3" k="" base key cur id out
     if [[ "$kind" == applications ]]; then
         if [[ "$p" == lazylibrarian ]]; then k=$(ll_key); else k=$(arr_key "$p"); fi
         e=$(jq -c --arg k "$k" '(.fields[]? | select(.name == "apiKey") | .value) = $k' <<<"$e")
     fi
+    base="$(arr_url prowlarr)/api/v1"; key=$(arr_key prowlarr)
+    # one by its name made since (a put-back that failed, then a wire that made
+    # it new — the matrix, 11 Dec 2026): the saved settings go onto it, never a twin
+    cur=$(api GET "$base/$kind" "$key") || { echo "its $kind are unreadable: $(oneline "$cur")"; return 1; }
+    id=$(jq -r --arg n "$(jq -r '.name' <<<"$e")" '[.[]? | select(.name == $n) | .id][0] // empty' <<<"$cur")
     # forceSave: its test reaches the provider, which may still be starting
-    api POST "$(arr_url prowlarr)/api/v1/$kind?forceSave=true" "$(arr_key prowlarr)" "$(jq -c 'del(.id)' <<<"$e")" >/dev/null
+    if [[ -n "$id" ]]; then
+        out=$(api PUT "$base/$kind/$id?forceSave=true" "$key" "$(jq -c --argjson i "$id" '.id = $i' <<<"$e")") \
+            || { echo "onto its entry #$id: $(oneline "$out")"; return 1; }
+    else
+        out=$(api POST "$base/$kind?forceSave=true" "$key" "$(jq -c 'del(.id)' <<<"$e")") || { oneline "$out"; return 1; }
+    fi
 }

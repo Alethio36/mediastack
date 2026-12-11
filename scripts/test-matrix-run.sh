@@ -8,6 +8,9 @@
 #   * a folder the reset cannot clean says so (the run stops on it)
 #   * what nuke's own closing check found left (lib/footprint.sh) is read
 #     from its log, path by path; a clean nuke's log yields nothing
+#   * a pass's answers: its fixture and the secrets, the edge's domain and
+#     certificate lines only for a pass that says "# needs: edge", mode 600;
+#     every fixture with Traefik on says it
 #   * /etc before and after: a changed file, an added one and a removed one
 #     each named once, the dynamic linker's cache and useradd's backups
 #     (KNOWN_ETC) not; the same
@@ -68,5 +71,23 @@ h() { printf '%064d' "$1"; }
 etc_snapshot "$T/e1"; etc_snapshot "$T/e2"
 [[ -s "$T/e1" && -z "$(etc_changed "$T/e1" "$T/e2")" ]] || fail_ "the same /etc twice: nothing changed: $(etc_changed "$T/e1" "$T/e2" | sed -n '1,3p')"; pass
 grep -qE '^[0-9a-f]{64}  /etc/' "$T/e1" && ! grep -qvE '^([a-z] /etc|[0-9a-f]{64}  /etc)' "$T/e1" || fail_ "a snapshot holds types, paths and checksums only — no contents"; pass
+
+# a pass's answers: its fixture and your secrets; the edge's lines only for a pass that needs them; yours alone
+mkdir -p "$T/fix"; FIX=$T/fix
+printf '# matrix pass plain — x\nSIGNIN=none\n' > "$FIX/plain.answers"
+printf '# matrix pass portal — x\n# needs: edge\nSIGNIN=authentik\n' > "$FIX/portal.answers"
+SECRETS=$T/secrets EDGE=$T/edge
+echo 'VPN_PROVIDER=nordvpn' > "$SECRETS"; echo 'STACK_DOMAIN=media.example.com' > "$EDGE"
+! needs_edge plain && needs_edge portal || fail_ "needs_edge: the fixture's '# needs: edge' line, and only it"; pass
+pass_answers plain "$T/a1"; pass_answers portal "$T/a2"
+[[ "$(grep -c . "$T/a1")" == 3 ]] && grep -q '^VPN_PROVIDER=' "$T/a1" && ! grep -q STACK_DOMAIN "$T/a1" \
+    && grep -q '^VPN_PROVIDER=' "$T/a2" && grep -q '^STACK_DOMAIN=media.example.com' "$T/a2" \
+    && [[ "$(stat -c %a "$T/a1")" == 600 && "$(stat -c %a "$T/a2")" == 600 ]] \
+    || fail_ "a pass's answers: fixture + secrets, the edge's lines only where needed, mode 600: $(paste -sd'|' "$T/a1") / $(paste -sd'|' "$T/a2")"; pass
+for f in "$repo"/scripts/fixtures/matrix/*.answers; do
+    n=$(basename "$f" .answers)
+    if [[ "$n" == 12-portal ]]; then grep -q '^# needs: edge' "$f" || fail_ "$n: the portal pass says it needs the edge"
+    elif grep -q '^ENABLE_TRAEFIK=yes' "$f"; then grep -q '^# needs: edge' "$f" || fail_ "$n: Traefik on, but no '# needs: edge' line"; fi
+done; pass
 
 echo "test-matrix-run: $checks checks passed"

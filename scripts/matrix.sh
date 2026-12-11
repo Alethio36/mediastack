@@ -40,6 +40,18 @@
 # Each pass's answers file is the fixture plus those lines, written mode 600
 # and deleted once the install read it. Secrets never reach a command line.
 #
+# A pass with the portal and Traefik (its fixture says "# needs: edge") also
+# needs a domain and a certificate: --edge FILE, mode 600, answers lines too —
+#   STACK_DOMAIN=media.example.com
+#   TLS_SOURCE=own
+#   TLS_CERT_FILE=/home/you/matrix-certs/fullchain.pem
+#   TLS_KEY_FILE=/home/you/matrix-certs/privkey.pem
+# — a real certificate for the domain and its wildcard, made once and reused:
+# a pass asking Let's Encrypt for one each would meet its weekly limit, and
+# staging's is refused by the apps that check the portal's certificate. The
+# domain's names must lead to this box. Without --edge those passes are left
+# out (said at the start); naming one in --only without it is refused.
+#
 # Started in your terminal, it checks the first pass's answers with your
 # secrets through the real questionnaire (a wrong token fails then, not every
 # pass overnight), asks sudo once, then goes on detached: the prompt comes
@@ -53,7 +65,7 @@
 # too), and ends with the box as it found it unless --keep-last leaves the
 # last install standing.
 #
-#   scripts/matrix.sh --test-box --secrets FILE [--only NAME,...] [--rounds N] [--keep-last]
+#   scripts/matrix.sh --test-box --secrets FILE [--edge FILE] [--only NAME,...] [--rounds N] [--keep-last]
 #   scripts/matrix.sh --list                      the passes, and what each covers
 set -euo pipefail
 SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -101,28 +113,36 @@ nuke_left() { # nuke_left NUKE-LOG -> what nuke's own closing check found left (
     awk '/still on this host, though uninstall removes it:/ { f = 1; next } f && /^  / { sub(/^  /, ""); print; next } { f = 0 }' "$1"
 }
 
+needs_edge() { grep -q '^# needs: edge' "$FIX/$1.answers"; }   # needs_edge PASS — its fixture asks for the portal's domain and certificate
+
+pass_answers() { # pass_answers PASS FILE — the pass's answers: its fixture, your secrets, and the edge's lines when it needs them (mode 600)
+    ( umask 077; cat "$FIX/$1.answers" "$SECRETS" > "$2" )
+    if needs_edge "$1"; then cat "$EDGE" >> "$2"; fi
+}
+
 [[ -z "${MATRIX_SOURCED:-}" ]] || return 0
 
 
 die() { echo "matrix: $*" >&2; exit 1; }
 ARGS=("$@")
-TESTBOX=0 SECRETS="" ONLY="" KEEP_LAST=0 LIST=0 ROUNDS=1
+TESTBOX=0 SECRETS="" EDGE="" ONLY="" KEEP_LAST=0 LIST=0 ROUNDS=1
 while (( $# )); do
     case "$1" in
         --test-box)  TESTBOX=1; shift ;;
         --secrets)   SECRETS=${2:?--secrets needs a file}; shift 2 ;;
+        --edge)      EDGE=${2:?--edge needs a file}; shift 2 ;;
         --only)      ONLY=${2:?--only needs pass names}; shift 2 ;;
         --keep-last) KEEP_LAST=1; shift ;;
         --rounds)    ROUNDS=${2:?--rounds needs a number}; shift 2 ;;
         --list)      LIST=1; shift ;;
-        *) die "unknown argument: $1 (usage: scripts/matrix.sh --test-box --secrets FILE [--only NAME,...] [--keep-last])" ;;
+        *) die "unknown argument: $1 (usage: scripts/matrix.sh --test-box --secrets FILE [--edge FILE] [--only NAME,...] [--rounds N] [--keep-last])" ;;
     esac
 done
 
 mapfile -t PASSES < <(for f in "$FIX"/*.answers; do basename "$f" .answers; done)
 (( ${#PASSES[@]} )) || die "no passes in $FIX"
 if (( LIST )); then
-    for p in "${PASSES[@]}"; do printf '%-16s %s\n' "$p" "$(sed -n '1s/^# matrix pass [^ ]* — //p' "$FIX/$p.answers")"; done
+    for p in "${PASSES[@]}"; do printf '%-16s %s%s\n' "$p" "$(sed -n '1s/^# matrix pass [^ ]* — //p' "$FIX/$p.answers")" "$(needs_edge "$p" && echo ' (needs --edge)')"; done
     exit 0
 fi
 [[ "$ROUNDS" =~ ^[1-9]$ ]] || die "--rounds takes 1-9 (got: $ROUNDS)"
@@ -131,11 +151,26 @@ fi
 [[ -r "$SECRETS" ]] || die "secrets file not readable: $SECRETS"
 [[ "$(stat -c %a "$SECRETS")" == 600 ]] || die "$SECRETS must be yours alone: chmod 600 $SECRETS"
 grep -q '^VPN_PROVIDER=.' "$SECRETS" || die "$SECRETS has no VPN_PROVIDER line"
+if [[ -n "$EDGE" ]]; then
+    [[ -r "$EDGE" ]] || die "edge file not readable: $EDGE"
+    [[ "$(stat -c %a "$EDGE")" == 600 ]] || die "$EDGE must be yours alone: chmod 600 $EDGE"
+    grep -q '^STACK_DOMAIN=.' "$EDGE" || die "$EDGE has no STACK_DOMAIN line"
+fi
 if [[ -n "$ONLY" ]]; then
     sel=()
-    for p in ${ONLY//,/ }; do [[ -f "$FIX/$p.answers" ]] || die "no pass '$p' (scripts/matrix.sh --list)"; sel+=("$p"); done
+    for p in ${ONLY//,/ }; do
+        [[ -f "$FIX/$p.answers" ]] || die "no pass '$p' (scripts/matrix.sh --list)"
+        [[ -n "$EDGE" ]] || ! needs_edge "$p" || die "pass '$p' needs the portal's domain and certificate: --edge FILE"
+        sel+=("$p")
+    done
+    PASSES=("${sel[@]}")
+elif [[ -z "$EDGE" ]]; then
+    sel=() noedge=()
+    for p in "${PASSES[@]}"; do if needs_edge "$p"; then noedge+=("$p"); else sel+=("$p"); fi; done
+    (( ${#noedge[@]} == 0 )) || [[ -n "${MATRIX_CHILD:-}" ]] || echo "matrix: left out, without --edge FILE: ${noedge[*]}"
     PASSES=("${sel[@]}")
 fi
+(( ${#PASSES[@]} )) || die "no pass left to run (scripts/matrix.sh --list)"
 dirt=$(clone_dirt)
 if [[ -n "$dirt" ]]; then
     n=$(wc -l <<<"$dirt")
@@ -148,11 +183,11 @@ fi
 
 SUDOERS=/etc/sudoers.d/zz-mediastack-matrix
 
-preflight() { # the first pass's answers, with your secrets, through the real questionnaire in a scratch copy: a wrong token fails now, not each pass overnight
+preflight() { # preflight PASS — its answers, with your secrets, through the real questionnaire in a scratch copy: a wrong token or certificate fails now, not each pass overnight
     local w rc=0
     w=$(mktemp -d)
     git ls-files -z | xargs -0 cp --parents -t "$w"
-    ( umask 077; cat "$FIX/${PASSES[0]}.answers" "$SECRETS" > "$w/answers-preflight.env" )
+    pass_answers "$1" "$w/answers-preflight.env"
     ( cd "$w" && cp .env.example .env && timeout 300 bash mediastack.sh questionnaire --fresh --answers "$w/answers-preflight.env" </dev/null > "$w/out" 2>&1 ) || rc=$?
     if (( rc )); then
         echo "matrix: your answers do not pass configure's questions (exit $rc) — nothing was started:" >&2
@@ -160,7 +195,7 @@ preflight() { # the first pass's answers, with your secrets, through the real qu
         rm -rf "$w"; exit 1
     fi
     rm -rf "$w"   # its .env holds the VPN's key
-    echo "matrix: preflight passed — your answers and VPN login are taken"
+    echo "matrix: preflight passed ($1) — your answers$(needs_edge "$1" && echo ', certificate') and VPN login are taken"
 }
 
 if [[ -z "${MATRIX_CHILD:-}" ]]; then
@@ -174,7 +209,10 @@ if [[ -z "${MATRIX_CHILD:-}" ]]; then
     # and Docker's compose, which install brings too (found on the second
     # start): without it the first pass's install checks the answers instead,
     # and an answers file it refuses stops the whole run (below)
-    if docker compose version >/dev/null 2>&1; then preflight
+    if docker compose version >/dev/null 2>&1; then
+        preflight "${PASSES[0]}"
+        # the first pass with the portal too: its certificate is checked by configure
+        for p in "${PASSES[@]}"; do needs_edge "$p" || continue; [[ "$p" == "${PASSES[0]}" ]] || preflight "$p"; break; done
     else echo "matrix: no Docker yet — the preflight is the first install's: a refused answers file stops the run there"; fi
     # sudo without a password for this run only: a ticket is tied to this
     # terminal and would not reach the detached run, nor last the night
@@ -309,7 +347,7 @@ for p in "${PASSES[@]}"; do
 
     etc_snapshot "$OUT/.etc-before"
     ANS=$(umask 077; mktemp --suffix=.env "$REPO/answers-matrix.XXXXXX")   # answers*.env: git-ignored
-    cat "$FIX/$p.answers" "$SECRETS" > "$ANS"
+    pass_answers "$p" "$ANS"
     say "  install (unattended)"
     rc=0; ms "$LIMIT_INSTALL" "$ev/install.log" install --answers "$ANS" || rc=$?
     rm -f "$ANS"; ANS=""

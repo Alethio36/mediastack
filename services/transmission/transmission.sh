@@ -102,8 +102,43 @@ wire_transmission() {
     done
 }
 
-transmission_doctor_bind() { # it binds by address, not interface: say what guards it instead (doctor: runtime audit)
-    svc_enabled transmission && [[ "$(c_state "$(svc_cname transmission)")" == running ]] || return 0
+# Its web port and RPC on IPv4. Transmission 4.1's default rpc-bind-address
+# is "[::]", which never binds where IPv6 is off — gluetun's namespace turns
+# it off on purpose — so the RPC never opened and every app using it failed
+# (the install matrix, 11 Dec 2026). The stack's networks carry IPv4 only, so
+# 0.0.0.0 wherever it runs. Kept the same way as an image's root-made files
+# (docs/adding-a-service.md): before it starts.
+TRANSMISSION_BIND=0.0.0.0
+transmission_settings() { echo "$(env_get CONFIG_ROOT)/transmission/settings.json"; }
+transmission_bind_read() { # -> its settings.json's rpc-bind-address ("absent" without one); rc 1 when there is no file
+    local f; f=$(transmission_settings)
+    sudo test -f "$f" || return 1
+    sudo jq -r '.["rpc-bind-address"] // "absent"' "$f" 2>/dev/null || echo "(unreadable)"
+}
+transmission_provision() { # before its start: settings.json binding IPv4 — made when missing, its one key set when it says anything else
+    local f uid cur
+    f=$(transmission_settings); uid=$(env_get TRANSMISSION_UID)
+    [[ -n "$uid" ]] || return 0
+    if ! cur=$(transmission_bind_read); then
+        sudo sh -c 'umask 077; jq -n --arg b "$3" "$4" > "$1" && chown "$2:mediacenter" "$1"' _ "$f" "$uid" "$TRANSMISSION_BIND" '{"rpc-bind-address": $b}' </dev/null
+        return 0
+    fi
+    [[ "$cur" == "$TRANSMISSION_BIND" ]] && return 0
+    # it writes settings.json back when it stops: an edit while it runs is undone (doctor says so)
+    [[ "$(c_state "$(svc_cname transmission)")" == running ]] && return 0
+    sudo sh -c 'jq --arg b "$2" "$3" "$1" > "$1.new" && chown --reference="$1" "$1.new" && chmod --reference="$1" "$1.new" && mv "$1.new" "$1"' _ "$f" "$TRANSMISSION_BIND" '.["rpc-bind-address"] = $b' </dev/null \
+        && ok "transmission: its web port set to bind $TRANSMISSION_BIND (it said $cur)"
+}
+transmission_doctor_bind() { # its web port on IPv4; it binds by address, not interface: say what guards it instead (doctor: runtime audit)
+    svc_enabled transmission || return 0
+    local b
+    if b=$(transmission_bind_read); then
+        if [[ "$b" == "$TRANSMISSION_BIND" ]]; then ok "transmission: its web port binds $b"
+        else d_fail "transmission: its web port binds '$b', not $TRANSMISSION_BIND" \
+            "the stack's networks carry IPv4 only (gluetun's namespace has no IPv6): with another address its web page and RPC never open, and every app using it fails" \
+            "./mediastack.sh down && ./mediastack.sh up (before it starts, the stack sets it)"; fi
+    fi
+    [[ "$(c_state "$(svc_cname transmission)")" == running ]] || return 0
     info "Transmission cannot be bound to tun0 (it binds to an address, and the tunnel's changes) — gluetun's kill switch keeps its traffic in the tunnel; check: ./mediastack.sh leak-test"
 }
 

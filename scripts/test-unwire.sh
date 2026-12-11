@@ -7,10 +7,13 @@
 #   * a drop that fails keeps nothing saved for it, said
 #   * --purge: nothing saved, and what was saved before deleted
 #   * enable (wire): put back for providers enabled again, the file removed;
-#     a failed put-back stays saved; a dry run says it and calls nothing
+#     a failed put-back stays saved, said with the app's answer; a dry run
+#     says it and calls nothing
 #   * doctor: names a consumer still holding entries for a service that is off
 #   * the adapters: each finds its entry by the name mediastack gave it, and
-#     puts it back without its old id and with the provider's current key
+#     puts it back without its old id and with the provider's current key;
+#     Prowlarr's onto an entry of the same name made since (never a twin),
+#     and a refusal carries its answer
 #   * disable's arguments: one service, --yes only with --purge, --purge asks
 # Sources the real entrypoint (minus its last line, main "$@"); the apps and
 # the service lookups are stubs.
@@ -46,8 +49,8 @@ prowlarr_links() {
 seerr_links() { [[ "$1" == radarr ]] && echo '{"kind":"radarr","entry":{"id":0,"name":"radarr","is4k":false}}'; return 0; }
 prowlarr_link_drop()    { echo "DROP prowlarr $1 $(jq -r .id <<<"$2")" >> "$T/calls"; [[ " $NODROP " != *" prowlarr "* ]]; }
 seerr_link_drop()       { echo "DROP seerr $1 $(jq -r .id <<<"$2")" >> "$T/calls"; [[ " $NODROP " != *" seerr "* ]]; }
-prowlarr_link_restore() { echo "RESTORE prowlarr $1 $2 $(jq -r .name <<<"$3")" >> "$T/calls"; [[ " $NORESTORE " != *" prowlarr "* ]]; }
-seerr_link_restore()    { echo "RESTORE seerr $1 $2 $(jq -r .name <<<"$3")" >> "$T/calls"; [[ " $NORESTORE " != *" seerr "* ]]; }
+prowlarr_link_restore() { echo "RESTORE prowlarr $1 $2 $(jq -r .name <<<"$3")" >> "$T/calls"; [[ " $NORESTORE " != *" prowlarr "* ]] || { echo "HTTP 400 refused"; return 1; }; }
+seerr_link_restore()    { echo "RESTORE seerr $1 $2 $(jq -r .name <<<"$3")" >> "$T/calls"; [[ " $NORESTORE " != *" seerr "* ]] || { echo "HTTP 400 refused"; return 1; }; }
 saved() { find "$STATE_DIR/unwired" -name '*.json' 2>/dev/null | wc -l; }
 drop()  { rm -f "$T/calls"; WIRE_FAILS=0; unwire_service radarr "$1" > "$T/out" 2>&1; }
 
@@ -94,8 +97,8 @@ WIRE_DRY=1; rst prowlarr; WIRE_DRY=0
 [[ ! -s "$T/calls" ]] && [[ "$(grep -c 'would: prowlarr: put back' "$T/out")" == 2 && "$(saved)" == 3 ]] \
     || fail_ "dry run: said, nothing called, nothing removed — $(cat "$T/out")"; pass
 NORESTORE=seerr; rst seerr; NORESTORE=""
-[[ "$(saved)" == 3 ]] && grep -q "could not be put back — it stays saved" "$T/out" && (( WIRE_FAILS == 1 )) \
-    || fail_ "failed put-back: stays saved, said — $(cat "$T/out")"; pass
+[[ "$(saved)" == 3 ]] && grep -q "could not be put back (HTTP 400 refused) — it stays saved" "$T/out" && (( WIRE_FAILS == 1 )) \
+    || fail_ "failed put-back: stays saved, said with the app's answer — $(cat "$T/out")"; pass
 rst prowlarr
 [[ "$(cat "$T/calls")" == $'RESTORE prowlarr radarr applications radarr (mediastack)\nRESTORE prowlarr radarr applications radarr-4k (mediastack)' && "$(saved)" == 1 ]] \
     || fail_ "put back: each, by provider and kind, its file removed — $(cat "$T/calls")"; pass
@@ -121,10 +124,13 @@ ll_key()    { echo key-ll; }
 arr_url()   { echo "http://$1"; }
 seerr_url() { echo http://seerr; }
 svc_label() { case "$1/$2" in radarr/mediastack.arrtype) echo radarr ;; *) ;; esac; }
+PROXIES='[]'
 api() {
     echo "API $1 $2 ${4:-}" >> "$T/calls"
     case "$1 $2" in
         "GET http://prowlarr/api/v1/applications") echo '[{"id":3,"name":"radarr (mediastack)"},{"id":4,"name":"radarr"}]' ;;
+        "GET http://prowlarr/api/v1/indexerproxy") echo "$PROXIES" ;;
+        "POST http://prowlarr/api/v1/indexerproxy?forceSave=true") [[ -z "${PROXY_REFUSED:-}" ]] || { echo '[{"errorMessage":"Unable to connect"}]'; return 1; } ;;
         "GET http://seerr/api/v1/settings/radarr") echo '[{"id":0,"name":"radarr"},{"id":1,"name":"radarr-4k"}]' ;;
     esac
 }
@@ -133,14 +139,17 @@ rm -f "$T/calls"
 [[ "$(seerr_links radarr | jq -r '.entry.id')" == 0 ]] || fail_ "seerr: its server by the arr's name"; pass
 [[ -z "$(prowlarr_links sabnzbd)" && -z "$(seerr_links lidarr)" ]] || fail_ "a service they hold nothing for: nothing"; pass
 rm -f "$T/calls"
+# radarr's app is there (id 3): the saved one goes onto it, not beside it
 prowlarr_link_restore radarr applications '{"id":3,"name":"radarr (mediastack)","fields":[{"name":"apiKey","value":"********"},{"name":"baseUrl","value":"http://radarr:7878"}]}'
-body=$(sed -n 's/^API POST http:\/\/prowlarr\/api\/v1\/applications?forceSave=true //p' "$T/calls")
-jq -e 'has("id") | not' <<<"$body" >/dev/null && [[ "$(jq -r '.fields[] | select(.name == "apiKey") | .value' <<<"$body")" == key-radarr ]] \
-    || fail_ "prowlarr: put back without its id, with radarr's current key — $(cat "$T/calls")"; pass
+body=$(sed -n 's/^API PUT http:\/\/prowlarr\/api\/v1\/applications\/3?forceSave=true //p' "$T/calls")
+[[ "$(jq -r '.id' <<<"$body")" == 3 && "$(jq -r '.fields[] | select(.name == "apiKey") | .value' <<<"$body")" == key-radarr ]] && ! grep -q '^API POST' "$T/calls" \
+    || fail_ "prowlarr: onto the entry of its name made since (no twin), with radarr's current key — $(cat "$T/calls")"; pass
 rm -f "$T/calls"
 prowlarr_link_restore flaresolverr indexerproxy '{"id":2,"name":"FlareSolverr (mediastack)","tags":[1]}'
 grep -q '^API POST http://prowlarr/api/v1/indexerproxy?forceSave=true {"name":"FlareSolverr (mediastack)","tags":\[1\]}$' "$T/calls" \
     || fail_ "prowlarr: a proxy put back as saved, minus its id — $(cat "$T/calls")"; pass
+out=$(PROXY_REFUSED=1 prowlarr_link_restore flaresolverr indexerproxy '{"id":2,"name":"FlareSolverr (mediastack)"}') && fail_ "prowlarr: a refused put-back returned 0"
+[[ "$out" == *"Unable to connect"* ]] || fail_ "prowlarr: a refused put-back says Prowlarr's answer — $out"; pass
 rm -f "$T/calls"
 seerr_link_restore radarr radarr '{"id":0,"name":"radarr","apiKey":"old","is4k":true,"activeProfileId":7}'
 body=$(sed -n 's/^API POST http:\/\/seerr\/api\/v1\/settings\/radarr //p' "$T/calls")

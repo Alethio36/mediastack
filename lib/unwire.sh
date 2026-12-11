@@ -21,6 +21,7 @@
 #                                       (rc 1: unreadable, the reason on stdout)
 #   <consumer>_link_drop KIND ENTRY  -> takes it out
 #   <consumer>_link_restore PROVIDER KIND ENTRY -> puts a saved one back
+#                                       (rc 1: refused, the app's answer on stdout)
 # and calling `unwire_restore <consumer>` in its wire step, once it answers,
 # before it creates what is missing. Sourced by the entrypoint; relies on
 # lib/common.sh and lib/wire.sh.
@@ -78,7 +79,7 @@ unwire_service() { # unwire_service PROVIDER save|purge — each running consume
 }
 
 unwire_restore() { # unwire_restore CONSUMER — the entries saved from it for providers enabled again, put back (wire calls it); a dry run says it
-    local c="$1" fn d p f kind entry name
+    local c="$1" fn d p f kind entry name out
     fn=${c//-/_}
     [[ -d "$(unwire_dir)" ]] || return 0
     for d in "$(unwire_dir)"/*/; do
@@ -89,10 +90,10 @@ unwire_restore() { # unwire_restore CONSUMER — the entries saved from it for p
             [[ -f "$f" ]] || continue
             kind=$(jq -r '.kind' "$f"); entry=$(jq -c '.entry' "$f"); name=$(unwire_name "$entry")
             w_would "$c: put back '$name' for $p, as it was when $p was disabled" || continue
-            if "${fn}_link_restore" "$p" "$kind" "$entry"; then
+            if out=$("${fn}_link_restore" "$p" "$kind" "$entry"); then
                 rm -f "$f"; ok "$c: '$name' put back for $p, as it was"
             else
-                wfail "$c: '$name' for $p could not be put back — it stays saved ($f); the next wire tries again"
+                wfail "$c: '$name' for $p could not be put back${out:+ ($(oneline "$out"))} — it stays saved ($f); the next wire tries again"
             fi
         done
         rmdir "$d" 2>/dev/null || true

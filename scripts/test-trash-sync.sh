@@ -10,6 +10,9 @@
 #     adds Seerr's entries that waited for the profiles
 #   * a failed provision, a tunnel that cannot reach out, or a failed sync:
 #     the run fails (trash_stop), no record of a sync
+#   * Radarr's cache race (a 500 on a custom format it saved), alone: one
+#     more sync, said, both runs in the log; twice, or beside any other
+#     error, or another 500: it fails as before
 #   * --dry-run: refused with no recyclarr yet, no terminal, or a profile
 #     not chosen; the preview runs from a scratch copy of the config, removed
 #     after; a changed config is a change it would make; no pull, no record;
@@ -39,8 +42,12 @@ arr_api_ready() { [[ "$1" != "${DOWN_ARR:-}" ]]; }
 trash_sentinel() { rec "banner $1"; }
 vpn_egress_ready() { rec "egress $1"; [[ -z "${NO_EGRESS:-}" ]]; }
 DC() { rec "DC $*"; }
-trash_recyclarr() { rec "recyclarr ${*:2}"; echo "recyclarr output" > "$1"; return "${RR_RC:-0}"; }
-trash_summarize() { echo "2 profiles updated"; }
+trash_recyclarr() { # RR_RC: its exit code; RR_LOG: what it printed (RR_RC2 / RR_LOG2: a second run's)
+    local n; n=$(grep -c '^recyclarr ' "$T/calls" 2>/dev/null || true); rec "recyclarr ${*:2}"
+    if [[ "$n" == 0 ]]; then printf '%s\n' "${RR_LOG:-recyclarr output}" > "$1"; return "${RR_RC:-0}"; fi
+    printf '%s\n' "${RR_LOG2:-recyclarr output}" > "$1"; return "${RR_RC2:-0}"
+}
+trash_summarize() { if grep -q 'second sync' "$1"; then echo "wrong log summarized"; else echo "2 profiles updated"; fi; }
 trash_preview_summarize() { echo "${PREVIEW:-3|3 changes previewed}"; }
 state_get() { echo "${SEERR_WAITS:-}"; }; svc_enabled() { [[ "$1" == seerr ]]; }; wire_seerr() { rec seerr; }
 STUBS
@@ -68,6 +75,22 @@ PROV_FAILS=1 ts; [[ $rc == 1 && "$(calls)" == "gate radarr sonarr|profiles|provi
 NO_EGRESS=1 ts; [[ $rc == 1 && "$(calls)" != *recyclarr\ * && ! -e "$TRASH_STAMP" ]] || fail_ "the tunnel cannot reach out: recyclarr never starts (rc=$rc): $(calls)"; pass
 RR_RC=1 SEERR_WAITS=yes ts; [[ $rc == 1 && ! -e "$TRASH_STAMP" && -s "$TRASH_LOG" && "$(calls)" != *seerr ]] && grep -q 'recyclarr sync failed' "$T/out" && grep -q 'finished with 1 failure' "$T/out" \
     || fail_ "a failed sync: the run fails, its log kept, no record of a sync, Seerr left waiting (rc=$rc): $(calls)"; pass
+
+# ---- Radarr's cache race (500 on a custom format it saved): one more sync, said; anything else fails as before ----
+RACE="[ERR] radarr: HTTP 500: The given key '23' was not present in the dictionary.
+[ERR] radarr: Request body: {\"id\":0,\"name\":\"x265 (HD)\"}"
+RR_RC=1 RR_LOG="$RACE" ts
+[[ $rc == 0 && "$(calls)" == *"recyclarr sync|recyclarr sync" && -s "$TRASH_STAMP" && "$(cat "$TRASH_SUMMARY")" == "2 profiles updated" ]] \
+    && grep -q "Radarr answered 500 on a custom format it saved" "$T/out" && grep -q "The given key '23'" "$TRASH_LOG" && grep -q 'the second sync' "$TRASH_LOG" \
+    || fail_ "the cache race: a second sync, said; both runs in the log, the second one summarized (rc=$rc): $(calls)"; pass
+RR_RC=1 RR_LOG="$RACE" RR_RC2=1 RR_LOG2="$RACE" ts
+[[ $rc == 1 && ! -e "$TRASH_STAMP" && "$(grep -c '^recyclarr sync' "$T/calls")" == 2 ]] && grep -q 'recyclarr sync failed' "$T/out" \
+    || fail_ "the race twice: no third run, the sync fails (rc=$rc): $(calls)"; pass
+RR_RC=1 RR_LOG="$RACE
+[ERR] sonarr: HTTP 401: Unauthorized" ts
+[[ $rc == 1 && "$(grep -c '^recyclarr sync' "$T/calls")" == 1 ]] || fail_ "the race beside another error: no second run, it fails at once (rc=$rc): $(calls)"; pass
+RR_RC=1 RR_LOG="[ERR] radarr: HTTP 500: Internal Server Error" ts
+[[ $rc == 1 && "$(grep -c '^recyclarr sync' "$T/calls")" == 1 ]] || fail_ "another 500: no second run (rc=$rc): $(calls)"; pass
 
 # ---- --dry-run ----
 ts --dry-run; [[ $rc != 0 ]] && grep -q 'needs a terminal' "$T/out" || fail_ "--dry-run with no terminal: refused (recyclarr previews only on one)"; pass

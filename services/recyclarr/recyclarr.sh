@@ -337,6 +337,19 @@ trash_stop() { # end a failed trash-sync: exit when it is the command run, retur
     return 1
 }
 
+# Radarr answers 500 on a custom format it did save: reading the new one back
+# misses its cache (KeyNotFoundException in CustomFormatService.GetById;
+# Radarr v7.0.3, once in 22 installs of the matrix, 11 Dec 2026). A second
+# sync adopts the saved format by name. Only that error is given a second
+# run: any other, alongside it or alone, fails as it always did.
+TRASH_CF_RACE="HTTP 500: The given key '[0-9]+' was not present in the dictionary"
+trash_cf_race() { # LOG -> rc 0 when its only errors are Radarr's cache race (and recyclarr's echo of the request)
+    local others
+    grep -qE "$TRASH_CF_RACE" "$1" || return 1
+    others=$(grep -E '^\[ERR\]' "$1" | grep -vE "$TRASH_CF_RACE|^\[ERR\] [a-z0-9-]+: Request body:" || true)
+    [[ -z "$others" ]]
+}
+
 trash_recyclarr() { # trash_recyclarr LOG [-t] ARGS... — one recyclarr run, shown and kept in LOG; returns recyclarr's exit code
     # The status is read inside the || : a bare "cmd | tee" that fails ends
     # the run under set -e before PIPESTATUS can be read — recyclarr's own
@@ -432,7 +445,15 @@ cmd_trash_sync() { # trash-sync [--dry-run]
         && info "recyclarr image: pinned tag up to date" \
         || warn "recyclarr image pull failed (registry unreachable?) — syncing with the local image"
     rc=0; trash_recyclarr "$slog" sync || rc=$?
-    summary=$(trash_summarize "$slog")
+    if (( rc != 0 )) && trash_cf_race "$slog"; then
+        warn "recyclarr: Radarr answered 500 on a custom format it saved (its cache — docs/trash-sync.md) — syncing once more"
+        local slog2; slog2=$(mktemp)
+        rc=0; trash_recyclarr "$slog2" sync || rc=$?
+        { echo "── the second sync (Radarr's cache race above) ──"; cat "$slog2"; } >> "$slog"
+        summary=$(trash_summarize "$slog2"); rm -f "$slog2"
+    else
+        summary=$(trash_summarize "$slog")
+    fi
     mkdir -p "$LOCAL_DIR"
     install -m 644 "$slog" "$TRASH_LOG"; rm -f "$slog"
     if (( rc == 0 )); then

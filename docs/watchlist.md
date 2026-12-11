@@ -225,6 +225,8 @@ once they are three days old ("its signatures are N days old").
 fragment's tag, prove `enable clamav`, `wire clamav` and a refused test
 download (the EICAR test file) on a test box.
 
+*Checked 11 Dec 2026:* 1.5.5 is current on the `1.5` tag; no 1.6 yet — nothing to move.
+
 ### CrowdSec's release, its plugin and its parsers *(Dec 2026, watched)*
 
 CrowdSec is pinned to a release (`crowdsecurity/crowdsec:v1.8.3`: upstream
@@ -239,6 +241,19 @@ decisions … ago", or routes down), or step 14 moves versions into the repo.
 To move the plugin, change the version and the commit together, then prove
 on a test box that `enable crowdsec` loads it (Traefik's log: "Plugins
 loaded") and an address given a decision by hand is refused at the edge.
+
+*Checked 11 Dec 2026:* nothing to act on.
+
+### gluetun's repository moved *(11 Dec 2026, watched)*
+
+gluetun's source moved from `qdm12/gluetun` to `passteque/gluetun`; the
+image names (`qmcgaw/gluetun`, `ghcr.io/qdm12/gluetun`) are unchanged, so
+nothing in the stack moves. The wiki link `doctor` prints for a provider
+(`github.com/qdm12/gluetun-wiki`, services/gluetun/provider.sh) is to
+check: it may have moved with it.
+
+**Revisit when:** an image name changes, the wiki moves, or step 14's
+version source (Renovate) needs the repository's new address.
 
 ### gluetun's malware block list *(Dec 2026, watched)*
 
@@ -303,6 +318,8 @@ password is the stack's own (`credentials`; `set-credentials deluge`).
 proxy's header or address. Most households run qBittorrent alone and never
 see this.
 
+*Checked 11 Dec 2026:* no change upstream.
+
 ### qBittorrent API keys
 
 **Verdict:** evaluated, parked (Sept 2026, verified in source at the versions then running).
@@ -324,6 +341,8 @@ and `set-credentials qbit` respect an entry someone switched to a key by hand
 **Revisit when:** cleanuparr supports qBittorrent API keys (then only
 LazyLibrarian would still need the login), or qBittorrent's login becomes
 unreliable again as it did in 5.2.
+
+*Checked 11 Dec 2026, in the images on the test box — adopted, as MVP step 12b's download-client relation:* Sonarr, Radarr and Prowlarr have the field; Cleanuparr since v2.10.10; Lidarr's master (3.1.6.5079) has none — only its develop branch, since 3.1.3; LazyLibrarian has none (its client reads only host, port, base, SSL, user and password). Those two keep the login; each app's mode is read from its own field list at every `wire`, as above.
 
 ### Write-only wire recipes
 
@@ -475,6 +494,8 @@ sessions (an admin API, or a state it checks per request) — then its
 `people-sync` part (admin rights only since Dec 2026) takes that on too — or
 ships OIDC, which moves its sign-in onto the portal's rule.
 
+*Checked 11 Dec 2026:* still no way to end another person's session. Putting Seerr behind the gate was weighed again (every app behind the portal) and left as decided.
+
 ### Ending a person's Kavita session *(Nov 2026)*
 
 Taking Kavita away from someone (or turning their portal account off) stops
@@ -498,6 +519,8 @@ extension would need a device password as a header, which some cannot send).
 **Revisit when:** a Kavita release lets an admin end another person's
 sessions (a device delete that works across people, a sign-out-everywhere,
 or roles re-checked per request) — then the follow calls it on loss.
+
+*Checked 11 Dec 2026:* no session-ending feature yet.
 
 ### Signing out of the portal, in the apps' own sessions *(Nov 2026)*
 
@@ -542,6 +565,8 @@ Then wire carries the stack's `SMTP_*` into it, configure's Email step and
 pass `email test` (the `SMTP_TESTED` fingerprint, as the portal's "Forgot
 password?" is gated today) — without proven email, the link is printed as now.
 
+*Checked 11 Dec 2026:* still no email; it gained LDAP sign-in (not used: the portal is the stack's LDAP choice).
+
 ### NordVPN over OpenVPN TCP *(Nov 2026)*
 
 **Verdict:** parked (23 Nov 2026). The `nordvpn` folder offers OpenVPN over
@@ -563,6 +588,8 @@ The same risk stands over UDP: NordVPN's own `.ovpn` files now list UDP on
 1231–1234 too, while gluetun dials 1194 — still answered (23 Nov 2026: nl834,
 us8219). If NordVPN over OpenVPN/UDP ever stops connecting, check 1194 first;
 WireGuard (51820) is not affected.
+
+*Checked 11 Dec 2026:* NordVPN's own guide lists OpenVPN over TCP; whether gluetun's NordVPN path takes it is unproven — a live test on the test box, then this entry's verdict.
 
 ### Dispatcharr's channels in IPTV players on the LAN *(Nov 2026)*
 
@@ -598,6 +625,8 @@ way.
 other tools' logins), or a household runs it without the portal and asks
 for it closed — then `mediastack.auth.ownlogin: "false"` on it (served only
 through the portal; without one, its port binds 127.0.0.1, as Apprise's).
+
+*Checked 11 Dec 2026:* ErsatzTV documents OIDC sign-in now — once wire reads labels (MVP step 12b) it can join the portal by OIDC like Kavita, instead of only the gate. The project split into a legacy line and "Next": which one `ghcr.io/ersatztv/ersatztv:latest` follows is to check before anything moves.
 
 ### Dispatcharr upstream gaps *(Nov 2026)*
 
@@ -653,7 +682,7 @@ adding it would look like, and the trigger to revisit.
 | SABnzbd | Downloads (Usenet) | To evaluate | A new subsystem: paid provider + NZB indexers + this downloader |
 | Komga | Comics/manga | Deferred | Kavita chosen for breadth; Komga's edge is its API |
 | ROMM | Games | Deferred, fits now | A shard (app + MariaDB + Valkey) with portal sign-in |
-| **Pinchflat** | Video (YouTube) | **Ship-worthy [pick]** | Adversarial upstream; two house-rule exceptions |
+| Pinchflat | Video (YouTube) | Watched (11 Dec 2026: no release since Sep 2025) | Adversarial upstream; two house-rule exceptions |
 | TubeArchivist | Video (YouTube) | Deferred | Heavy (Elasticsearch + Redis + app) |
 | ytdl-sub | Video (YouTube) | Alternative | No UI — wrong for unknown end users |
 | TubeSync | Video (YouTube) | Alternative | Pinchflat is lighter with more momentum |
@@ -713,6 +742,9 @@ whenever the appetite exists, independent of the ROMM decision.
 * LAN-side with jellyfin/kavita, **not** behind gluetun (only outbound is
   metadata lookups). Pin the GHCR image tag per the deployed-tag rule;
   don't ride `latest`.
+
+*Checked 11 Dec 2026 — a risk to weigh before adopting:* a CVE in CWA 4.0.6,
+carried by its forks; whichever image is chosen, read its fix first.
 
 **Revisit when:** you want format conversion + e-reader delivery
 (send-to-Kindle/Kobo, KOReader sync) — the genuine gap neither Kavita nor
@@ -936,9 +968,11 @@ from a throwaway account is the lighter alternative.
 **Common fit:** new fragment, own stack UID + traefik router `youtube`,
 output into a new `${DATA_ROOT}/media/youtube` subtree (provisioner grows
 `media/` as it did for audiobooks/podcasts/comics/manga), one new Jellyfin
-library. Ship Pinchflat first; defer the other three.
+library. *Reopened 11 Dec 2026:* Pinchflat was the pick, but has had no
+release since v2025.9.26 — no tool is picked until a spike (roadmap,
+"Services after the MVP — design notes": YouTube, YouTube Music and Spotify).
 
-#### Pinchflat — [pick]
+#### Pinchflat — [watched; was the pick until 11 Dec 2026]
 
 **What it is:** Elixir, **single container, SQLite** (no external DB, so no
 ROMM-style backup question). "Sonarr for YouTube": add a channel or
@@ -983,7 +1017,8 @@ client, updates the media server on new media.
 **Why not the pick:** fine, but Pinchflat has the lighter footprint and the
 momentum.
 
-**Revisit when:** Pinchflat loses its maintenance momentum.
+**Revisit when:** Pinchflat loses its maintenance momentum — *it has (11 Dec
+2026: no release since Sep 2025)*; the spike weighs TubeSync again.
 
 ---
 
@@ -1252,3 +1287,10 @@ them). OIDC as a plugin is proposed (discussion #5803; the maintainer:
 extension points will come as plugin hooks, no timeline). Forks: rejected —
 a soft fork lags on security fixes. Meanwhile (done, Nov 2026): a person whose
 portal account goes loses their music apps (services/navidrome/people.sh).
+
+*Checked 11 Dec 2026:* Navidrome 0.65 carries a security fix to its
+reverse-proxy (header) sign-in — the one the household gate uses — and adds
+player keys (a key per music app instead of the password). Batch 2's
+follow-ups: assert on the test box that the header sign-in still works
+behind the gate and that a header from outside Traefik is refused; a spike on
+player keys, which could replace the one Navidrome password per person.
