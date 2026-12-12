@@ -1565,6 +1565,24 @@ agreed first:
       (data root, an extra library folder, a folder of an own service)
       asked at the end, its marker and entry written, so it is guarded
       from its first `up`.
+    - **Host health, disks, and doctor's record** (*agreed 12 Dec 2026,
+      after 12b — [design-host-health.md](design-host-health.md)*):
+      ten read-only host checks (memory pressure and swap, OOM kills,
+      inodes, a root gone read-only, the clock, failed units, a pending
+      reboot, CPU steal, restarts rising, containers near their memory
+      limit); temperature from the kernel's sensors, throttling included;
+      SMART on the disks the household chooses (`SMART_DISKS`:
+      `roots`, `all`, a list by stable ID, or `off` — `smartmontools`
+      through the footprint registry), judged on every run, rising counts
+      a failure; self-tests — short daily, the long one's full surface
+      monthly, in nightly slices where the drive allows and whole where it
+      does not, started only when nobody streams and no backup runs, never
+      aborted, interruptions and coverage said; every doctor run's results
+      also kept as JSON beside its run record (no subcommand; an
+      `untrusted` field for text from outside), notifications as JSON
+      lines; `support` gains a doctor history of the last 7 days. The
+      matrix and the soak judge doctor from its JSON. Real disks first at
+      step 15 (the test boxes are VMs: no SMART, no sensors).
     About 18 passes, one round a night (~7 h); the short soak inside each
     pass waits until a round has room.
     *Batch 1 built 10 Dec 2026:* the matrix runs from its own copy
@@ -2578,7 +2596,9 @@ all built; what each still leaves open is noted below.
   is its copy from a backup or a fresh download. To decide when built: the
   hash (`sha256sum` everywhere, or a faster one installed), the monthly
   cycle against a disk's read load, and network mounts (read over the
-  network once a month).
+  network once a month). Beside SMART's long self-test (design-host-health.md,
+  section 4): two proofs — the disk reads every sector, the files are what
+  they were — never reading the same disk in the same night window.
 - *Arr recycle bin — built (Sept 2026).* On by default (existing installs too,
   with the warning), `RECYCLE_ENABLED` / `RECYCLE_ROOT` / `RECYCLE_DAYS`; set by
   `wire arr`, checked by doctor, its space watched nightly with the manifest

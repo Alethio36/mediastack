@@ -897,7 +897,8 @@ what would reopen it, in [docs/watchlist.md](docs/watchlist.md).
   [several library folders per media type](docs/design-libraries.md),
   [services of your own](docs/design-new-service.md),
   [household chat on Matrix](docs/design-matrix.md) (after the MVP; not built),
-  [wire from each folder](docs/design-wire.md) (MVP step 12b; proposed)
+  [wire from each folder](docs/design-wire.md) (MVP step 12b; proposed),
+  [host health, disks, and doctor's record](docs/design-host-health.md) (step 13; agreed, not built)
 
 ### License
 
