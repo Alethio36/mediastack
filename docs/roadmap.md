@@ -1488,7 +1488,8 @@ agreed first:
        between two services comes as connect, disconnect and check.
     1. **The design** — label names, the connect/disconnect/check contract,
        required and optional needs, the order from `tsort`, the hook
-       names; a short doc, agreed before code.
+       names; a short doc, agreed before code: [design-wire.md](design-wire.md)
+       (proposed 12 Dec 2026, five decisions open).
     2. **The engine and the relations already data** — download clients
        and live TV onto it, order from declarations beside `WIRE_ROLES`;
        proven on the passes that wire them.
