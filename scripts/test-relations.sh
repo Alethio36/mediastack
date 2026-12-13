@@ -15,8 +15,8 @@
 #   relation_connect (lib/roles.sh)
 #   * the consumer family's connect first, else the provider's; neither: stop
 #     (a household's own service: said, left out — no code calls its API)
-#   * a want with nothing enabled: nothing, quietly; a need: a wire failure
-#     naming who could offer it
+#   * a want with nothing enabled: undone where its pair has disconnect code,
+#     else nothing, quietly; a need: a wire failure naming who could offer it
 #   * a provider whose credentials are not made yet: said once, nothing called
 #   the stack's own files
 #   * every services/*/wire.tsv reads; a provider shipping a template offers
@@ -25,6 +25,9 @@
 #     side or on its providers'; a relation's setting is in the .env schema
 #   * the order their files give agrees with WIRE_ROLES (until stage 4 drops it)
 #   * the relations table in the docs is the registry's (relations-doc.sh)
+#   * the stack's own pairs: whose side connects (Apprise for the arrs'
+#     and Prowlarr's entries, each other app its own); Apprise off: authentik's
+#     alerts off; ClamAV off: the gate off; Seerr takes films and series only
 # Sources the real entrypoint (minus its last line, main "$@").
 #
 #   scripts/test-relations.sh     run (exit 1 on the first failed check)
@@ -159,6 +162,10 @@ rm -r "$R/custom/services/mine"
 PICK=""
 out=$(connect relation_connect beta live-tv) || fail_ "a want with none enabled stopped: $out"
 [[ -z "$out" ]] || fail_ "a want with none enabled: nothing said: $out"; pass
+alpha_live_tv_disconnect() { echo "UNDO $1 $2"; }
+out=$(connect relation_connect beta live-tv)
+[[ "$out" == "UNDO alpha beta" ]] || fail_ "a want with none enabled, undo code there: what was connected is undone (ClamAV off: the gate off): $out"; pass
+unset -f alpha_live_tv_disconnect
 out=$(connect_eval 'relation_connect gamma live-tv; echo "fails=$WIRE_FAILS"')
 [[ "$out" == *"FAIL gamma needs a live-tv, and none is enabled — enable one of: alpha"* && "$out" == *"fails=1" ]] || fail_ "a need with none enabled: a wire failure naming who offers it: $out"; pass
 PICK=alpha
@@ -179,8 +186,25 @@ out=$(connect relation_connect beta indexer)
 [[ "$out" == *"IDX alpha beta"* && "$out" == *"IDX gamma beta"* ]] || fail_ "choose all: every enabled provider connected: $out"; pass
 out=$( SCRIPT_DIR=$R; fresh; rel_load; rel_edges | grep -v '^\(alpha alpha\|beta beta\|gamma gamma\)$' | sort | paste -sd'|' - )
 [[ "$out" == "beta alpha|beta gamma" ]] || fail_ "the provider's code runs after its consumer's setup: $out"; pass
-unset -f alpha_indexer_connect gamma_indexer_connect
+svc_enabled() { [[ $1 == beta ]]; }; gamma_indexer_disconnect() { echo "UNDO $1 $2"; }
+out=$(connect relation_connect beta indexer)
+[[ "$out" == "UNDO gamma beta" ]] || fail_ "choose all, none enabled: each offerer with undo code undoes, the rest left: $out"; pass
+svc_enabled() { [[ " alpha beta gamma " == *" $1 "* ]]; }
+unset -f alpha_indexer_connect gamma_indexer_connect gamma_indexer_disconnect
 unset -f role_pick role_pick_note role_file role_env_missing beta_live_tv_connect svc_enabled
+
+# ---- the stack's own pairs (12b stage 3b): whose code connects, and the undo ----
+own() { ( fresh; REL_NOTED=" "; "$@" ) 2>&1; }
+[[ "$(own rel_code sonarr notifications apprise connect)|$(own rel_code prowlarr notifications apprise connect)" == "apprise_notifications_connect|apprise_notifications_connect" ]] \
+    || fail_ "the arrs' and Prowlarr's hub entries are made by Apprise's code (one notification API)"; pass
+[[ "$(own rel_code bazarr notifications apprise connect)|$(own rel_code seerr media-manager radarr connect)|$(own rel_code wizarr media-server jellyfin connect)" \
+   == "bazarr_notifications_connect|seerr_media_manager_connect|wizarr_media_server_connect" ]] || fail_ "an app with its own API connects from its own side"; pass
+out=$(own eval 'svc_enabled() { [[ $1 == authentik ]]; }; wire_authentik_alerts() { echo ALERTS; }; relation_connect authentik notifications')
+[[ "$out" == ALERTS ]] || fail_ "Apprise off: authentik's alerts still checked (its off branch turns them off): $out"; pass
+out=$(own eval 'svc_enabled() { [[ $1 == sonarr ]]; }; svc_cname() { echo "$1"; }; c_state() { echo running; }; clamav_gate_set() { echo "GATE $1 $2"; }; relation_connect sonarr virus-scan')
+[[ "$out" == "GATE sonarr off" ]] || fail_ "ClamAV off: the import gate switched off in the arr: $out"; pass
+out=$(own eval 'svc_label() { echo lidarr; }; seerr_media_manager_connect lidarr seerr')
+[[ "$out" == *"seerr does not manage lidarr — skipped"* ]] || fail_ "Seerr asks for films and series only: $out"; pass
 
 # every connect named in the code is one that exists (12b stage 2 left a renamed one called on an error path)
 while read -r fn; do

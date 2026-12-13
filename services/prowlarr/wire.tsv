@@ -3,3 +3,4 @@ format	1
 offer	indexer
 want	captcha-solver
 want	download-client
+want	notifications

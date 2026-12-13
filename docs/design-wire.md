@@ -57,7 +57,7 @@ blind
 |---|---|---|
 | `format N` | the file's format version — first line, always | `format	1` |
 | `need RELATION` | required: nothing enabled offers it → `wire` stops, with the evidence | Sonarr: `need	download-client` |
-| `want RELATION` | optional: connected when something offers it, left quietly when nothing does (every wire would say it; `explain` shows it) | Kavita: `want	sign-in` |
+| `want RELATION` | optional: connected when something offers it; when nothing does, undone where the pair has disconnect code (ClamAV off: the gate off), else left quietly (every wire would say it; `explain` shows it) | Kavita: `want	sign-in` |
 | `offer RELATION` | it provides this | qBittorrent: `offer	download-client` |
 | `after SERVICE` | its own setup must wait for that one's, where no relation says so | Seerr: `after	jellyfin` (it signs in with Jellyfin's admin) |
 | `family NAME` | its relation code and templates go by NAME — several services sharing one code (*added 12 Dec 2026, stage 2*) | the arr instances: `family	arr` (`arr_download_client_connect`, `download-client.arr.json`) |

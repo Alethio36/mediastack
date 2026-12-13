@@ -14,7 +14,7 @@
 #     already, or set once, untouched; refused, a failure; the lists only
 #     extensions, no archive or program on them; LazyLibrarian's books list
 #     with the rest at the first set-up, or on its own once (cup_malware_books)
-#   * cup_lazylibrarian: connected under its name, version 1; disable
+#   * cleanuparr_media_manager_connect lazylibrarian: connected under its name, version 1; disable
 #     lazylibrarian takes its connection out
 #   * the blueprint, authentik's compose and secrets, wire's order
 # Sources the real entrypoint (minus its last line, main "$@"); Cleanuparr's
@@ -176,7 +176,7 @@ mbb() { # mbb ON LLON [DONE] -> "fails=N|its PUT's lazyLibrarian|state"
 o=$( svc_enabled() { [[ $1 == cleanuparr ]]; }; rm -f "$T/state-CUP_MALWARE_BOOKS_SET"; cup_api() { echo "$1 $2" >> "$T/llcalls"; return 1; }; cup_malware_books K; echo "fails=${WIRE_FAILS:-0}"; cat "$T/llcalls" 2>/dev/null || true )
 [[ "$o" == "fails=0" ]] || fail_ "LazyLibrarian not enabled: nothing asked: $o"; pass
 
-# ---- cup_lazylibrarian: connected as an arr is, under its name ----
+# ---- LazyLibrarian (media-manager): connected as an arr is, under its name ----
 cll() { # cll INSTANCES-JSON -> "fails=N|its POST"
     ( WIRE_FAILS=0; rm -f "$T/post"; svc_enabled() { [[ $1 == cleanuparr || $1 == lazylibrarian ]]; }
       ll_key() { echo LLKEY; }; svc_addr() { echo "gluetun:5299"; }; INST=$1
@@ -185,14 +185,14 @@ cll() { # cll INSTANCES-JSON -> "fails=N|its POST"
           "POST /configuration/lazylibrarian/instances") CODE=201; echo "$4" > "$T/post"; echo '{}' ;;
           "POST /configuration/lazylibrarian/instances/test") CODE=200; echo '{}' ;;
           *) CODE=404; return 1 ;; esac; }
-      cup_lazylibrarian "X-Api-Key: K" > "$T/out" 2>&1
+      CUP_KEY=K cleanuparr_media_manager_connect lazylibrarian cleanuparr > "$T/out" 2>&1
       echo "fails=$WIRE_FAILS|$(cat "$T/post" 2>/dev/null || echo none)" )
 }
 [[ "$(cll '[]')" == 'fails=0|{"enabled":true,"name":"lazylibrarian","url":"http://gluetun:5299","apiKey":"LLKEY","version":1}' ]] \
     || fail_ "not connected: connected by name, at its address, its key, version 1 (Cleanuparr's 'latest'): $(cll '[]')"; pass
 [[ "$(cll '[{"id":"i1","name":"lazylibrarian","url":"http://gluetun:5299/","apiKey":"'"$MASK"'","version":1}]')" == 'fails=0|none' ]] && grep -q 'already connected' "$T/out" \
     || fail_ "connected: untouched, its key tested: $(cat "$T/out")"; pass
-grep -q 'cup_lazylibrarian "\$KH"' <(awk '/^wire_cleanuparr\(\)/,/^}/' services/cleanuparr/cleanuparr.sh) \
+grep -q 'relation_connect cleanuparr media-manager' <(awk '/^wire_cleanuparr\(\)/,/^}/' services/cleanuparr/cleanuparr.sh) \
     && grep -q 'cup_malware_books "\$KH"' <(awk '/^wire_cleanuparr\(\)/,/^}/' services/cleanuparr/cleanuparr.sh) \
     || fail_ "wire cleanuparr connects LazyLibrarian and sets its list"; pass
 # disable lazylibrarian: its connection is what Cleanuparr holds for it (lib/unwire.sh)

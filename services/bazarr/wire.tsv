@@ -1,0 +1,4 @@
+# services/bazarr/wire.tsv — what bazarr relates to (docs/design-wire.md; the relations: lib/relations.tsv)
+format	1
+want	media-manager
+want	notifications

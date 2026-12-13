@@ -1517,8 +1517,18 @@ agreed first:
        proxy); `relation_connect` wiring every provider of a relation that
        takes them all; the order by whose code runs; a stale call 12b stage
        2 left on an error path, and a check that every connect named
-       exists. **3b** — `virus-scan`, `notifications`, `media-manager`,
-       `media-server`. **3c, the hard one** — `sign-in` (authentik's
+       exists. **3b** — `virus-scan` (ClamAV's gate in the arrs and
+       LazyLibrarian), `notifications` (Apprise makes the arrs' and
+       Prowlarr's entries; Bazarr, Cleanuparr, Seerr, Audiobookshelf and
+       authentik point themselves), `media-manager` (the arrs and
+       LazyLibrarian in Seerr, Bazarr and Cleanuparr), `media-server`
+       (Jellyfin: Seerr's owner sign-in and libraries, Wizarr's entry
+       checked); a want with nothing enabled undoes the pair where undo code
+       exists (ClamAV off: the gate off; Apprise off: authentik's alerts
+       off); Bazarr wires after Apprise. Found: LazyLibrarian's download
+       client and hub entries ride in its one config.ini write (stopped,
+       written, started), so neither is declared yet — stage 4 must let one
+       write carry several relations. **3c, the hard one** — `sign-in` (authentik's
        per-app clients into the apps' folders), `user-directory`;
        qBittorrent's API keys for Sonarr, Radarr, Prowlarr and Cleanuparr,
        as the download-client relation's (Lidarr's master and LazyLibrarian

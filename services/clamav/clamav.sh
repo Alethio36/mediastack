@@ -146,14 +146,11 @@ clamav_answers() { # clamd answers, waiting out its first signature load (up to 
 }
 wire_clamav() {
     hr "wire: the import gate (ClamAV)"
-    local s why n=0
+    local s n=0
     if ! svc_enabled clamav; then
         # off: what an earlier wire switched on is switched off — an app
         # pointed at a gate no longer mounted would fail every import
-        for s in $(clamav_gate_apps); do
-            [[ "$(c_state "$(svc_cname "$s")")" == running ]] || continue
-            clamav_gate_set "$s" off
-        done
+        for s in $(clamav_gate_apps); do relation_connect "$s" virus-scan; done   # none enabled: clamav_virus_scan_disconnect
         info "import gate: off (ClamAV not enabled)"
         return 0
     fi
@@ -161,14 +158,23 @@ wire_clamav() {
     clamav_answers || { wfail "ClamAV does not answer on its socket (it loads its signatures for a minute or two after a start) — inspect: ./mediastack.sh logs clamav"; return 0; }
     for s in $(clamav_gate_apps); do
         n=$((n + 1))
-        [[ "$(c_state "$(svc_cname "$s")")" == running ]] \
-            || { wfail "$s is not running — its downloads are not checked. Once it runs: ./mediastack.sh wire clamav"; continue; }
-        # proof first: the gate is in it and reaches ClamAV, as its own user
-        why=$(clamav_gate_check "$s") \
-            || { wfail "$s: the gate cannot run in it — $why. ./mediastack.sh up recreates it with the gate mounted; then: ./mediastack.sh wire clamav"; continue; }
-        clamav_gate_set "$s" on
+        relation_connect "$s" virus-scan   # clamav_virus_scan_connect, through the relation (lib/roles.sh)
     done
     (( n )) || info "import gate: no app that imports downloads is enabled"
+}
+
+clamav_virus_scan_connect() { # PROVIDER CONSUMER — the import gate switched on in the consumer, once proven there: in it and reaching ClamAV, as its own user
+    local s=$2 why
+    [[ "$(c_state "$(svc_cname "$s")")" == running ]] \
+        || { wfail "$s is not running — its downloads are not checked. Once it runs: ./mediastack.sh wire clamav"; return 0; }
+    why=$(clamav_gate_check "$s") \
+        || { wfail "$s: the gate cannot run in it — $why. ./mediastack.sh up recreates it with the gate mounted; then: ./mediastack.sh wire clamav"; return 0; }
+    clamav_gate_set "$s" on
+}
+
+clamav_virus_scan_disconnect() { # PROVIDER CONSUMER — the import gate switched off in the consumer (ClamAV gone: a gate no longer mounted would fail every import)
+    [[ "$(c_state "$(svc_cname "$2")")" == running ]] || return 0
+    clamav_gate_set "$2" off
 }
 
 # ---- doctor ----

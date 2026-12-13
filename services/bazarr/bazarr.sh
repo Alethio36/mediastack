@@ -87,39 +87,8 @@ wire_bazarr() {
     fi
     bazarr_analytics_off "$bkey" "$burl"
     bazarr_login
-    bazarr_hub "$bkey" "$burl"
-    local pairs=() t skey
-    for t in sonarr radarr; do
-        svc_enabled "$t" || continue
-        skey=$(arr_key "$t"); [[ -n "$skey" ]] || continue
-        pairs+=("$t" "$skey")
-    done
-    (( ${#pairs[@]} )) || { info "no base sonarr/radarr to pair — skipped"; return 0; }
-    if w_would "point bazarr at base sonarr/radarr (extra instances are out of bazarr's scope)"; then
-        # its login is bazarr_login's (above), never in this form
-        local form=() i
-        for ((i=0; i<${#pairs[@]}; i+=2)); do
-            t=${pairs[i]}; skey=${pairs[i+1]}
-            form+=("settings-general-use_${t}=true"
-                   "settings-${t}-ip=$(svc_host "$t")"
-                   "settings-${t}-port=$(svc_cport "$t")"
-                   "settings-${t}-base_url=/"
-                   "settings-${t}-ssl=false"
-                   "settings-${t}-apikey=${skey}")
-        done
-        local args=() a
-        for a in "${form[@]}"; do args+=(--data-urlencode "$a"); done
-        local bresp bcode
-        bresp=$(scurl -sS -m 20 -w $'\n%{http_code}' -X POST -H "X-API-KEY: $bkey" \
-                "${args[@]}" "$burl/api/system/settings" 2>&1) || bresp="${bresp}"$'\n000'
-        bcode=${bresp##*$'\n'}
-        if [[ "$bcode" =~ ^2 ]]; then
-            ok "bazarr paired with base sonarr/radarr"
-        else
-            wfail "bazarr pairing rejected [HTTP $bcode]: $(head -c200 <<<"${bresp%$'\n'*}")
-     pair manually meanwhile (Settings -> Sonarr/Radarr) and paste the above"
-        fi
-    fi
+    relation_connect bazarr notifications   # bazarr_notifications_connect, through the relation (lib/roles.sh)
+    relation_connect bazarr media-manager   # bazarr_media_manager_connect: base Sonarr and Radarr, through the relation (lib/roles.sh)
 }
 
 bazarr_analytics_read() { # KEY URL -> true|false (anything else: Bazarr's answer, rc 1)
@@ -193,3 +162,23 @@ bazarr_secret_rotate() { # a new key through its settings form; config.yaml foll
 }
 
 bazarr_api_key() { bazarr_key; }   # credentials' companion apps (lib/access.sh)
+
+bazarr_notifications_connect() { bazarr_hub "$(bazarr_key)" "$(arr_url bazarr)"; }   # PROVIDER CONSUMER — its "Apprise API" notifications to the hub (ops)
+bazarr_media_manager_connect() { # PROVIDER CONSUMER — Bazarr paired with the base Sonarr or Radarr (extra instances are out of its scope)
+    local t=$1 skey bkey burl a bresp bcode
+    local -a args=()
+    [[ "$t" == sonarr || "$t" == radarr ]] || return 0
+    skey=$(arr_key "$t"); [[ -n "$skey" ]] || { wfail "$t: no ApiKey readable — bazarr not paired with it; re-run wire in a minute"; return 0; }
+    w_would "point bazarr at $t" || return 0
+    bkey=$(bazarr_key); burl=$(arr_url bazarr)
+    # its login is bazarr_login's (wire_bazarr), never in this form
+    for a in "settings-general-use_${t}=true" "settings-${t}-ip=$(svc_host "$t")" "settings-${t}-port=$(svc_cport "$t")" \
+             "settings-${t}-base_url=/" "settings-${t}-ssl=false" "settings-${t}-apikey=${skey}"; do
+        args+=(--data-urlencode "$a")
+    done
+    bresp=$(scurl -sS -m 20 -w $'\n%{http_code}' -X POST -H "X-API-KEY: $bkey" \
+            "${args[@]}" "$burl/api/system/settings" 2>&1) || bresp="${bresp}"$'\n000'
+    bcode=${bresp##*$'\n'}
+    if [[ "$bcode" =~ ^2 ]]; then ok "bazarr paired with $t"
+    else wfail "bazarr: pairing with $t rejected [HTTP $bcode]: $(head -c200 <<<"${bresp%$'\n'*}") — pair it by hand meanwhile (Settings -> ${t^})"; fi
+}

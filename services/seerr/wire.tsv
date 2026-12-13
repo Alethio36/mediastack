@@ -1,0 +1,5 @@
+# services/seerr/wire.tsv — what seerr relates to (docs/design-wire.md; the relations: lib/relations.tsv)
+format	1
+need	media-server
+want	media-manager
+want	notifications

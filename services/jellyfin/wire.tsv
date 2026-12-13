@@ -1,3 +1,4 @@
 # services/jellyfin/wire.tsv — what jellyfin relates to (docs/design-wire.md; the relations: lib/relations.tsv)
 format	1
+offer	media-server
 want	live-tv

@@ -98,7 +98,8 @@ BZ_REFUSE=0; rm -f "$BZ"
 row false ""
 [[ "$(WIRE_DRY=1 bz)" == "fails=0 posts=0" ]] && grep -q 'would: bazarr: tell the hub' "$T/out" || fail_ "bazarr: dry: said, nothing written — $(cat "$T/out")"; pass
 [[ "$(HUB=0 bz)" == "fails=0 posts=0" ]] && grep -q 'tells no one' "$T/out" || fail_ "bazarr: no hub: said, nothing written"; pass
-grep -qE '^ +bazarr_hub "\$bkey" "\$burl";?$' <(declare -f wire_bazarr) || fail_ "wire_bazarr sets its notifications"; pass
+grep -qE '^ +relation_connect bazarr notifications;?$' <(declare -f wire_bazarr) && [[ "$(declare -f bazarr_notifications_connect)" == *bazarr_hub* ]] \
+    || fail_ "wire_bazarr sets its notifications (the notifications relation)"; pass
 
 # ---- Audiobookshelf: its Apprise address and an entry per event ----
 ABS=$T/abs.json; ABS_REFUSE=0
@@ -175,6 +176,7 @@ c_state() { echo running; }; svc_cname() { echo "mediastack-$1"; }; abs_login() 
 fresh; id=$(jq -r '.settings.notifications[] | select(.eventName == "onBackupFailed") | .id' "$ABS")
 audiobookshelf_notify_test > "$T/out" 2>&1 && grep -qx "GET /api/notifications/$id/test" "$T/calls" && grep -q 'should arrive on ops' "$T/out" \
     || fail_ "audiobookshelf: notify test asks its own test through the hub — $(cat "$T/out" "$T/calls")"; pass
-grep -qE '^ +abs_hub "\$tok";?$' <(declare -f wire_audiobookshelf) || fail_ "wire_audiobookshelf sets its notifications"; pass
+grep -qE '^ +relation_connect audiobookshelf notifications;?$' <(declare -f wire_audiobookshelf) && [[ "$(declare -f audiobookshelf_notifications_connect)" == *abs_hub* ]] \
+    || fail_ "wire_audiobookshelf sets its notifications (the notifications relation)"; pass
 
 echo "test-hub-apps: $checks checks passed"

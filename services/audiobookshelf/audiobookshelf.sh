@@ -150,7 +150,8 @@ wire_audiobookshelf() {
     (( WIRE_DRY )) && [[ -z "$(env_get ABS_ADMIN_PASSWORD)" ]] && return 0
     tok=$(abs_login) || { wfail "$tok — set up by hand? Put its root login in .env (ABS_ADMIN_USER / ABS_ADMIN_PASSWORD)"; return 0; }
     ok "audiobookshelf: root login works"
-    abs_hub "$tok"
+    ABS_TOK=$tok
+    relation_connect audiobookshelf notifications   # audiobookshelf_notifications_connect, through the relation (lib/roles.sh)
     signin_is authentik || return 0
     abs_oidc "$tok" || return 0
     abs_root_unlink "$tok"
@@ -420,4 +421,10 @@ audiobookshelf_link_do() { # TOKEN CANDIDATE PORTAL-USER
         done
     ) || return 1
     ok "audiobookshelf: '$who' is linked (same account: listening progress kept)"
+}
+
+ABS_TOK=""   # wire audiobookshelf's root session, for the connect below (MVP 12b stage 4: a connect signs in itself)
+audiobookshelf_notifications_connect() { # PROVIDER CONSUMER — its notifications to the hub, read back
+    [[ -n "$ABS_TOK" ]] || { wfail "audiobookshelf: notifications not wired — no root session (wire audiobookshelf signs in first)"; return 0; }
+    abs_hub "$ABS_TOK"
 }

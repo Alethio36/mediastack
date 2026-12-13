@@ -885,7 +885,7 @@ wire_authentik() {
     wire_authentik_show_password
     wire_authentik_web_tokens
     wire_authentik_app_password_lifetime
-    wire_authentik_alerts
+    relation_connect authentik notifications   # authentik_notifications_connect: its alerts through the hub (lib/roles.sh)
     wire_authentik_gate   # the panel's config follows the portal's groups in wire_panel, wire's last step
     authentik_brand_apply   # the household's kit on the portal (services/authentik/kit.sh)
 }
@@ -1699,3 +1699,6 @@ support_authentik() { # support: its version, the blueprints that are not applie
     done < <(jq -r '.results[] | [.pk, .name] | @tsv' <<<"$out")
     return 0
 }
+
+authentik_notifications_connect() { wire_authentik_alerts; }      # PROVIDER CONSUMER — the portal's alerts reach ops through the hub
+authentik_notifications_disconnect() { wire_authentik_alerts; }   # the hub gone: each alert's transport off (wire_authentik_alerts reads whether it runs)

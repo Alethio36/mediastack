@@ -200,12 +200,21 @@ wire_apprise() {
     fi
 
     # --- each arr, and Prowlarr, notifies the hub (tag: ops): its three entries
-    local s ty
-    for s in $(arr_instances); do
-        ty=$(svc_label "$s" mediastack.arrtype)
-        arr_known "$ty" || continue
-        apprise_arr_hub "$s" "$APPRISE_ARR_NEWS"
+    # — the notifications relation, connected by apprise_notifications_connect
+    local s
+    for s in $(arr_instances) prowlarr; do
+        svc_enabled "$s" && rel_wants "$s" notifications >/dev/null || continue
+        relation_connect "$s" notifications
     done
-    # prowlarr too — indexer/health events are ops signal
-    if svc_enabled prowlarr; then apprise_arr_hub prowlarr "$APPRISE_PROWLARR_NEWS"; fi
+}
+
+apprise_notifications_connect() { # PROVIDER CONSUMER — an arr's or Prowlarr's hub entries (tag: ops), made by Apprise's side: they share one notification API
+    local c=$2 ty
+    if [[ "$c" == prowlarr ]]; then
+        apprise_arr_hub prowlarr "$APPRISE_PROWLARR_NEWS"   # indexer and health events are ops signal
+        return 0
+    fi
+    ty=$(svc_label "$c" mediastack.arrtype)
+    arr_known "$ty" || return 0   # another consumer connects from its own side (its <family>_notifications_connect)
+    apprise_arr_hub "$c" "$APPRISE_ARR_NEWS"
 }

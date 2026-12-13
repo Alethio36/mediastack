@@ -59,7 +59,7 @@ wire_wizarr() {
     local key
     key=$(env_get WIZARR_API_KEY)
     if [[ -n "$key" ]]; then
-        if wizarr_key_works "$key"; then ok "API key verified — mint invites with: ./mediastack.sh invite"; wizarr_server_check "$key"; return 0; fi
+        if wizarr_key_works "$key"; then ok "API key verified — mint invites with: ./mediastack.sh invite"; WZ_KEY=$key; relation_connect wizarr media-server; return 0; fi
         [[ "$WZ_CODE" != 000 ]] || { wfail "wizarr did not answer while its API key was checked — ./mediastack.sh logs wizarr"; return 0; }
         # refused: the stored key is not Wizarr's (a paste cut short, or deleted in its UI) — a new one is asked, never the dead end of keeping it
         if (( WIRE_DRY )) || [[ ! -t 0 ]]; then
@@ -95,9 +95,10 @@ Paste nothing to skip for now — re-run 'wire wizarr' any time."
     wizarr_key_ask
 }
 
-wizarr_server_check() { # KEY — wire: Wizarr's Jellyfin entry sends people to this stack's Jellyfin (only its UI can change it)
-    local why; why=$(wizarr_server_problem "$1")
-    if [[ -n "$why" ]]; then wfail "wizarr: $why"; else ok "wizarr: sends people to $(svc_url jellyfin) after signing up"; fi
+WZ_KEY=""   # the key wire_wizarr verified, for the connect below
+wizarr_media_server_connect() { # PROVIDER CONSUMER — Wizarr's Jellyfin entry sends people to this stack's Jellyfin (only its UI can change it): checked
+    local why; why=$(wizarr_server_problem "$WZ_KEY")
+    if [[ -n "$why" ]]; then wfail "wizarr: $why"; else ok "wizarr: sends people to $(svc_url "$1") after signing up"; fi
 }
 
 wizarr_key_ask() { # wizarr_key_ask [refused] — a pasted key goes into .env only once Wizarr takes it; refused, asked again; Enter skips
@@ -110,7 +111,7 @@ wizarr_key_ask() { # wizarr_key_ask [refused] — a pasted key goes into .env on
         fi
         if wizarr_key_works "$REPLY_VAL"; then
             env_set WIZARR_API_KEY "$REPLY_VAL"; ok "API key verified and stored — mint invites with: ./mediastack.sh invite"
-            wizarr_server_check "$REPLY_VAL"; return 0
+            WZ_KEY=$REPLY_VAL; relation_connect wizarr media-server; return 0
         fi
         [[ "$WZ_CODE" != 000 ]] || { wfail "wizarr did not answer while the key was checked — nothing stored; ./mediastack.sh logs wizarr"; return 0; }
         fail "wizarr refuses that key [HTTP $WZ_CODE] — nothing stored (a paste cut short?). Paste it again, or Enter to skip."

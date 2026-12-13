@@ -361,7 +361,7 @@ ks() { # ks DRY STORED -> SEERR_API_KEY after, fails=N
 [[ "$(ks 0 SEERRNEW)" == "SEERRNEW fails=0" ]] || fail_ "already Seerr's: nothing to do: $(ks 0 SEERRNEW)"; pass
 ( seerr_api() { [[ "$2" == /settings/public ]] && echo '{"initialized":true}'; return 0; }
   env_get() { echo set; }; w_would() { return 0; }; ok() { :; }; WIRE_DRY=0
-  seerr_sign_in() { :; }; seerr_arrs() { :; }; seerr_hub_agent() { :; }; seerr_brand_apply() { :; }
+  relation_connect() { :; }; wire_arrs_ready() { :; }; state_del() { :; }; seerr_brand_apply() { :; }
   seerr_key_store() { echo KEYSTORE; }; seerr_versioncheck_off() { echo VCOFF; }; seerr_locallogin_off() { echo LLOFF; }   # their own tests: test-phone-home.sh
   [[ "$(seerr_wire_steps /tmp/jar)" == $'KEYSTORE\nVCOFF\nLLOFF' ]] ) \
     || fail_ "an initialised Seerr has its key checked on every wire, not only at its first"; pass
@@ -397,7 +397,7 @@ grep -q '"apiKey":"NEWKEY"' "$T/c" && ! grep '/instances/test' "$T/c" | sed -n 1
 #      2026: its stale copy of Sonarr's key, and "no drift") ----
 cv() { # cv STORED-KEY-STATE(ok|refused|none) -> the writes a dry run sent, then its would: lines
     ( WIRE_DRY=1 WIRE_FAILS=0 WIRE_CHANGES=0 KS=$1; rm -f "$T/c"
-      svc_enabled() { [[ "$1" == cleanuparr || "$1" == sonarr ]]; }; wire_gate() { :; }; http_ready() { :; }; hr() { :; }
+      svc_enabled() { [[ " cleanuparr sonarr apprise " == *" $1 "* ]]; }; wire_gate() { :; }; http_ready() { :; }; hr() { :; }
       wire_arrs_ready() { :; }; arr_instances() { echo sonarr; }; arr_known() { :; }; arr_key() { echo K; }; arr_meta() { echo 4; }
       svc_label() { echo sonarr; }; hub_configured() { :; }; cup_code() { echo 200; }
       sudo() { return 1; }; state_get() { :; }   # the malware blocker's lists not there yet, nothing set up
@@ -649,7 +649,7 @@ wk() { # wk "ANSWERS (space-separated, - = Enter)" [refused] -> "stored=KEY fail
     ( echo "WIZARR_API_KEY=" > "$T/wenv"; echo 0 > "$T/asks"; WIRE_FAILS=0; read -r -a ANS <<<"$1"
       env_set() { echo "$1=$2" > "$T/wenv"; }
       ask_token() { local n; n=$(cat "$T/asks"); echo $((n + 1)) > "$T/asks"; REPLY_VAL=${ANS[$n]:-}; [[ "$REPLY_VAL" == - ]] && REPLY_VAL=""; return 0; }
-      wizarr_key_works() { WZ_CODE=401; [[ "$1" == GOOD ]] && WZ_CODE=200; [[ "$1" == GOOD ]]; }; wizarr_server_check() { :; }
+      wizarr_key_works() { WZ_CODE=401; [[ "$1" == GOOD ]] && WZ_CODE=200; [[ "$1" == GOOD ]]; }; relation_connect() { :; }
       wizarr_key_ask "${2:-}" >/dev/null 2>&1; echo "stored=$(sed -n 's/^WIZARR_API_KEY=//p' "$T/wenv") fails=$WIRE_FAILS asks=$(cat "$T/asks")" )
 }
 [[ "$(wk "GOOD")" == "stored=GOOD fails=0 asks=1" ]] || fail_ "a good key: verified, then stored: $(wk GOOD)"; pass
@@ -726,7 +726,7 @@ se() { # se ENTRY-PROFILE-ID MARKED -> the PUTs, then the marks
     || fail_ "an entry an earlier mediastack left on the arr's first moves to the TRaSH profile, once: $(se 1 '')"; pass
 [[ "$(se 5 '')" == 'marked=[radarr]' ]] || fail_ "a profile chosen in Seerr stays: $(se 5 '')"; pass
 [[ "$(se 1 'radarr')" == 'marked=[radarr]' ]] || fail_ "after the once, even the arr's first is a choice: $(se 1 radarr)"; pass
-[[ "$(declare -f cmd_trash_sync)" == *SEERR_WAITS_STATE* && "$(declare -f seerr_arrs)" == *SEERR_WAITS_STATE* ]] \
-    || fail_ "seerr_arrs records the entries that wait; trash-sync adds them when it made the profiles"; pass
+[[ "$(declare -f cmd_trash_sync)" == *SEERR_WAITS_STATE* && "$(declare -f seerr_wire_steps)" == *SEERR_WAITS_STATE* ]] \
+    || fail_ "seerr_wire_steps records the entries that wait; trash-sync adds them when it made the profiles"; pass
 
 echo "OK wire: $checks checks"

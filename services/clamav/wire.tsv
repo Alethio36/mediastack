@@ -1,0 +1,3 @@
+# services/clamav/wire.tsv — what clamav relates to (docs/design-wire.md; the relations: lib/relations.tsv)
+format	1
+offer	virus-scan

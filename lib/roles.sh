@@ -165,7 +165,7 @@ dl_login_follow() { # dl_login_follow PROVIDER — after a download client's log
 # setup called its step before; stage 4 calls them from one loop (rel_order).
 REL_NOTED=" "
 relation_connect() { # relation_connect CONSUMER REL — rc: the last connect's own (0 when there is nothing to connect)
-    local c=$1 r=$2 how p rc=0
+    local c=$1 r=$2 how p fn rc=0
     local -a ps=()
     rel_load
     how=$(rel_wants "$c" "$r") || die "relation_connect: $c's wire.tsv neither needs nor wants $r"
@@ -176,7 +176,15 @@ relation_connect() { # relation_connect CONSUMER REL — rc: the last connect's 
         for p in $(rel_offered_by "$r"); do svc_enabled "$p" && ps+=("$p"); done
     fi
     if (( ${#ps[@]} == 0 )); then
-        [[ "$how" == want ]] && return 0   # wanted, none enabled: left as it is, quietly (every wire would say it)
+        if [[ "$how" == want ]]; then
+            # wanted, none enabled: what an earlier wire connected is undone where
+            # code for it exists (an app pointed at a provider that is gone would
+            # fail), else left as it is, quietly (every wire would say it)
+            for p in $(rel_offered_by "$r"); do
+                fn=$(rel_code "$c" "$r" "$p" disconnect) && "$fn" "$p" "$c"
+            done
+            return 0
+        fi
         wfail "$c needs a $r, and none is enabled — enable one of: $(rel_offered_by "$r" | paste -sd' ' -)"
         return 0
     fi
@@ -208,6 +216,7 @@ rel_connect_one() { # CONSUMER REL PROVIDER — one pair: a provider still witho
     fi
     "$fn" "$p" "$c"
 }
+
 
 rel_code() { # rel_code CONSUMER REL PROVIDER VERB -> the function that does VERB for the pair: the consumer family's, else the provider's (the app whose API is called); rc 1: neither
     rel_fn "$1" "$2" "$4" || rel_fn "$3" "$2" "$4"

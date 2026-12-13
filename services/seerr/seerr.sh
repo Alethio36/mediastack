@@ -233,26 +233,18 @@ seerr_arr_add() { # seerr_arr_add JAR ARR TYPE — a new server entry, connectio
     return 0
 }
 
-seerr_arrs() { # seerr_arrs JAR — one server entry per radarr/sonarr instance; existing ones (by name) yours, their address and key kept current
+seerr_media_manager_connect() { # PROVIDER CONSUMER — the arr's server entry in Seerr: existing (by name) yours, its address and key kept current; missing, made
     # The arrs live in gluetun's network namespace, so 'gluetun' is their in-network hostname.
-    local jar="$1" set_radarr set_sonarr have s ty
-    SEERR_WAITS=""
-    wire_arrs_ready || true
-    set_radarr=$(seerr_api GET /settings/radarr "$jar") \
-        || { wfail "seerr: could not read its radarr servers — nothing created [HTTP $(seerr_code)]"; return 1; }
-    set_sonarr=$(seerr_api GET /settings/sonarr "$jar") \
-        || { wfail "seerr: could not read its sonarr servers — nothing created [HTTP $(seerr_code)]"; return 1; }
-    for s in $(arr_instances); do
-        ty=$(svc_label "$s" mediastack.arrtype)
-        [[ "$ty" == radarr || "$ty" == sonarr ]] || { info "$s: seerr does not manage $ty — skipped"; continue; }
-        if [[ "$ty" == radarr ]]; then have=$set_radarr; else have=$set_sonarr; fi
-        if [[ " $(jq -r '[.[].name] | join(" ")' <<<"$have" 2>/dev/null || true) " == *" $s "* ]]; then
-            seerr_arr_current "$jar" "$s" "$ty" "$have"
-        else
-            seerr_arr_add "$jar" "$s" "$ty"
-        fi
-    done
-    if [[ -n "$SEERR_WAITS" ]]; then state_set "$SEERR_WAITS_STATE" "${SEERR_WAITS% }"; else state_del "$SEERR_WAITS_STATE"; fi
+    local s=$1 ty have
+    ty=$(svc_label "$s" mediastack.arrtype)
+    [[ "$ty" == radarr || "$ty" == sonarr ]] || { info "$s: seerr does not manage ${ty:-$s} — skipped"; return 0; }
+    have=$(seerr_api GET "/settings/$ty" "$SEERR_JAR") \
+        || { wfail "seerr: could not read its $ty servers — $s not connected [HTTP $(seerr_code)]"; return 1; }
+    if [[ " $(jq -r '[.[].name] | join(" ")' <<<"$have" 2>/dev/null || true) " == *" $s "* ]]; then
+        seerr_arr_current "$SEERR_JAR" "$s" "$ty" "$have"
+    else
+        seerr_arr_add "$SEERR_JAR" "$s" "$ty"
+    fi
 }
 
 seerr_hub_agent() { # seerr_hub_agent JAR — request/media/issue events -> the hub, each tagged with its event name (routed per stream)
@@ -310,11 +302,14 @@ seerr_wire_steps() { # seerr_wire_steps JAR — sign in, the libraries (first bo
     else
         w_would "bootstrap seerr: jellyfin sign-in ('$(env_get JELLYFIN_ADMIN_USER)'), libraries, arr servers, initialise" || return 0
     fi
-    seerr_sign_in "$jar" "$init" || return 0
+    SEERR_JAR=$jar SEERR_INIT=$init
+    relation_connect seerr media-server || return 0   # seerr_media_server_connect: signed in, its libraries (lib/roles.sh)
     [[ "$init" != true ]] || unwire_restore seerr   # an arr enabled again: its server back as it was (lib/unwire.sh)
-    if [[ "$init" != true ]]; then seerr_libraries_enable "$jar" || return 0; fi
-    seerr_arrs "$jar" || return 0
-    seerr_hub_agent "$jar"
+    SEERR_WAITS=""
+    wire_arrs_ready || true
+    relation_connect seerr media-manager || return 0   # seerr_media_manager_connect, one entry per radarr/sonarr instance
+    if [[ -n "$SEERR_WAITS" ]]; then state_set "$SEERR_WAITS_STATE" "${SEERR_WAITS% }"; else state_del "$SEERR_WAITS_STATE"; fi
+    relation_connect seerr notifications   # seerr_notifications_connect
     if [[ "$init" == true ]]; then
         seerr_key_store "$jar"
         ok "seerr arr entries verified"
@@ -502,4 +497,14 @@ seerr_links() { # PROVIDER -> its server entry for that Radarr or Sonarr instanc
 seerr_link_drop() { api DELETE "$(seerr_url)/api/v1/settings/$1/$(jq -r '.id' <<<"$2")" "$(env_get SEERR_API_KEY)" >/dev/null; }   # KIND ENTRY
 seerr_link_restore() { # PROVIDER KIND ENTRY — as saved (its profile, tags, folder, 4K and default flags), with the arr's current key
     api POST "$(seerr_url)/api/v1/settings/$2" "$(env_get SEERR_API_KEY)" "$(jq -c --arg k "$(arr_key "$1")" 'del(.id) | .apiKey = $k' <<<"$3")" >/dev/null
+}
+
+SEERR_JAR="" SEERR_INIT=false   # wire seerr's session and whether Seerr was initialised, for the connects (MVP 12b stage 4: a connect signs in itself)
+seerr_media_server_connect() { # PROVIDER CONSUMER — the media server's admin signs in as Seerr's owner; a first bootstrap enables its libraries; rc 1 stops wire seerr
+    seerr_sign_in "$SEERR_JAR" "$SEERR_INIT" || return 1
+    [[ "$SEERR_INIT" == true ]] || seerr_libraries_enable "$SEERR_JAR" || return 1
+}
+seerr_notifications_connect() { # PROVIDER CONSUMER — request, media and issue events to the hub, each tagged with its event name
+    [[ -n "$SEERR_JAR" ]] || { wfail "seerr: notifications not wired — no session (wire seerr signs in first)"; return 0; }
+    seerr_hub_agent "$SEERR_JAR"
 }

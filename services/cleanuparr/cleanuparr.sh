@@ -130,31 +130,7 @@ cleanuparr_download_client_connect() { # PROVIDER CONSUMER — the download clie
     fi
 }
 
-cup_arrs() { # cup_arrs KEY-HEADER — each arr connected (create-if-missing by name, per type); an existing one's address and key kept current
-    local KH="$1"
-    # arrs: create-if-missing by name, per type
-    wire_arrs_ready || true
-    local s ty key
-    for s in $(arr_instances); do
-        ty=$(svc_label "$s" mediastack.arrtype)
-        arr_known "$ty" || continue
-        key=$(arr_key "$s")
-        [[ -n "$key" ]] || { wfail "$s: no ApiKey readable — re-run wire in a minute"; continue; }
-        # version = the arr application major, exactly the value cleanuparr's
-        # own UI offers per type (ARR_META major)
-        cup_instance "$s" "$ty" "$key" "$(arr_meta "$ty" major)" "$KH"
-    done
 
-}
-
-cup_lazylibrarian() { # cup_lazylibrarian KEY-HEADER — LazyLibrarian connected as an arr is: its downloads checked (its queue), its blocker list books
-    local KH="$1" key
-    svc_enabled lazylibrarian || return 0
-    key=$(ll_key)
-    [[ -n "$key" ]] || { wfail "lazylibrarian: no API key yet — run: ./mediastack.sh wire lazylibrarian"; return 0; }
-    # its one version is "latest" (1), what Cleanuparr's own UI offers
-    cup_instance lazylibrarian lazylibrarian "$key" 1 "$KH"
-}
 
 cup_instance() { # cup_instance SVC TYPE KEY VERSION KEY-HEADER — SVC connected under its name (create-if-missing); an existing one's address and key kept current
     local s="$1" ty="$2" key="$3" ver="$4" KH="$5" cfg names out ist ibody
@@ -337,13 +313,13 @@ wire_cleanuparr() {
     local KH="X-Api-Key: $CUP_KEY"
     cup_oidc "$KH"
     relation_connect cleanuparr download-client || return 0   # cleanuparr_download_client_connect, through the relation (lib/roles.sh)
-    cup_arrs "$KH"
-    cup_lazylibrarian "$KH"
+    wire_arrs_ready || true
+    relation_connect cleanuparr media-manager   # cleanuparr_media_manager_connect: each arr, and LazyLibrarian (lib/roles.sh)
     cup_queue_cleaner "$KH"
     cup_malware_blocker "$KH"
     cup_malware_books "$KH"
     cup_status_off "$KH"
-    cup_hub "$KH"
+    relation_connect cleanuparr notifications   # cleanuparr_notifications_connect, through the relation (lib/roles.sh)
 }
 
 # ---- sign-in through the portal (docs/design-logins.md) ----
@@ -481,4 +457,21 @@ cleanuparr_link_drop() { # KIND ENTRY
 cleanuparr_link_restore() { # PROVIDER KIND ENTRY — as saved, with the app's current key (Cleanuparr shows it masked)
     local key; if [[ "$1" == lazylibrarian ]]; then key=$(ll_key); else key=$(arr_key "$1"); fi
     cup_api POST "/configuration/$2/instances" "$(cup_khdr)" "$(jq -c --arg k "$key" 'del(.id) | .apiKey = $k' <<<"$3")" >/dev/null
+}
+
+cleanuparr_notifications_connect() { cup_hub "X-Api-Key: ${CUP_KEY:-$(env_get CLEANUPARR_API_KEY)}"; }   # PROVIDER CONSUMER — ops notifications via the hub
+cleanuparr_media_manager_connect() { # PROVIDER CONSUMER — the app connected under its name (create-if-missing, per type); an existing one's address and key kept current
+    local s=$1 ty key KH="X-Api-Key: ${CUP_KEY:-$(env_get CLEANUPARR_API_KEY)}"
+    if [[ "$s" == lazylibrarian ]]; then
+        # connected as an arr is: its downloads checked (its queue), its blocker list books; its one version "latest" (1), as Cleanuparr's UI offers
+        key=$(ll_key)
+        [[ -n "$key" ]] || { wfail "lazylibrarian: no API key yet — run: ./mediastack.sh wire lazylibrarian"; return 0; }
+        cup_instance lazylibrarian lazylibrarian "$key" 1 "$KH"
+        return 0
+    fi
+    ty=$(svc_label "$s" mediastack.arrtype)
+    arr_known "$ty" || return 0
+    key=$(arr_key "$s")
+    [[ -n "$key" ]] || { wfail "$s: no ApiKey readable — re-run wire in a minute"; return 0; }
+    cup_instance "$s" "$ty" "$key" "$(arr_meta "$ty" major)" "$KH"   # version: the arr's major, what Cleanuparr's own UI offers per type
 }
