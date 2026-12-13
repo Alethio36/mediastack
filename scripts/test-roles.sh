@@ -71,13 +71,22 @@ printf '{"fields":{"empty":{}, "host":"{self.host}"}}\n' > "$T/services/x/provid
 (cd "$T" && role_entry x download-client arr >/dev/null 2>&1) || fail_ "an empty JSON object is not a placeholder"; pass
 
 # ---- providers and their credentials ----
-[[ "$(role_providers download-client arr)" == qbittorrent ]] || fail_ "the enabled provider: $(role_providers download-client arr)"; pass
+offers() { # DIR REL SVC... — each SVC's wire.tsv in DIR offers REL, the registry beside them (a stack of its own: SCRIPT_DIR=DIR)
+    local d=$1 r=$2 s; shift 2; mkdir -p "$d/lib"; cp lib/relations.tsv "$d/lib/"
+    for s in "$@"; do mkdir -p "$d/services/$s"; printf 'format\t1\noffer\t%s\n' "$r" > "$d/services/$s/wire.tsv"; done
+}
+[[ "$(role_providers download-client)" == qbittorrent ]] || fail_ "the enabled provider: $(role_providers download-client)"; pass
 mkdir -p "$T/services/a/provides" "$T/services/b/provides"
 printf '{"priority":2}\n' > "$T/services/a/provides/download-client.arr.json"
 printf '{"priority":1}\n' > "$T/services/b/provides/download-client.arr.json"
 printf 'COMPOSE_PROFILES=a,b\n' > "$T/env2"
-[[ "$(cd "$T" && ENV_FILE=$T/env2 role_providers download-client arr | paste -sd' ' -)" == "b a" ]] || fail_ "providers come in priority order"; pass
-[[ "$(cd "$T" && ENV_FILE=$T/env role_providers download-client arr)" == "" ]] || fail_ "a disabled provider is no provider"; pass
+offers "$T" download-client a b
+[[ "$(cd "$T" && SCRIPT_DIR=$T REL_LOADED=0 ENV_FILE=$T/env2 role_providers download-client | paste -sd' ' -)" == "b a" ]] || fail_ "providers come in priority order"; pass
+[[ "$(cd "$T" && SCRIPT_DIR=$T REL_LOADED=0 ENV_FILE=$T/env role_providers download-client)" == "" ]] || fail_ "a disabled provider is no provider"; pass
+# a relation with no templates: its offerers all the same (media-server: Seerr found no Jellyfin, 13 Dec 2026)
+printf 'COMPOSE_PROFILES=jellyfin,flaresolverr\n' > "$T/env7"
+[[ "$(ENV_FILE=$T/env7 role_pick media-server)|$(ENV_FILE=$T/env7 role_pick captcha-solver)" == "jellyfin|flaresolverr" ]] \
+    || fail_ "a relation with no templates picks its enabled offerer: $(ENV_FILE=$T/env7 role_pick media-server)|$(ENV_FILE=$T/env7 role_pick captcha-solver)"; pass
 [[ -z "$(role_env_missing qbittorrent download-client arr)" ]] || fail_ "credentials present: nothing missing"; pass
 printf 'COMPOSE_PROFILES=qbittorrent\nQBITTORRENT_USER=admin\n' > "$T/env3"
 [[ "$(ENV_FILE=$T/env3 role_env_missing qbittorrent download-client arr)" == QBITTORRENT_PASSWORD ]] || fail_ "a missing credential is named"; pass
@@ -88,7 +97,7 @@ printf 'COMPOSE_PROFILES=qbittorrent\nDOWNLOAD_CLIENT=qbittorrent\n' > "$T/env4"
 [[ "$(ENV_FILE=$T/env4 role_pick download-client)" == qbittorrent ]] || fail_ "the setting is honoured"; pass
 printf 'COMPOSE_PROFILES=radarr\nDOWNLOAD_CLIENT=qbittorrent\n' > "$T/env5"
 (ENV_FILE=$T/env5 role_pick download-client >/dev/null 2>&1) && fail_ "a setting naming a client that is not enabled must stop wire"; pass
-[[ -z "$(ENV_FILE=$T/env5 role_providers download-client arr)" ]] || fail_ "nothing enabled: no provider"; pass
+[[ -z "$(ENV_FILE=$T/env5 role_providers download-client)" ]] || fail_ "nothing enabled: no provider"; pass
 # the note runs inside wire under set -e: one provider (nothing to say) must not
 # stop it — a grep finding no other provider once ended wire silently
 # (a fresh shell: inside a condition bash ignores set -e, and would hide it)
@@ -98,7 +107,8 @@ mkdir -p "$T/n/services/a/provides" "$T/n/services/b/provides"
 printf '{"priority":1}\n' > "$T/n/services/a/provides/download-client.arr.json"
 printf '{"priority":2}\n' > "$T/n/services/b/provides/download-client.arr.json"
 printf 'COMPOSE_PROFILES=a,b\n' > "$T/env6"
-[[ "$(cd "$T/n" && ENV_FILE=$T/env6 role_pick_note download-client)" == *"download-client: a (also enabled: b)"* ]] || fail_ "two providers: the note names both"; pass
+offers "$T/n" download-client a b
+[[ "$(cd "$T/n" && SCRIPT_DIR=$T/n REL_LOADED=0 ENV_FILE=$T/env6 role_pick_note download-client)" == *"download-client: a (also enabled: b)"* ]] || fail_ "two providers: the note names both"; pass
 # a template without .env settings: none is no error
 printf '{"fields":{"host":"{self.host}"}}\n' > "$T/n/services/a/provides/download-client.prowlarr.json"
 [[ -z "$(cd "$T/n" && role_env_names a download-client prowlarr)" ]] || fail_ "no settings read: none named"; pass

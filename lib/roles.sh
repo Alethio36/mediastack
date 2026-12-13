@@ -20,18 +20,21 @@
 # entries are switched off.
 
 role_consumers() { rel_consumers_of "$1" | paste -sd' ' -; }                    # role_consumers ROLE -> its consumers' families, space-separated
-role_consumer_first() { rel_consumers_of "$1" | sed -n 1p; }                     # the one whose templates say which providers exist
 role_setting() { rel_load; echo "${REL_SETTING[$1]:-}"; }                       # role_setting ROLE -> the .env setting that picks its provider ("" when none)
 
 role_file() { echo "services/$1/provides/$2.$3.json"; }   # role_file PROVIDER ROLE CONSUMER
 
-role_providers() { # role_providers ROLE CONSUMER -> enabled providers with a template for it, by .priority (then name)
-    local f p
-    for f in services/*/provides/"$1.$2".json; do
-        [[ -e "$f" ]] || continue
-        p=${f#services/}; p=${p%%/*}
+role_providers() { # role_providers ROLE -> its enabled providers (the services whose wire.tsv offers it), by priority (a provides/ROLE.*.json's .priority, 50 without one), then name
+    # every offerer, template or not: media-server and captcha-solver have none,
+    # and a pick from templates alone found no Jellyfin (13 Dec 2026)
+    local p f pr
+    for p in $(rel_offered_by "$1"); do
         svc_enabled "$p" || continue
-        printf '%s\t%s\n' "$(jq -r '.priority // 50' "$f")" "$p"
+        pr=50
+        for f in "services/$p/provides/$1".*.json; do
+            if [[ -e "$f" ]]; then pr=$(jq -r '.priority // 50' "$f"); break; fi
+        done
+        printf '%s\t%s\n' "$pr" "$p"
     done | sort -n -k1,1 -k2,2 | cut -f2
 }
 
@@ -47,7 +50,7 @@ role_pick() { # role_pick ROLE -> the one provider the stack uses ("" when none 
     local var want="" enabled
     var=$(role_setting "$1")
     if [[ -n "$var" ]]; then want=$(env_get "$var"); fi
-    enabled=$(role_providers "$1" "$(role_consumer_first "$1")")
+    enabled=$(role_providers "$1")
     if [[ -n "$want" ]]; then
         grep -qx "$want" <<<"$enabled" \
             || die "$var=$want, but $want is not an enabled $1 (enabled: ${enabled//$'\n'/ }) — enable it, or change it: ./mediastack.sh configure"
@@ -98,7 +101,7 @@ role_choice_restore() { # role_choice_restore SVC — enable: a setting disable 
 role_pick_note() { # role_pick_note ROLE -> one line naming the choice, when there is one to make
     local chosen others
     chosen=$(role_pick "$1")
-    others=$(role_providers "$1" "$(role_consumer_first "$1")" | { grep -vx "$chosen" || true; } | paste -sd' ' -)   # none left is no error
+    others=$(role_providers "$1" | { grep -vx "$chosen" || true; } | paste -sd' ' -)   # none left is no error
     [[ -n "$others" ]] || return 0
     if [[ -n "$(role_setting "$1")" ]]; then info "$1: $chosen (also enabled: $others) — change: ./mediastack.sh configure, then: ./mediastack.sh wire"
     else info "$1: $chosen (also enabled: $others — the first in priority order is the one wired)"; fi

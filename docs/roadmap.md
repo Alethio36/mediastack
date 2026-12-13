@@ -1537,7 +1537,14 @@ agreed first:
        there (Prowlarr's since 11 Dec; Seerr's, Cleanuparr's and Jellyfin's
        can still make a twin after a failed put-back).
     4. **`WIRE_ROLES` and the hand-kept lists gone**, check-core-names a
-       ceiling that only falls; the full matrix, two rounds.
+       ceiling that only falls; the full matrix, two rounds. And a check
+       that a relation offered by an enabled service is connected:
+       `wire --verify` and doctor fail on "offered, enabled, not
+       connected". Found 13 Dec 2026: the pick of one provider read the
+       download clients' templates only, so `media-server` and
+       `captcha-solver` (no templates) never found theirs — Seerr's need
+       failed loudly, but Prowlarr's FlareSolverr proxy, a want, was
+       skipped without a word from 3a on, and no check noticed.
     About a week of nights: 5 batches, one overnight proof each (rounds
     until 17:00, the batch's passes first), plus what the matrix finds. A wire bug from here shows in step 13's runs
     like any other.
