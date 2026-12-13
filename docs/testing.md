@@ -216,8 +216,8 @@ scripts/matrix.sh --stop                 # end it after the current pass
   pass. `--only NAME,…` runs some passes; `--keep-last` (with `--rounds`)
   leaves the last install standing.
 * **The evidence** is in `~/matrix-<time>/r<round>-<pass>/`: each step's
-  log, the run records, `/etc`'s changes, and on a problem each container's
-  last lines. `summary.txt` holds no secret; the install logs can — keep the
+  log, the run records, `/etc`'s changes, and on a problem each container's whole log,
+  timestamped (`logs/<container>.log.gz`: read it with `zgrep` or `zcat`). `summary.txt` holds no secret; the install logs can — keep the
   folder yours.
 * Its own judges are tested on a throwaway clone (`scripts/test-matrix-run.sh`).
 

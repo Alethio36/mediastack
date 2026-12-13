@@ -111,4 +111,12 @@ PASS_MINS[a]=12 PASS_MINS[b]=31
 printf 'PASS r1 06-wizarr                12 min\nPASS r1 12-portal               41 min\nFAIL r2 06-wizarr                12 min\n       a problem\nPASS r2 12-portal               40 min\nPASS r3 06-wizarr                11 min\n' > "$T/sum"
 [[ "$(tally "$T/sum" | tr -s ' ')" == $'06-wizarr 2 of 3 PASS\n12-portal 2 of 2 PASS' ]] || fail_ "the tally: $(tally "$T/sum")"; pass
 
+# the evidence keeps each container's whole log: a race at install time was lost with --tail 300 (13 Dec 2026)
+T2=$(mktemp -d); mkdir -p "$T2/ev"
+( sudo() { case "$1 $2" in "docker ps") echo mediastack-x ;; "docker logs") printf 'line %s\n' $(seq 1 1000) ;; esac; }
+  evidence_logs "$T2/ev" )
+[[ "$(zcat "$T2/ev/logs/mediastack-x.log.gz" | wc -l)" == 1000 && "$(declare -f evidence_logs)" == *--timestamps* ]] \
+    || fail_ "the evidence keeps each container's whole log, timestamped"; pass
+rm -rf "$T2"
+
 echo "test-matrix-run: $checks checks passed"

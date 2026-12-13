@@ -158,6 +158,15 @@ tally() { # tally SUMMARY -> each pass's PASS count across rounds, first-seen or
          END { for (i = 1; i <= k; i++) { p = order[i]; printf "%-28s %d of %d PASS\n", p, ok[p] + 0, n[p] } }' "$1"
 }
 
+evidence_logs() { # EV — on a problem: every stack container's whole log, timestamped and compressed, kept before the nuke removes them (read: zgrep, zcat)
+    # whole, not its last lines: authentik's worker writes 300 lines in five
+    # minutes, so a race at install time was gone by the pass's end (13 Dec 2026)
+    local c; mkdir -p "$1/logs"
+    for c in $(sudo docker ps -a --filter label=com.docker.compose.project=mediastack --format '{{.Names}}'); do
+        { sudo docker logs --timestamps "$c" 2>&1 || true; } | gzip > "$1/logs/$c.log.gz"
+    done
+}
+
 [[ -z "${MATRIX_SOURCED:-}" ]] || return 0
 
 
@@ -334,14 +343,6 @@ containers_judge() { # EV — running, healthy (a starting one waited for, up to
     done
     bad=$(awk '$2 != "running" || $3 == "unhealthy" || $3 == "starting" || $4 != 0' "$ev/containers.txt")
     [[ -z "$bad" ]] || problem "containers: $(tr '\n' ';' <<<"$bad")"
-}
-
-evidence_logs() { # EV — every stack container's last lines, kept before the nuke removes them
-    local c; mkdir -p "$1/logs"
-    for c in $(sudo docker ps -a --filter label=com.docker.compose.project=mediastack --format '{{.Names}}'); do
-        # shellcheck disable=SC2024  # the evidence is the user's: written as them
-        sudo docker logs --tail 300 "$c" > "$1/logs/$c.log" 2>&1 || true
-    done
 }
 
 nuke_judge() { # EV ETC-BEFORE — nothing of the stack's left: Docker's and systemd's, the registry's, /etc's
