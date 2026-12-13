@@ -1,0 +1,21 @@
+# lib/relations.tsv — every relation between two services, defined once
+# (docs/design-wire.md). A service's wire.tsv names them in its need, want and
+# offer lines; a name not here stops wire. The table in
+# docs/adding-a-service.md is generated from this file (scripts/relations-doc.sh).
+#
+# columns (tab-separated):
+#   name     plain words, no app names — a rename is a migration
+#   shape    pair: a consumer holds an entry for a provider; gather: a provider collects from every consumer
+#   choose   one: the stack uses one provider (setting, else the first in priority order); all: each enabled one
+#   setting  the .env setting naming the one, for choose one ("-": none — the first in priority order)
+#   meaning  one line, for the docs and doctor
+download-client	pair	one	DOWNLOAD_CLIENT	where the stack's downloads are sent: the torrent client the arrs, Prowlarr and Cleanuparr use
+live-tv	pair	one	-	a source of TV channels and their guide, as Jellyfin's tuner
+indexer	pair	all	-	the search sites an app finds releases on, kept in one place
+captcha-solver	pair	one	-	solves the browser challenges some search sites put in front of their pages
+virus-scan	pair	all	-	checks what is downloaded before it is imported into the library
+notifications	pair	all	-	where an app sends its alerts, to reach the household and its admins
+media-manager	pair	all	-	an app that finds, downloads and organises one kind of media (films, series, music)
+media-server	pair	one	-	the server that plays the library to the household
+sign-in	gather	one	-	signing in through the portal (OIDC): one account for every app that offers it
+user-directory	pair	one	-	the portal's list of people, read by an app that checks logins itself (LDAP)

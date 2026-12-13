@@ -69,6 +69,8 @@ source "$SCRIPT_DIR/lib/datamark.sh"
 source "$SCRIPT_DIR/lib/ini.sh"
 # shellcheck source=lib/libraries.sh
 source "$SCRIPT_DIR/lib/libraries.sh"
+# shellcheck source=lib/wirefile.sh
+source "$SCRIPT_DIR/lib/wirefile.sh"
 # shellcheck source=lib/roles.sh
 source "$SCRIPT_DIR/lib/roles.sh"
 # shellcheck source=lib/unwire.sh

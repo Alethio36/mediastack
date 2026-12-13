@@ -86,15 +86,12 @@ cup_wire_key() { # cup_wire_key USER PASS -> CUP_KEY: its durable API key (a dry
     fi
 }
 
-cup_download_client() { # cup_download_client KEY-HEADER — the stack's download client connected by name, the others switched off once it is
-    local KH="$1"
-    # the download client (lib/roles.sh: DOWNLOAD_CLIENT, else the first
-    # enabled), create-if-missing by name; the others' entries switched off
-    local cdc="" dl p e name other miss cst cbody dc out dl_ok=1
-    dl=$(role_pick download-client)
+cleanuparr_download_client_connect() { # PROVIDER CONSUMER — the download client connected by name (made when absent), the others switched off once it is
+    local dl=$1 KH cdc="" p e name other cst cbody dc out dl_ok=1
+    KH="X-Api-Key: ${CUP_KEY:-$(env_get CLEANUPARR_API_KEY)}"
     if ! cdc=$(cup_api GET /configuration/download_client "$KH"); then
         wfail "cleanuparr: could not read its download clients — nothing created [HTTP $(cup_code)]"
-    elif [[ -n "$dl" ]]; then
+    else
         e=$(role_entry "$dl" download-client cleanuparr); name=$(jq -r '.name' <<<"$e")
         if [[ " $(jq -r '[.clients[]?.name] | join(" ")' <<<"$cdc" 2>/dev/null) " == *" $name "* ]]; then
             ok "$name already connected — untouched"
@@ -111,8 +108,6 @@ cup_download_client() { # cup_download_client KEY-HEADER — the stack's downloa
                 out=$(cup_api PUT "/configuration/download_client/$(jq -r '.id' <<<"$cbody")" "$KH" "$cbody") \
                     && ok "cleanuparr: $name switched back on" || wfail "cleanuparr: switching $name back on was rejected [HTTP $(cup_code)]"
             fi
-        elif miss=$(role_env_missing "$dl" download-client cleanuparr | paste -sd' ' -); [[ -n "$miss" ]]; then
-            wfail "no $dl credentials in .env ($miss) — run a full 'wire' first"; dl_ok=0
         elif w_would "cleanuparr: connect $name (the download client)"; then
             dc=$(jq -c '{enabled: true} + del(.priority)' <<<"$e")
             out=$(cup_api POST /configuration/download_client/test "$KH" "$dc") \
@@ -133,7 +128,6 @@ cup_download_client() { # cup_download_client KEY-HEADER — the stack's downloa
                 && ok "cleanuparr: '$other' switched off (kept, not deleted)" || wfail "cleanuparr: switching off '$other' was rejected [HTTP $(cup_code)]"
         done; fi
     fi
-
 }
 
 cup_arrs() { # cup_arrs KEY-HEADER — each arr connected (create-if-missing by name, per type); an existing one's address and key kept current
@@ -342,7 +336,7 @@ wire_cleanuparr() {
     unwire_restore cleanuparr   # an arr enabled again: its connection back as it was (lib/unwire.sh)
     local KH="X-Api-Key: $CUP_KEY"
     cup_oidc "$KH"
-    cup_download_client "$KH" || return 0
+    relation_connect cleanuparr download-client || return 0   # cleanuparr_download_client_connect, through the relation (lib/roles.sh)
     cup_arrs "$KH"
     cup_lazylibrarian "$KH"
     cup_queue_cleaner "$KH"

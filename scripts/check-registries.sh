@@ -428,6 +428,8 @@ for f in services/*/compose.yml; do
 done
 scripts/labels-doc.sh --check 2>&1 | sed 's/^/FAIL labels: /' || true
 scripts/labels-doc.sh --check >/dev/null 2>&1 || rc=1
+scripts/relations-doc.sh --check 2>&1 | sed 's/^/FAIL relations: /' || true
+scripts/relations-doc.sh --check >/dev/null 2>&1 || rc=1
 
 (( rc == 0 )) && echo "OK registries: every listed name has its function under services/"
 exit $rc

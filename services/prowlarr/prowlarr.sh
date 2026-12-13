@@ -41,14 +41,10 @@ prowlarr_app_key() { # <target> <entry name> <prowlarr api url> <prowlarr key> <
         && ok "prowlarr -> $t: API key updated" \
         || wfail "prowlarr -> $t: its API key was not updated — API said: $(oneline "$out")"
 }
-prowlarr_download_client() { # manual grabs in prowlarr's UI go to the download client (category 'prowlarr')
-    local key url ver base dcs dl miss e name impl schema tmpl body resp p other out
+prowlarr_download_client_connect() { # PROVIDER CONSUMER — manual grabs in prowlarr's UI go to the download client (category 'prowlarr'); the others' entries switched off
+    local dl=$1 key url ver base dcs e name impl schema tmpl body resp p other out
     key=$(arr_key prowlarr); url=$(arr_url prowlarr); ver=$(arr_apiver prowlarr); base="$url/api/$ver"
     [[ -n "$key" ]] || { wfail "prowlarr: no ApiKey readable — re-run wire in a minute"; return 0; }
-    dl=$(role_pick download-client)
-    [[ -n "$dl" ]] || { info "prowlarr: no download client enabled"; return 0; }
-    miss=$(role_env_missing "$dl" download-client prowlarr | paste -sd' ' -)
-    [[ -z "$miss" ]] || { w_pends "prowlarr download client $dl pends on its credentials ($miss)"; return 0; }
     dcs=$(api GET "$base/downloadclient" "$key") \
         || { wfail "prowlarr: could not read its download clients — nothing created [$(oneline "$dcs")]"; return 0; }
     e=$(role_entry "$dl" download-client prowlarr); name=$(jq -r '.name' <<<"$e"); impl=$(jq -r '.implementation' <<<"$e")
@@ -219,7 +215,7 @@ JSON
             else wfail "flaresolverr proxy registration failed — $(oneline "${fout:-no answer}")"; fi
         fi
     fi
-    prowlarr_download_client
+    relation_connect prowlarr download-client   # prowlarr_download_client_connect, through the relation (lib/roles.sh)
 }
 
 PROWLARR_TEST_WAIT=300   # seconds a re-test may take: challenges solved one indexer at a time

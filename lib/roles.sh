@@ -12,17 +12,16 @@
 #                                         (VPN-aware: svc_host / svc_cport / svc_addr);
 #                                         a value that is exactly "{self.port}" becomes a number
 #   {env.NAME}                            a setting from .env
-ROLES=(download-client live-tv)
-# each role's consumers: the apps that hold an entry for its provider — each a
-# wire role, which re-points its entries when a VPN toggle moves the provider
-declare -A ROLE_CONSUMERS=([download-client]="arr prowlarr cleanuparr" [live-tv]="jellyfin")
-# the .env setting naming the provider the stack uses when several are enabled
-# (empty: the first in priority order); the others' entries are switched off.
-# A role without one always takes the first in priority order.
-declare -A ROLE_SETTING=([download-client]=DOWNLOAD_CLIENT)
+#
+# The roles are the relations of lib/relations.tsv, and who consumes one is
+# what each service's wire.tsv says (lib/wirefile.sh) — no list here. A
+# relation's setting (lib/relations.tsv) names the provider the stack uses
+# when several are enabled (empty: the first in priority order); the others'
+# entries are switched off.
 
-role_consumers() { echo "${ROLE_CONSUMERS[$1]:-}"; }                       # role_consumers ROLE -> its consumers
-role_consumer_first() { local c; c=$(role_consumers "$1"); echo "${c%% *}"; }   # the one whose templates say which providers exist
+role_consumers() { rel_consumers_of "$1" | paste -sd' ' -; }                    # role_consumers ROLE -> its consumers' families, space-separated
+role_consumer_first() { rel_consumers_of "$1" | sed -n 1p; }                     # the one whose templates say which providers exist
+role_setting() { rel_load; echo "${REL_SETTING[$1]:-}"; }                       # role_setting ROLE -> the .env setting that picks its provider ("" when none)
 
 role_file() { echo "services/$1/provides/$2.$3.json"; }   # role_file PROVIDER ROLE CONSUMER
 
@@ -45,7 +44,8 @@ role_all_providers() { # role_all_providers ROLE CONSUMER -> every provider ship
 }
 
 role_pick() { # role_pick ROLE -> the one provider the stack uses ("" when none is enabled); dies on a setting it cannot honour
-    local var="${ROLE_SETTING[$1]:-}" want="" enabled
+    local var want="" enabled
+    var=$(role_setting "$1")
     if [[ -n "$var" ]]; then want=$(env_get "$var"); fi
     enabled=$(role_providers "$1" "$(role_consumer_first "$1")")
     if [[ -n "$want" ]]; then
@@ -64,8 +64,9 @@ role_pick() { # role_pick ROLE -> the one provider the stack uses ("" when none 
 ROLE_CHOICE_STATE=role-choice
 role_choice_release() { # role_choice_release SVC save|purge — with SVC no longer enabled: a setting naming it cleared (the next in priority order is used), saved for enable unless purged
     local r var next
-    for r in "${!ROLE_SETTING[@]}"; do
-        var=${ROLE_SETTING[$r]}
+    rel_load
+    for r in "${!REL_SETTING[@]}"; do
+        var=${REL_SETTING[$r]}
         # purged: nothing of it is kept, a choice saved by an earlier disable included
         if [[ "$2" == purge && "$(state_get "$ROLE_CHOICE_STATE.$var")" == "$1" ]]; then state_del "$ROLE_CHOICE_STATE.$var"; fi
         [[ "$(env_get "$var")" == "$1" ]] || continue
@@ -82,8 +83,9 @@ role_choice_release() { # role_choice_release SVC save|purge — with SVC no lon
 }
 role_choice_restore() { # role_choice_restore SVC — enable: a setting disable cleared for SVC names it again, unless another was chosen since
     local r var saved cur
-    for r in "${!ROLE_SETTING[@]}"; do
-        var=${ROLE_SETTING[$r]}; saved=$(state_get "$ROLE_CHOICE_STATE.$var")
+    rel_load
+    for r in "${!REL_SETTING[@]}"; do
+        var=${REL_SETTING[$r]}; saved=$(state_get "$ROLE_CHOICE_STATE.$var")
         [[ "$saved" == "$1" ]] || continue
         state_del "$ROLE_CHOICE_STATE.$var"
         cur=$(env_get "$var")
@@ -98,7 +100,7 @@ role_pick_note() { # role_pick_note ROLE -> one line naming the choice, when the
     chosen=$(role_pick "$1")
     others=$(role_providers "$1" "$(role_consumer_first "$1")" | { grep -vx "$chosen" || true; } | paste -sd' ' -)   # none left is no error
     [[ -n "$others" ]] || return 0
-    if [[ -n "${ROLE_SETTING[$1]:-}" ]]; then info "$1: $chosen (also enabled: $others) — change: ./mediastack.sh configure, then: ./mediastack.sh wire"
+    if [[ -n "$(role_setting "$1")" ]]; then info "$1: $chosen (also enabled: $others) — change: ./mediastack.sh configure, then: ./mediastack.sh wire"
     else info "$1: $chosen (also enabled: $others — the first in priority order is the one wired)"; fi
 }
 
@@ -116,7 +118,8 @@ role_env_missing() { # role_env_missing PROVIDER ROLE CONSUMER -> the settings i
 
 role_entry() { # role_entry PROVIDER ROLE CONSUMER -> the template, resolved (JSON); dies on an unknown placeholder
     local p="$1" f env="{}" v bad
-    [[ " ${ROLES[*]} " == *" $2 "* ]] || die "role: unknown role '$2' (roles: ${ROLES[*]})"
+    rel_load
+    [[ -n "${REL_SHAPE[$2]:-}" ]] || die "role: unknown role '$2' (lib/relations.tsv: ${REL_NAMES[*]})"
     [[ " $(role_consumers "$2") " == *" $3 "* ]] || die "role: $3 is no consumer of $2 (its consumers: $(role_consumers "$2"))"
     f=$(role_file "$@")
     [[ -r "$f" ]] || die "role: $p ships no $2 template for $3 ($f)"
@@ -151,4 +154,47 @@ dl_login_follow() { # dl_login_follow PROVIDER — after a download client's log
         if declare -F "${s//-/_}_dl_login_resync" >/dev/null; then "${s//-/_}_dl_login_resync" "$1"; fi
     done
     return 0
+}
+
+# ---- connecting (docs/design-wire.md) ----
+# relation_connect is the one way a consumer gets its provider: the relation
+# picks it, a provider still without its credentials is said once and left
+# for the full run that makes them, and the connect of whichever app's API is
+# called does the rest — <family>_<relation>_connect PROVIDER CONSUMER, the
+# consumer's family first. 12b stage 2: called where each consumer's own
+# setup called its step before; stage 4 calls them from one loop (rel_order).
+REL_NOTED=" "
+relation_connect() { # relation_connect CONSUMER REL — rc: the connect's own (0 when there is nothing to connect)
+    local c=$1 r=$2 how p fam miss fn
+    rel_load
+    how=$(rel_wants "$c" "$r") || die "relation_connect: $c's wire.tsv neither needs nor wants $r"
+    [[ "${REL_CHOOSE[$r]}" == one ]] || die "relation_connect: $r is wired to every provider — not by this yet (MVP 12b, stage 3)"
+    p=$(role_pick "$r")
+    if [[ -z "$p" ]]; then
+        [[ "$how" == want ]] && return 0   # wanted, none enabled: left as it is, quietly (every wire would say it)
+        wfail "$c needs a $r, and none is enabled — enable one of: $(rel_offered_by "$r" | paste -sd' ' -)"
+        return 0
+    fi
+    if [[ "$REL_NOTED" != *" $r "* ]]; then REL_NOTED+="$r "; role_pick_note "$r"; fi
+    fam=$(wf_family "$c")
+    if [[ -e "$(role_file "$p" "$r" "$fam")" ]]; then
+        miss=$(role_env_missing "$p" "$r" "$fam" | paste -sd' ' -)
+        if [[ -n "$miss" ]]; then
+            if [[ "$REL_NOTED" != *" $r:$p:pending "* ]]; then
+                REL_NOTED+="$r:$p:pending "
+                if (( WIRE_DRY )); then w_pends "$p: $r previews pend on its credentials ($miss) — they're created earlier in the same real run"
+                else warn "$p credentials not set ($miss; scoped run?) — $r wiring skipped; a full 'wire' sets them"; fi
+            fi
+            return 0
+        fi
+    fi
+    if ! { fn=$(rel_fn "$c" "$r" connect) || fn=$(rel_fn "$p" "$r" connect); }; then
+        # a household's own: joining here would mean calling its API, which the stack has no code for
+        if [[ "${WF_OWN[$c]:-0}" == 1 ]]; then
+            warn "your own service $c wants $r, which connects by calling its own API — the stack has no code for it; left out (best effort: docs/your-own-app.md)"
+            return 0
+        fi
+        die "wire: nothing connects $c to $p for $r — neither ${fam}_${r//-/_}_connect nor $(wf_family "$p")_${r//-/_}_connect exists"
+    fi
+    "$fn" "$p" "$c"
 }

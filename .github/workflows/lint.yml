@@ -20,6 +20,8 @@ jobs:
           fi
       - name: wiring by role — templates, resolution, what consumers send (scripts/test-roles.sh)
         run: scripts/test-roles.sh
+      - name: wire from each folder — wire.tsv read and refused by line, relation_connect, the stack's own files agree with their templates and WIRE_ROLES (scripts/test-relations.sh)
+        run: scripts/test-relations.sh
       - name: every listed service has its function in services/ (scripts/check-registries.sh)
         run: scripts/check-registries.sh
       - name: how often the core names a service — report only until 12b (scripts/check-core-names.sh)

@@ -294,24 +294,7 @@ wire_arr() {
     if [[ -z "$auser" || -z "$apass" ]]; then
         wfail "the arrs' login is not in .env (ARR_USER / ARR_PASSWORD) — ./mediastack.sh up records one, then re-run wire"; return 0
     fi
-    # the download client: the one the role picks (DOWNLOAD_CLIENT, else the
-    # first enabled in priority order — lib/roles.sh); the others' entries
-    # mediastack made are switched off, never deleted
-    local dl miss
-    dl=$(role_pick download-client)
-    role_pick_note download-client
-    if [[ -n "$dl" ]]; then
-        miss=$(role_env_missing "$dl" download-client arr | paste -sd' ' -)
-        if [[ -n "$miss" ]]; then
-            if (( WIRE_DRY )); then
-                w_pends "$dl: download-client previews pend on its credentials ($miss) — they're created earlier in the same real run"
-            else
-                warn "$dl credentials not set ($miss; scoped run?) — download-client wiring skipped; a full 'wire' sets them"
-            fi
-            dl=""
-        fi
-    fi
-    local s key url root t catfield cat cur
+    local s key url root t cur
     for s in $insts; do
         key=$(arr_key "$s")
         [[ -n "$key" ]] || { wfail "$s: no ApiKey in config.xml yet (still initialising?) — re-run wire in a minute"; continue; }
@@ -337,57 +320,65 @@ wire_arr() {
             "$s: root folder $root registered" "$s: root folder rejected" \
             -- api POST "$url/api/$(arr_apiver "$s")/rootfolder" "$key" "$rbody"
         arr_library_folders "$s" "$url/api/$(arr_apiver "$s")" "$key" "$t" "$cur"   # the extra library folders of its kind (custom/libraries.ini)
-        # the download client, with this arr's category
-        [[ -n "$dl" ]] || continue
-        local e name disp dexists dbody p other out fails_before
-        e=$(role_entry "$dl" download-client arr); name=$(jq -r '.name' <<<"$e"); disp=$(jq -r '.implementationName' <<<"$e")
-        # the arr's category, as this client names it: a client with stricter
-        # rules maps it in its template ("categories"), e.g. Transmission's a-z and -
-        cat=$(jq -r --arg c "$(svc_label "$s" mediastack.category)" '.categories[$c] // $c' <<<"$e")
-        catfield=$(arr_meta "$t" catfield)
-        local base; base="$url/api/$(arr_apiver "$s")"
-        cur=$(api GET "$base/downloadclient" "$key") \
-            || { wfail "$s: could not read its download clients — nothing created [$(oneline "$cur")]"; continue; }
-        dexists=no; [[ -n "$(jq -r --arg n "$name" '.[]? | select(.name == $n) | .id' <<<"$cur")" ]] && dexists=yes
-        dbody=$(jq -c --arg cf "$catfield" --arg cat "$cat" '{enable: true, protocol, priority,
-            removeCompletedDownloads, removeFailedDownloads, name, implementation, implementationName, configContract,
-            fields: ([.fields | to_entries[] | {name: .key, value}] + [{name: $cf, value: $cat}])}' <<<"$e")
-        if [[ "$dexists" == yes ]]; then
-            local dst; dst="$(arr_entry_field "$cur" "$name" host):$(arr_entry_field "$cur" "$name" port)"
-            if addr_stale "$s -> $dl" "$dl" "$dst"; then
-                local -a login; mapfile -t login < <(role_login_fields "$cur" "$name" "$e")
-                addr_repoint "$s -> $dl" "$dst" "$(svc_addr "$dl")" -- \
-                    arr_repoint "$base" "$key" downloadclient "$cur" "$name" \
-                    "host=$(svc_host "$dl")" "port=$(svc_cport "$dl")" "${login[@]}"
-                # the re-point changed the entry: what follows works from what it is now
-                if (( ! WIRE_DRY )); then
-                    cur=$(api GET "$base/downloadclient" "$key") \
-                        || { wfail "$s: could not re-read its download clients [$(oneline "$cur")]"; continue; }
-                fi
-            fi
-            if [[ "$(jq -r --arg n "$name" '.[]? | select(.name == $n) | .enable' <<<"$cur")" == false ]] \
-                && w_would "$s: switch $disp back on — it is the download client"; then
-                out=$(arr_entry_enable "$base" "$key" downloadclient "$cur" "$name" true) \
-                    && ok "$s: $disp switched back on" || wfail "$s: switching $disp back on was rejected — $(oneline "$out")"
-            fi
-        fi
-        fails_before=$WIRE_FAILS
-        ensure_resource "$dexists" "$s: register $disp (category $cat)" \
-            "$s: download client $disp registered" "$s: download client $disp registration failed — check: logs $s" \
-            -- api POST "$base/downloadclient" "$key" "$dbody"
-        # the others go off only once the chosen one is there: never no client at all
-        if (( WIRE_FAILS > fails_before )); then
-            warn "$s: the other download clients stay on — $disp could not be registered"; continue
-        fi
-        for p in $(role_all_providers download-client arr); do
-            [[ "$p" == "$dl" ]] && continue
-            other=$(role_entry_name "$p" download-client arr)
-            [[ "$(jq -r --arg n "$other" '.[]? | select(.name == $n) | .enable' <<<"$cur")" == true ]] || continue
-            w_would "$s: switch off '$other' — the download client is $dl" || continue
-            out=$(arr_entry_enable "$base" "$key" downloadclient "$cur" "$other" false) \
-                && ok "$s: '$other' switched off (kept, not deleted)" || wfail "$s: switching off '$other' was rejected — $(oneline "$out")"
-        done
+        # the download client, with this arr's category: the one the relation
+        # picks (DOWNLOAD_CLIENT, else the first enabled in priority order —
+        # lib/roles.sh), connected by arr_download_client_connect
+        relation_connect "$s" download-client
     done
+}
+
+arr_download_client_connect() { # PROVIDER INSTANCE — the download client in one arr, with its category; the others' entries mediastack made switched off, never deleted
+    local dl=$1 s=$2 key url t catfield cat cur base
+    key=$(arr_key "$s"); url=$(arr_url "$s"); t=$(svc_label "$s" mediastack.arrtype)
+    base="$url/api/$(arr_apiver "$s")"
+    local e name disp dexists dbody p other out fails_before
+    e=$(role_entry "$dl" download-client arr); name=$(jq -r '.name' <<<"$e"); disp=$(jq -r '.implementationName' <<<"$e")
+    # the arr's category, as this client names it: a client with stricter
+    # rules maps it in its template ("categories"), e.g. Transmission's a-z and -
+    cat=$(jq -r --arg c "$(svc_label "$s" mediastack.category)" '.categories[$c] // $c' <<<"$e")
+    catfield=$(arr_meta "$t" catfield)
+    cur=$(api GET "$base/downloadclient" "$key") \
+        || { wfail "$s: could not read its download clients — nothing created [$(oneline "$cur")]"; return 0; }
+    dexists=no; [[ -n "$(jq -r --arg n "$name" '.[]? | select(.name == $n) | .id' <<<"$cur")" ]] && dexists=yes
+    dbody=$(jq -c --arg cf "$catfield" --arg cat "$cat" '{enable: true, protocol, priority,
+        removeCompletedDownloads, removeFailedDownloads, name, implementation, implementationName, configContract,
+        fields: ([.fields | to_entries[] | {name: .key, value}] + [{name: $cf, value: $cat}])}' <<<"$e")
+    if [[ "$dexists" == yes ]]; then
+        local dst; dst="$(arr_entry_field "$cur" "$name" host):$(arr_entry_field "$cur" "$name" port)"
+        if addr_stale "$s -> $dl" "$dl" "$dst"; then
+            local -a login; mapfile -t login < <(role_login_fields "$cur" "$name" "$e")
+            addr_repoint "$s -> $dl" "$dst" "$(svc_addr "$dl")" -- \
+                arr_repoint "$base" "$key" downloadclient "$cur" "$name" \
+                "host=$(svc_host "$dl")" "port=$(svc_cport "$dl")" "${login[@]}"
+            # the re-point changed the entry: what follows works from what it is now
+            if (( ! WIRE_DRY )); then
+                cur=$(api GET "$base/downloadclient" "$key") \
+                    || { wfail "$s: could not re-read its download clients [$(oneline "$cur")]"; return 0; }
+            fi
+        fi
+        if [[ "$(jq -r --arg n "$name" '.[]? | select(.name == $n) | .enable' <<<"$cur")" == false ]] \
+            && w_would "$s: switch $disp back on — it is the download client"; then
+            out=$(arr_entry_enable "$base" "$key" downloadclient "$cur" "$name" true) \
+                && ok "$s: $disp switched back on" || wfail "$s: switching $disp back on was rejected — $(oneline "$out")"
+        fi
+    fi
+    fails_before=$WIRE_FAILS
+    ensure_resource "$dexists" "$s: register $disp (category $cat)" \
+        "$s: download client $disp registered" "$s: download client $disp registration failed — check: logs $s" \
+        -- api POST "$base/downloadclient" "$key" "$dbody"
+    # the others go off only once the chosen one is there: never no client at all
+    if (( WIRE_FAILS > fails_before )); then
+        warn "$s: the other download clients stay on — $disp could not be registered"; return 0
+    fi
+    for p in $(role_all_providers download-client arr); do
+        [[ "$p" == "$dl" ]] && continue
+        other=$(role_entry_name "$p" download-client arr)
+        [[ "$(jq -r --arg n "$other" '.[]? | select(.name == $n) | .enable' <<<"$cur")" == true ]] || continue
+        w_would "$s: switch off '$other' — the download client is $dl" || continue
+        out=$(arr_entry_enable "$base" "$key" downloadclient "$cur" "$other" false) \
+            && ok "$s: '$other' switched off (kept, not deleted)" || wfail "$s: switching off '$other' was rejected — $(oneline "$out")"
+    done
+    return 0
 }
 
 sc_explain_arr() { echo "One login for Sonarr/Radarr/Lidarr/Prowlarr/Bazarr — and cleanuparr's

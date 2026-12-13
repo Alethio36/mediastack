@@ -27,25 +27,26 @@ svc_cport() { echo 8085; }
 svc_addr()  { echo gluetun:8085; }
 
 # ---- the templates themselves ----
+rel_load
 for f in services/*/provides/*.json; do
     [[ -e "$f" ]] || continue
     b=$(basename "$f" .json); role=${b%.*}; cons=${b#*.}
-    [[ " ${ROLES[*]} " == *" $role "* ]] || fail_ "$f: unknown role '$role' (roles: ${ROLES[*]})"
+    [[ -n "${REL_SHAPE[$role]:-}" ]] || fail_ "$f: unknown role '$role' (lib/relations.tsv: ${REL_NAMES[*]})"
     [[ " $(role_consumers "$role") " == *" $cons "* ]] || fail_ "$f: $cons is no consumer of $role (its consumers: $(role_consumers "$role"))"
     p=${f#services/}; p=${p%%/*}
     (role_entry "$p" "$role" "$cons" >/dev/null) 2>/dev/null || fail_ "$f: does not resolve (bad JSON or an unknown placeholder)"
 done; pass
 for d in services/*/provides; do
     [[ -d "$d" ]] || continue
-    for role in "${ROLES[@]}"; do
+    for role in "${REL_NAMES[@]}"; do
         ls "$d/$role".*.json >/dev/null 2>&1 || continue
         for cons in $(role_consumers "$role"); do
             [[ -e "$d/$role.$cons.json" ]] || fail_ "$d provides $role but ships no template for $cons"
         done
     done
 done; pass
-for role in "${ROLES[@]}"; do
-    [[ -n "$(role_consumers "$role")" ]] || fail_ "role $role has no consumers in ROLE_CONSUMERS"
+for role in download-client live-tv; do
+    [[ -n "$(role_consumers "$role")" ]] || fail_ "role $role has no consumers: no wire.tsv wants or needs it"
     for cons in $(role_consumers "$role"); do
         [[ " ${WIRE_ROLES[*]} " == *" $cons "* ]] || fail_ "$role's consumer $cons is no wire role (WIRE_ROLES)"
     done
@@ -115,8 +116,8 @@ lst='[{"id":4,"name":"Deluge (mediastack)","enable":true,"fields":[{"name":"pass
 [[ "$(cat "$T/calls")" == "PUT http://h/api/v3/downloadclient/4" ]] || fail_ "on: the app tests the client as it saves: $(cat "$T/calls")"; pass
 arr_entry_enable http://h/api/v3 k downloadclient "$lst" gone true >/dev/null && fail_ "a missing entry is an error"; pass
 for f in services/_arr/arr.sh services/prowlarr/prowlarr.sh services/cleanuparr/cleanuparr.sh; do
-    grep -q 'role_pick download-client' "$f" && grep -q 'role_all_providers download-client' "$f" \
-        || fail_ "$f must wire the picked client and switch the others off"
+    grep -q 'relation_connect .* download-client' "$f" && grep -q 'role_all_providers download-client' "$f" \
+        || fail_ "$f must wire the picked client (relation_connect) and switch the others off"
 done; pass
 
 # ---- categories as each client names them ----

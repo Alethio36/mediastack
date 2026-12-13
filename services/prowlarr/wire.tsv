@@ -1,0 +1,3 @@
+# services/prowlarr/wire.tsv — what prowlarr relates to (docs/design-wire.md; the relations: lib/relations.tsv)
+format	1
+want	download-client

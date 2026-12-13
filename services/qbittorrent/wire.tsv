@@ -1,0 +1,3 @@
+# services/qbittorrent/wire.tsv — what qbittorrent relates to (docs/design-wire.md; the relations: lib/relations.tsv)
+format	1
+offer	download-client

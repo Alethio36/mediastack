@@ -57,9 +57,10 @@ blind
 |---|---|---|
 | `format N` | the file's format version — first line, always | `format	1` |
 | `need RELATION` | required: nothing enabled offers it → `wire` stops, with the evidence | Sonarr: `need	download-client` |
-| `want RELATION` | optional: connected when something offers it, left (said once) when nothing does | Kavita: `want	sign-in` |
+| `want RELATION` | optional: connected when something offers it, left quietly when nothing does (every wire would say it; `explain` shows it) | Kavita: `want	sign-in` |
 | `offer RELATION` | it provides this | qBittorrent: `offer	download-client` |
 | `after SERVICE` | its own setup must wait for that one's, where no relation says so | Seerr: `after	jellyfin` (it signs in with Jellyfin's admin) |
+| `family NAME` | its relation code and templates go by NAME — several services sharing one code (*added 12 Dec 2026, stage 2*) | the arr instances: `family	arr` (`arr_download_client_connect`, `download-client.arr.json`) |
 | `blind` | its setup writes without reading back | Bazarr, Seerr — replaces `WIRE_BLIND` |
 
 - **A wrong line stops `wire` before anything is called:** an unknown word,
@@ -77,9 +78,13 @@ blind
 - **Where it is found:** `services/<svc>/wire.tsv` for the stack's own,
   `custom/services/<svc>/wire.tsv` for a household's (section 6); a service
   without one relates to nothing — its own setup still runs.
-- **Documented from the registry:** `docs/relations.md` is generated from
-  `lib/relations.tsv` (as `docs/labels.md` is from the label catalogue), so
-  each relation's meaning is written once.
+- **Documented from the registry:** the relations table in
+  `docs/adding-a-service.md` is generated from `lib/relations.tsv`
+  (`scripts/relations-doc.sh`, as the label table is from the label
+  catalogue), so each relation's meaning is written once.
+- **Read when wire needs it,** once per run: a verb that never wires never
+  reads them, so a broken file of a household's cannot stop `doctor` or
+  `uninstall`.
 
 ## 3. Relations: one registry, two shapes
 
@@ -167,7 +172,7 @@ look up — and hard to change once written (a rename is a migration).
 | Relation | Shape | Provider → consumers (today) | Note |
 |---|---|---|---|
 | `download-client` | pair, one | qBittorrent, Deluge, Transmission → the arrs, Prowlarr, Cleanuparr; qBittorrent → LazyLibrarian | data already; qBittorrent's API keys arrive here (watchlist) |
-| `live-tv` | pair, all | Dispatcharr, ErsatzTV → Jellyfin | data already |
+| `live-tv` | pair, one | Dispatcharr, ErsatzTV → Jellyfin | data already; the first in priority order, as today |
 | `indexer` | pair, all | Prowlarr → the arrs, LazyLibrarian | the arrs' own word; Prowlarr's API called |
 | `captcha-solver` | pair, one | FlareSolverr → Prowlarr | Prowlarr calls it an indexer proxy |
 | `virus-scan` | pair, all | ClamAV → the arrs, LazyLibrarian | the import gate |
@@ -186,10 +191,18 @@ Each stage leaves the matrix's results unchanged; the old and new run side
 by side until the last.
 
 1. **This design, agreed.**
-2. **The engine** — `wire.tsv` and its reader, `lib/relations.tsv`, the loop
-   (beside `WIRE_ROLES`: a role moved to the loop leaves the list);
-   `download-client` and `live-tv` onto it (already data). Proof: the passes
-   that wire them (`--only 02-library,05-wide,06-wizarr-npm-transmission,04-edge-livetv,10-livetv-only`).
+2. **The engine** — `wire.tsv` and its reader (`lib/wirefile.sh`),
+   `lib/relations.tsv`, `relation_connect` and the order (`rel_order`,
+   `tsort`); `download-client` and `live-tv` onto it — the role tables
+   (`ROLES`, `ROLE_CONSUMERS`, `ROLE_SETTING`) gone, read from the files.
+   *Refined when built (12 Dec 2026):* each consumer's own setup still calls
+   its connect where it called its step before — through `relation_connect`
+   — and CI checks the order the files give against `WIRE_ROLES`; the loop
+   takes over driving in stage 4, once every relation is declared, so the
+   order changes once, not per stage. Connects take only PROVIDER CONSUMER:
+   Jellyfin's still reads the admin session `wire jellyfin` opened (stage 4:
+   a connect signs in itself). Proof: the passes that wire them
+   (`--only 02-library,05-wide,06-wizarr-npm-transmission,04-edge-livetv,10-livetv-only`).
 3. **The hard batch** — `sign-in` (authentik's per-app clients into
    `wire/sign-in.authentik.yaml` in each app's folder; its generated
    blueprint), `user-directory`, `notifications`, `indexer`,
@@ -197,8 +210,9 @@ by side until the last.
    twin (Prowlarr's since 11 Dec; Seerr's, Cleanuparr's and Jellyfin's
    put-backs can still make one). Proof: the full matrix, one round, with
    `--edge` (12-portal is the sign-in proof).
-4. **The lists gone** — `WIRE_ROLES`, `WIRE_BLIND`, `WIRE_CALLERS`, `ROLES`,
-   `ROLE_CONSUMERS`, `DOCTOR_APPS`; `check-core-names` a ceiling that may
+4. **The lists gone, the loop driving** — `WIRE_ROLES`, `WIRE_BLIND`,
+   `WIRE_CALLERS`, `DOCTOR_APPS` (`ROLES` and `ROLE_CONSUMERS` went in stage
+   2); every connect signing in itself; `check-core-names` a ceiling that may
    only fall; `new-service` writing a `wire.tsv`; `docs/your-own-app.md`'s
    part on joining (section 6a). Proof: the full
    matrix, two rounds.
@@ -210,11 +224,22 @@ by name and leaves it as it is (the matrix's upgrade passes prove it in step
 ## 6a. A household's own services — best effort
 
 A household's own app (`custom/services/<name>/`, added with
-`new-service`) can join exactly as a core service does: a `wire.tsv`, and a
-fragment where the relation is a gather — portal sign-in for its web page,
-its alerts through Apprise, a download client. **Data only:** a file and
+`new-service`) can join as a core service does: a `wire.tsv`, and a
+fragment where the relation is a gather. **Data only:** a file and
 fragments, never code of its own that runs with the stack's rights (its
-`<svc>_wire` code stays the household's own, as today).
+`<svc>_wire` code stays the household's own, as today). So it joins where
+the code that connects lives on the stack's side:
+- **as a consumer of a gather** — portal sign-in for its web page (the
+  portal collects its fragment);
+- **as a provider with templates** — a download client of its own, which the
+  arrs reach from its `provides/` templates like qBittorrent's;
+- **by a setting its compose reads,** where a relation defines one — its
+  alerts through Apprise as an address in its environment (to design with
+  `notifications`, stage 3).
+
+It cannot join where connecting means calling *its* API (the stack has no
+code for an app it does not know): such a line is refused, named, and left
+out.
 
 It is **best effort**, and said so:
 - **On the terminal,** when `wire` connects one: "your own service 'x' joins

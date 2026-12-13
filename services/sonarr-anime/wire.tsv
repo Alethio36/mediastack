@@ -1,0 +1,4 @@
+# services/sonarr-anime/wire.tsv — what sonarr-anime relates to (docs/design-wire.md; the relations: lib/relations.tsv)
+format	1
+family	arr
+want	download-client

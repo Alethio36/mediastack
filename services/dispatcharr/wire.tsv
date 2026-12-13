@@ -1,0 +1,3 @@
+# services/dispatcharr/wire.tsv — what dispatcharr relates to (docs/design-wire.md; the relations: lib/relations.tsv)
+format	1
+offer	live-tv

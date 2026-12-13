@@ -407,34 +407,76 @@ Wizarr bring Jellyfin. `scripts/test-matrix.sh` renders every service on its
 own with what it pulls in, so a missing declaration shows as a render
 failure rather than on someone's install.
 
-### Providing a role (wiring by role)
+### What it relates to (`wire.tsv`)
 
-Some connections are a *role* one service plays for others: a download client
-for the arrs, Prowlarr and Cleanuparr; a live TV source (tuner and guide) for
-Jellyfin. The consumers' code is written once
-against the role (`lib/roles.sh`); a provider ships, per consumer type, how
-that consumer reaches it — `services/x/provides/<role>.<consumer>.json`:
+How a service joins others — a download client for the arrs, a live TV
+source for Jellyfin — is declared in its own folder, never in a list in the
+core (docs/design-wire.md; MVP 12b moves every connection here, one
+relation at a time). `services/x/wire.tsv`, tab-separated:
+
+```
+format	1
+want	download-client
+offer	live-tv
+```
+
+| Line | Meaning |
+|---|---|
+| `format N` | first, always: the file's format (1) — a newer one is refused |
+| `need RELATION` | it cannot work without one: none enabled stops its wiring, said |
+| `want RELATION` | better with one: connected when one is enabled, left quietly when not |
+| `offer RELATION` | it provides it |
+| `after SERVICE` | its own setup waits for that one's, where no relation says so |
+| `family NAME` | its relation code and templates go by NAME (the arr instances: `family arr`) |
+| `blind` | its setup writes without reading back |
+
+Anything else — an unknown word, a relation not defined, an `after` naming
+no service — stops `wire` before it calls anything, naming the file and
+line. The relations, defined once in `lib/relations.tsv`:
+
+<!-- relations: generated from lib/relations.tsv by scripts/relations-doc.sh — edit the registry, not this table -->
+| Relation | Shape | Providers used | Meaning |
+|---|---|---|---|
+| `download-client` | pair | one: `DOWNLOAD_CLIENT`, else the first in priority order | where the stack's downloads are sent: the torrent client the arrs, Prowlarr and Cleanuparr use |
+| `live-tv` | pair | one: the first in priority order | a source of TV channels and their guide, as Jellyfin's tuner |
+| `indexer` | pair | every enabled one | the search sites an app finds releases on, kept in one place |
+| `captcha-solver` | pair | one: the first in priority order | solves the browser challenges some search sites put in front of their pages |
+| `virus-scan` | pair | every enabled one | checks what is downloaded before it is imported into the library |
+| `notifications` | pair | every enabled one | where an app sends its alerts, to reach the household and its admins |
+| `media-manager` | pair | every enabled one | an app that finds, downloads and organises one kind of media (films, series, music) |
+| `media-server` | pair | one: the first in priority order | the server that plays the library to the household |
+| `sign-in` | gather | one: the first in priority order | signing in through the portal (OIDC): one account for every app that offers it |
+| `user-directory` | pair | one: the first in priority order | the portal's list of people, read by an app that checks logins itself (LDAP) |
+<!-- relations: end -->
+
+**The code that connects two services lives with the app whose API is
+called:** `<family>_<relation>_connect PROVIDER CONSUMER` (a `-` in the
+relation becomes `_`) — `arr_download_client_connect` in the arrs' folder,
+since an arr's API takes the download client. `relation_connect CONSUMER
+RELATION` (`lib/roles.sh`) picks the provider, says once when its
+credentials are not made yet, and calls it — the consumer's family first,
+then the provider's. `scripts/test-relations.sh` fails a relation a
+consumer declares that no function connects.
+
+**Where providers are interchangeable, a template says how to reach one:**
+`services/x/provides/<relation>.<consumer family>.json` —
 
 * **Data and placeholders only.** `{self.host}`, `{self.port}` (a number when
   it is the whole value), `{self.addr}` and `{env.NAME}` (a `.env` setting) —
   nothing else resolves, and anything that needs a decision is code.
-* **One file per consumer of the role** (`ROLE_CONSUMERS` in `lib/roles.sh`:
-  `download-client.arr.json`, `.prowlarr.json`, `.cleanuparr.json`;
-  `live-tv.jellyfin.json`); `"priority"` orders the providers.
-* **The stack uses one provider per role:** the role's setting, if it has one
-  (`DOWNLOAD_CLIENT`), else the first enabled in priority order; the others'
-  entries are switched off, never deleted. A new provider joins that
-  setting's `enum:` in `lib/env.schema.tsv`.
+* **One file per consumer family** (each service whose `wire.tsv` wants or
+  needs the relation: `download-client.arr.json`, `.prowlarr.json`,
+  `.cleanuparr.json`; `live-tv.jellyfin.json`); `"priority"` orders the
+  providers. A provider shipping one says `offer` it in its `wire.tsv`.
+* **The stack uses one provider** where the relation chooses one: its
+  setting, if it has one (`DOWNLOAD_CLIENT`), else the first enabled in
+  priority order; the others' entries are switched off, never deleted. A new
+  provider joins that setting's `enum:` in `lib/env.schema.tsv`.
 * **No `WIRE_CALLERS` line:** the templates a provider ships name who calls
   it, so a VPN toggle on it re-points them (`wire_callers`, `lib/addr.sh`).
-* `scripts/test-roles.sh` fails an unknown role, consumer or placeholder, and
-  a provider missing a consumer's file. qBittorrent's are the worked example.
-* **A role only where providers are interchangeable.** A relationship becomes
-  a role when a second provider of it actually exists (download clients:
-  qBittorrent, Deluge, Transmission — a usenet client would be one more). One
-  provider wrapped in a role is indirection with nothing to gain: the arrs as
-  servers (already one family), Jellyfin as the media server and Apprise as
-  the hub stay plain code until a second one arrives.
+* `scripts/test-roles.sh` fails an unknown relation, consumer or placeholder,
+  and a provider missing a consumer's file. qBittorrent's are the worked
+  example.
 
 ### Its settings
 

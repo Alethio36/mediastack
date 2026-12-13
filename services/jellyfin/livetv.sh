@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # services/jellyfin/livetv.sh — Jellyfin's Live TV, from the stack's live-tv
-# role (lib/roles.sh): its provider — Dispatcharr, ErsatzTV — ships
+# relation (lib/relations.tsv; its wire.tsv wants it; lib/roles.sh): its provider — Dispatcharr, ErsatzTV — ships
 # provides/live-tv.jellyfin.json, an HDHomeRun tuner and an XMLTV guide at
 # addresses inside the stack (VPN-aware: svc_addr). Written once against the
 # role: a new provider is a new template, nothing here. Sourced by the
@@ -14,11 +14,15 @@
 # their other settings are yours. With several providers enabled, the first
 # in priority order is wired; another's entries are left as they are.
 
-jf_livetv() { # TOKEN — the role's provider as Jellyfin's tuner and guide: added, or re-pointed; read back
-    local tok=$1 p e cfg
-    p=$(role_pick live-tv)
-    [[ -n "$p" ]] || return 0   # no live TV source enabled: nothing to wire
-    role_pick_note live-tv
+JF_TOK=""   # wire jellyfin's admin session, for the connect below (MVP 12b stage 4: a connect signs in itself)
+jf_livetv() { # TOKEN — the live-tv relation's provider as Jellyfin's tuner and guide (lib/roles.sh: relation_connect)
+    JF_TOK=$1
+    relation_connect jellyfin live-tv
+}
+
+jellyfin_live_tv_connect() { # PROVIDER CONSUMER — the provider as Jellyfin's tuner and guide: added, or re-pointed; read back
+    local tok=$JF_TOK p=$1 e cfg
+    [[ -n "$tok" ]] || { wfail "jellyfin: live TV from $p not wired — no admin session (wire jellyfin signs in first)"; return 0; }
     if [[ "$(c_state "$(svc_cname "$p")")" != running ]]; then
         wfail "jellyfin: live TV from $p not wired — $p is not running (./mediastack.sh up, then: ./mediastack.sh wire jellyfin)"
         return 0

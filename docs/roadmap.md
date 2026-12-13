@@ -1493,7 +1493,19 @@ agreed first:
        (agreed 12 Dec 2026: the owner's five decisions).
     2. **The engine and the relations already data** — download clients
        and live TV onto it, order from the `wire.tsv` files beside
-       `WIRE_ROLES`; proven on the passes that wire them.
+       `WIRE_ROLES`; proven on the passes that wire them. *Built 12 Dec
+       2026, to prove:* `lib/relations.tsv` (the ten relations),
+       `lib/wirefile.sh` (each folder's `wire.tsv`, a wrong line stopping
+       wire by file and line — a household's own said and left out),
+       `relation_connect` and `rel_order` (`tsort`) in `lib/roles.sh`; the
+       role tables (`ROLES`, `ROLE_CONSUMERS`, `ROLE_SETTING`) gone; thirteen
+       `wire.tsv` files (the three download clients and two live TV sources
+       offering, the arrs — `family arr` — Prowlarr, Cleanuparr and Jellyfin
+       wanting); each consumer's step now `<family>_<relation>_connect`,
+       called where it was through `relation_connect`; CI checks the order
+       the files give against `WIRE_ROLES` (`scripts/test-relations.sh`);
+       the relations table in `docs/adding-a-service.md` generated. The loop
+       drives from stage 4 (design-wire.md, section 6).
     3. **The portal's sign-in, notifications, indexers, the media
        server** — authentik's per-app clients into the apps' folders,
        every disconnect written, every put-back onto an entry of the same

@@ -1,0 +1,3 @@
+# services/transmission/wire.tsv — what transmission relates to (docs/design-wire.md; the relations: lib/relations.tsv)
+format	1
+offer	download-client
