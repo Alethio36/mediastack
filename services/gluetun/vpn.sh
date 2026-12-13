@@ -630,6 +630,20 @@ cmd_vpn() {
     vpn_gen
     ok "vpn: $svc $act ($how) — regenerated local/vpn-overlay.yml. Apply with: ./mediastack.sh up"
 }
+vpn_egress_why() { # GLUETUN URL ITS-ANSWER — no egress, said with what tells the two causes apart: DNS through the tunnel and its MTU
+    local gcn=$1 url=$2 ans=$3 host mtu dns why
+    host=${url#*://}; host=${host%%/*}
+    mtu=$(sudo docker exec "$gcn" cat /sys/class/net/tun0/mtu 2>/dev/null) || mtu="unreadable"
+    if sudo docker exec "$gcn" nslookup "$host" 127.0.0.1 >/dev/null 2>&1; then   # addr-ok: gluetun's own resolver, asked from inside its namespace
+        dns="DNS through the tunnel answers"
+        why="small packets get through (DNS answers), full-size ones do not: the tunnel's packet size (MTU $mtu) is too big for this VPN server's path, or the server is failing — downloads are dead (not leaking — kill-switch)"
+    else
+        dns="DNS through the tunnel fails too"
+        why="the tunnel carries nothing (DNS fails too): the VPN is down or its server unreachable — downloads are dead (not leaking — kill-switch)"
+    fi
+    d_fail "no egress through the tunnel ($url: $(oneline "$ans"); tunnel MTU $mtu; $dns)" "$why" "./mediastack.sh logs gluetun; an MTU too big for your path: WIREGUARD_MTU in custom/override.yml (services/gluetun/README.md)"
+}
+
 
 gluetun_doctor() { # doctor: every VPN'd service joined to the live tunnel, and the tunnel's public IP
     if [[ "$(c_state "$(svc_cname gluetun)")" == running ]]; then
@@ -657,7 +671,7 @@ gluetun_doctor() { # doctor: every VPN'd service joined to the live tunnel, and 
         # address-lookup service failing is not the tunnel failing
         local gcn out ip; gcn=$(svc_cname gluetun)
         if ! out=$(sudo docker exec "$gcn" wget -q --spider --timeout=8 "$VPN_EGRESS_URL" 2>&1); then
-            d_fail "no egress through the tunnel ($VPN_EGRESS_URL: $(oneline "${out:-no answer}"))" "VPN may be down; downloads are dead (not leaking — kill-switch)" "./mediastack.sh logs gluetun"
+            vpn_egress_why "$gcn" "$VPN_EGRESS_URL" "${out:-no reply within 8 s}"
         else
             vpn_pf_doctor
             out=$(sudo docker exec "$gcn" wget -qO- --timeout=8 https://am.i.mullvad.net/json 2>&1 || true)

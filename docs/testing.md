@@ -174,9 +174,10 @@ another. A pass is judged on:
 ```
 # the VPN's lines only, yours alone — the fixtures never hold a secret
 ( umask 077; grep -E '^(VPN_[A-Z_]+|WIREGUARD_[A-Z_]+|OPENVPN_[A-Z_]+|NORDVPN_TOKEN)=.' ~/answers.env > ~/matrix-secrets.env )
-scripts/matrix.sh --test-box --secrets ~/matrix-secrets.env --rounds 2
+scripts/matrix.sh --test-box --secrets ~/matrix-secrets.env --edge ~/matrix-edge.env --until 17:00
 tail -n 5 ~/matrix-*/progress.log        # where it is, from any session
 cat ~/matrix-*/summary.txt               # the verdict, when it is done
+scripts/matrix.sh --stop                 # end it after the current pass
 ```
 
 * **It starts only from a clean clone** with no stack container: each pass
@@ -203,10 +204,17 @@ cat ~/matrix-*/summary.txt               # the verdict, when it is done
 * **It runs from its own copy** (`~/matrix-<time>/tool`): a pass that checks
   out another version of the repo cannot replace the script mid-run. Still,
   **leave the folder alone while it runs** — no `git pull` there.
-* **About 20 minutes a pass** on the test box (Dec 2026); two rounds of the twelve
-  are a night. `--rounds 2`: a failure in both rounds is a finding, one in
-  one round a race or a flake. `--only NAME,…` reruns some passes;
-  `--keep-last` leaves the last install standing.
+* **About 20 minutes a pass** on the test box (Dec 2026); a round of the twelve is
+  about 3½ hours. **`--until HH:MM`** runs rounds until then (a time earlier
+  than now is tomorrow's), never starting a pass it does not expect to
+  finish — its own last time this run, else the longest so far, else 45
+  minutes — so the box is clean when you come back; the summary ends with
+  each pass's tally across rounds (`06-…: 2 of 3 PASS`: a failure in every
+  round is a finding, in one a race or a flake). `--rounds N` runs N instead.
+  **`--first NAME,…`** runs those first in every round — what the batch
+  under test touches. **`--stop`** ends a running one after its current
+  pass. `--only NAME,…` runs some passes; `--keep-last` (with `--rounds`)
+  leaves the last install standing.
 * **The evidence** is in `~/matrix-<time>/r<round>-<pass>/`: each step's
   log, the run records, `/etc`'s changes, and on a problem each container's
   last lines. `summary.txt` holds no secret; the install logs can — keep the

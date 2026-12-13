@@ -25,7 +25,14 @@
 # next pass would start from what this one left.
 # Every step has a time limit: a step that hangs is a problem, and the run
 # goes on to the next pass. --rounds N runs the whole set N times (a race or
-# a flaky wait shows up in one round, not the other).
+# a flaky wait shows up in one round, not the other). --until HH:MM runs
+# rounds until then instead — a time earlier than now is tomorrow's — and
+# never starts a pass it does not expect to finish by then (its own last
+# time this run, else the longest so far, else 45 minutes): the box is clean
+# when you come back. --first NAME,... runs those passes first in every round
+# (what the batch under test touches: its evidence arrives first).
+# scripts/matrix.sh --stop ends a running one after its current pass. The
+# summary ends with each pass's tally across rounds ("2 of 3 PASS").
 # Every pass leaves its evidence in ~/matrix-<time>/<pass>/: the logs of the
 # steps above, the run records (local/runs, secrets scrubbed), and on a
 # problem each container's last log lines. summary.txt is the verdict: it
@@ -120,12 +127,43 @@ pass_answers() { # pass_answers PASS FILE — the pass's answers: its fixture, y
     if needs_edge "$1"; then cat "$EDGE" >> "$2"; fi
 }
 
+until_epoch() { # until_epoch HH:MM NOW -> the next such time after NOW (epoch seconds); rc 1 on a malformed time
+    [[ "$1" =~ ^([01]?[0-9]|2[0-3]):([0-5][0-9])$ ]] || return 1
+    local t
+    t=$(date -d "@$2" +%Y-%m-%d)
+    t=$(date -d "$t $1" +%s)
+    (( t > $2 )) || t=$(date -d "$(date -d "@$2" +%Y-%m-%d) $1 tomorrow" +%s)
+    echo "$t"
+}
+
+pass_estimate() { # pass_estimate PASS -> minutes it is expected to take: its last time this run, else the longest so far, else 45
+    local m=${PASS_MINS[$1]:-} longest=0 v
+    [[ -n "$m" ]] && { echo "$m"; return; }
+    for v in "${PASS_MINS[@]}"; do (( v > longest )) && longest=$v; done
+    (( longest > 0 )) && echo "$longest" || echo 45
+}
+
+first_order() { # first_order FIRST... -- PASS... -> the passes, those named first (in the order named), the rest after in theirs
+    local -a first=() passes=()
+    local p
+    while (( $# )) && [[ "$1" != -- ]]; do first+=("$1"); shift; done
+    shift
+    passes=("$@")
+    for p in "${first[@]}"; do [[ " ${passes[*]} " == *" $p "* ]] && echo "$p"; done
+    for p in "${passes[@]}"; do [[ " ${first[*]} " == *" $p "* ]] || echo "$p"; done
+}
+
+tally() { # tally SUMMARY -> each pass's PASS count across rounds, first-seen order
+    awk '$1 == "PASS" || $1 == "FAIL" { if (!($3 in n)) { order[++k] = $3 }; n[$3]++; if ($1 == "PASS") ok[$3]++ }
+         END { for (i = 1; i <= k; i++) { p = order[i]; printf "%-28s %d of %d PASS\n", p, ok[p] + 0, n[p] } }' "$1"
+}
+
 [[ -z "${MATRIX_SOURCED:-}" ]] || return 0
 
 
 die() { echo "matrix: $*" >&2; exit 1; }
 ARGS=("$@")
-TESTBOX=0 SECRETS="" EDGE="" ONLY="" KEEP_LAST=0 LIST=0 ROUNDS=1
+TESTBOX=0 SECRETS="" EDGE="" ONLY="" FIRST="" UNTIL="" STOPRUN=0 KEEP_LAST=0 LIST=0 ROUNDS=1
 while (( $# )); do
     case "$1" in
         --test-box)  TESTBOX=1; shift ;;
@@ -134,10 +172,25 @@ while (( $# )); do
         --only)      ONLY=${2:?--only needs pass names}; shift 2 ;;
         --keep-last) KEEP_LAST=1; shift ;;
         --rounds)    ROUNDS=${2:?--rounds needs a number}; shift 2 ;;
+        --until)     UNTIL=${2:?--until needs a time, HH:MM}; shift 2 ;;
+        --first)     FIRST=${2:?--first needs pass names}; shift 2 ;;
+        --stop)      STOPRUN=1; shift ;;
         --list)      LIST=1; shift ;;
-        *) die "unknown argument: $1 (usage: scripts/matrix.sh --test-box --secrets FILE [--edge FILE] [--only NAME,...] [--rounds N] [--keep-last])" ;;
+        *) die "unknown argument: $1 (usage: scripts/matrix.sh --test-box --secrets FILE [--edge FILE] [--only NAME,...] [--first NAME,...] [--rounds N | --until HH:MM] [--keep-last]; --stop; --list)" ;;
     esac
 done
+
+if (( STOPRUN )); then
+    # the running one: its pid file, its process alive; the stop file is read after each pass
+    found=0
+    for d in "$HOME"/matrix-2*/; do
+        [[ -f "$d/pid" ]] && kill -0 "$(cat "$d/pid")" 2>/dev/null || continue
+        touch "$d/stop"; found=1
+        echo "matrix: ${d%/} stops after its current pass (tail -f ${d}progress.log)"
+    done
+    (( found )) || die "no matrix run is running"
+    exit 0
+fi
 
 mapfile -t PASSES < <(for f in "$FIX"/*.answers; do basename "$f" .answers; done)
 (( ${#PASSES[@]} )) || die "no passes in $FIX"
@@ -146,6 +199,11 @@ if (( LIST )); then
     exit 0
 fi
 [[ "$ROUNDS" =~ ^[1-9]$ ]] || die "--rounds takes 1-9 (got: $ROUNDS)"
+if [[ -n "$UNTIL" ]]; then
+    [[ " ${ARGS[*]} " != *" --rounds "* ]] || die "--rounds or --until, not both"
+    until_epoch "$UNTIL" "$(date +%s)" >/dev/null || die "--until takes a time, HH:MM (got: $UNTIL)"
+    (( ! KEEP_LAST )) || die "--keep-last needs a last pass: use it with --rounds, not --until"
+fi
 (( TESTBOX )) || die "it installs and nukes stacks, one after another: run it on a test box only, with --test-box"
 [[ -n "$SECRETS" ]] || die "--secrets FILE: your VPN's answers lines (VPN_PROVIDER, VPN_TYPE and its key or token)"
 [[ -r "$SECRETS" ]] || die "secrets file not readable: $SECRETS"
@@ -171,6 +229,11 @@ elif [[ -z "$EDGE" ]]; then
     PASSES=("${sel[@]}")
 fi
 (( ${#PASSES[@]} )) || die "no pass left to run (scripts/matrix.sh --list)"
+if [[ -n "$FIRST" ]]; then
+    for p in ${FIRST//,/ }; do [[ " ${PASSES[*]} " == *" $p "* ]] || die "--first: '$p' is not among the passes to run"; done
+    # shellcheck disable=SC2086  # the names, split on purpose
+    mapfile -t PASSES < <(first_order ${FIRST//,/ } -- "${PASSES[@]}")
+fi
 dirt=$(clone_dirt)
 if [[ -n "$dirt" ]]; then
     n=$(wc -l <<<"$dirt")
@@ -234,7 +297,8 @@ if [[ -z "${MATRIX_CHILD:-}" ]]; then
     cp "$SELF_DIR/matrix.sh" "$OUT/tool/"; cp "$FIX"/*.answers "$OUT/tool/fixtures/"
     MATRIX_CHILD=1 MATRIX_OUT=$OUT MATRIX_STACK=$REPO setsid nohup bash "$OUT/tool/matrix.sh" "${ARGS[@]}" > "$OUT/run.log" 2>&1 < /dev/null &
     trap - EXIT   # the detached run removes the drop-in when it ends
-    echo "matrix: started in the background (pid $!) — ${#PASSES[@]} pass(es) x $ROUNDS round(s)"
+    if [[ -n "$UNTIL" ]]; then echo "matrix: started in the background (pid $!) — ${#PASSES[@]} pass(es), rounds until $(date -d "@$(until_epoch "$UNTIL" "$(date +%s)")" '+%a %H:%M')"
+    else echo "matrix: started in the background (pid $!) — ${#PASSES[@]} pass(es) x $ROUNDS round(s)"; fi
     echo "  watch it:    tail -f $OUT/progress.log"
     echo "  the verdict: $OUT/summary.txt (when it is done)"
     exit 0
@@ -335,14 +399,24 @@ churn() { # EV SVC... — each disabled, then enabled again
     fi
 }
 
-say "matrix: ${#PASSES[@]} pass(es) x $ROUNDS round(s): ${PASSES[*]} — evidence in $OUT"
+echo $$ > "$OUT/pid"
+declare -A PASS_MINS=()
+DEADLINE=0 MAXROUNDS=$ROUNDS
+if [[ -n "$UNTIL" ]]; then DEADLINE=$(until_epoch "$UNTIL" "$(date +%s)"); MAXROUNDS=99; fi
+if (( DEADLINE )); then say "matrix: ${#PASSES[@]} pass(es), rounds until $(date -d "@$DEADLINE" '+%a %H:%M'): ${PASSES[*]} — evidence in $OUT"
+else say "matrix: ${#PASSES[@]} pass(es) x $ROUNDS round(s): ${PASSES[*]} — evidence in $OUT"; fi
 : > "$SUMMARY"
-overall=0 total=$(( ${#PASSES[@]} * ROUNDS )) n=0
-for round in $(seq 1 "$ROUNDS"); do
+overall=0 total=$(( ${#PASSES[@]} * ROUNDS )) n=0 ended=""
+for round in $(seq 1 "$MAXROUNDS"); do
 for p in "${PASSES[@]}"; do
+    if [[ -e "$OUT/stop" ]]; then ended="stopped by --stop"; break 2; fi
+    if (( DEADLINE )) && (( $(date +%s) + $(pass_estimate "$p") * 60 > DEADLINE )); then
+        ended="$p would not finish by $(date -d "@$DEADLINE" '+%H:%M') (about $(pass_estimate "$p") min) — not started"; break 2
+    fi
     n=$((n + 1)); ev=$OUT/r$round-$p; mkdir -p "$ev"; PROBLEMS=()
-    last=0; (( n == total )) && last=1
-    say "── [$n/$total] round $round, $p: $(sed -n '1s/^# matrix pass [^ ]* — //p' "$FIX/$p.answers")"
+    last=0; (( ! DEADLINE && n == total )) && last=1
+    if (( DEADLINE )); then say "── [$n] round $round, $p: $(sed -n '1s/^# matrix pass [^ ]* — //p' "$FIX/$p.answers")"
+    else say "── [$n/$total] round $round, $p: $(sed -n '1s/^# matrix pass [^ ]* — //p' "$FIX/$p.answers")"; fi
     t0=$(date +%s)
 
     etc_snapshot "$OUT/.etc-before"
@@ -379,7 +453,7 @@ for p in "${PASSES[@]}"; do
         fi
     fi
 
-    mins=$(( ($(date +%s) - t0 + 59) / 60 ))
+    mins=$(( ($(date +%s) - t0 + 59) / 60 )); PASS_MINS[$p]=$mins
     verdict=PASS; (( ${#PROBLEMS[@]} == 0 )) || { verdict=FAIL; overall=1; }
     printf '%s r%d %-28s %3d min\n' "$verdict" "$round" "$p" "$mins" >> "$SUMMARY"
     (( ${#PROBLEMS[@]} == 0 )) || printf '       %s\n' "${PROBLEMS[@]}" >> "$SUMMARY"
@@ -388,6 +462,12 @@ for p in "${PASSES[@]}"; do
 done
 done
 
+[[ -z "$ended" ]] || say "matrix: $ended"
+if (( round > 1 || DEADLINE )); then
+    { echo; echo "across rounds:"; tally "$SUMMARY"; [[ -z "$ended" ]] || echo "ended: $ended"; } >> "$SUMMARY.tally"
+    cat "$SUMMARY.tally" >> "$SUMMARY"; rm -f "$SUMMARY.tally"
+fi
+rm -f "$OUT/pid" "$OUT/stop"
 say "matrix done — $SUMMARY"
 echo; cat "$SUMMARY"
 exit $overall

@@ -44,6 +44,14 @@ services:
       # image's Dockerfile makes it tun0 for WireGuard (gluetun's own default
       # there is wg0) — pinned here so an image change cannot unbind them
       - VPN_INTERFACE=tun0
+      # WireGuard's packet size, pinned at gluetun's own long-time default
+      # rather than its path MTU discovery: discovery set 1440 — the most
+      # WireGuard carries — on two NordVPN servers in a row, and on the second
+      # full-size packets vanished: DNS and gluetun's health check passed,
+      # HTTPS never answered (the install matrix, 12 Dec 2026). A path that
+      # needs less: WIREGUARD_MTU in custom/override.yml (README). OpenVPN
+      # ignores it.
+      - WIREGUARD_MTU=1400
       # its server list, from gluetun's own (GitHub) rather than scraped from
       # the provider's servers, every 15 days: gluetun's wiki asks for no less,
       # or providers block the updater. Through the tunnel, after it is up.

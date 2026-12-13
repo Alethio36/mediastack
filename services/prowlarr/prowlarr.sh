@@ -103,65 +103,60 @@ wire_prowlarr() {
     # here — its own, or trusting the portal (gate_trusted), like the arrs
     arr_login prowlarr
     unwire_restore prowlarr   # what disable took out, back as it was before anything is made new (lib/unwire.sh)
-    local s key t impl cur aexists abody
+    # each arr and LazyLibrarian as a Prowlarr app (Full Sync): the indexer
+    # relation, connected by prowlarr_indexer_connect (lib/roles.sh)
+    local s
+    for s in $(arr_instances) lazylibrarian; do
+        svc_enabled "$s" && rel_wants "$s" indexer >/dev/null || continue
+        relation_connect "$s" indexer
+    done
+    relation_connect prowlarr captcha-solver   # prowlarr_captcha_solver_connect: FlareSolverr as its indexer proxy
+    relation_connect prowlarr download-client   # prowlarr_download_client_connect, through the relation (lib/roles.sh)
+}
+
+prowlarr_indexer_connect() { # PROVIDER CONSUMER — the consumer (an arr, LazyLibrarian) as a Prowlarr app, Full Sync: its indexers come from Prowlarr; address and key kept current
+    local c=$2 purl pkey cur name impl key t aexists abody
+    pkey=$(arr_key prowlarr); purl=$(arr_url prowlarr)
+    if [[ "$c" == lazylibrarian ]]; then
+        # a first-class Prowlarr app: its book indexers sync like the arrs' (its key from config.ini)
+        name="LazyLibrarian (mediastack)"; impl=LazyLibrarian; key=$(ll_key)
+        [[ -n "$key" ]] || { info "prowlarr -> lazylibrarian: skipped (no API key yet — run 'wire lazylibrarian' first)"; return 0; }
+    else
+        t=$(svc_label "$c" mediastack.arrtype)
+        arr_known "$t" || return 0
+        name="$c (mediastack)"; impl=$(arr_meta "$t" impl); key=$(arr_key "$c") || true
+        [[ -n "$key" ]] || { wfail "prowlarr<-$c: $c has no ApiKey yet"; return 0; }
+    fi
     cur=$(api GET "$purl/api/v1/applications" "$pkey") \
-        || { wfail "prowlarr: could not read its apps — nothing created [$(oneline "$cur")]"; return 0; }
-    for s in $(arr_instances); do
-        t=$(svc_label "$s" mediastack.arrtype)
-        arr_known "$t" || continue
-        impl=$(arr_meta "$t" impl)
-        key=$(arr_key "$s") || true
-        [[ -n "$key" ]] || { wfail "prowlarr<-$s: $s has no ApiKey yet"; continue; }
-        aexists=no; grep -q "\"$s (mediastack)\"" <<<"$cur" && aexists=yes
-        if [[ "$aexists" == yes ]]; then
-            prowlarr_app_repoint "$s" "$s (mediastack)" "$cur" "$purl" "$pkey"
-            prowlarr_app_key "$s" "$s (mediastack)" "$purl" "$pkey" "$key"
-        fi
-        abody=$(cat <<JSON
-{"name":"$s (mediastack)","syncLevel":"fullSync",
+        || { wfail "prowlarr: could not read its apps — $c not registered [$(oneline "$cur")]"; return 0; }
+    aexists=no; grep -q "\"$name\"" <<<"$cur" && aexists=yes
+    if [[ "$aexists" == yes ]]; then
+        prowlarr_app_repoint "$c" "$name" "$cur" "$purl" "$pkey"
+        prowlarr_app_key "$c" "$name" "$purl" "$pkey" "$key"
+    fi
+    abody=$(cat <<JSON
+{"name":"$name","syncLevel":"fullSync",
  "implementation":"$impl","configContract":"${impl}Settings",
  "fields":[{"name":"prowlarrUrl","value":"http://$(svc_addr prowlarr)"},
-   {"name":"baseUrl","value":"http://$(svc_addr "$s")"},
+   {"name":"baseUrl","value":"http://$(svc_addr "$c")"},
    {"name":"apiKey","value":"$key"}]}
 JSON
 )
-        ensure_resource "$aexists" "register $s in prowlarr (Full Sync)" \
-            "prowlarr -> $s registered" "prowlarr -> $s failed — check: logs prowlarr" \
-            -- api POST "$purl/api/v1/applications" "$pkey" "$abody"
-    done
-    # LazyLibrarian is a first-class Prowlarr app — register it so its book
-    # indexers sync exactly like the arrs (needs its API key from config.ini)
-    if svc_enabled lazylibrarian; then
-        local llkey
-        llkey=$(ll_key)
-        if [[ -z "$llkey" ]]; then
-            info "prowlarr -> lazylibrarian: skipped (no API key yet — run 'wire lazylibrarian' first)"
-        else
-            aexists=no; grep -q '"LazyLibrarian (mediastack)"' <<<"$cur" && aexists=yes
-            if [[ "$aexists" == yes ]]; then
-                prowlarr_app_repoint lazylibrarian "LazyLibrarian (mediastack)" "$cur" "$purl" "$pkey"
-                prowlarr_app_key lazylibrarian "LazyLibrarian (mediastack)" "$purl" "$pkey" "$llkey"
-            fi
-            abody=$(cat <<JSON
-{"name":"LazyLibrarian (mediastack)","syncLevel":"fullSync",
- "implementation":"LazyLibrarian","configContract":"LazyLibrarianSettings",
- "fields":[{"name":"prowlarrUrl","value":"http://$(svc_addr prowlarr)"},
-   {"name":"baseUrl","value":"http://$(svc_addr lazylibrarian)"},
-   {"name":"apiKey","value":"$llkey"}]}
-JSON
-)
-            ensure_resource "$aexists" "register lazylibrarian in prowlarr (Full Sync)" \
-                "prowlarr -> lazylibrarian registered" "prowlarr -> lazylibrarian failed — check: logs prowlarr" \
-                -- api POST "$purl/api/v1/applications" "$pkey" "$abody"
-        fi
-    fi
-    if svc_enabled flaresolverr; then
+    ensure_resource "$aexists" "register $c in prowlarr (Full Sync)" \
+        "prowlarr -> $c registered" "prowlarr -> $c failed — check: logs prowlarr" \
+        -- api POST "$purl/api/v1/applications" "$pkey" "$abody"
+}
+
+prowlarr_captcha_solver_connect() { # PROVIDER CONSUMER — FlareSolverr as Prowlarr's indexer proxy, under the tag 'flared'; re-pointed when its address moves
+    local purl pkey cur
+    pkey=$(arr_key prowlarr); purl=$(arr_url prowlarr)
+    {
         # tag 'flared': put it on any indexer that needs FlareSolverr and
         # prowlarr routes that indexer through the proxy. Nothing carries it
         # by default — only Cloudflare-protected indexers should pay the tax.
         local fid
         local tags; tags=$(api GET "$purl/api/v1/tag" "$pkey") \
-            || { wfail "prowlarr: could not read its tags — flaresolverr not set up [$(oneline "$tags")]"; prowlarr_download_client; return 0; }
+            || { wfail "prowlarr: could not read its tags — flaresolverr not set up [$(oneline "$tags")]"; return 0; }
         fid=$(jq -r '.[] | select(.label=="flared") | .id' <<<"$tags" 2>/dev/null | sed -n 1p)
         if [[ -n "$fid" ]]; then
             ok "tag 'flared' exists"
@@ -214,8 +209,7 @@ JSON
 )"); then ok "flaresolverr proxy registered (tag 'flared')"
             else wfail "flaresolverr proxy registration failed — $(oneline "${fout:-no answer}")"; fi
         fi
-    fi
-    relation_connect prowlarr download-client   # prowlarr_download_client_connect, through the relation (lib/roles.sh)
+    }
 }
 
 PROWLARR_TEST_WAIT=300   # seconds a re-test may take: challenges solved one indexer at a time

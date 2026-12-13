@@ -70,22 +70,14 @@ done; pass
 for r in "${!REL_SETTING[@]}"; do
     grep -q "^${REL_SETTING[$r]}"$'\t' lib/env.schema.tsv || fail_ "$r's setting ${REL_SETTING[$r]} is not in lib/env.schema.tsv"
 done; pass
-# the order the files give agrees with WIRE_ROLES (a provider's role before its consumers', after lines too)
+# the order the files give agrees with WIRE_ROLES: each pair's app whose API is called after the other (rel_edges)
 role_of() { case $1 in qbittorrent) echo qbit ;; sonarr|radarr|lidarr|radarr-4k|sonarr-anime) echo arr ;; *) echo "$1" ;; esac; }
 idx() { local i; for i in "${!WIRE_ROLES[@]}"; do [[ "${WIRE_ROLES[$i]}" == "$1" ]] && { echo "$i"; return; }; done; echo -1; }
-for s in "${WF_SERVICES[@]}"; do
-    for r in ${WF_NEED[$s]} ${WF_WANT[$s]}; do
-        for p in $(rel_offered_by "$r"); do
-            a=$(idx "$(role_of "$p")"); b=$(idx "$(role_of "$s")")
-            (( a >= 0 && b >= 0 )) || continue
-            (( a < b )) || fail_ "$p offers $r to $s, but WIRE_ROLES runs $(role_of "$s") before $(role_of "$p")"
-        done
-    done
-    for p in ${WF_AFTER[$s]}; do
-        a=$(idx "$(role_of "$p")"); b=$(idx "$(role_of "$s")")
-        (( a < 0 || b < 0 || a < b )) || fail_ "$s comes after $p, but WIRE_ROLES runs it first"
-    done
-done; pass
+while read -r a b; do
+    [[ "$a" == "$b" ]] && continue
+    x=$(idx "$(role_of "$a")"); y=$(idx "$(role_of "$b")")
+    (( x < 0 || y < 0 || x <= y )) || fail_ "$a must come before $b (their wire.tsv files), but WIRE_ROLES runs $(role_of "$b") first"
+done < <(rel_edges); pass
 # a scratch stack: the real registry, services of its own
 R=$T/root
 mkdir -p "$R/lib" "$R/services/alpha" "$R/services/beta" "$R/services/gamma" "$R/custom/services/mine"
@@ -177,7 +169,24 @@ out=$(connect_eval 'relation_connect beta live-tv; relation_connect beta live-tv
 [[ "$out" != *CALLED* && "$(grep -c 'credentials not set (SECRET_X' <<<"$out")" == 1 ]] || fail_ "credentials not made yet: said once, nothing called: $out"; pass
 out=$(connect_eval 'WIRE_DRY=1; relation_connect beta live-tv')
 [[ "$out" == *"PENDS alpha: live-tv previews pend on its credentials (SECRET_X)"* ]] || fail_ "a dry run says the preview pends: $out"; pass
+# choose all: every enabled provider; the order: provider-side code runs after its consumer
+printf 'format\t1\noffer\tindexer\n' > "$R/services/alpha/wire.tsv"
+printf 'format\t1\nwant\tindexer\n' > "$R/services/beta/wire.tsv"
+printf 'format\t1\noffer\tindexer\n' > "$R/services/gamma/wire.tsv"
+alpha_indexer_connect() { echo "IDX $1 $2"; }; gamma_indexer_connect() { echo "IDX $1 $2"; }
+role_file() { echo "$T/no-template"; }
+out=$(connect relation_connect beta indexer)
+[[ "$out" == *"IDX alpha beta"* && "$out" == *"IDX gamma beta"* ]] || fail_ "choose all: every enabled provider connected: $out"; pass
+out=$( SCRIPT_DIR=$R; fresh; rel_load; rel_edges | grep -v '^\(alpha alpha\|beta beta\|gamma gamma\)$' | sort | paste -sd'|' - )
+[[ "$out" == "beta alpha|beta gamma" ]] || fail_ "the provider's code runs after its consumer's setup: $out"; pass
+unset -f alpha_indexer_connect gamma_indexer_connect
 unset -f role_pick role_pick_note role_file role_env_missing beta_live_tv_connect svc_enabled
+
+# every connect named in the code is one that exists (12b stage 2 left a renamed one called on an error path)
+while read -r fn; do
+    declare -F "$fn" >/dev/null || fail_ "the code calls $fn, which no file defines"
+done < <(grep -hvE '^[[:space:]]*#' mediastack.sh lib/*.sh services/*/*.sh \
+         | grep -oE '\b[a-z][a-z0-9_]*_(connect|download_client)\b' | grep -vE '^(relation|rel)_connect$' | sort -u); pass
 
 scripts/relations-doc.sh --check || fail_ "the relations table in docs/adding-a-service.md is stale"; pass
 

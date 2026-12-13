@@ -186,7 +186,7 @@ cmd_host_identity() { # refresh the record of this host's own address (its daily
 lt_tunnel_ip() { # lt_tunnel_ip GLUETUN HOSTID_OK — the exit address (Mullvad's checker, inside the tunnel) against the record
     local gcn=$1 hok=$2 out ip org m
     out=$(sudo docker exec "$gcn" wget -qO- --timeout=10 https://am.i.mullvad.net/json 2>&1) \
-        || { lt_unproven "tunnel address: Mullvad's checker did not answer through the tunnel ($(oneline "$out"))"; return 0; }
+        || { lt_unproven "tunnel address: Mullvad's checker did not answer through the tunnel ($(oneline "${out:-no reply within 10 s}"))"; return 0; }
     ip=$(jq -r '.ip // empty' <<<"$out" 2>/dev/null || true); org=$(jq -r '.organization // "?"' <<<"$out" 2>/dev/null || true)
     ip4_valid "$ip" || { lt_unproven "tunnel address: unreadable answer from Mullvad's checker ($(oneline "$out"))"; return 0; }
     LT_EXIT_IP=$ip   # Unbound, recursive, asks from here: the resolver bash.ws sees (lt_dns_resolvers)

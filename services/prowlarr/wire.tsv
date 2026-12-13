@@ -1,3 +1,5 @@
 # services/prowlarr/wire.tsv — what prowlarr relates to (docs/design-wire.md; the relations: lib/relations.tsv)
 format	1
+offer	indexer
+want	captcha-solver
 want	download-client

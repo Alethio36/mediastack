@@ -2,3 +2,4 @@
 format	1
 family	arr
 want	download-client
+want	indexer

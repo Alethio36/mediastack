@@ -1506,19 +1506,30 @@ agreed first:
        the files give against `WIRE_ROLES` (`scripts/test-relations.sh`);
        the relations table in `docs/adding-a-service.md` generated. The loop
        drives from stage 4 (design-wire.md, section 6).
-    3. **The portal's sign-in, notifications, indexers, the media
-       server** — authentik's per-app clients into the apps' folders,
-       every disconnect written, every put-back onto an entry of the same
-       name when one is there (Prowlarr's since 11 Dec; Seerr's,
-       Cleanuparr's and Jellyfin's can still make a twin after a failed
-       put-back); qBittorrent's API keys for Sonarr,
-       Radarr, Prowlarr and Cleanuparr come here, as the download-client
-       relation's (Lidarr's master and LazyLibrarian have no field: their
-       login stays). The hard batch.
+    3. **The rest of the relations**, in three batches, each its own night
+       (13 Dec 2026: a night is now rounds until 17:00, so splitting costs
+       no coverage): **3a** — the matrix's `--until`, `--first`, `--stop`
+       and its tally across rounds; WireGuard's packet size pinned at 1400
+       (pass 06's dead tunnel, diagnosed 13 Dec: MTU discovery set 1440,
+       full-size packets vanished on the second NordVPN server — doctor's
+       egress failure now says the tunnel's MTU and whether DNS answers);
+       `indexer` and `captcha-solver` (Prowlarr's apps and its FlareSolverr
+       proxy); `relation_connect` wiring every provider of a relation that
+       takes them all; the order by whose code runs; a stale call 12b stage
+       2 left on an error path, and a check that every connect named
+       exists. **3b** — `virus-scan`, `notifications`, `media-manager`,
+       `media-server`. **3c, the hard one** — `sign-in` (authentik's
+       per-app clients into the apps' folders), `user-directory`;
+       qBittorrent's API keys for Sonarr, Radarr, Prowlarr and Cleanuparr,
+       as the download-client relation's (Lidarr's master and LazyLibrarian
+       have no field: their login stays). Across them: every disconnect
+       written, every put-back onto an entry of the same name when one is
+       there (Prowlarr's since 11 Dec; Seerr's, Cleanuparr's and Jellyfin's
+       can still make a twin after a failed put-back).
     4. **`WIRE_ROLES` and the hand-kept lists gone**, check-core-names a
        ceiling that only falls; the full matrix, two rounds.
-    About a week of nights: 3–4 batches, one overnight proof each, plus
-    what the matrix finds. A wire bug from here shows in step 13's runs
+    About a week of nights: 5 batches, one overnight proof each (rounds
+    until 17:00, the batch's passes first), plus what the matrix finds. A wire bug from here shows in step 13's runs
     like any other.
 13. **Validation** — soak stages 2 (synthetic media) and 3 (mishaps); the
     dependency layers below; Wizarr sign-in live; the household's own preset
@@ -2198,8 +2209,9 @@ consumer), and this extends it — kept simple, the owner's way: a loop.
   cleanly, documented in full. Quirks in a `wire/` folder beside the file
   (Kavita's front-channel sign-out, Audiobookshelf's phone redirect). A new
   verb, `explain <svc>`, says what it needs, offers and was given.
-- **The loop:** the enabled services, providers first (`tsort`, which stops
-  on a cycle); for each need or want, the connect of the app whose API is
+- **The loop:** the enabled services in the order their pairs need — the
+  app whose API is called after the other side (`tsort`, which stops on a
+  cycle); for each need or want, the connect of the app whose API is
   called. `disable` disconnects; `wire --verify` checks. A need nothing
   enabled offers fails loud; a want is left, said once.
 - **Gathers too:** some relations collect from every enabled service — the

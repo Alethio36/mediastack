@@ -164,18 +164,28 @@ dl_login_follow() { # dl_login_follow PROVIDER — after a download client's log
 # consumer's family first. 12b stage 2: called where each consumer's own
 # setup called its step before; stage 4 calls them from one loop (rel_order).
 REL_NOTED=" "
-relation_connect() { # relation_connect CONSUMER REL — rc: the connect's own (0 when there is nothing to connect)
-    local c=$1 r=$2 how p fam miss fn
+relation_connect() { # relation_connect CONSUMER REL — rc: the last connect's own (0 when there is nothing to connect)
+    local c=$1 r=$2 how p rc=0
+    local -a ps=()
     rel_load
     how=$(rel_wants "$c" "$r") || die "relation_connect: $c's wire.tsv neither needs nor wants $r"
-    [[ "${REL_CHOOSE[$r]}" == one ]] || die "relation_connect: $r is wired to every provider — not by this yet (MVP 12b, stage 3)"
-    p=$(role_pick "$r")
-    if [[ -z "$p" ]]; then
+    if [[ "${REL_CHOOSE[$r]}" == one ]]; then
+        p=$(role_pick "$r"); [[ -z "$p" ]] || ps=("$p")
+        if [[ -n "$p" && "$REL_NOTED" != *" $r "* ]]; then REL_NOTED+="$r "; role_pick_note "$r"; fi
+    else
+        for p in $(rel_offered_by "$r"); do svc_enabled "$p" && ps+=("$p"); done
+    fi
+    if (( ${#ps[@]} == 0 )); then
         [[ "$how" == want ]] && return 0   # wanted, none enabled: left as it is, quietly (every wire would say it)
         wfail "$c needs a $r, and none is enabled — enable one of: $(rel_offered_by "$r" | paste -sd' ' -)"
         return 0
     fi
-    if [[ "$REL_NOTED" != *" $r "* ]]; then REL_NOTED+="$r "; role_pick_note "$r"; fi
+    for p in "${ps[@]}"; do rel_connect_one "$c" "$r" "$p" || rc=$?; done
+    return "$rc"
+}
+
+rel_connect_one() { # CONSUMER REL PROVIDER — one pair: a provider still without its credentials said once, else the connect of the app whose API is called
+    local c=$1 r=$2 p=$3 fam miss fn
     fam=$(wf_family "$c")
     if [[ -e "$(role_file "$p" "$r" "$fam")" ]]; then
         miss=$(role_env_missing "$p" "$r" "$fam" | paste -sd' ' -)
@@ -188,7 +198,7 @@ relation_connect() { # relation_connect CONSUMER REL — rc: the connect's own (
             return 0
         fi
     fi
-    if ! { fn=$(rel_fn "$c" "$r" connect) || fn=$(rel_fn "$p" "$r" connect); }; then
+    if ! fn=$(rel_code "$c" "$r" "$p" connect); then
         # a household's own: joining here would mean calling its API, which the stack has no code for
         if [[ "${WF_OWN[$c]:-0}" == 1 ]]; then
             warn "your own service $c wants $r, which connects by calling its own API — the stack has no code for it; left out (best effort: docs/your-own-app.md)"
@@ -197,4 +207,8 @@ relation_connect() { # relation_connect CONSUMER REL — rc: the connect's own (
         die "wire: nothing connects $c to $p for $r — neither ${fam}_${r//-/_}_connect nor $(wf_family "$p")_${r//-/_}_connect exists"
     fi
     "$fn" "$p" "$c"
+}
+
+rel_code() { # rel_code CONSUMER REL PROVIDER VERB -> the function that does VERB for the pair: the consumer family's, else the provider's (the app whose API is called); rc 1: neither
+    rel_fn "$1" "$2" "$4" || rel_fn "$3" "$2" "$4"
 }

@@ -468,4 +468,19 @@ chk() { vpn_dns_env_problem "$1"; }
 [[ "$(chk 'quad9,opennic')" == *"'opennic' is no resolver gluetun can ask"* ]] || fail_ "up: an unknown name refused: $(chk 'quad9,opennic')"; pass
 grep -q 'vpn_dns_env_problem "$(env_get VPN_DNS_RESOLVERS)"' services/gluetun/provider.sh || fail_ "up's provider check holds the resolvers to it"; pass
 
+# ---- no egress, said with what tells the causes apart (the install matrix, 12 Dec 2026) ----
+eg() { # eg DNS-RC -> what doctor says (sudo: the MTU, then nslookup's rc)
+    ( eg_dns_rc=$1   # not "dns": vpn_egress_why has a local of that name, which the stub would read
+      sudo() { case "$*" in *"/sys/class/net/tun0/mtu"*) echo 1440 ;; *nslookup*) return "$eg_dns_rc" ;; esac; }
+      d_fail() { printf '%s|%s|%s\n' "$1" "$2" "$3"; }
+      vpn_egress_why c-gluetun https://github.com "no reply within 8 s" )
+}
+out=$(eg 0)
+[[ "$out" == *"no egress through the tunnel (https://github.com: no reply within 8 s; tunnel MTU 1440; DNS through the tunnel answers)"* \
+   && "$out" == *"full-size ones do not"* && "$out" == *"WIREGUARD_MTU in custom/override.yml"* ]] || fail_ "no egress, DNS answering: the MTU named as the likely cause: $out"; pass
+out=$(eg 1)
+[[ "$out" == *"DNS through the tunnel fails too"* && "$out" == *"the tunnel carries nothing"* ]] || fail_ "no egress, DNS failing too: the VPN down: $out"; pass
+# WireGuard's packet size pinned, not left to discovery
+grep -q '^      - WIREGUARD_MTU=1400$' services/gluetun/compose.yml || fail_ "gluetun's WIREGUARD_MTU is pinned at 1400"; pass
+
 echo "test-leak: $checks checks passed"

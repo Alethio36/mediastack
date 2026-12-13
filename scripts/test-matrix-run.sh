@@ -8,6 +8,9 @@
 #   * a folder the reset cannot clean says so (the run stops on it)
 #   * what nuke's own closing check found left (lib/footprint.sh) is read
 #     from its log, path by path; a clean nuke's log yields nothing
+#   * --until: the next such time, tomorrow's when earlier than now, a
+#     malformed time refused; a pass's estimate (its last time, the longest,
+#     45); --first's order; the tally across rounds
 #   * a pass's answers: its fixture and the secrets, the edge's domain and
 #     certificate lines only for a pass that says "# needs: edge", mode 600;
 #     every fixture with Traefik on says it
@@ -89,5 +92,23 @@ for f in "$repo"/scripts/fixtures/matrix/*.answers; do
     if [[ "$n" == 12-portal ]]; then grep -q '^# needs: edge' "$f" || fail_ "$n: the portal pass says it needs the edge"
     elif grep -q '^ENABLE_TRAEFIK=yes' "$f"; then grep -q '^# needs: edge' "$f" || fail_ "$n: Traefik on, but no '# needs: edge' line"; fi
 done; pass
+
+# --until: the next such time; earlier than now is tomorrow's; a malformed time refused
+now=$(date -d '2026-12-13 02:00' +%s)
+[[ "$(until_epoch 17:00 "$now")" == "$(date -d '2026-12-13 17:00' +%s)" ]] || fail_ "--until 17:00 at 02:00: today at 17:00"; pass
+now=$(date -d '2026-12-13 18:30' +%s)
+[[ "$(until_epoch 17:00 "$now")" == "$(date -d '2026-12-14 17:00' +%s)" ]] || fail_ "--until 17:00 at 18:30: tomorrow at 17:00"; pass
+! until_epoch 25:00 "$now" >/dev/null && ! until_epoch 5pm "$now" >/dev/null || fail_ "--until refuses a malformed time"; pass
+# a pass's estimate: its own last time, else the longest so far, else 45
+declare -A PASS_MINS=()
+[[ "$(pass_estimate a)" == 45 ]] || fail_ "nothing run yet: 45 minutes"; pass
+PASS_MINS[a]=12 PASS_MINS[b]=31
+[[ "$(pass_estimate a)" == 12 && "$(pass_estimate c)" == 31 ]] || fail_ "its own last time, else the longest so far"; pass
+# --first: those named first, in the order named; the rest after, in theirs; a name not run left out
+[[ "$(first_order 12-portal 05-wide -- 01 05-wide 09 12-portal | paste -sd' ' -)" == "12-portal 05-wide 01 09" ]] || fail_ "--first order: $(first_order 12-portal 05-wide -- 01 05-wide 09 12-portal | paste -sd' ' -)"; pass
+[[ "$(first_order nope -- 01 02 | paste -sd' ' -)" == "01 02" ]] || fail_ "--first naming a pass not run adds nothing"; pass
+# the tally across rounds
+printf 'PASS r1 06-wizarr                12 min\nPASS r1 12-portal               41 min\nFAIL r2 06-wizarr                12 min\n       a problem\nPASS r2 12-portal               40 min\nPASS r3 06-wizarr                11 min\n' > "$T/sum"
+[[ "$(tally "$T/sum" | tr -s ' ')" == $'06-wizarr 2 of 3 PASS\n12-portal 2 of 2 PASS' ]] || fail_ "the tally: $(tally "$T/sum")"; pass
 
 echo "test-matrix-run: $checks checks passed"

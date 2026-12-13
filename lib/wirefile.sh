@@ -150,18 +150,26 @@ rel_fn() { # rel_fn APP REL VERB -> the function APP's family keeps for it (<fam
     echo "$fn"
 }
 
-rel_order() { # the enabled services that relate to anything, providers first (tsort); dies on a cycle, naming it
-    rel_load
-    local s r p out
-    out=$(
-        for s in "${WF_SERVICES[@]}"; do
-            svc_enabled "$s" || continue
-            printf '%s %s\n' "$s" "$s"
-            for r in ${WF_NEED[$s]} ${WF_WANT[$s]}; do
-                for p in $(rel_offered_by "$r"); do svc_enabled "$p" && printf '%s %s\n' "$p" "$s"; done
+rel_edges() { # the order a pair needs, one "first then" per line: the app whose API is called connects once the other's own setup is done — the consumer's code after its provider, the provider's after its consumer; after lines too
+    local s r p
+    for s in "${WF_SERVICES[@]}"; do
+        printf '%s %s\n' "$s" "$s"
+        for r in ${WF_NEED[$s]} ${WF_WANT[$s]}; do
+            for p in $(rel_offered_by "$r"); do
+                if rel_fn "$s" "$r" connect >/dev/null; then printf '%s %s\n' "$p" "$s"
+                elif rel_fn "$p" "$r" connect >/dev/null; then printf '%s %s\n' "$s" "$p"
+                else printf '%s %s\n' "$p" "$s"; fi
             done
-            for p in ${WF_AFTER[$s]}; do svc_enabled "$p" && printf '%s %s\n' "$p" "$s"; done
-        done | tsort 2>&1
+        done
+        for p in ${WF_AFTER[$s]}; do printf '%s %s\n' "$p" "$s"; done
+    done
+}
+
+rel_order() { # the enabled services that relate to anything, in the order their pairs need (rel_edges, tsort); dies on a cycle, naming it
+    rel_load
+    local out
+    out=$(
+        rel_edges | while read -r a b; do svc_enabled "$a" && svc_enabled "$b" && echo "$a $b"; done | tsort 2>&1
     ) || die "wire: the services' wire.tsv files make a cycle — $(awk '/^tsort:/ && !/loop/ { sub(/^tsort: /, ""); printf "%s ", $0 }' <<<"$out")"
     grep -v '^tsort:' <<<"$out"
 }

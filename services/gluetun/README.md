@@ -71,6 +71,11 @@ The ones that touch the VPN; every option is in
   listens on it (`VPN_PORT_FORWARDING`).
 - **A fixed address** on the stack's network, so no other container's traffic
   is ever taken for its own.
+- **WireGuard's packet size, 1400** (`WIREGUARD_MTU`), not gluetun's path
+  MTU discovery: discovery set 1440 — the most WireGuard carries — and on a
+  server whose path takes less, full-size packets vanished while DNS and
+  gluetun's own health check passed (the install matrix, 12 Dec 2026).
+  OpenVPN ignores it.
 
 ## What stays yours
 
@@ -102,3 +107,9 @@ The ones that touch the VPN; every option is in
 - `./mediastack.sh doctor` — apps not attached to the live gluetun, and the fix.
 - **Downloads stopped and nothing says why**: `status`; an app behind the VPN
   held stopped by the leak gate says so, with its reason.
+- **"no egress through the tunnel … DNS through the tunnel answers"**: small
+  packets get through, full-size ones do not — the tunnel's packet size is
+  too big for the path to this VPN server (or the server is failing). Lower
+  it in `custom/override.yml` — under `services: gluetun: environment:`,
+  `- WIREGUARD_MTU=1280` — then `./mediastack.sh up`; `doctor` says the MTU in
+  use. "DNS … fails too" means the tunnel carries nothing: the VPN is down.

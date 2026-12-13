@@ -145,9 +145,13 @@ for each service, in that order:
         <consumer>_<rel>_connect or <provider>_<rel>_connect
 ```
 
-- **Providers first** falls out of the sort: authentik before Kavita,
-  Jellyfin before Seerr, a download client before the arrs. Today's
-  `WIRE_ROLES` comments become edges.
+- **The order falls out of the sort:** the app whose API is called connects
+  once the other side's own setup is done — a download client before the
+  arrs (the arr's code reads its settings), but the arrs before Prowlarr
+  (Prowlarr's code registers them, with their keys) — `rel_edges`;
+  *corrected 13 Dec 2026, when indexer moved: "providers first" holds only
+  where the consumer's code runs.* Today's `WIRE_ROLES` comments become
+  edges.
 - **`wire --verify`** runs the same loop calling `_check`; **`wire <svc>`**
   runs that service's own setup and every relation it is in, either side.
 - **`disable X`**: each pair X is in, `_disconnect` (saved, as today);
