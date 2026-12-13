@@ -1472,11 +1472,12 @@ agreed first:
     Weeks of work, not days: it moves step 13 out by a month or more.
 12b. **Wire from each folder** (*agreed 11 Dec 2026, the owner's: before
     the MVP, so step 13 validates wiring once*). Each service folder says,
-    in its compose labels, what it needs and offers; `wire` connects the
+    in a `wire.tsv`, what it needs, wants and offers; `wire` connects the
     enabled ones; the core stops naming services. The design and its
     costs: "Wire from each folder" (after the services' design notes). In
     this order:
-    0. **First, in batch 2:** the matrix proven on batch 1 (11 Dec); the
+    0. **First, in batch 2 — done, proven 12 Dec 2026** (24 of 24 passes,
+       two rounds, the portal included; promoted to stable): the matrix proven on batch 1 (11 Dec); the
        first night's fixes (Transmission's IPv4 bind, Radarr's cache race;
        Prowlarr's FlareSolverr proxy, refused on its put-back with the
        reason swallowed, then made new by the same wire: a failed put-back
@@ -1486,13 +1487,13 @@ agreed first:
        rewires the portal's sign-in; `scripts/check-core-names.sh` in
        report mode (352 namings in code, 11 Dec); from now, new wiring
        between two services comes as connect, disconnect and check.
-    1. **The design** — label names, the connect/disconnect/check contract,
+    1. **The design** — the declaration, the connect/disconnect/check contract,
        required and optional needs, the order from `tsort`, the hook
        names; a short doc, agreed before code: [design-wire.md](design-wire.md)
-       (proposed 12 Dec 2026, five decisions open).
+       (agreed 12 Dec 2026: the owner's five decisions).
     2. **The engine and the relations already data** — download clients
-       and live TV onto it, order from declarations beside `WIRE_ROLES`;
-       proven on the passes that wire them.
+       and live TV onto it, order from the `wire.tsv` files beside
+       `WIRE_ROLES`; proven on the passes that wire them.
     3. **The portal's sign-in, notifications, indexers, the media
        server** — authentik's per-app clients into the apps' folders,
        every disconnect written, every put-back onto an entry of the same
@@ -2173,18 +2174,22 @@ Apprise's consumers in `lib/addr.sh`, the apps doctor knows in
 service in core code (11 Dec 2026). Download clients and live TV already
 work the other way (`lib/roles.sh`: a provider ships a template per
 consumer), and this extends it — kept simple, the owner's way: a loop.
-- **Declarations are labels** in each service's `compose.yml` — already
-  read, checked against the label catalogue and documented from it:
-  `mediastack.needs` (required, or optional — Kavita works without the
-  portal), `mediastack.offers`, `mediastack.after`; quirks in a fragment
-  file beside it (Kavita's front-channel sign-out, Audiobookshelf's phone
-  redirect). A new verb, `explain <svc>`, says what it needs, offers and
-  was given.
+- **The design, agreed 12 Dec 2026:** [design-wire.md](design-wire.md) —
+  the owner's five calls: a `wire.tsv` in each service folder (`need`,
+  `want`, `offer`, `after`, `blind`, a format version — a file of its own,
+  room to grow, not labels); `need` and `want` as two words; the code for a
+  connection lives with the app whose API is called; relations in plain
+  words (`download-client`, `live-tv`, `indexer`, `captcha-solver`,
+  `virus-scan`, `notifications`, `media-manager`, `media-server`,
+  `sign-in`, `user-directory`); a household's own services join too, best
+  effort — warned on the terminal and in doctor, checked and refused
+  cleanly, documented in full. Quirks in a `wire/` folder beside the file
+  (Kavita's front-channel sign-out, Audiobookshelf's phone redirect). A new
+  verb, `explain <svc>`, says what it needs, offers and was given.
 - **The loop:** the enabled services, providers first (`tsort`, which stops
-  on a cycle); for each need, the provider's `<relation>_connect PROVIDER
-  CONSUMER`, living in the provider's folder. `disable` calls
-  `<relation>_disconnect`; `wire --verify` calls `<relation>_check`. A
-  required need nothing enabled offers fails loud; an optional one is left.
+  on a cycle); for each need or want, the connect of the app whose API is
+  called. `disable` disconnects; `wire --verify` checks. A need nothing
+  enabled offers fails loud; a want is left, said once.
 - **Gathers too:** some relations collect from every enabled service — the
   portal's OIDC clients and dashboard cards, Apprise's targets, Synapse's
   appservice list (generated whole: design-matrix.md, section 2).
@@ -2216,18 +2221,20 @@ consumer), and this extends it — kept simple, the owner's way: a loop.
 | Own | the household's `custom/` | nothing | the household |
 
 A catalogue service installs with `new-service --from <catalogue>/<name>`
-and, once wire reads labels, takes part fully (sign-in, notifications) —
+and, once wire reads each folder's `wire.tsv`, takes part fully (sign-in,
+notifications) —
 without that it would be second-class or need core edits, i.e. be core. It
 is how "ship anything, the household decides" stays affordable: a core
 service costs matrix passes and support, a catalogue one a review.
 Promotion is a matrix fixture and a review. (Not the *label* catalogue,
 `lib/labels.tsv`.)
 - **Other repositories' catalogues** (the owner's idea): added by git
-  address; data only — compose, labels, fragments; a folder carrying code
+  address; data only — compose, `wire.tsv`, fragments; a folder carrying code
   is refused (it would run with the stack's sudo); pinned to a commit, an
   update shown as a diff before it applies; every service through
   `new-service`'s checks; doctor and `status` name each service's origin;
-  images pinned. Needs a format version in the labels from 12b on.
+  images pinned. `wire.tsv`'s format version, there from 12b on, is what
+  lets the stack refuse a catalogue written for a newer one.
 - *Open:* who reviews the project's catalogue; how a catalogue service's
   breakage is reported; whether own services may carry code when
   catalogue ones may not.

@@ -1,8 +1,8 @@
 # Design: wire from each folder (MVP step 12b)
 
-*Status: **proposed** (12 Dec 2026), for the owner's approval before any
-code. The direction was agreed 11 Dec (roadmap, "Wire from each folder");
-this settles the names, the contract and the order of the move.*
+*Status: **agreed** (12 Dec 2026 — the owner's five decisions, section 7).
+The direction was agreed 11 Dec (roadmap, "Wire from each folder"); this
+settles the declaration, the names, the contract and the order of the move.*
 
 **The goal in one line:** each service folder says what it needs and offers;
 `wire` connects whatever is enabled; the core names no service. A new
@@ -31,41 +31,64 @@ Two kinds of work are mixed in the 43 `wire_` functions:
 | Roles that write without observing | `WIRE_BLIND` in `lib/wire.sh` |
 | Apps doctor knows | `DOCTOR_APPS` in `lib/doctor.sh` |
 
-The last three rows show the shape that works: a label in the folder, a
-function by a fixed name, the core finds them. 12b makes the rest look like
+The rows already by folder or label — the put-back adapters, the gate and
+cards, people following — show the shape that works: a declaration in the
+folder, a function by a fixed name, the core finds them. 12b makes the rest look like
 them. `scripts/check-core-names.sh` counts the cost today: 352 namings of a
 service in core code.
 
-## 2. Declarations: labels
+## 2. Declarations: a file in each folder
 
-On the service's main container in its `compose.yml`, checked against the
-label catalogue (`lib/labels.tsv`) like every other `mediastack.*` label:
+Each service folder gets `wire.tsv` — what the service needs, wants, offers
+and must come after, one line each, tab-separated like the stack's other
+tables (`env.tsv`, `lib/kinds.tsv`):
 
-| Label | Value | Example |
+```
+format	1
+need	download-client
+want	indexer
+want	virus-scan
+offer	media-manager
+after	jellyfin
+blind
+```
+
+| Line | Meaning | Example |
 |---|---|---|
-| `mediastack.needs` | relation names, space-separated; a trailing `?` makes one optional | Kavita: `"sso?"`; Sonarr: `"download-client indexer? scan?"` |
-| `mediastack.offers` | relation names it provides | qBittorrent: `"download-client"`; authentik: `"sso"` |
-| `mediastack.after` | services whose own setup must finish first, where no relation says so | Seerr: `"jellyfin"` (it signs in with Jellyfin's admin) |
-| `mediastack.wire.blind` | `true` when its setup writes without reading back | Bazarr, Seerr — replaces `WIRE_BLIND` |
+| `format N` | the file's format version — first line, always | `format	1` |
+| `need RELATION` | required: nothing enabled offers it → `wire` stops, with the evidence | Sonarr: `need	download-client` |
+| `want RELATION` | optional: connected when something offers it, left (said once) when nothing does | Kavita: `want	sign-in` |
+| `offer RELATION` | it provides this | qBittorrent: `offer	download-client` |
+| `after SERVICE` | its own setup must wait for that one's, where no relation says so | Seerr: `after	jellyfin` (it signs in with Jellyfin's admin) |
+| `blind` | its setup writes without reading back | Bazarr, Seerr — replaces `WIRE_BLIND` |
 
-- **Required or optional.** A required need that nothing enabled offers stops
-  `wire` with the evidence ("Sonarr needs a download-client; none is
-  enabled — enable qBittorrent, Deluge or Transmission"). An optional one is
-  left, said once (Kavita without the portal keeps its own sign-in).
-- **Why labels, not a file of its own:** the catalogue already checks them,
-  documents them (docs/labels.md is generated from it), `new-service` writes
-  them, and Docker shows them at runtime — the stack's existing discovery.
-- **A format version:** `mediastack.labels: "1"` on every service from 12b.
-  Nothing reads it yet; catalogues from other repositories will.
+- **A wrong line stops `wire` before anything is called:** an unknown word,
+  a relation `lib/relations.tsv` does not define, a service that does not
+  exist in `after`, a missing or newer `format` — each named with its file
+  and line. Nothing is guessed.
+- **Why a file, not labels** (the owner's call): one place to read
+  everything a service relates to, and room to grow — a new kind of line or
+  a column later (the backup engine's per-service declarations can live here
+  too) without squeezing structure into a label's string.
+- **Need and want, not one word with a mark** (the owner's call): the
+  difference between "cannot work without" and "better with" is a word you
+  read, not a character you might miss.
+- **Its quirks beside it,** in a `wire/` folder (section 3).
+- **Where it is found:** `services/<svc>/wire.tsv` for the stack's own,
+  `custom/services/<svc>/wire.tsv` for a household's (section 6); a service
+  without one relates to nothing — its own setup still runs.
+- **Documented from the registry:** `docs/relations.md` is generated from
+  `lib/relations.tsv` (as `docs/labels.md` is from the label catalogue), so
+  each relation's meaning is written once.
 
 ## 3. Relations: one registry, two shapes
 
 `lib/relations.tsv` — every relation, defined once (as `lib/labels.tsv`
-defines labels). A label naming a relation not in it fails at render.
+defines labels). A `wire.tsv` naming a relation not in it stops `wire`, named.
 
 | Column | Meaning |
 |---|---|
-| name | `download-client`, `sso`, … |
+| name | `download-client`, `sign-in`, … |
 | shape | `pair` or `gather` |
 | choose | `one` (the stack uses one provider — `DOWNLOAD_CLIENT` picks it, else priority order) or `all` |
 | setting | the `.env` setting that picks, for `one` |
@@ -93,7 +116,7 @@ OIDC clients and cards, Synapse's appservice list (generated whole —
 design-matrix.md, section 2). Each consumer ships a fragment:
 
 ```
-services/<consumer>/needs/<relation>.<provider>.<ext>    # e.g. services/kavita/needs/sso.authentik.yaml
+services/<consumer>/wire/<relation>.<provider>.<ext>     # e.g. services/kavita/wire/sign-in.authentik.yaml
 <provider>_<relation>_gather CONSUMER...                   # desired state: these, ours only — the rest of ours removed
 <provider>_<relation>_check CONSUMER...
 ```
@@ -107,12 +130,12 @@ Audiobookshelf's phone redirect), not in a label language.
 
 ```
 order: every enabled service; edges provider → consumer for each need, and
-       each `mediastack.after`; sorted by tsort (a cycle stops wire, named)
+       each `after` line; sorted by tsort (a cycle stops wire, named)
 for each service, in that order:
     <svc>_wire                              its own setup, if it has one
     for each relation it offers, shape gather:
         <svc>_<rel>_gather <its consumers>
-    for each relation it needs, shape pair:
+    for each relation it needs or wants, shape pair:
         pick the provider (choose: one → the setting or priority; all → each)
         <consumer>_<rel>_connect or <provider>_<rel>_connect
 ```
@@ -137,20 +160,22 @@ for each service, in that order:
 ## 5. The first relations
 
 Every join between two services becomes a relation; a new *shape* or
-fragment format needs two users first (the rule of two).
+fragment format needs two users first (the rule of two). Named for what is
+offered, in plain words — no app names, no jargon a newcomer would have to
+look up — and hard to change once written (a rename is a migration).
 
 | Relation | Shape | Provider → consumers (today) | Note |
 |---|---|---|---|
-| `download-client` | pair, one | qBittorrent, Deluge, Transmission → arrs, Prowlarr, Cleanuparr; qBittorrent → LazyLibrarian | data already; qBittorrent's API keys arrive here (watchlist) |
-| `live-tv` | pair, all | Dispatcharr → Jellyfin | data already |
-| `indexer` | pair, all | Prowlarr → arrs, LazyLibrarian | Prowlarr's API called |
-| `solver` | pair, one | FlareSolverr → Prowlarr | an indexer proxy |
-| `scan` | pair, all | ClamAV → arrs, LazyLibrarian | the import gate |
-| `notify` | pair, all | Apprise → authentik, Cleanuparr, Seerr, LazyLibrarian, Bazarr, Audiobookshelf | `WIRE_CALLERS[apprise]` today |
-| `arr` | pair, all | arrs → Seerr, Bazarr, Cleanuparr | `WIRE_CALLERS[arr]` today |
+| `download-client` | pair, one | qBittorrent, Deluge, Transmission → the arrs, Prowlarr, Cleanuparr; qBittorrent → LazyLibrarian | data already; qBittorrent's API keys arrive here (watchlist) |
+| `live-tv` | pair, all | Dispatcharr, ErsatzTV → Jellyfin | data already |
+| `indexer` | pair, all | Prowlarr → the arrs, LazyLibrarian | the arrs' own word; Prowlarr's API called |
+| `captcha-solver` | pair, one | FlareSolverr → Prowlarr | Prowlarr calls it an indexer proxy |
+| `virus-scan` | pair, all | ClamAV → the arrs, LazyLibrarian | the import gate |
+| `notifications` | pair, all | Apprise → authentik, Cleanuparr, Seerr, LazyLibrarian, Bazarr, Audiobookshelf | `WIRE_CALLERS[apprise]` today |
+| `media-manager` | pair, all | Sonarr, Radarr, Lidarr and their instances → Seerr, Bazarr, Cleanuparr | `WIRE_CALLERS[arr]` today |
 | `media-server` | pair, one | Jellyfin → Seerr, Wizarr | JellySearch and WatchState reach it by their settings, not by wire, today |
-| `sso` | gather, one | authentik ← Kavita, Audiobookshelf, Cleanuparr (later ErsatzTV, ROMM, MAS) | the hard one |
-| `directory` | pair, one | authentik → Jellyfin (LDAP) | one consumer; a pair, no new shape |
+| `sign-in` | gather, one | authentik ← Kavita, Audiobookshelf, Cleanuparr (later ErsatzTV, ROMM, MAS) | OIDC; the hard one |
+| `user-directory` | pair, one | authentik → Jellyfin | LDAP; one consumer, a pair, no new shape |
 
 The gate and cards and people-following are label-driven already and stay
 as they are.
@@ -161,39 +186,77 @@ Each stage leaves the matrix's results unchanged; the old and new run side
 by side until the last.
 
 1. **This design, agreed.**
-2. **The engine** — labels in the catalogue, `lib/relations.tsv`, the loop
+2. **The engine** — `wire.tsv` and its reader, `lib/relations.tsv`, the loop
    (beside `WIRE_ROLES`: a role moved to the loop leaves the list);
    `download-client` and `live-tv` onto it (already data). Proof: the passes
    that wire them (`--only 02-library,05-wide,06-wizarr-npm-transmission,04-edge-livetv,10-livetv-only`).
-3. **The hard batch** — `sso` (authentik's per-app clients into
-   `needs/sso.authentik.yaml` in each app's folder; its generated blueprint),
-   `directory`, `notify`, `indexer`, `solver`, `scan`, `arr`,
-   `media-server`; every disconnect written; every connect by name, never a
+3. **The hard batch** — `sign-in` (authentik's per-app clients into
+   `wire/sign-in.authentik.yaml` in each app's folder; its generated
+   blueprint), `user-directory`, `notifications`, `indexer`,
+   `captcha-solver`, `virus-scan`, `media-manager`, `media-server`; every disconnect written; every connect by name, never a
    twin (Prowlarr's since 11 Dec; Seerr's, Cleanuparr's and Jellyfin's
    put-backs can still make one). Proof: the full matrix, one round, with
-   `--edge` (12-portal is the sso proof).
+   `--edge` (12-portal is the sign-in proof).
 4. **The lists gone** — `WIRE_ROLES`, `WIRE_BLIND`, `WIRE_CALLERS`, `ROLES`,
    `ROLE_CONSUMERS`, `DOCTOR_APPS`; `check-core-names` a ceiling that may
-   only fall; `new-service` writing `needs`/`offers`. Proof: the full
+   only fall; `new-service` writing a `wire.tsv`; `docs/your-own-app.md`'s
+   part on joining (section 6a). Proof: the full
    matrix, two rounds.
 
 An install the old wire set up needs nothing: every connect finds its entry
 by name and leaves it as it is (the matrix's upgrade passes prove it in step
 13).
 
-## 7. Decisions for the owner
+## 6a. A household's own services — best effort
 
-1. **Labels as the declaration** (section 2) — or a file of its own per folder.
-   *Recommended: labels.*
-2. **`?` for optional** (`"sso?"`) — or two labels, `needs` and `wants`.
-   *Recommended: `?`.*
-3. **The function lives where the API is called** (section 3) — not always
-   the provider's folder, as first sketched; the name says whose API.
-   *Recommended: as written.*
-4. **The relation names** in section 5.
-5. **Own services may declare needs** — a household's own app in `custom/`
-   joins `sso` or `notify` by labels and a fragment (data only, as the
-   catalogue's would). *Recommended: yes — that is the point of 12b.*
+A household's own app (`custom/services/<name>/`, added with
+`new-service`) can join exactly as a core service does: a `wire.tsv`, and a
+fragment where the relation is a gather — portal sign-in for its web page,
+its alerts through Apprise, a download client. **Data only:** a file and
+fragments, never code of its own that runs with the stack's rights (its
+`<svc>_wire` code stays the household's own, as today).
+
+It is **best effort**, and said so:
+- **On the terminal,** when `wire` connects one: "your own service 'x' joins
+  sign-in — best effort: checked before it is applied; when it breaks, the
+  stack's own services are kept working (docs/your-own-app.md)". Once per
+  service and relation, not every run.
+- **In `doctor`,** each own service's joins listed as info, with the same
+  words.
+- **Checked before applied:** a fragment the gatherer cannot use — wrong
+  format, a redirect or name that collides with a core service's, a field
+  the gatherer does not know — is refused, named with its file, and left
+  out; the gather goes on with everything else. One household app can never
+  take the portal's sign-in down for the rest.
+- **A need it cannot have** (nothing enabled offers it) fails that service's
+  wiring, named, never the run's.
+- **Documented in full** in `docs/your-own-app.md`: what `wire.tsv` is, each
+  line, each relation an own service can join and what it must bring (the
+  fragment's fields, with a worked example per relation — a web app behind
+  the portal by OIDC, an app sending alerts through Apprise), what "best
+  effort" means (checked, refused cleanly, not tested by the matrix), what
+  to do when a join is refused, and how to leave a relation (delete the
+  line; `wire` takes it out).
+- **Proof:** CI checks the refusals against broken fragments; the matrix
+  gets an own service that joins sign-in and notifications (a step-13
+  pass already planned: own services).
+
+## 7. Decisions (the owner's, 12 Dec 2026)
+
+1. **A file of its own per folder** (`wire.tsv`), not labels — room to grow
+   (section 2).
+2. **`need` and `want`** — two words, not a mark (section 2).
+3. **The function lives where the API is called** — the name says whose API
+   (section 3).
+4. **The relation names** in section 5 — plain words, no jargon:
+   `captcha-solver`, `virus-scan`, `notifications`, `media-manager`,
+   `sign-in`, `user-directory` replace the first draft's `solver`, `scan`,
+   `notify`, `arr`, `sso`, `directory`.
+5. **A household's own services join, best effort** — warned on the terminal
+   and in doctor, checked and refused cleanly, documented in full (section
+   6a).
 
 **Not decided here:** the catalogue tier and other repositories' catalogues
-(after the MVP; roadmap).
+(after the MVP; roadmap). Whether link networks (`lib/networks.tsv`) later
+follow from relations — two services joined by a relation are the two that
+need a network path — is for after 12b.
