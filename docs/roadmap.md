@@ -1531,14 +1531,17 @@ agreed first:
        off); Bazarr wires after Apprise. Found: LazyLibrarian's download
        client and hub entries ride in its one config.ini write (stopped,
        written, started), so neither is declared yet — stage 4 must let one
-       write carry several relations. **3c, the hard one** — `sign-in` (authentik's
-       per-app clients into the apps' folders), `user-directory`;
-       qBittorrent's API keys for Sonarr, Radarr, Prowlarr and Cleanuparr,
-       as the download-client relation's (Lidarr's master and LazyLibrarian
-       have no field: their login stays). Across them: every disconnect
-       written, every put-back onto an entry of the same name when one is
-       there (Prowlarr's since 11 Dec; Seerr's, Cleanuparr's and Jellyfin's
-       can still make a twin after a failed put-back).
+       write carry several relations. **3c, the hard one** — `sign-in`
+       (authentik's per-app clients into the apps' folders:
+       `wire/sign-in.authentik.yaml`, gathered into the portal's blueprint,
+       values filled when gathered — authentik's compose names no app),
+       `user-directory` (Jellyfin's LDAP); every put-back onto an entry of
+       the same name (Seerr's, Cleanuparr's and Jellyfin's now, as
+       Prowlarr's since 11 Dec). *Built 13 Dec 2026.* qBittorrent's API keys
+       for Sonarr, Radarr, Prowlarr and Cleanuparr (Lidarr's master and
+       LazyLibrarian have no field: their login stays) moved behind a live
+       probe: qBittorrent 5.2 makes keys in its WebUI settings, but whether
+       its API makes one, and the field each arr takes it in, is unseen here.
     4. **`WIRE_ROLES` and the hand-kept lists gone**, check-core-names a
        ceiling that only falls; the full matrix, two rounds. And a check
        that a relation offered by an enabled service is connected:

@@ -241,11 +241,86 @@ ak_api() { # ak_api METHOD PATH [json] -> body on stdout; rc from HTTP (authenti
     [[ "$code" =~ ^2 ]]
 }
 
-authentik_blueprints_sync() { # the worker applies what is in CONFIG_ROOT/authentik/blueprints: keep it the repo's
-    local dst uid f n
+# -- sign-in: each app's client, gathered from its folder ------------------
+# The sign-in relation is a gather (docs/design-wire.md, section 3): every
+# enabled service whose wire.tsv wants it ships authentik's side of its
+# sign-in — blueprint entries — in wire/sign-in.authentik.yaml, and the portal's
+# setup is ours followed by theirs. Values are filled in here, not read from
+# the worker's environment, so an app joins by its folder alone: {{self.url}} is
+# its address, {{env.NAME}} a setting its own env.tsv or authentik's declares
+# (its client secret: authentik makes and rotates them). Only the stack's own
+# fragments are gathered, so authentik's settings are in reach of reviewed
+# code alone; a household's own will be held to its own env.tsv (stage 4). A placeholder it cannot fill stops, named with its file
+# and line; a value that would break the YAML string it sits in, too. A
+# household's own service is left out, said (its fragments are checked
+# before they are applied once wire drives from the files: MVP 12b stage 4).
+AUTHENTIK_PORTAL_FILE=mediastack-portal.yaml
+authentik_sign_in_consumers() { # the enabled services of the stack's own that want sign-in through the portal, in name order
+    rel_load
+    local s
+    for s in "${WF_SERVICES[@]}"; do
+        [[ " ${WF_NEED[$s]} ${WF_WANT[$s]} " == *" sign-in "* ]] || continue
+        svc_enabled "$s" || continue
+        if (( ${WF_OWN[$s]:-0} )); then
+            warn >&2 "your own service '$s' wants sign-in through the portal — not yet: its fragment joins once wire drives from the files (MVP 12b stage 4; docs/your-own-app.md); left out"   # stderr: this list is read by $(...)
+            continue
+        fi
+        echo "$s"
+    done
+}
+authentik_fill() { # authentik_fill SVC FRAGMENT -> its lines, placeholders filled; rc 1 (said) on one it cannot fill
+    local svc=$1 frag=$2 line out n=0 tok val name
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        n=$((n + 1))
+        if [[ "$line" =~ ^[[:space:]]*# || "$line" != *"{{"* ]]; then printf '%s\n' "$line"; continue; fi
+        out=""
+        while [[ "$line" =~ \{\{([^}]*)\}\} ]]; do
+            tok=${BASH_REMATCH[1]}
+            case "$tok" in
+                self.url)
+                    val=$(svc_url "$svc")
+                    [[ "$val" == https://* ]] || { fail "$frag line $n: $svc has no https address ($val) — the portal needs STACK_DOMAIN"; return 1; } ;;
+                env.*)
+                    name=${tok#env.}
+                    awk -F'\t' -v k="$name" '$1 == k {f=1} END {exit !f}' "${frag%/wire/*}/env.tsv" "$SCRIPT_DIR/services/authentik/env.tsv" 2>/dev/null \
+                        || { fail "$frag line $n: {{$tok}} — $name is declared neither in $svc's env.tsv nor in authentik's"; return 1; }
+                    val=$(env_get "$name")
+                    [[ -n "$val" ]] || { fail "$frag line $n: $name is empty in .env — ./mediastack.sh up makes the portal's secrets"; return 1; } ;;
+                *) fail "$frag line $n: {{$tok}} — not a placeholder ({{self.url}} or {{env.NAME}}, as provides/ templates' {self.addr} and {env.NAME}: doubled, since YAML gives single braces a meaning)"; return 1 ;;
+            esac
+            # it lands inside a double-quoted YAML string: nothing that could end or escape it
+            [[ "$val" != *'"'* && "$val" != *\\* && "$val" != *$'\n'* ]] || { fail "$frag line $n: the value of {{$tok}} has a quote, backslash or line break — refused"; return 1; }
+            out+="${line%%"{{$tok}}"*}$val"; line=${line#*"{{$tok}}"}
+        done
+        printf '%s\n' "$out$line"
+    done < "$frag"
+}
+authentik_portal_blueprint() { # -> the portal's setup as authentik gets it: ours, then each sign-in consumer's fragment, filled in; rc 1 (said) when one cannot be
+    local s frag
+    rel_load   # here, not only in the list below: that runs in a subshell, and WF_FILE is read here
+    cat "$SCRIPT_DIR/services/authentik/blueprints/$AUTHENTIK_PORTAL_FILE" || return 1
+    for s in $(authentik_sign_in_consumers); do
+        frag="$(dirname "${WF_FILE[$s]}")/wire/sign-in.authentik.yaml"
+        [[ -f "$frag" ]] || { fail "$s wants sign-in, but ships no $frag — authentik's side of its sign-in (docs/adding-a-service.md)"; return 1; }
+        printf '\n'
+        authentik_fill "$s" "$frag" || return 1
+    done
+}
+
+authentik_blueprints_sync() { # the worker applies what is in CONFIG_ROOT/authentik/blueprints: keep it the repo's (the portal's: with each app's sign-in gathered)
+    local dst uid f n tmp
     dst="$(authentik_dir)/blueprints"; uid=$(env_get AUTHENTIK_UID)
     dir_ensure "$dst" 755 "$uid" mediacenter
     for f in "$SCRIPT_DIR"/services/authentik/blueprints/*.yaml; do
+        if [[ "${f##*/}" == "$AUTHENTIK_PORTAL_FILE" ]]; then
+            # gathered, and holding the apps' client secrets: readable by authentik alone
+            tmp=$(mktemp); chmod 600 "$tmp"
+            authentik_portal_blueprint > "$tmp" || { rm -f "$tmp"; die "authentik: the portal's setup could not be gathered (above) — nothing written"; }
+            sudo cmp -s "$tmp" "$dst/${f##*/}" && [[ "$(sudo stat -c %a "$dst/${f##*/}")" == 600 ]] \
+                || { sudo install -o "$uid" -g mediacenter -m 600 "$tmp" "$dst/${f##*/}"; n=1; }
+            rm -f "$tmp"
+            continue
+        fi
         sudo cmp -s "$f" "$dst/${f##*/}" || { sudo install -o "$uid" -g mediacenter -m 644 "$f" "$dst/${f##*/}"; n=1; }
     done
     # a blueprint mediastack no longer ships leaves with it (the folder is ours alone)
@@ -379,7 +454,8 @@ authentik_blueprint_status() { # -> successful | warning | error | … | outdate
     local inst mine
     inst=$(authentik_blueprint_instance 2>&1) || { echo "$inst"; return 0; }
     [[ -n "$inst" ]] || { echo ""; return 0; }
-    mine=$(sha512sum "$SCRIPT_DIR/services/authentik/blueprints/mediastack-portal.yaml" | cut -d' ' -f1)
+    # of the file as gathered (authentik_portal_blueprint), which is what the worker hashes
+    mine=$(authentik_portal_blueprint 2>/dev/null | sha512sum | cut -d' ' -f1)
     if [[ "$(jq -r '.last_applied_hash // ""' <<<"$inst")" != "$mine" ]]; then
         # a failed apply keeps the previous version's hash: its status says it failed
         [[ "$(jq -r '.status' <<<"$inst")" == error ]] && { echo error; return 0; }
@@ -390,7 +466,7 @@ authentik_blueprint_status() { # -> successful | warning | error | … | outdate
 
 # authentik applies a blueprint only when its file changes: the values it reads
 # from the worker's environment (!Env: the portal's name, addresses, the LDAP
-# bind password, the OIDC client secrets) reach it only on the next apply
+# bind password) reach it only on the next apply
 # (found live Nov 2026: a new PORTAL_TITLE in the worker, the old one in
 # authentik, and wire --verify clean). A container's values are fixed when it
 # is created, so authentik itself answers whether it has them: its last
@@ -833,6 +909,11 @@ wire_authentik() {
             state_set AUTHENTIK_BASE_URL "$want"; ok "authentik: base URL set"
         else wfail "authentik rejected the base URL $want"; fi
     fi
+    # the file as gathered now: an app enabled or disabled since `up` (disable
+    # runs wire, not up) changes which sign-in clients it holds — what the
+    # status below compares with what authentik applied. A dry run writes nothing:
+    # a file behind is then said as an earlier version in place.
+    (( WIRE_DRY )) || authentik_blueprints_sync
     local st; st=$(authentik_blueprint_status)
     # a first start: authentik discovers the blueprint on its own schedule, and
     # the gate, the cards and the LDAP token all need it — wait, don't skip

@@ -298,6 +298,7 @@ state_set() { echo "$2" > "$T/state"; }
 wire_gate() { :; }; http_ready() { :; }; hr() { :; }; info() { :; }; svc_enabled() { [[ "$1" == authentik ]]; }
 authentik_url() { echo http://127.0.0.1:9000; }
 WIRE_DRY=0; WIRE_CHANGES=0; WIRE_FAILS=0
+SYNCED=0; authentik_blueprints_sync() { SYNCED=$((SYNCED + 1)); }   # writes the gathered file with sudo: counted here, tested on its own
 base() { # base CURRENT OURS -> the PATCH body sent, or "none"
     CUR=$1; rm -f "$T/calls"; if [[ -n "$2" ]]; then echo "$2" > "$T/state"; else rm -f "$T/state"; fi
     ak_api() { echo "$1 $2 ${3:-}" >> "$T/calls"
@@ -309,11 +310,13 @@ base() { # base CURRENT OURS -> the PATCH body sent, or "none"
     wire_authentik >/dev/null
     if grep -q '^PATCH' "$T/calls"; then grep '^PATCH' "$T/calls" | cut -d' ' -f3-; else echo none; fi
 }
-BP_CUR=$(sha512sum services/authentik/blueprints/mediastack-portal.yaml | cut -d' ' -f1)
+BP_CUR=$(authentik_portal_blueprint 2>/dev/null | sha512sum | cut -d' ' -f1)   # the setup as gathered (each enabled app's sign-in)
 [[ "$(base "" "")" == '{"base_url":"https://portal.media.example.com"}' ]] || fail_ "unset: set it"; pass
 [[ "$(base "https://old.media.example.com" "https://old.media.example.com")" == *portal.media.example.com* ]] || fail_ "still ours (a renamed host): re-point it"; pass
 [[ "$(base "https://sso.mine.net" "")" == none ]] || fail_ "set in authentik's UI: never touched"; pass
 [[ "$(base "https://portal.media.example.com" "")" == none ]] || fail_ "already right: no write"; pass
+SYNCED=0; base "https://portal.media.example.com" "" >/dev/null; (( SYNCED == 1 )) || fail_ "wire authentik gathers the file before it reads its status (a disable runs wire, not up): $SYNCED"; pass
+SYNCED=0; ( WIRE_DRY=1; wire_authentik >/dev/null 2>&1; echo "$SYNCED" > "$T/synced" ); [[ "$(cat "$T/synced")" == 0 ]] || fail_ "a dry run writes no file"; pass
 
 # ---- the gate ----
 svc_enabled() { [[ "$1" == authentik && -n "${AK_ON:-}" ]]; }
@@ -575,10 +578,51 @@ settled() { # settled STATE READABLE-AT HASH -> "looks=N waited|nowait" (a clock
 grep -qF 'pk: !Find [authentik_brands.brand, [default, true]]' services/authentik/blueprints/mediastack-portal.yaml \
     && ! grep -qE '^ +domain: authentik-default' services/authentik/blueprints/mediastack-portal.yaml \
     || fail_ "the portal's name is set on authentik's default brand, found by its pk"; pass
+# ---- sign-in: each app's client gathered from its folder (MVP 12b stage 3c) ----
+gath() { # gath ENABLED... -> the portal's setup as gathered (stderr too), rc last
+    ( printf 'STACK_DOMAIN=media.example.com\nAUTHENTIK_KAVITA_CLIENT_SECRET=KSEC\nAUTHENTIK_ABS_CLIENT_SECRET=ASEC\nAUTHENTIK_CLEANUPARR_CLIENT_SECRET=CSEC\n' > "$T/g.env"
+      ENV_FILE=$T/g.env; ON=" $* "
+      svc_enabled() { [[ "$ON" == *" $1 "* ]]; }; svc_url() { echo "https://$1.media.example.com"; }
+      authentik_portal_blueprint 2>&1 ) }
+out=$(gath kavita audiobookshelf cleanuparr)
+[[ "$out" == "$(cat services/authentik/blueprints/mediastack-portal.yaml)"* ]] || fail_ "the gathered setup starts with ours, as it is"; pass
+grep -qF 'client_secret: "KSEC"' <<<"$out" && grep -qF 'url: "https://kavita.media.example.com/signin-oidc"' <<<"$out" \
+    && grep -qF 'client_secret: "ASEC"' <<<"$out" && grep -qF 'client_secret: "CSEC"' <<<"$out" \
+    && grep -qF 'logout_uri: "https://kavita.media.example.com/signout-oidc"' <<<"$out" \
+    || fail_ "each enabled app's client, its address and secret filled in"; pass
+! grep -v '^[[:space:]]*#' <<<"$out" | grep -F '{{' >/dev/null || fail_ "no placeholder left outside a comment"; pass
+grep -qF '# Filled in when gathered: {{self.url}}' <<<"$out" || fail_ "comments are copied as they are, never filled"; pass
+out=$(gath kavita)
+grep -q 'name: mediastack-oidc-kavita' <<<"$out" && ! grep -q 'name: mediastack-oidc-audiobookshelf\|name: mediastack-oidc-cleanuparr' <<<"$out" \
+    || fail_ "only the enabled apps' clients"; pass
+out=$( (printf 'STACK_DOMAIN=media.example.com\n' > "$T/g2.env"; ENV_FILE=$T/g2.env; svc_enabled() { [[ $1 == kavita ]]; }; svc_url() { echo "https://$1.media.example.com"; }
+        authentik_portal_blueprint) 2>&1 ) && fail_ "a secret not made yet: refused"
+[[ "$out" == *"sign-in.authentik.yaml line "*"AUTHENTIK_KAVITA_CLIENT_SECRET is empty in .env"* ]] || fail_ "an empty secret: named with its file and line: $out"; pass
+mkdir -p "$T/myapp/wire"; printf 'MYAPP_KEY\tsecret\tok\tscript\t-\t-\tx\n' > "$T/myapp/env.tsv"
+fill() { printf '%s\n' "$1" > "$T/myapp/wire/sign-in.authentik.yaml"
+         ( printf 'MYAPP_KEY=%s\nAUTHENTIK_API_TOKEN=TOP\n' "${2:-k1}" > "$T/g3.env"; ENV_FILE=$T/g3.env; svc_url() { echo "https://$1.media.example.com"; }
+           authentik_fill myapp "$T/myapp/wire/sign-in.authentik.yaml" 2>&1 ) }
+[[ "$(fill '      client_secret: "{{env.MYAPP_KEY}}" # {{self.url}}')" == '      client_secret: "k1" # https://myapp.media.example.com' ]] || fail_ "two placeholders on a line, its own setting: filled"; pass
+# the stack's own fragments may name authentik's settings (their client secrets live there); a household's
+# own are not gathered yet — stage 4 holds them to their own env.tsv
+[[ "$(fill '      x: "{{env.AUTHENTIK_API_TOKEN}}"')" == '      x: "TOP"' ]] || fail_ "a setting authentik declares: filled, for the stack's own fragments"; pass
+[[ "$(fill '      x: "{{env.NOPE_KEY}}"')" == *"line 1: {{env.NOPE_KEY}} — NOPE_KEY is declared neither"* ]] || fail_ "an undeclared setting: refused, named"; pass
+[[ "$(fill '      x: "{{secret}}"')" == *"line 1: {{secret}} — not a placeholder"* ]] || fail_ "an unknown placeholder: refused, named"; pass
+[[ "$(fill '      x: "{{env.MYAPP_KEY}}"' 'a"b')" == *"has a quote, backslash or line break — refused"* ]] || fail_ "a value that would end its YAML string: refused"; pass
+# a household's own service wanting sign-in: left out, said (its fragment is checked once wire drives: stage 4)
+out=$( (rel_load; WF_SERVICES+=(myapp); WF_NEED["myapp"]=""; WF_WANT["myapp"]="sign-in"; WF_OWN["myapp"]=1; svc_enabled() { [[ $1 == myapp ]]; }
+        authentik_sign_in_consumers) 2>&1 )
+[[ "$out" == *"your own service 'myapp' wants sign-in through the portal — not yet"* && "$out" != *$'\nmyapp'* ]] || fail_ "a household's own: left out, said: $out"; pass
+# the status compares with the file as gathered, which is what the worker hashes
+grep -q 'mine=$(authentik_portal_blueprint 2> /dev/null | sha512sum' <(declare -f authentik_blueprint_status) || fail_ "the status hashes the gathered setup"; pass
+grep -q 'install -o "$uid" -g mediacenter -m 600 "$tmp"' <(awk '/^authentik_blueprints_sync\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "the gathered setup holds client secrets: written readable by authentik alone"; pass
+! grep -q 'MEDIASTACK_\(ABS\|KAVITA\|CLEANUPARR\)' services/authentik/compose.yml services/authentik/blueprints/mediastack-portal.yaml \
+    || fail_ "authentik's compose and blueprint name no app's sign-in any more"; pass
+
 # every object the blueprint looks up (!Find) comes from a prerequisite, or is
 # made by authentik before any blueprint runs: the scope mappings were missed
 # once (found live 12 Nov 2026: ours failed, providers-oauth2 applied after it)
-finds=$(grep -oE '!Find \[[a-z0-9_.]+, \[[a-z_]+, [^]]+\]\]' services/authentik/blueprints/mediastack-portal.yaml | sort -u)
+finds=$(cat services/authentik/blueprints/mediastack-portal.yaml services/*/wire/sign-in.authentik.yaml | grep -oE '!Find \[[a-z0-9_.]+, \[[a-z_]+, [^]]+\]\]' | sort -u)   # the apps' sign-in fragments are gathered into it
 [[ -n "$finds" ]] || fail_ "no !Find found in the blueprint: the pattern no longer matches it"
 while IFS= read -r f; do
     case "$f" in
@@ -1170,9 +1214,9 @@ grep -q '^PATCH /api/users/a {"type":"admin"}' "$T/calls" && grep -q '^PATCH /ap
 # its role at sign-in (Dec 2026): its group claim names the claim the portal's blueprint sends, the
 # blueprint gives every allowed person admin or user (a claim asked for and not sent refuses the sign-in)
 [[ "$(abs_oidc_want | jq -r .authOpenIDGroupClaim)" == mediastack_abs_role ]] \
-    && grep -q '^      scope_name: mediastack_abs_role$' services/authentik/blueprints/mediastack-portal.yaml \
-    && grep -q 'return {"mediastack_abs_role": \["admin" if ak_is_group_member(request.user, name="admin") else "user"\]}' services/authentik/blueprints/mediastack-portal.yaml \
-    && awk '/id: provider-oidc-abs/,/^  # -- OIDC: Kavita/' services/authentik/blueprints/mediastack-portal.yaml | grep >/dev/null '!KeyOf scope-abs-role' \
+    && grep -q '^      scope_name: mediastack_abs_role$' services/audiobookshelf/wire/sign-in.authentik.yaml \
+    && grep -q 'return {"mediastack_abs_role": \["admin" if ak_is_group_member(request.user, name="admin") else "user"\]}' services/audiobookshelf/wire/sign-in.authentik.yaml \
+    && awk '/id: provider-oidc-abs/,0' services/audiobookshelf/wire/sign-in.authentik.yaml | grep >/dev/null '!KeyOf scope-abs-role' \
     && [[ "$PORTAL_ADMIN" == admin ]] \
     || fail_ "Audiobookshelf takes its role from the portal's claim at sign-in: admin for the admin group, user for the rest"; pass
 # sign-in settings: read back after the write — a value it skips is a failure, not success
@@ -1266,16 +1310,15 @@ pass
 
 # ---- Kavita: the stack's admin, sign-in through the portal, admin sync ----
 grep -q '"${MEDIASTACK_DOMAIN_BIND:-}${KAVITA_PORT:-5000}:5000"' services/kavita/compose.yml || fail_ "Kavita's port: this host only with a domain (the portal needs one), the LAN without (MEDIASTACK_DOMAIN_BIND)"; pass
-grep -q 'MEDIASTACK_KAVITA_CLIENT_SECRET: ${AUTHENTIK_KAVITA_CLIENT_SECRET}$' services/authentik/compose.yml \
-    && grep -q 'MEDIASTACK_KAVITA_URL: https://${KAVITA_HOST:-books}.' services/authentik/compose.yml \
+grep -qF 'client_secret: "{{env.AUTHENTIK_KAVITA_CLIENT_SECRET}}"' services/kavita/wire/sign-in.authentik.yaml \
     && grep -q 'AUTHENTIK_KAVITA_CLIENT_SECRET AUTHENTIK_CLEANUPARR_CLIENT_SECRET; do' services/authentik/authentik.sh \
-    || fail_ "Kavita's client secret: generated, and handed to the blueprint with its address"; pass
-sed -n '/name: mediastack-oidc-kavita/,/^  - model/p' services/authentik/blueprints/mediastack-portal.yaml > "$T/kav"
+    || fail_ "Kavita's client secret: generated, and filled into its sign-in fragment"; pass
+sed -n '/name: mediastack-oidc-kavita/,$p' services/kavita/wire/sign-in.authentik.yaml > "$T/kav"
 grep -q 'client_id: mediastack-kavita' "$T/kav" && grep -q 'signing_key: !Find' "$T/kav" \
-   && grep -q '"%s/signin-oidc"' "$T/kav" && grep -q '"%s/signout-callback-oidc"' "$T/kav" \
+   && grep -qF '"{{self.url}}/signin-oidc"' "$T/kav" && grep -qF '"{{self.url}}/signout-callback-oidc"' "$T/kav" \
    && grep -q 'grant_types: \[authorization_code, refresh_token\]' "$T/kav" \
    && grep -q 'scope-offline_access' "$T/kav" \
-   && grep -qF 'logout_uri: !Format ["%s/signout-oidc", !Env [MEDIASTACK_KAVITA_URL, ""]]' "$T/kav" && grep -qx '      logout_method: frontchannel' "$T/kav" \
+   && grep -qF 'logout_uri: "{{self.url}}/signout-oidc"' "$T/kav" && grep -qx '      logout_method: frontchannel' "$T/kav" \
     || fail_ "Kavita's OIDC provider: client ID, RS256 key, its callbacks, the code grant, offline_access, the portal's sign-out reaching it (front-channel)"; pass
 printf 'STACK_DOMAIN=media.example.com\nPORTAL_TITLE=Home\nAUTHENTIK_KAVITA_CLIENT_SECRET=KSEC\n' > "$ENV_FILE"
 w=$(kav_oidc_want '[3,1]')
@@ -1544,7 +1587,7 @@ AK_TYPE=internal; AK_ACTIVE=false; rm -f "$T/calls"; out=$( (authentik_recover "
 [[ "$out" == *"deactivated"* ]] && ! grep -q '^DELETE' "$T/calls" || fail_ "a deactivated account: deliberate, not a lockout — nothing cleared, no link"; pass
 
 # the blueprint's OIDC provider for it
-sed -n '/name: mediastack-oidc-audiobookshelf/,/^  - model/p' services/authentik/blueprints/mediastack-portal.yaml > "$T/abs"
+sed -n '/name: mediastack-oidc-audiobookshelf/,$p' services/audiobookshelf/wire/sign-in.authentik.yaml > "$T/abs"
 grep -q 'client_id: mediastack-audiobookshelf' "$T/abs" && grep -q 'signing_key: !Find' "$T/abs" \
    && grep -q '/auth/openid/callback' "$T/abs" && grep -q '/auth/openid/mobile-redirect' "$T/abs" \
     || fail_ "the OIDC provider: its client ID, a signing key (RS256), web and app redirects"; pass

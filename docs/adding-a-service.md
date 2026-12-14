@@ -478,6 +478,28 @@ consumer declares that no function connects.
   and a provider missing a consumer's file. qBittorrent's are the worked
   example.
 
+**Where one provider gathers from every consumer, the consumer ships its
+part:** `services/x/wire/<relation>.<provider>.<ext>`. Today that is
+`sign-in`: an app that signs in through the portal (OIDC) ships authentik's
+side of it — its client, as blueprint entries — in
+`wire/sign-in.authentik.yaml`, and says `want sign-in` in its `wire.tsv`.
+Its own side (its OIDC settings, in its own `<x>_wire`) stays its own code.
+Kavita's, Audiobookshelf's and Cleanuparr's are the worked examples.
+
+* **Gathered when it is enabled,** after the portal's own setup, into the
+  one blueprint authentik applies (`authentik_portal_blueprint`): its
+  entries may refer to the portal's (`!KeyOf group-admin`), and authentik
+  applies the whole again when any part changes.
+* **Two placeholders, filled when gathered:** `{{self.url}}` — the app's own
+  address (`https://<its name>.<domain>`) — and `{{env.NAME}}` — a setting
+  its `env.tsv` or authentik's declares (its client secret: authentik makes
+  and rotates those). Doubled, as YAML gives single braces a meaning; put
+  each inside a double-quoted string. Anything else, a setting declared
+  nowhere, an empty one, or a value with a quote or backslash stops `up`,
+  naming the file and line. Comment lines are copied as they are.
+* **Every `!Find`** in it must name something authentik makes before our
+  setup runs (`scripts/test-authentik.sh` holds the list).
+
 ### Its settings
 
 A service's own `.env` settings are described beside it, in

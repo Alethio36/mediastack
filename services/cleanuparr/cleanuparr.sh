@@ -454,9 +454,20 @@ cleanuparr_link_drop() { # KIND ENTRY
     if [[ "$1" == download_client ]]; then cup_api DELETE "/configuration/download_client/$(jq -r '.id' <<<"$2")" "$(cup_khdr)" >/dev/null
     else cup_api DELETE "/configuration/$1/instances/$(jq -r '.id' <<<"$2")" "$(cup_khdr)" >/dev/null; fi
 }
-cleanuparr_link_restore() { # PROVIDER KIND ENTRY — as saved, with the app's current key (Cleanuparr shows it masked)
-    local key; if [[ "$1" == lazylibrarian ]]; then key=$(ll_key); else key=$(arr_key "$1"); fi
-    cup_api POST "/configuration/$2/instances" "$(cup_khdr)" "$(jq -c --arg k "$key" 'del(.id) | .apiKey = $k' <<<"$3")" >/dev/null
+cleanuparr_link_restore() { # PROVIDER KIND ENTRY — as saved, with the app's current key (Cleanuparr shows it masked); rc 1 with Cleanuparr's answer on stdout
+    local key e cfg id out
+    if [[ "$1" == lazylibrarian ]]; then key=$(ll_key); else key=$(arr_key "$1"); fi
+    e=$(jq -c --arg k "$key" 'del(.id) | .apiKey = $k' <<<"$3")
+    # one by its name made since (a put-back that failed, then a wire that made
+    # it new): the saved settings go onto it, never a twin (as Prowlarr's, 11 Dec 2026)
+    cfg=$(cup_api GET "/configuration/$2" "$(cup_khdr)") || { echo "its $2 connections are unreadable [HTTP $(cup_code)]"; return 1; }
+    id=$(jq -c --arg n "$(jq -r '.name' <<<"$e")" '[.instances[]? | select(.name == $n) | .id][0] // empty' <<<"$cfg")   # as JSON: its own type
+    if [[ -n "$id" ]]; then
+        out=$(cup_api PUT "/configuration/$2/instances/$(jq -r . <<<"$id")" "$(cup_khdr)" "$(jq -c --argjson i "$id" '.id = $i' <<<"$e")") \
+            || { echo "onto its entry $id [HTTP $(cup_code)]: $(oneline "$out")"; return 1; }
+    else
+        out=$(cup_api POST "/configuration/$2/instances" "$(cup_khdr)" "$e") || { echo "[HTTP $(cup_code)] $(oneline "$out")"; return 1; }
+    fi
 }
 
 cleanuparr_notifications_connect() { cup_hub "X-Api-Key: ${CUP_KEY:-$(env_get CLEANUPARR_API_KEY)}"; }   # PROVIDER CONSUMER — ops notifications via the hub

@@ -3,3 +3,4 @@ format	1
 want	download-client
 want	media-manager
 want	notifications
+want	sign-in

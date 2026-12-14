@@ -214,6 +214,24 @@ by side until the last.
    twin (Prowlarr's since 11 Dec; Seerr's, Cleanuparr's and Jellyfin's
    put-backs can still make one). Proof: the full matrix, one round, with
    `--edge` (12-portal is the sign-in proof).
+   *Built in three batches (13 Dec 2026):* 3a `indexer`, `captcha-solver`;
+   3b `virus-scan`, `notifications`, `media-manager`, `media-server` (a want
+   with nothing enabled undoes the pair where disconnect code exists); 3c
+   `sign-in`, `user-directory`, and the put-backs by name. `sign-in` gathers
+   into the one blueprint authentik applies, not a second one: an app's
+   entries refer to the portal's (its admin group), and the apply
+   machinery (its status by the file's hash, the wait, the dry run) stays
+   one. Values are filled in when gathered (`{{self.url}}`,
+   `{{env.NAME}}`), not read from the worker's environment, so authentik's
+   compose names no app; the file holds the client secrets, readable by
+   authentik alone. Gathered for the enabled apps, so an app's client
+   arrives when it is enabled (its `enable` runs authentik's prepare); a
+   client of an app disabled since stays in authentik unused, as all three
+   did before. A household's own service wanting sign-in is left out, said,
+   until stage 4 checks fragments before they are applied (section 6a).
+   qBittorrent's API keys wait for a live probe: qBittorrent 5.2 makes them
+   in its WebUI settings, but whether its API makes one, and which field
+   each arr takes it in, is not yet seen on this stack.
 4. **The lists gone, the loop driving** — `WIRE_ROLES`, `WIRE_BLIND`,
    `WIRE_CALLERS`, `DOCTOR_APPS` (`ROLES` and `ROLE_CONSUMERS` went in stage
    2); every connect signing in itself; `check-core-names` a ceiling that may

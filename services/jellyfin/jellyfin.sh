@@ -168,8 +168,12 @@ jf_admin_sync() { # directory users in the portal's admin group are Jellyfin adm
     return 0
 }
 
-jf_ldap() { # with the portal: Jellyfin checks passwords against it (LDAP), admin rights follow the admin group
-    local tok="$1"
+jf_ldap() { # with the portal: the user-directory relation (jellyfin_user_directory_connect, lib/roles.sh)
+    JF_TOK=$1
+    relation_connect jellyfin user-directory
+}
+jellyfin_user_directory_connect() { # PROVIDER CONSUMER — Jellyfin checks passwords against the portal's directory (LDAP), admin rights follow its admin group
+    local tok=$JF_TOK
     signin_is authentik || return 0
     [[ -n "$(env_get AUTHENTIK_LDAP_TOKEN)" ]] || { info "the portal's LDAP outpost has no token yet — run 'wire authentik' first, then 'wire jellyfin'"; return 0; }
     # installed by jf_plugins_wanted, loaded by jf_restart_pending; not there: its failure was said there (a dry run: not installed yet)

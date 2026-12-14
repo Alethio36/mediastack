@@ -131,7 +131,7 @@ api() {
         "GET http://prowlarr/api/v1/applications") echo '[{"id":3,"name":"radarr (mediastack)"},{"id":4,"name":"radarr"}]' ;;
         "GET http://prowlarr/api/v1/indexerproxy") echo "$PROXIES" ;;
         "POST http://prowlarr/api/v1/indexerproxy?forceSave=true") [[ -z "${PROXY_REFUSED:-}" ]] || { echo '[{"errorMessage":"Unable to connect"}]'; return 1; } ;;
-        "GET http://seerr/api/v1/settings/radarr") echo '[{"id":0,"name":"radarr"},{"id":1,"name":"radarr-4k"}]' ;;
+        "GET http://seerr/api/v1/settings/radarr") if [[ -n "${SEERR_RADARR:-}" ]]; then echo "$SEERR_RADARR"; else echo '[{"id":0,"name":"radarr"},{"id":1,"name":"radarr-4k"}]'; fi ;;
     esac
 }
 rm -f "$T/calls"
@@ -151,15 +151,27 @@ grep -q '^API POST http://prowlarr/api/v1/indexerproxy?forceSave=true {"name":"F
 out=$(PROXY_REFUSED=1 prowlarr_link_restore flaresolverr indexerproxy '{"id":2,"name":"FlareSolverr (mediastack)"}') && fail_ "prowlarr: a refused put-back returned 0"
 [[ "$out" == *"Unable to connect"* ]] || fail_ "prowlarr: a refused put-back says Prowlarr's answer — $out"; pass
 rm -f "$T/calls"
-seerr_link_restore radarr radarr '{"id":0,"name":"radarr","apiKey":"old","is4k":true,"activeProfileId":7}'
+SEERR_RADARR='[{"id":1,"name":"radarr-4k"}]' seerr_link_restore radarr radarr '{"id":0,"name":"radarr","apiKey":"old","is4k":true,"activeProfileId":7}'
 body=$(sed -n 's/^API POST http:\/\/seerr\/api\/v1\/settings\/radarr //p' "$T/calls")
 jq -e '(has("id") | not) and .apiKey == "key-radarr" and .is4k and .activeProfileId == 7' <<<"$body" >/dev/null \
     || fail_ "seerr: its server put back as it was, current key — $(cat "$T/calls")"; pass
-cup_api() { echo "CUP $1 $2 ${4:-}" >> "$T/calls"; }
+# one of its name made since: the saved settings go onto it, never a twin (as Prowlarr's)
+rm -f "$T/calls"
+seerr_link_restore radarr radarr '{"id":5,"name":"radarr","apiKey":"old","activeProfileId":7}'
+body=$(sed -n 's/^API PUT http:\/\/seerr\/api\/v1\/settings\/radarr\/0 //p' "$T/calls")
+jq -e '(has("id") | not) and .apiKey == "key-radarr" and .activeProfileId == 7' <<<"$body" >/dev/null && ! grep -q '^API POST' "$T/calls" \
+    || fail_ "seerr: onto the server of its name (id 0), no twin — $(cat "$T/calls")"; pass
+cup_api() { echo "CUP $1 $2 ${4:-}" >> "$T/calls"; [[ "$1 $2" == "GET /configuration/radarr" ]] && { if [[ -n "${CUP_RADARR:-}" ]]; then echo "$CUP_RADARR"; else echo '{"instances":[]}'; fi; }; return 0; }
+cup_khdr() { echo "X-Api-Key: k"; }
 rm -f "$T/calls"
 cleanuparr_link_restore radarr radarr '{"id":"a1","name":"radarr","apiKey":"old","enabled":true}'
 body=$(sed -n 's/^CUP POST \/configuration\/radarr\/instances //p' "$T/calls")
 jq -e '(has("id") | not) and .apiKey == "key-radarr" and .enabled' <<<"$body" >/dev/null || fail_ "cleanuparr: put back, current key — $(cat "$T/calls")"; pass
+rm -f "$T/calls"
+CUP_RADARR='{"instances":[{"id":"b7","name":"radarr"}]}' cleanuparr_link_restore radarr radarr '{"id":"a1","name":"radarr","apiKey":"old","enabled":true}'
+body=$(sed -n 's/^CUP PUT \/configuration\/radarr\/instances\/b7 //p' "$T/calls")
+jq -e '.id == "b7" and .apiKey == "key-radarr" and .enabled' <<<"$body" >/dev/null && ! grep -q '^CUP POST' "$T/calls" \
+    || fail_ "cleanuparr: onto the connection of its name (b7, its id in the body as it is), no twin — $(cat "$T/calls")"; pass
 rm -f "$T/calls"
 cleanuparr_link_drop radarr '{"id":"a1"}'; cleanuparr_link_drop download_client '{"id":"d2"}'
 [[ "$(cat "$T/calls")" == $'CUP DELETE /configuration/radarr/instances/a1 \nCUP DELETE /configuration/download_client/d2 ' ]] \
@@ -177,9 +189,17 @@ rm -f "$T/calls"
 jellyfin_link_drop tuner '{"Id":"a b"}'
 grep -q '^JF DELETE /LiveTv/TunerHosts?id=a%20b ' "$T/calls" || fail_ "jellyfin: the id URL-encoded — $(cat "$T/calls")"; pass
 rm -f "$T/calls"
-jellyfin_link_restore dispatcharr guide '{"Id":"g1","Type":"xmltv","ChannelMappings":[{"Name":"a","Value":"b"}]}'
-grep -q '^JF POST /LiveTv/ListingProviders?validateListings=false&validateLogin=false {"Type":"xmltv","ChannelMappings":\[{"Name":"a","Value":"b"}\]}$' "$T/calls" \
-    || fail_ "jellyfin: the guide put back with its channel mappings, without its id — $(cat "$T/calls")"; pass
+jellyfin_link_restore dispatcharr guide '{"Id":"old","Type":"xmltv","ChannelMappings":[{"Name":"a","Value":"b"}]}'
+grep -q '^JF POST /LiveTv/ListingProviders?validateListings=false&validateLogin=false {"Id":"g1","Type":"xmltv","ChannelMappings":\[{"Name":"a","Value":"b"}\]}$' "$T/calls" \
+    || fail_ "jellyfin: the guide put back with its channel mappings onto the one of that source made since (g1), no twin — $(cat "$T/calls")"; pass
+rm -f "$T/calls"
+jellyfin_link_restore dispatcharr tuner '{"Id":"old","Url":"http://dispatcharr:9191/hdhr"}'
+grep -q '^JF POST /LiveTv/TunerHosts {"Id":"t1","Url":"http://dispatcharr:9191/hdhr"}$' "$T/calls" || fail_ "jellyfin: the tuner onto its own (t1) — $(cat "$T/calls")"; pass
+jf_api() { echo "JF $1 $2 ${4:-}" >> "$T/calls"; [[ "$2" == /System/Configuration/livetv ]] && echo '{"TunerHosts":[],"ListingProviders":[]}'; return 0; }
+rm -f "$T/calls"
+jellyfin_link_restore dispatcharr guide '{"Id":"old","Type":"xmltv"}'
+grep -q '^JF POST /LiveTv/ListingProviders?validateListings=false&validateLogin=false {"Type":"xmltv"}$' "$T/calls" \
+    || fail_ "jellyfin: none of that source: put back new, without its old id — $(cat "$T/calls")"; pass
 
 # --- disable's arguments ---
 svc_exists() { [[ "$1" == radarr ]]; }

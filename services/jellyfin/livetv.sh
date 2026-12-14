@@ -114,10 +114,18 @@ jellyfin_link_drop() { # KIND ENTRY
         guide) jf_api DELETE "/LiveTv/ListingProviders?id=$(jq -r '.Id | @uri' <<<"$2")" "$tok" >/dev/null ;;
     esac
 }
-jellyfin_link_restore() { # PROVIDER KIND ENTRY — as saved (its channel mappings with it)
-    local tok; tok=$(env_get JELLYFIN_API_KEY)
+jellyfin_link_restore() { # PROVIDER KIND ENTRY — as saved (its channel mappings with it); rc 1 with Jellyfin's answer on stdout
+    local tok id e out
+    tok=$(env_get JELLYFIN_API_KEY)
+    # one of that source made since (a put-back that failed, then a wire that
+    # made it new — found by its port and path, as jf_livetv finds it): the
+    # saved settings go onto it by its id, never a twin (as Prowlarr's, 11 Dec 2026).
+    # Jellyfin replaces the entry whose Id a POST carries.
+    id=$(jellyfin_links "$1" | jq -r --arg k "$2" 'select(.kind == $k) | .entry.Id' | sed -n 1p) || id=""
+    if [[ -n "$id" ]]; then e=$(jq -c --arg i "$id" '.Id = $i' <<<"$3"); else e=$(jq -c 'del(.Id)' <<<"$3"); fi
     case "$2" in
-        tuner) jf_api POST /LiveTv/TunerHosts "$tok" "$(jq -c 'del(.Id)' <<<"$3")" >/dev/null ;;
-        guide) jf_api POST "/LiveTv/ListingProviders?validateListings=false&validateLogin=false" "$tok" "$(jq -c 'del(.Id)' <<<"$3")" >/dev/null ;;
+        tuner) out=$(jf_api POST /LiveTv/TunerHosts "$tok" "$e") || { echo "its tuner [HTTP $(jf_code)]: $(oneline "$out")"; return 1; } ;;
+        guide) out=$(jf_api POST "/LiveTv/ListingProviders?validateListings=false&validateLogin=false" "$tok" "$e") \
+                   || { echo "its guide [HTTP $(jf_code)]: $(oneline "$out")"; return 1; } ;;
     esac
 }

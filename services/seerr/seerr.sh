@@ -495,8 +495,19 @@ seerr_links() { # PROVIDER -> its server entry for that Radarr or Sonarr instanc
     jq -c --arg n "$p" --arg k "$ty" '.[]? | select(.name == $n) | {kind: $k, entry: .}' <<<"$out"
 }
 seerr_link_drop() { api DELETE "$(seerr_url)/api/v1/settings/$1/$(jq -r '.id' <<<"$2")" "$(env_get SEERR_API_KEY)" >/dev/null; }   # KIND ENTRY
-seerr_link_restore() { # PROVIDER KIND ENTRY — as saved (its profile, tags, folder, 4K and default flags), with the arr's current key
-    api POST "$(seerr_url)/api/v1/settings/$2" "$(env_get SEERR_API_KEY)" "$(jq -c --arg k "$(arr_key "$1")" 'del(.id) | .apiKey = $k' <<<"$3")" >/dev/null
+seerr_link_restore() { # PROVIDER KIND ENTRY — as saved (its profile, tags, folder, 4K and default flags), with the arr's current key; rc 1 with Seerr's answer on stdout
+    local base key e cur id out
+    base="$(seerr_url)/api/v1/settings/$2"; key=$(env_get SEERR_API_KEY)
+    e=$(jq -c --arg k "$(arr_key "$1")" 'del(.id) | .apiKey = $k' <<<"$3")
+    # one by its name made since (a put-back that failed, then a wire that made
+    # it new): the saved settings go onto it, never a twin (as Prowlarr's, 11 Dec 2026)
+    cur=$(api GET "$base" "$key") || { echo "its $2 servers are unreadable: $(oneline "$cur")"; return 1; }
+    id=$(jq -r --arg n "$(jq -r '.name' <<<"$e")" '[.[]? | select(.name == $n) | .id][0] // empty' <<<"$cur")
+    if [[ -n "$id" ]]; then
+        out=$(api PUT "$base/$id" "$key" "$e") || { echo "onto its entry #$id: $(oneline "$out")"; return 1; }
+    else
+        out=$(api POST "$base" "$key" "$e") || { oneline "$out"; return 1; }
+    fi
 }
 
 SEERR_JAR="" SEERR_INIT=false   # wire seerr's session and whether Seerr was initialised, for the connects (MVP 12b stage 4: a connect signs in itself)

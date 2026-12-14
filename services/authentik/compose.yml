@@ -142,12 +142,6 @@ services:
       MEDIASTACK_PORTAL_URL: https://${AUTHENTIK_HOST:-portal}.${STACK_DOMAIN:-unset.invalid}
       MEDIASTACK_DOMAIN: ${STACK_DOMAIN:-unset.invalid}
       MEDIASTACK_LDAP_BIND_PASSWORD: ${AUTHENTIK_LDAP_BIND_PASSWORD}
-      MEDIASTACK_ABS_URL: https://${AUDIOBOOKSHELF_HOST:-audiobooks}.${STACK_DOMAIN:-unset.invalid}
-      MEDIASTACK_ABS_CLIENT_SECRET: ${AUTHENTIK_ABS_CLIENT_SECRET}
-      MEDIASTACK_KAVITA_URL: https://${KAVITA_HOST:-books}.${STACK_DOMAIN:-unset.invalid}
-      MEDIASTACK_KAVITA_CLIENT_SECRET: ${AUTHENTIK_KAVITA_CLIENT_SECRET}
-      MEDIASTACK_CLEANUPARR_URL: https://${CLEANUPARR_HOST:-cleanup}.${STACK_DOMAIN:-unset.invalid}
-      MEDIASTACK_CLEANUPARR_CLIENT_SECRET: ${AUTHENTIK_CLEANUPARR_CLIENT_SECRET}
       # the stack's own accounts in the apps: nobody may sign up with these names
       MEDIASTACK_TRAEFIK_ADDRESS: ${TRAEFIK_BACKEND_ADDRESS:-172.31.250.2}   # the LDAP throttle counts the Jellyfin path by it
       MEDIASTACK_RESERVED_USERNAMES: ${AUTHENTIK_RESERVED_USERNAMES:-}   # up writes it from the logins marked reserve (lib/logins.sh)

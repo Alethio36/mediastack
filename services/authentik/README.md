@@ -64,7 +64,9 @@ The ones that touch the portal; every option is in
 - **Its configuration as blueprints**: the sign-up flow (invitation only), the
   groups, an application per app with who may open it, the gate's providers,
   the LDAP outpost.
-- **Every app's sign-in** through it — LDAP for Jellyfin, OIDC for
+- **Every app's sign-in** through it (each OIDC app's client lives in its own
+  folder, `wire/sign-in.authentik.yaml`, gathered into the portal's setup —
+  docs/adding-a-service.md) — LDAP for Jellyfin, OIDC for
   Audiobookshelf, Kavita and Cleanuparr, the gate's header for Navidrome and
   the web panel — and each app's accounts kept in step with it every 15
   minutes (`people-sync`).

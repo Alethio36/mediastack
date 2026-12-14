@@ -231,19 +231,18 @@ grep -q 'for s in $(authentik_gate_apps); do ak_signin_rule "$all" "$s" "$adm" "
     || fail_ "wire authentik mirrors every gated tool's sign-in rule"; pass
 
 # ---- the blueprint, authentik's compose and secrets, wire's order ----
-bp=services/authentik/blueprints/mediastack-portal.yaml
+bp=services/cleanuparr/wire/sign-in.authentik.yaml   # gathered into the portal's setup (authentik_sign_in_gather)
 awk '/id: provider-oidc-cleanuparr/,/^  - model: authentik_core.application/' "$bp" > "$T/prov"
-grep -qx '      client_id: mediastack-cleanuparr' "$T/prov" && grep -qF 'client_secret: !Env [MEDIASTACK_CLEANUPARR_CLIENT_SECRET, ""]' "$T/prov" \
-    && grep -qF 'url: !Format ["%s/api/auth/oidc/callback", !Env [MEDIASTACK_CLEANUPARR_URL, ""]]' "$T/prov" \
+grep -qx '      client_id: mediastack-cleanuparr' "$T/prov" && grep -qF 'client_secret: "{{env.AUTHENTIK_CLEANUPARR_CLIENT_SECRET}}"' "$T/prov" \
+    && grep -qF 'url: "{{self.url}}/api/auth/oidc/callback"' "$T/prov" \
     && grep -qx '      grant_types: \[authorization_code\]' "$T/prov" \
     || fail_ "blueprint: its provider — our client, its secret, its one callback, strict"; pass
 awk '/id: app-signin-cleanuparr/,/order: 0/' "$bp" > "$T/app"
 grep -qx '      slug: mediastack-signin-cleanuparr' "$T/app" && grep -qx '      meta_launch_url: blank://blank' "$T/app" \
     && grep -qx '      provider: !KeyOf provider-oidc-cleanuparr' "$T/app" && grep -qx '      group: !KeyOf group-admin' "$T/app" \
     || fail_ "blueprint: its sign-in application — on no dashboard, admin bound: $(cat "$T/app")"; pass
-grep -qF 'MEDIASTACK_CLEANUPARR_URL: https://${CLEANUPARR_HOST:-cleanup}.${STACK_DOMAIN:-unset.invalid}' services/authentik/compose.yml \
-    && grep -qF 'MEDIASTACK_CLEANUPARR_CLIENT_SECRET: ${AUTHENTIK_CLEANUPARR_CLIENT_SECRET}' services/authentik/compose.yml \
-    || fail_ "authentik's compose: its address and secret for the blueprint"; pass
+grep -qx 'want	sign-in' services/cleanuparr/wire.tsv && ! grep -q 'MEDIASTACK_CLEANUPARR' services/authentik/compose.yml \
+    || fail_ "its sign-in joins by its folder: wire.tsv wants sign-in, authentik's compose names it no more"; pass
 grep -q 'AUTHENTIK_KAVITA_CLIENT_SECRET AUTHENTIK_CLEANUPARR_CLIENT_SECRET; do' services/authentik/authentik.sh \
     && grep -q 'AUTHENTIK_CLEANUPARR_CLIENT_SECRET:48' services/authentik/rotate.sh \
     || fail_ "its secret generated like the others, and rotated with authentik's settings"; pass
