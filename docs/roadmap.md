@@ -1543,7 +1543,14 @@ agreed first:
        probe: qBittorrent 5.2 makes keys in its WebUI settings, but whether
        its API makes one, and the field each arr takes it in, is unseen here.
     4. **`WIRE_ROLES` and the hand-kept lists gone**, check-core-names a
-       ceiling that only falls; the full matrix, two rounds. And a check
+       ceiling that only falls; the full matrix, two rounds. *Split 14 Dec
+       2026 (design-wire.md, stage 4):* **4a, built** — `DOCTOR_APPS` and
+       `WIRE_BLIND` read from the folders, and a relation with an enabled
+       provider but none picked a wire failure, never quiet. **4b** — the
+       loop driving (`WIRE_ROLES`), `WIRE_CALLERS` derived (per relation,
+       whose address an entry holds), LazyLibrarian's one write carrying
+       several relations, and a household's own services joining, with
+       `new-service` writing a `wire.tsv` and its docs. And a check
        that a relation offered by an enabled service is connected:
        `wire --verify` and doctor fail on "offered, enabled, not
        connected". Found 13 Dec 2026: the pick of one provider read the

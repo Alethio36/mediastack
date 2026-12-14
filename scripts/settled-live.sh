@@ -31,8 +31,9 @@ case "${1:-}" in
 esac
 [[ -f .env ]] || { echo "ERROR no .env — this checks an installed stack" >&2; exit 2; }
 [[ -t 0 ]] || { echo "ERROR run it in a terminal" >&2; exit 2; }
-wire_list() { sed -n "s/^$1=(\(.*\))\$/\1/p" lib/wire.sh; }   # wire_list WIRE_ROLES|WIRE_BLIND
-read -ra roles <<<"$(wire_list WIRE_ROLES)"; blind=" $(wire_list WIRE_BLIND) "
+wire_list() { sed -n "s/^$1=(\(.*\))\$/\1/p" lib/wire.sh; }   # wire_list WIRE_ROLES
+read -ra roles <<<"$(wire_list WIRE_ROLES)"
+blind=" $(grep -lx 'blind' services/*/wire.tsv | sed -E 's|services/([^/]+)/wire.tsv|\1|' | tr '\n' ' ') "   # each says so in its wire.tsv
 (( ${#roles[@]} )) || { echo "ERROR no WIRE_ROLES in lib/wire.sh" >&2; exit 2; }
 for t in sudo docker curl; do
     p=$(command -v "$t") || { echo "ERROR $t not found" >&2; exit 2; }

@@ -25,9 +25,9 @@ broken() { # broken "WHAT" "SHELL EDIT" "EXPECTED FAIL TEXT" — the check, run 
 }
 
 # hooks found by their service's name: each one runs
-broken "a doctor check doctor never runs" \
-    "sed -i 's/^DOCTOR_APPS=(jellyfin seerr kavita wizarr olivetin pihole unbound clamav crowdsec)/DOCTOR_APPS=(jellyfin seerr wizarr olivetin pihole unbound clamav crowdsec)/' lib/doctor.sh" \
-    "FAIL kavita_doctor() is kavita's doctor check, but DOCTOR_APPS (lib/doctor.sh) does not list it"
+broken "a doctor check doctor never runs (its name no service's)" \
+    "sed -i 's/^kavita_doctor()/kavitaa_doctor()/' services/kavita/kavita.sh" \
+    "FAIL kavitaa_doctor() looks like a doctor check, but no service is named kavitaa and nothing calls it"
 # the Getting started page: a household app says what it is for, and how to sign in
 broken "a household app the Getting started page cannot describe" \
     "sed -i '/mediastack.guide.signin:/d' services/kavita/compose.yml" \

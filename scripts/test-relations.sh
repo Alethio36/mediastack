@@ -160,6 +160,12 @@ out=$(connect relation_connect mine live-tv) || fail_ "a household's own with no
 [[ "$out" == *"your own service mine wants live-tv, which connects by calling its own API"*"left out (best effort"* ]] || fail_ "a household's own with no code: said, left out: $out"; pass
 rm -r "$R/custom/services/mine"
 PICK=""
+# none picked while alpha, which offers it, is enabled: the pick is wrong — said, a failure, never quiet
+# (13 Dec 2026: Prowlarr's FlareSolverr proxy went unconnected from 3a on, unnoticed)
+out=$(connect_eval 'relation_connect beta live-tv; echo "fails=$WIRE_FAILS"')
+[[ "$out" == *"FAIL beta wants a live-tv and alpha offers it, enabled — yet none was picked: nothing connected"* && "$out" == *"fails=1" ]] \
+    || fail_ "an enabled offerer, none picked: a wire failure: $out"; pass
+svc_enabled() { [[ " beta gamma " == *" $1 "* ]]; }   # alpha, the one offerer, off
 out=$(connect relation_connect beta live-tv) || fail_ "a want with none enabled stopped: $out"
 [[ -z "$out" ]] || fail_ "a want with none enabled: nothing said: $out"; pass
 alpha_live_tv_disconnect() { echo "UNDO $1 $2"; }
@@ -168,6 +174,7 @@ out=$(connect relation_connect beta live-tv)
 unset -f alpha_live_tv_disconnect
 out=$(connect_eval 'relation_connect gamma live-tv; echo "fails=$WIRE_FAILS"')
 [[ "$out" == *"FAIL gamma needs a live-tv, and none is enabled — enable one of: alpha"* && "$out" == *"fails=1" ]] || fail_ "a need with none enabled: a wire failure naming who offers it: $out"; pass
+svc_enabled() { [[ " alpha beta gamma " == *" $1 "* ]]; }
 PICK=alpha
 role_file() { echo "$T/tmpl.json"; }; echo '{}' > "$T/tmpl.json"
 role_env_missing() { echo SECRET_X; }

@@ -224,6 +224,8 @@ grep -qE '^ +ll_source_said;?$' <(declare -f wire_lazylibrarian) || fail_ "wire_
     || fail_ "left out of config.ini, its telemetry is on (its default): stale"; pass
 ! grep -q 'll_api writeCFG' services/lazylibrarian/lazylibrarian.sh || fail_ "no writeCFG: it logs the value it is given (a password would land in its log)"; pass
 ! wire_is_blind lazylibrarian || fail_ "LazyLibrarian is read back: --verify checks it"; pass
+wire_is_blind bazarr && wire_is_blind seerr || fail_ "Bazarr and Seerr write without reading back: their wire.tsv says blind"; pass
+! grep -q '^WIRE_BLIND=' lib/wire.sh || fail_ "no WIRE_BLIND list: each service says so in its wire.tsv"; pass
 ( role_pick() { echo deluge; }; svc_enabled() { return 0; }; ll_key() { echo k; }; ll_settings_apply() { echo "APPLY $1"; }; ok() { :; }
   [[ "$(lazylibrarian_dl_login_resync qbittorrent)" == "" && "$(lazylibrarian_dl_login_resync deluge)" == "APPLY deluge" ]] ) \
     || fail_ "a changed login follows into LazyLibrarian for the client it uses only"; pass

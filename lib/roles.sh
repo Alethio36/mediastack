@@ -179,6 +179,16 @@ relation_connect() { # relation_connect CONSUMER REL — rc: the last connect's 
         for p in $(rel_offered_by "$r"); do svc_enabled "$p" && ps+=("$p"); done
     fi
     if (( ${#ps[@]} == 0 )); then
+        # none picked while one that offers it is enabled: the pick is wrong, and
+        # a want would pass quietly with nothing connected — said, never quiet
+        # (13 Dec 2026: the pick read only templated providers, and Prowlarr's
+        # FlareSolverr proxy went unconnected from 3a on, unnoticed)
+        local on=""
+        for p in $(rel_offered_by "$r"); do svc_enabled "$p" && on+="$p "; done
+        if [[ -n "$on" ]]; then
+            wfail "$c $how""s a $r and ${on% } offers it, enabled — yet none was picked: nothing connected (a bug in the pick: ./mediastack.sh support, and report it)"
+            return 0
+        fi
         if [[ "$how" == want ]]; then
             # wanted, none enabled: what an earlier wire connected is undone where
             # code for it exists (an app pointed at a provider that is gone would

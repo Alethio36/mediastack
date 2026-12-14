@@ -122,14 +122,14 @@ while IFS=: read -r file fn; do
         (( n > 0 )) || { echo "FAIL ${fn}() is a hook found by its service's name, but no service is named $dir and nothing calls it — it never runs (a typo in the name?)"; rc=1; }
     fi
 done < <(grep -oHE "^[a-z0-9_]+_($hooks)\(\)" lib/*.sh mediastack.sh services/*/*.sh)
-# a service's doctor check runs: doctor's apps section lists it (DOCTOR_APPS,
-# its print order) or doctor calls it by its own name — else it never runs
-doctor_apps=" $(sed -n 's/^DOCTOR_APPS=(\(.*\))$/\1/p' lib/doctor.sh) "
+# a doctor check runs: <svc>_doctor of a service is found by its name
+# (doctor_run, lib/doctor.sh — no list), any other <x>_doctor is called by
+# its own name somewhere — else it never runs
 while IFS=: read -r file fn; do
     fn=${fn%"()"}
-    [[ "$doctor_apps" == *" ${fn%_doctor} "* ]] && continue
+    b=${fn%_doctor}; [[ -d "services/$b" || -d "services/${b//_/-}" ]] && continue
     n=$({ grep -rhwE "$fn" lib mediastack.sh services --include='*.sh' || true; } | { grep -vcE "^$fn\(\)|^[[:space:]]*#" || true; })
-    (( n > 0 )) || { echo "FAIL ${fn}() is ${fn%_doctor}'s doctor check, but DOCTOR_APPS (lib/doctor.sh) does not list it and nothing calls it — it never runs"; rc=1; }
+    (( n > 0 )) || { echo "FAIL ${fn}() looks like a doctor check, but no service is named ${fn%_doctor} and nothing calls it — it never runs (a typo in the name?)"; rc=1; }
 done < <(grep -oHE "^[a-z0-9_]+_doctor\(\)" services/*/*.sh)
 # a portal card shows its app's icon: every app the portal fronts
 # (mediastack.auth) ships services/<svc>/icon.png — the portal itself aside —
@@ -146,8 +146,6 @@ for i in services/*/icon.png; do
         LC_ALL=C grep -qaE "(tEXt|iTXt|zTXt)$k" "$i" || { echo "FAIL $i carries no $k text field — every icon says where it is from (services/NOTICE-icons.md)"; rc=1; }
     done
 done
-# doctor: DOCTOR_APPS -> <app>_doctor
-for a in $(list lib/doctor.sh 's/^DOCTOR_APPS=(\(.*\))$/\1/p'); do want_one DOCTOR_APPS "${a}_doctor"; done
 # by name: a lib or the entrypoint calling <service>_<anything> (a service's
 # folder name, '-' as '_') needs that function to exist — a typo or a move
 # that left a caller behind would otherwise fail only when that line runs

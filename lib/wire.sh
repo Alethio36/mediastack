@@ -26,13 +26,13 @@ WIRE_FAILS=0
 # authentik before cleanuparr: its sign-in through the portal is proven against the portal's applied setup
 WIRE_ROLES=(qbit deluge transmission arr lazylibrarian clamav prowlarr apprise bazarr authentik cleanuparr dispatcharr jellyfin seerr wizarr audiobookshelf kavita navidrome panel)
 # roles that write without observing (one big settings blob): their dry-run
-# always says "would", so --verify cannot read drift from them. LazyLibrarian
-# left the list (29 Nov 2026): its settings are read from config.ini, compared
-WIRE_BLIND=(bazarr seerr)
+# always says "would", so --verify cannot read drift from them. Each says so
+# itself: a `blind` line in its wire.tsv (MVP 12b stage 4 — Bazarr, Seerr).
+# LazyLibrarian is not (29 Nov 2026): its settings are read from config.ini, compared
 WIRE_VERIFY=0
 # shellcheck disable=SC2034  # read by wire_arrs_ready (services/_arr/arr.sh)
 WIRE_ARRS_OK=0   # wire_arrs_ready passed this run
-wire_is_blind() { local r; for r in "${WIRE_BLIND[@]}"; do [[ "$1" == "$r" ]] && return 0; done; return 1; }
+wire_is_blind() { rel_load; (( ${WF_BLIND[$1]:-0} )); }   # wire_is_blind ROLE — its wire.tsv says blind
 WIRE_FAIL_LIST=()   # one line per failure, named by its step, for the summary
 WIRE_STEP=""        # the step running (cmd_wire sets it)
 wfail() {

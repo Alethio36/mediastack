@@ -69,7 +69,9 @@ unset -f api jf_api arr_key arr_url arr_apiver gate_trusted env_get
 source "$lib"; set +e +E; trap - ERR
 
 # ---- the read-back ----
-mkdir -p "$T/repo"; SCRIPT_DIR=$T/repo; WIRE_LATE_WAIT=0
+mkdir -p "$T/repo/lib" "$T/repo/services/seerr"; WIRE_LATE_WAIT=0
+cp lib/relations.tsv "$T/repo/lib/"; cp services/seerr/wire.tsv "$T/repo/services/seerr/"   # its blind line: wire_is_blind reads the folders
+SCRIPT_DIR=$T/repo
 cat > "$T/repo/mediastack.sh" <<'S'
 #!/usr/bin/env bash
 # stand-in for `wire <role> --verify`: authentik and arr read back clean, jellyfin still differs

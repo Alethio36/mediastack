@@ -354,7 +354,7 @@ mm lidarr true /mediastack/gate/import-gate.sh
 [[ "$(d)" == dfails=2 ]] && grep -q "DFAIL import gate: refused 1 download(s) in the last day — Sonarr: /data/torrent/tv/Bad (ClamAV found: x.exe: Win.Trojan-1)" "$T/out" \
     && grep -q "DFAIL import gate: could not check 1 download(s) in the last day — Lidarr: /data/torrent/music/A" "$T/out" && ! grep -q Old "$T/out" \
     || fail_ "the last day's refusals and downloads not checked reach ops (doctor's problems), older ones not: $(cat "$T/out")"; pass
-grep -q '^DOCTOR_APPS=(.* clamav' lib/doctor.sh || fail_ "doctor runs clamav_doctor"; pass
+grep -qE '^clamav_doctor\(\)' services/clamav/*.sh && grep -q 'declare -F "${s}_doctor"' <(awk '/^_doctor_apps\(\)/,/^}/' lib/doctor.sh) || fail_ "doctor runs clamav_doctor (found by its name)"; pass
 [[ " $(sed -n 's/^WIRE_ROLES=(\(.*\))$/\1/p' lib/wire.sh) " == *" arr lazylibrarian clamav "* ]] || fail_ "wire clamav after the arrs and LazyLibrarian (their keys)"; pass
 
 # ---- provision ----

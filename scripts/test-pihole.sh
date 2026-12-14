@@ -93,7 +93,7 @@ grep -qF 'traefik.http.routers.pihole.middlewares: "mediastack-gate@file,pihole-
 
 # ---- LAN DNS: on Docker's bridge its default (LOCAL) ignored every LAN client (found live 28 Nov 2026) ----
 grep -qE '^\s+- FTLCONF_dns_listeningMode=ALL$' services/pihole/compose.yml || fail_ "compose: it answers every origin (listening mode ALL)"; pass
-[[ " ${DOCTOR_APPS[*]} " == *" pihole "* ]] || fail_ "doctor checks it"; pass
+declare -F pihole_doctor >/dev/null && grep -q 'declare -F "${s}_doctor"' <(declare -f _doctor_apps) || fail_ "doctor checks it (pihole_doctor, found by its name)"; pass
 pd() { # pd DIG(ok|timeout|empty) [noroute] -> doctor's verdict, and what dig was asked
     ( rm -f "$T/dig"; D_FAILS=0; D_FAIL_LINES=()
       svc_cname() { echo mediastack-pihole; }; warn() { echo "WARN $*"; }; fail() { echo "FAIL $*"; }

@@ -3,3 +3,4 @@ format	1
 need	media-server
 want	media-manager
 want	notifications
+blind

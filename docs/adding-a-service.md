@@ -273,11 +273,11 @@ A verb that covers several services keeps its own short list of them, in the
 order it runs or prints them; a service's part lives in its folder. So far:
 `wire` (`WIRE_ROLES` in `lib/wire.sh` -> `wire_<role>`), `rotate-secrets`
 (`ROTATE_ORDER` in `lib/rotate.sh` -> `<stem>_secrets` and
-`<stem>_secret_rotate`) and doctor's app checks (`DOCTOR_APPS` in
-`lib/doctor.sh` -> `<name>_doctor`; `check-registries` fails a
-`<name>_doctor` that list leaves out and nothing calls). A verb where order
-does not matter keeps no list: it runs each enabled service's hook, found by
-its name — `notify test` (`<name>_notify_test`: the app asked to send its own
+`<stem>_secret_rotate`). A verb where order does not matter keeps no list:
+it runs each enabled service's hook, found by its name — doctor's app checks
+(`<name>_doctor`, run once, in name order, when the app is enabled and up;
+`check-registries` fails a `<x>_doctor` named for no service that nothing
+calls — MVP 12b stage 4 took `DOCTOR_APPS` out), `notify test` (`<name>_notify_test`: the app asked to send its own
 test through the hub), `update` (`<name>_update_probe`: its check after an
 update, rc 1 when it fails), `brand` (`<name>_brand_apply`: the kit onto
 the running app; the hub's colours aside) and a download client's

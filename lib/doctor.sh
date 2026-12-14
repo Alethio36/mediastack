@@ -312,7 +312,7 @@ _doctor_neighbours() {
 
 _doctor_vpn_backups() {
     hr "doctor: vpn + backups"
-    gluetun_doctor
+    doctor_own gluetun
     [[ -f "$STOP_MARKER" ]] && d_fail "services stopped by a cut-off $(head -1 "$STOP_MARKER") are still down" \
         "a backup stops them and was cut off before starting them again (the next boot starts them)" "./mediastack.sh up"
     if [[ -z "$(env_get BACKUP_SCHEDULE)" ]]; then
@@ -348,7 +348,7 @@ _doctor_vpn_backups() {
             warn "TRaSH configured but never synced — run: ./mediastack.sh trash-sync"
         fi
     fi
-    traefik_doctor
+    doctor_own traefik
 
 }
 
@@ -393,15 +393,25 @@ _doctor_backup_disk() { # restore points on the configs' own filesystem die with
     return 0
 }
 
-# the apps doctor checks, in the order it prints them; each one's check is
-# <name>_doctor in its service's folder, run when the app is enabled and up
-DOCTOR_APPS=(jellyfin seerr kavita wizarr olivetin pihole unbound clamav crowdsec)
+# a service's own check is <svc>_doctor in its folder, found by its name (no
+# list in the core — MVP 12b stage 4): run once per doctor run, when the
+# service is enabled and up. A section that runs one at its own place, in
+# any state (gluetun's in vpn + backups, Traefik's certificates), says so
+# with doctor_own; the apps section runs the rest, in name order.
+DOCTOR_RAN=" "
+doctor_own() { DOCTOR_RAN+="$1 "; "${1}_doctor"; }   # doctor_own SVC — its check, here, whatever its state: the apps section skips it
+doctor_run() { # doctor_run SVC — its <svc>_doctor, once per run, when it is enabled and up
+    [[ "$DOCTOR_RAN" == *" $1 "* ]] && return 0
+    DOCTOR_RAN+="$1 "
+    svc_enabled "$1" && [[ "$(c_state "$(svc_cname "$1")")" == running ]] || return 0
+    "${1}_doctor"
+}
 _doctor_apps() {
     hr "doctor: apps"
     local s
-    for s in "${DOCTOR_APPS[@]}"; do
-        svc_enabled "$s" && [[ "$(c_state "$(svc_cname "$s")")" == running ]] || continue
-        "${s}_doctor"
+    for s in $(svc_all); do
+        declare -F "${s}_doctor" >/dev/null || continue
+        doctor_run "$s"
     done
     arr_doctor
     unwire_doctor   # nothing left pointing at a service that is off (lib/unwire.sh)

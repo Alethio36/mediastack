@@ -130,8 +130,8 @@ hook without it — `mediastack.auth.inject`, `mediastack.people: follow`,
   consumers' code is already written
   ([Providing a role](adding-a-service.md#providing-a-role-wiring-by-role)).
   A new role only when a second provider of it exists.
-- Its own checks for `doctor`: `<name>_doctor`, and its word in
-  `DOCTOR_APPS` (`lib/doctor.sh`).
+- Its own checks for `doctor`: `<name>_doctor` in its folder — found by its
+  name, run when it is enabled and up (no list to add it to).
 
 ## 6. Under the portal
 

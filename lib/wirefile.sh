@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2034  # REL_CHOOSE, REL_SETTING and WF_OWN are read by lib/roles.sh; WF_BLIND when the loop drives wire (MVP 12b, stage 4)
+# shellcheck disable=SC2034  # REL_CHOOSE, REL_SETTING and WF_OWN are read by lib/roles.sh; WF_BLIND by lib/wire.sh
 # lib/wirefile.sh — what each service relates to (docs/design-wire.md): its
 # wire.tsv, read against the relations defined in lib/relations.tsv.
 #

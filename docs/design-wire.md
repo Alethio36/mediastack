@@ -238,6 +238,22 @@ by side until the last.
    only fall; `new-service` writing a `wire.tsv`; `docs/your-own-app.md`'s
    part on joining (section 6a). Proof: the full
    matrix, two rounds.
+   *Split when built (14 Dec 2026):* **4a** — the lists that only needed
+   reading from the folders: `DOCTOR_APPS` (each `<svc>_doctor` found by
+   its name, run once per doctor run; a section that runs one in its own
+   place says so with `doctor_own`), `WIRE_BLIND` (a `blind` line); and the
+   check that nothing passes quietly: a relation with an enabled provider
+   and none picked is a wire failure (the 13 Dec bug that left Prowlarr's
+   FlareSolverr proxy unconnected, unnoticed, would have failed the first
+   wire). **4b** — the loop driving: `WIRE_ROLES` gone (the order from the
+   files), the connects called by the loop and signing in themselves,
+   `WIRE_CALLERS` derived — which needs, per relation, whose address an
+   entry holds (the provider's, or both: Prowlarr's apps), and LazyLibrarian's
+   one config.ini write carrying several relations declared, or its callers
+   are lost; and a household's own services joining (templates read from
+   `custom/services/`, fragments checked before applied), with `new-service`
+   writing a `wire.tsv` and `docs/your-own-app.md`'s part on joining —
+   written once joining works, not before.
 
 An install the old wire set up needs nothing: every connect finds its entry
 by name and leaves it as it is (the matrix's upgrade passes prove it in step
