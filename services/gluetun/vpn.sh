@@ -630,18 +630,46 @@ cmd_vpn() {
     vpn_gen
     ok "vpn: $svc $act ($how) — regenerated local/vpn-overlay.yml. Apply with: ./mediastack.sh up"
 }
-vpn_egress_why() { # GLUETUN URL ITS-ANSWER — no egress, said with what tells the two causes apart: DNS through the tunnel and its MTU
-    local gcn=$1 url=$2 ans=$3 host mtu dns why
+# A VPN server's path can drop for minutes at a time while the tunnel stays
+# up: the install matrix saw windows of 10-30 minutes, a few a day, on
+# servers that a later 225 tries across 8 of them never caught failing
+# (13 Dec 2026). One 8-second try took such a window for a dead tunnel; a
+# check through the tunnel is tried VPN_TRIES times, VPN_TRY_GAP s apart.
+VPN_TRIES=3 VPN_TRY_GAP=10
+VPN_TRIED=0
+vpn_try() { # vpn_try VAR CMD... — CMD until it succeeds, up to VPN_TRIES times; its last output in VAR, the tries used in VPN_TRIED; rc its last
+    local _v=$1 _n _out="" _rc=0; shift
+    for (( _n = 1; _n <= VPN_TRIES; _n++ )); do
+        if _out=$("$@" 2>&1); then _rc=0; break; else _rc=$?; fi
+        (( _n < VPN_TRIES )) && sleep "$VPN_TRY_GAP"
+    done
+    VPN_TRIED=$(( _n > VPN_TRIES ? VPN_TRIES : _n ))
+    printf -v "$_v" '%s' "$_out"
+    return "$_rc"
+}
+
+VPN_EGRESS_IP_URL=https://1.1.1.1   # addr-ok: Cloudflare answers HTTPS at its resolver's address — a connection that needs no DNS
+vpn_egress_why() { # GLUETUN URL ITS-ANSWER — no egress, said with which part failed: a name looked up alone, a connection by address alone
+    local gcn=$1 url=$2 ans=$3 host mtu dns=0 conn=0 what why fix
     host=${url#*://}; host=${host%%/*}
     mtu=$(sudo docker exec "$gcn" cat /sys/class/net/tun0/mtu 2>/dev/null) || mtu="unreadable"
-    if sudo docker exec "$gcn" nslookup "$host" 127.0.0.1 >/dev/null 2>&1; then   # addr-ok: gluetun's own resolver, asked from inside its namespace
-        dns="DNS through the tunnel answers"
-        why="small packets get through (DNS answers), full-size ones do not: the tunnel's packet size (MTU $mtu) is too big for this VPN server's path, or the server is failing — downloads are dead (not leaking — kill-switch)"
-    else
-        dns="DNS through the tunnel fails too"
-        why="the tunnel carries nothing (DNS fails too): the VPN is down or its server unreachable — downloads are dead (not leaking — kill-switch)"
-    fi
-    d_fail "no egress through the tunnel ($url: $(oneline "$ans"); tunnel MTU $mtu; $dns)" "$why" "./mediastack.sh logs gluetun; an MTU too big for your path: WIREGUARD_MTU in custom/override.yml (services/gluetun/README.md)"
+    sudo docker exec "$gcn" nslookup "$host" 127.0.0.1 >/dev/null 2>&1 && dns=1   # addr-ok: gluetun's own resolver, asked from inside its namespace
+    sudo docker exec "$gcn" wget -q --spider --timeout=8 "$VPN_EGRESS_IP_URL" >/dev/null 2>&1 && conn=1
+    case "$dns$conn" in
+        01) what="DNS fails, a connection by address works"
+            why="names do not resolve through the tunnel — gluetun's DNS (its resolvers, asked through the tunnel) is failing; the tunnel itself carries — downloads are dead (not leaking — kill-switch)"
+            fix="./mediastack.sh logs gluetun; other resolvers: VPN_DNS_RESOLVERS (services/gluetun/README.md)" ;;
+        10) what="DNS answers, a connection by address fails too"
+            why="small packets get through (DNS), connections do not: the VPN server is failing, or the tunnel's packet size (MTU $mtu) is too big for its path — downloads are dead (not leaking — kill-switch)"
+            fix="./mediastack.sh logs gluetun; another server: VPN_SERVER_* (services/gluetun/README.md); if every server does this, a smaller packet size: WIREGUARD_MTU in custom/override.yml" ;;
+        00) what="DNS fails, a connection by address fails too"
+            why="the tunnel carries nothing: the VPN is down or its server unreachable — downloads are dead (not leaking — kill-switch)"
+            fix="./mediastack.sh logs gluetun; ./mediastack.sh leak-test" ;;
+        11) what="DNS and a connection by address both work now"
+            why="the tunnel came back right after: the VPN server's path dropped for a while — downloads stalled meanwhile (not leaking — kill-switch)"
+            fix="nothing if it stays so (doctor again); if it keeps happening, another server: VPN_SERVER_* (services/gluetun/README.md)" ;;
+    esac
+    d_fail "no egress through the tunnel in $VPN_TRIES tries ($url: $(oneline "$ans"); $what; tunnel MTU $mtu)" "$why" "$fix"
 }
 
 
@@ -670,11 +698,12 @@ gluetun_doctor() { # doctor: every VPN'd service joined to the live tunnel, and 
         # egress first (what the apps need), then who the internet sees: an
         # address-lookup service failing is not the tunnel failing
         local gcn out ip; gcn=$(svc_cname gluetun)
-        if ! out=$(sudo docker exec "$gcn" wget -q --spider --timeout=8 "$VPN_EGRESS_URL" 2>&1); then
+        if ! vpn_try out sudo docker exec "$gcn" wget -q --spider --timeout=8 "$VPN_EGRESS_URL"; then
             vpn_egress_why "$gcn" "$VPN_EGRESS_URL" "${out:-no reply within 8 s}"
         else
+            (( VPN_TRIED == 1 )) || warn "tunnel egress intermittent: $((VPN_TRIED - 1)) of $VPN_TRIED tries failed — the VPN server's path dropping for a while; if it keeps happening, another server: VPN_SERVER_* (services/gluetun/README.md)"
             vpn_pf_doctor
-            out=$(sudo docker exec "$gcn" wget -qO- --timeout=8 https://am.i.mullvad.net/json 2>&1 || true)
+            vpn_try out sudo docker exec "$gcn" wget -qO- --timeout=8 https://am.i.mullvad.net/json || true
             ip=$(jq -r '.ip // empty' <<<"$out" 2>/dev/null || true)
             if [[ -n "$ip" ]]; then ok "tunnel egress works; public IP $ip ($(jq -r '.organization // "?"' <<<"$out"))"
             else warn "tunnel egress works; its public IP is unknown — Mullvad's checker: $(oneline "${out:-no answer}")"; fi

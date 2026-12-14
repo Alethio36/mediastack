@@ -6,7 +6,8 @@
 #     first; refreshed from RIPEstat when a day old; too old = UNPROVEN, never
 #     a pass
 #   * verdicts: 0 all PASS, 1 any FAIL, 2 nothing failed but something UNPROVEN
-#   * each check's three outcomes: the tunnel address (Mullvad's checker), the
+#   * each check's three outcomes: the tunnel address (Mullvad's checker, tried
+#     3 times: answered on a later try is a pass with a warning), the
 #     UDP client subnet (Google's resolver), the resolvers (bash.ws), the DNS
 #     settings (gluetun's dns, encrypted upstream — the image's own "DoT" — no
 #     plaintext one), the LAN resolvers routed into the tunnel, the control
@@ -126,8 +127,18 @@ tun '{"ip":"198.51.100.7"}'
 [[ $(lt_exit_code) == 1 ]] && grep -q "THIS HOST'S OWN address" "$T/out" || fail_ "an old address of the host's: FAIL — $(cat "$T/out")"; pass
 tun '{"ip":"198.51.103.1"}'
 [[ $(lt_exit_code) == 1 ]] && grep -q "inside your own network's block 198.51.100.0/22" "$T/out" || fail_ "an address of the host's network: FAIL — $(cat "$T/out")"; pass
+sleep() { :; }   # vpn_try's gap between tries
 tun 'wget: server returned error: HTTP/1.1 429 Too Many Requests' 1
-[[ $(lt_exit_code) == 2 ]] && grep -q "UNPROVEN: tunnel address: Mullvad's checker did not answer.*429" "$T/out" || fail_ "a rate limit: UNPROVEN with the evidence — $(cat "$T/out")"; pass
+[[ $(lt_exit_code) == 2 ]] && grep -q "UNPROVEN: tunnel address: Mullvad's checker did not answer through the tunnel in 3 tries.*429" "$T/out" \
+    || fail_ "a rate limit, every try: UNPROVEN with the evidence — $(cat "$T/out")"; pass
+# a drop for a while: answered on a later try — proven, with a warning (the matrix, 13 Dec 2026)
+echo 0 > "$T/tun_n"   # a file: vpn_try runs each try in a subshell
+sudo() { [[ "$2" == exec ]] || return 1; local n; n=$(( $(cat "$T/tun_n") + 1 )); echo "$n" > "$T/tun_n"; (( n >= 2 )) && { echo '{"ip":"203.0.113.9","organization":"Example VPN"}'; return 0; }; echo "no reply"; return 1; }
+lt_reset; lt_tunnel_ip mediastack-gluetun 1 > "$T/out" 2>&1
+[[ $(lt_exit_code) == 0 ]] && grep -q "OK tunnel exits at 203.0.113.9" "$T/out" && grep -q "answered on try 2 of 3" "$T/out" \
+    || fail_ "answered on the second try: PASS, the drop said — $(cat "$T/out")"; pass
+sudo() { [[ "$2" == exec ]] || return 1; echo "$EXEC_OUT"; return "$EXEC_RC"; }
+unset -f sleep
 HOK=0 tun '{"ip":"203.0.113.9"}'
 [[ $(lt_exit_code) == 2 ]] || fail_ "no usable host record: UNPROVEN, not a pass"; pass
 
@@ -468,19 +479,36 @@ chk() { vpn_dns_env_problem "$1"; }
 [[ "$(chk 'quad9,opennic')" == *"'opennic' is no resolver gluetun can ask"* ]] || fail_ "up: an unknown name refused: $(chk 'quad9,opennic')"; pass
 grep -q 'vpn_dns_env_problem "$(env_get VPN_DNS_RESOLVERS)"' services/gluetun/provider.sh || fail_ "up's provider check holds the resolvers to it"; pass
 
-# ---- no egress, said with what tells the causes apart (the install matrix, 12 Dec 2026) ----
-eg() { # eg DNS-RC -> what doctor says (sudo: the MTU, then nslookup's rc)
-    ( eg_dns_rc=$1   # not "dns": vpn_egress_why has a local of that name, which the stub would read
-      sudo() { case "$*" in *"/sys/class/net/tun0/mtu"*) echo 1440 ;; *nslookup*) return "$eg_dns_rc" ;; esac; }
+# ---- through the tunnel, tried 3 times: a server's path drops for minutes at a time (the install matrix, 13 Dec 2026) ----
+vt() { local n; n=$(( $(cat "$T/vt_n") + 1 )); echo "$n" > "$T/vt_n"   # a file: each try runs in a subshell
+       (( n >= ${VT_OK_AT:-99} )) && { echo "answer $n"; return 0; }; echo "down $n"; return 4; }
+try3() { ( echo 0 > "$T/vt_n"; VT_OK_AT=$1; got=""; sleep() { echo "slept $1" >> "$T/slept3"; }; rm -f "$T/slept3"
+          if vpn_try got vt; then echo "ok|$got|$VPN_TRIED|$(grep -c . "$T/slept3" 2>/dev/null || echo 0)"
+          else echo "rc$?|$got|$VPN_TRIED|$(grep -c . "$T/slept3")"; fi ) }
+[[ "$(try3 1)" == "ok|answer 1|1|0" ]] || fail_ "a first try that works: one try, no wait: $(try3 1)"; pass
+[[ "$(try3 3)" == "ok|answer 3|3|2" ]] || fail_ "works on the third: its answer, 3 tries, 2 waits: $(try3 3)"; pass
+[[ "$(try3 99)" == "rc4|down 3|3|2" ]] || fail_ "never: the last try's rc and output, 3 tries, no wait after the last: $(try3 99)"; pass
+# no egress in 3 tries: which part failed, told apart by a lookup alone and a connection by address alone
+eg() { # eg DNS-RC IP-RC -> what doctor says
+    ( eg_dns_rc=$1 eg_ip_rc=$2   # not "dns": vpn_egress_why has a local of that name, which the stub would read
+      sudo() { case "$*" in *"/sys/class/net/tun0/mtu"*) echo 1440 ;; *nslookup*) return "$eg_dns_rc" ;; *"https://1.1.1.1"*) return "$eg_ip_rc" ;; esac; }
       d_fail() { printf '%s|%s|%s\n' "$1" "$2" "$3"; }
       vpn_egress_why c-gluetun https://github.com "no reply within 8 s" )
 }
-out=$(eg 0)
-[[ "$out" == *"no egress through the tunnel (https://github.com: no reply within 8 s; tunnel MTU 1440; DNS through the tunnel answers)"* \
-   && "$out" == *"full-size ones do not"* && "$out" == *"WIREGUARD_MTU in custom/override.yml"* ]] || fail_ "no egress, DNS answering: the MTU named as the likely cause: $out"; pass
-out=$(eg 1)
-[[ "$out" == *"DNS through the tunnel fails too"* && "$out" == *"the tunnel carries nothing"* ]] || fail_ "no egress, DNS failing too: the VPN down: $out"; pass
-# WireGuard's packet size pinned, not left to discovery
-grep -q '^      - WIREGUARD_MTU=1400$' services/gluetun/compose.yml || fail_ "gluetun's WIREGUARD_MTU is pinned at 1400"; pass
+out=$(eg 1 0)
+[[ "$out" == *"no egress through the tunnel in 3 tries (https://github.com: no reply within 8 s; DNS fails, a connection by address works; tunnel MTU 1440)"* \
+   && "$out" == *"gluetun's DNS"* && "$out" == *"VPN_DNS_RESOLVERS"* ]] || fail_ "DNS alone failing: its resolvers named, their setting the fix: $out"; pass
+out=$(eg 0 1)
+[[ "$out" == *"DNS answers, a connection by address fails too"* && "$out" == *"another server: VPN_SERVER_*"* && "$out" == *"WIREGUARD_MTU"* ]] \
+    || fail_ "connections failing, DNS answering: another server first, the packet size if every one does: $out"; pass
+out=$(eg 1 1)
+[[ "$out" == *"DNS fails, a connection by address fails too"* && "$out" == *"the tunnel carries nothing"* ]] || fail_ "both failing: the VPN down: $out"; pass
+out=$(eg 0 0)
+[[ "$out" == *"both work now"* && "$out" == *"came back right after"* ]] || fail_ "both working by then: it came back, said so: $out"; pass
+# doctor and leak-test take their tunnel checks through vpn_try
+grep -q 'vpn_try out sudo docker exec "$gcn" wget -q --spider --timeout=8 "$VPN_EGRESS_URL"' <(declare -f gluetun_doctor) \
+    && grep -q 'tunnel egress intermittent' <(declare -f gluetun_doctor) || fail_ "doctor's egress: 3 tries, a later success a warning"; pass
+# the packet size is gluetun's own again: the 1400 pin rested on a wrong diagnosis (failures went on with it, 13 Dec 2026)
+! grep -q 'WIREGUARD_MTU' services/gluetun/compose.yml || fail_ "gluetun's packet size is not pinned"; pass
 
 echo "test-leak: $checks checks passed"

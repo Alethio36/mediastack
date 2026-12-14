@@ -71,11 +71,6 @@ The ones that touch the VPN; every option is in
   listens on it (`VPN_PORT_FORWARDING`).
 - **A fixed address** on the stack's network, so no other container's traffic
   is ever taken for its own.
-- **WireGuard's packet size, 1400** (`WIREGUARD_MTU`), not gluetun's path
-  MTU discovery: discovery set 1440 — the most WireGuard carries — and on a
-  server whose path takes less, full-size packets vanished while DNS and
-  gluetun's own health check passed (the install matrix, 12 Dec 2026).
-  OpenVPN ignores it.
 
 ## What stays yours
 
@@ -107,9 +102,20 @@ The ones that touch the VPN; every option is in
 - `./mediastack.sh doctor` — apps not attached to the live gluetun, and the fix.
 - **Downloads stopped and nothing says why**: `status`; an app behind the VPN
   held stopped by the leak gate says so, with its reason.
-- **"no egress through the tunnel … DNS through the tunnel answers"**: small
-  packets get through, full-size ones do not — the tunnel's packet size is
-  too big for the path to this VPN server (or the server is failing). Lower
-  it in `custom/override.yml` — under `services: gluetun: environment:`,
-  `- WIREGUARD_MTU=1280` — then `./mediastack.sh up`; `doctor` says the MTU in
-  use. "DNS … fails too" means the tunnel carries nothing: the VPN is down.
+- **"tunnel egress intermittent"** (a warning): a check through the tunnel
+  failed, then worked on a later try. A VPN server's path can drop for minutes
+  at a time while the tunnel stays up — the install matrix saw it a few times
+  a day, on servers that never failed when tested on purpose. Checks through
+  the tunnel (doctor's, leak-test's address) are tried 3 times, 10 s apart, so
+  a drop is a warning, not a dead tunnel. If it keeps happening, choose other
+  servers (`VPN_SERVER_*` in `.env`, then `./mediastack.sh up`).
+- **"no egress through the tunnel in 3 tries"**: doctor then looks a name up
+  alone and connects by address alone, and says which failed. *DNS fails, a
+  connection by address works*: gluetun's resolvers are failing — try others
+  (`VPN_DNS_RESOLVERS`). *DNS answers, a connection fails*: the server is
+  failing, or the tunnel's packet size is too big for its path — try another
+  server; if every server does it, lower the size in `custom/override.yml`
+  (under `services: gluetun: environment:`, `- WIREGUARD_MTU=1280`), then
+  `./mediastack.sh up` — `doctor` says the size in use. *Both fail*: the tunnel
+  carries nothing — the VPN is down. *Both work now*: it came back right
+  after; run doctor again.

@@ -1510,9 +1510,12 @@ agreed first:
        (13 Dec 2026: a night is now rounds until 17:00, so splitting costs
        no coverage): **3a** — the matrix's `--until`, `--first`, `--stop`
        and its tally across rounds; WireGuard's packet size pinned at 1400
-       (pass 06's dead tunnel, diagnosed 13 Dec: MTU discovery set 1440,
-       full-size packets vanished on the second NordVPN server — doctor's
-       egress failure now says the tunnel's MTU and whether DNS answers);
+       for pass 06's dead tunnel — a wrong diagnosis, taken back out the
+       same day: failures went on with it, and 225 tries across 8 servers
+       after gluetun starts never failed. The drops are the VPN server's
+       path, minutes at a time; checks through the tunnel are now tried 3
+       times (a later success a warning), and doctor's egress failure says
+       which part failed (a lookup alone, a connection by address alone);
        `indexer` and `captcha-solver` (Prowlarr's apps and its FlareSolverr
        proxy); `relation_connect` wiring every provider of a relation that
        takes them all; the order by whose code runs; a stale call 12b stage

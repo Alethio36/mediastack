@@ -79,7 +79,6 @@
         "VPN_INTERFACE": "tun0",
         "VPN_SERVICE_PROVIDER": "nordvpn",
         "VPN_TYPE": "wireguard",
-        "WIREGUARD_MTU": "1400",
         "WIREGUARD_PRIVATE_KEY": ""
       },
       "image": "qmcgaw/gluetun:latest",
