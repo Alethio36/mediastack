@@ -762,7 +762,7 @@ jellyfin_doctor_transcodes() { # jellyfin_doctor_transcodes <CONFIG_ROOT> (docto
     local croot="$1" jt jmb
     jt="$croot/jellyfin/data/transcodes"
     if sudo test -d "$jt"; then
-        jmb=$(sudo du -sm "$jt" 2>/dev/null | cut -f1)
+        jmb=$(disk_used -m "$jt")
         [[ -n "$jmb" ]] || jmb=UNKNOWN
         if [[ "$jmb" == UNKNOWN ]]; then
             warn "jellyfin transcodes: could not size $jt"

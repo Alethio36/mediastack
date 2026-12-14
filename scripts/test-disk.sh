@@ -88,4 +88,13 @@ rm -f "$T/sent"; disk_watch > /dev/null; grep -q '^ops|The disk check could not 
 SCRIPT_DIR=$SCRIPT_DIR_REAL
 awk '/^manifest_take\(\)/ { f = 1 } f && /^    disk_watch/ { ok = 1 } f && /scan/ { exit } END { exit !ok }' lib/manifest.sh || fail_ "the nightly manifest checks the disks first"; pass
 
+# disk_used: a file vanishing mid-count (du exits 1, still totals) is no error; no total is "" (13 Dec 2026: a live -wal stopped wire)
+out=$( sudo() { shift; echo "du: cannot access 'x.db-wal': No such file or directory" >&2; printf '4242\t/c\n'; return 1; }; set -o pipefail; disk_used -k /c ) \
+    || fail_ "disk_used: du's exit 1 on a vanished file must not fail the caller"
+[[ "$out" == 4242 ]] || fail_ "disk_used: du's total even when it exits 1 (got: $out)"; pass
+out=$( sudo() { return 1; }; set -o pipefail; disk_used -k /c ) || fail_ "disk_used: no total must not fail either"
+[[ -z "$out" ]] || fail_ "disk_used: no total is empty (got: $out)"; pass
+grep -q 'need=$(disk_used -k "$croot")' lib/backup.sh && ! grep -qE '\$\(sudo du -s[a-z]* "\$croot"' lib/backup.sh \
+    || fail_ "a restore point measures the configs with disk_used"; pass
+
 echo "OK disk: $checks checks"

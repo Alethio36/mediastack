@@ -9,6 +9,13 @@
 #         (90% of a 20 TB disk still leaves 2 TB; 95% of a 30 GB one leaves 1.5)
 # Sourced by the entrypoint.
 
+disk_used() { # disk_used -k|-m PATH -> its size in that unit ("" when du gave no total)
+    # a file vanishing mid-count (a live SQLite -wal, a transcode segment) makes
+    # du exit 1 yet still total the rest — an estimate, so no error; with
+    # pipefail it once stopped wire's first restore point (13 Dec 2026)
+    { sudo du -s "$1" "$2" 2>/dev/null || true; } | awk 'NR == 1 && $1 ~ /^[0-9]+$/ {print $1}'
+}
+
 DISK_FAIL_BYTES=$(( 2 * 1024 ** 3 ))
 DISK_WARN_PCT=10
 DISK_WARN_ROOM=$(( 50 * 1024 ** 3 ))

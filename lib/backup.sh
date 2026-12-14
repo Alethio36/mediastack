@@ -136,7 +136,8 @@ backup_take() { # backup_take KIND NOTE — a full cold restore point into the G
     maint_lock backup 0
     local broot croot dest need have
     broot=$(env_get BACKUP_ROOT); croot=$(env_get CONFIG_ROOT)
-    need=$(sudo du -sk "$croot" | awk '{print $1}')
+    need=$(disk_used -k "$croot")
+    [[ -n "$need" ]] || die "Could not measure $croot (du gave no total) — check it is there and readable: sudo du -sk $croot"
     have=$(df -k --output=avail "$broot" | tail -1 | tr -d ' ')
     (( have > need + 524288 )) || die "Not enough space at $broot: need ~$((need/1024))MB (+512MB headroom), have $((have/1024))MB.
   Free space or point BACKUP_ROOT somewhere larger, then retry."
