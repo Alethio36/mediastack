@@ -1831,6 +1831,8 @@ sbp() { # sbp true|false|none|unreadable [DRY] -> the PATCH bodies sent, WFAIL l
                   esac ;;
               "PATCH /managed/blueprints/B1/")
                   [[ -n "${PATCH_DROP:-}" ]] && { echo "no answer"; return 1; }
+                  # authentik refuses an update with neither path nor content (found live 13 Dec 2026)
+                  jq -e '.path // .content' <<<"$3" >/dev/null || { echo '{"non_field_errors":["Either path or content must be set."]}'; return 1; }
                   jq -c '.enabled' <<<"$3" > "$T/sb-cur"; echo '{}' ;;
           esac; }
       wfail() { echo "WFAIL $*" >> "$T/calls"; }
@@ -1838,7 +1840,8 @@ sbp() { # sbp true|false|none|unreadable [DRY] -> the PATCH bodies sent, WFAIL l
       { grep -E '^(PATCH|WFAIL)' "$T/calls" || true; }
       echo "after=$(cat "$T/sb-cur")" )
 }
-[[ "$(sbp true)" == $'PATCH /managed/blueprints/B1/ {"enabled":false}\nafter=false' ]] || fail_ "authentik's own sign-in blueprint on: switched off, by its pk alone: $(sbp true)"; pass
+[[ "$(sbp true)" == $'PATCH /managed/blueprints/B1/ {"path":"default/flow-default-authentication-flow.yaml","enabled":false}\nafter=false' ]] \
+    || fail_ "authentik's own sign-in blueprint on: switched off by its pk, its path sent back (authentik wants path or content): $(sbp true)"; pass
 [[ "$(sbp false)" == "after=false" ]] || fail_ "already off: nothing written"; pass
 [[ "$(sbp none)" == "after=none" ]] || fail_ "no such blueprint (a sign-in of your own): nothing written, no failure"; pass
 [[ "$(sbp unreadable)" == "WFAIL "*"unreadable"*"after=unreadable" ]] || fail_ "blueprints unreadable: a failure, never assumed off: $(sbp unreadable)"; pass

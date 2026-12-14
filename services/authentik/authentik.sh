@@ -1024,7 +1024,9 @@ wire_authentik_signin_blueprint() { # authentik's own sign-in blueprint switched
     pk=${cur%%$'\t'*}
     if [[ "${cur#*$'\t'}" != true ]]; then ok "authentik: its own sign-in blueprint is off (it cannot put app passwords back on the website)"; return 0; fi
     w_would "authentik: switch off its own sign-in blueprint (each authentik start re-applied it, putting app passwords back on the website)" || return 0
-    out=$(ak_api PATCH "/managed/blueprints/$pk/" '{"enabled":false}') || true
+    # its path sent back too: authentik validates "path or content" on a
+    # partial update as well, and refuses enabled alone (the matrix, 13 Dec 2026)
+    out=$(ak_api PATCH "/managed/blueprints/$pk/" "$(jq -cn --arg p "$AUTHENTIK_SIGNIN_BLUEPRINT" '{path: $p, enabled: false}')") || true
     cur=$(authentik_signin_blueprint 2>/dev/null) || cur=""   # read back either way
     if [[ -n "$cur" && "${cur#*$'\t'}" == false ]]; then ok "authentik: its own sign-in blueprint switched off — app passwords stay off the website across restarts"
     else wfail "authentik did not switch off its own sign-in blueprint ($AUTHENTIK_SIGNIN_BLUEPRINT): $(oneline "$out") — switch it off by hand: Customization -> Blueprints"; fi
