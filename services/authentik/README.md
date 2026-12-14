@@ -74,7 +74,7 @@ The ones that touch the portal; every option is in
   sends each person's email, hashed, to Gravatar), once: Gravatar chosen in
   its settings stays.
 - **Safety on its sign-in**: a show-password button; app passwords refused on
-  its website (`doctor` fails if an upgrade turns that back on); usernames the
+  its website, kept so across restarts (`doctor` fails if that changes); usernames the
   apps would confuse refused at sign-up.
 - **The household's manual**: the dashboard's first card, **Getting
   started**, opens a page listing the household's own apps — each one's
@@ -123,8 +123,13 @@ seen before it is sent (`wire authentik` adds it once; switched off in
 authentik's UI, it stays off). The portal's website takes only a person's
 password, never an app password (Settings → Credentials → Tokens and App passwords):
 authentik's own sign-in would let one in as its owner, so `wire authentik`
-turns that off and `doctor` fails if an authentik upgrade turns it back on
-([docs/design-access.md](../../docs/design-access.md)). Jellyfin takes app
+turns that off — and switches off authentik's own sign-in blueprint, which
+put it back at each authentik start; `doctor` fails if either comes back on
+([docs/design-access.md](../../docs/design-access.md)). The cost: a later
+authentik's changes to its default sign-in flow are not applied (that flow is
+the stack's to keep; to take them, switch the blueprint on in Customization →
+Blueprints, let authentik apply it, then `wire authentik` switches it off again
+and takes app passwords back off the website). Jellyfin takes app
 passwords only with `LDAP_APP_PASSWORDS=yes` (a full `configure` asks; off by
 default): then a person can give each device — a TV, a phone — its own
 password, up to a year, so the device never holds their real one, and

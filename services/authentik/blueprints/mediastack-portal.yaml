@@ -32,7 +32,9 @@ entries:
   # default sign-in flow puts it back each time authentik applies that
   # blueprint (found live 15 Nov 2026), so it is taken out here and by every
   # `wire authentik` (wire_authentik_web_tokens), which doctor asks for; the
-  # other backends as authentik's default lists them.
+  # other backends as authentik's default lists them. Wire also switches that
+  # blueprint off (wire_authentik_signin_blueprint): applied at each start in
+  # no set order with this one, it could land last (13 Dec 2026).
   - model: authentik_stages_password.passwordstage
     identifiers:
       name: default-authentication-password

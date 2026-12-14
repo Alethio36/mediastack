@@ -1818,6 +1818,35 @@ WN='["authentik.core.auth.InbuiltBackend","authentik.sources.kerberos.auth.Kerbe
     || fail_ "no answer, read back as not made: a failure: $(PATCH_DROP=1 webtok "$WT")"; pass
 grep -q 'wire_authentik_web_tokens' <(awk '/^wire_authentik\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "wire authentik makes the website refuse app passwords"; pass
 grep -q 'an app password signs into the portal.s website' <(awk '/^authentik_doctor_accounts\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "doctor fails while the website takes app passwords"; pass
+# authentik's own sign-in blueprint off, so a start cannot put TokenBackend back (the matrix, 13 Dec 2026: its own landed after ours)
+sbp() { # sbp true|false|none|unreadable [DRY] -> the PATCH bodies sent, WFAIL lines, then the blueprint's enabled after
+    ( echo "$1" > "$T/sb-cur"; rm -f "$T/calls"; WIRE_DRY=${2:-0}
+      ak_api() { echo "$1 $2 ${3:-}" >> "$T/calls"
+          case "$1 $2" in
+              "GET /managed/blueprints/?page=1&page_size=100")
+                  case "$(cat "$T/sb-cur")" in
+                      none) echo '{"results":[{"pk":"B0","path":"default/default-brand.yaml","enabled":true}],"pagination":{"next":0}}' ;;
+                      unreadable) echo "connection refused"; return 1 ;;
+                      *) jq -cn --argjson e "$(cat "$T/sb-cur")" '{results:[{pk:"B0",path:"default/default-brand.yaml",enabled:true},{pk:"B1",path:"default/flow-default-authentication-flow.yaml",enabled:$e}],pagination:{next:0}}' ;;
+                  esac ;;
+              "PATCH /managed/blueprints/B1/")
+                  [[ -n "${PATCH_DROP:-}" ]] && { echo "no answer"; return 1; }
+                  jq -c '.enabled' <<<"$3" > "$T/sb-cur"; echo '{}' ;;
+          esac; }
+      wfail() { echo "WFAIL $*" >> "$T/calls"; }
+      wire_authentik_signin_blueprint >/dev/null 2>&1
+      { grep -E '^(PATCH|WFAIL)' "$T/calls" || true; }
+      echo "after=$(cat "$T/sb-cur")" )
+}
+[[ "$(sbp true)" == $'PATCH /managed/blueprints/B1/ {"enabled":false}\nafter=false' ]] || fail_ "authentik's own sign-in blueprint on: switched off, by its pk alone: $(sbp true)"; pass
+[[ "$(sbp false)" == "after=false" ]] || fail_ "already off: nothing written"; pass
+[[ "$(sbp none)" == "after=none" ]] || fail_ "no such blueprint (a sign-in of your own): nothing written, no failure"; pass
+[[ "$(sbp unreadable)" == "WFAIL "*"unreadable"*"after=unreadable" ]] || fail_ "blueprints unreadable: a failure, never assumed off: $(sbp unreadable)"; pass
+[[ "$(sbp true 1)" == "after=true" ]] || fail_ "a dry run writes nothing"; pass
+[[ "$(PATCH_DROP=1 sbp true)" == *"WFAIL authentik did not switch off its own sign-in blueprint"*"after=true" ]] || fail_ "not switched off: a failure: $(PATCH_DROP=1 sbp true)"; pass
+awk '/^wire_authentik\(\)/,/^}/' services/authentik/authentik.sh | grep -A1 'wire_authentik_signin_blueprint' | grep 'wire_authentik_web_tokens' >/dev/null \
+    || fail_ "wire authentik switches the blueprint off just before it sets the website's step"; pass
+grep -q "its own sign-in blueprint is on" <(awk '/^authentik_doctor_accounts\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "doctor fails while authentik's own sign-in blueprint is on"; pass
 # authentik's default sign-in flow puts TokenBackend on the website each time it is applied
 # (found live 15 Nov 2026): our blueprint takes it out too, beside wire_authentik_web_tokens
 bpf=services/authentik/blueprints/mediastack-portal.yaml

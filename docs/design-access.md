@@ -110,6 +110,17 @@ passwords until the next wire. So our blueprint now sets that stage's
 backends itself, after the default brand (the other three as authentik lists
 them); wire and doctor remain for authentik's default flow applied alone, on
 an authentik upgrade.
+*Found by the install matrix (13 Dec 2026):* each start of authentik's worker
+applies its blueprints and ours in no set order, and its own sign-in landed
+last once in three (ours 11:45:28, its own 11:45:29): the website took app
+passwords for two minutes, until wire's own step. Any later start — a reboot,
+an update — would leave it so until the next wire. So `wire authentik` now
+switches authentik's own sign-in blueprint off (`wire_authentik_signin_blueprint`,
+through its API, before the step is set), and doctor fails while it is on. A
+disabled blueprint is never applied — by the worker, nor through the default
+brand's meta-apply — so what it made stays and ours alone edits it. The cost:
+a later authentik's changes to its default sign-in flow are not taken; that
+flow is ours to keep (`services/authentik/README.md`).
 *Proof:* an app password refused at the website; the main password still
 signs in; an LDAP bind with the app password still accepted (the switch's
 job, not this slice's).

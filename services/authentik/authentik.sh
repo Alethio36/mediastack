@@ -783,6 +783,12 @@ authentik_doctor_accounts() { # doctor: accounts — the portal's own checks: it
                     "./mediastack.sh wire authentik"
             else ok "authentik: the portal's website refuses app passwords"; fi
         fi
+        local sbp
+        if sbp=$(authentik_signin_blueprint) && [[ "${sbp#*$'\t'}" == true ]]; then
+            d_fail "authentik: its own sign-in blueprint is on" \
+                "each authentik start may put app passwords back on the portal's website (a TV's password opening its owner's whole account)" \
+                "./mediastack.sh wire authentik"
+        fi
         authentik_app_passwords_doctor
         if [[ -z "$(env_get AUTHENTIK_LDAP_TOKEN)" ]]; then
             warn "authentik's LDAP outpost has no token yet (it keeps restarting until it does): ./mediastack.sh wire authentik"
@@ -883,6 +889,7 @@ wire_authentik() {
     wire_authentik_avatars
     wire_authentik_recovery
     wire_authentik_show_password
+    wire_authentik_signin_blueprint   # first: off, authentik's own blueprint can no longer undo the step below
     wire_authentik_web_tokens
     wire_authentik_app_password_lifetime
     relation_connect authentik notifications   # authentik_notifications_connect: its alerts through the hub (lib/roles.sh)
@@ -997,11 +1004,38 @@ authentik_web_backends() { # -> "PK<TAB>BACKENDS-JSON" of authentik's own sign-i
     jq -r --arg n "$AUTHENTIK_SIGNIN_PASSWORD" '[.results[] | select(.name == $n)][0] // empty | "\(.pk)\t\(.backends | tojson)"' <<<"$out" || return 1
 }
 
+AUTHENTIK_SIGNIN_BLUEPRINT=default/flow-default-authentication-flow.yaml   # authentik's own blueprint of its sign-in: off once it has made it
+authentik_signin_blueprint() { # -> "PK<TAB>ENABLED" of authentik's own sign-in blueprint (nothing when there is none); rc 1 unreadable
+    local all
+    all=$(ak_api_all /managed/blueprints/) || return 1
+    jq -r --arg p "$AUTHENTIK_SIGNIN_BLUEPRINT" '[.results[] | select(.path == $p)][0] // empty | "\(.pk)\t\(.enabled)"' <<<"$all"
+}
+wire_authentik_signin_blueprint() { # authentik's own sign-in blueprint switched off: it put app passwords back on the website at each authentik start
+    # Each start of authentik's worker applies its blueprints and ours in no
+    # set order; when its own sign-in landed last, the website took app
+    # passwords until the next wire (the matrix, 13 Dec 2026: ours 11:45:28,
+    # its own 11:45:29). Off, authentik never applies it again — what it made
+    # stays, ours alone edits it; a later authentik's changes to that flow are
+    # not taken (docs/design-access.md). A blueprint never applied is
+    # disabled by nobody: wire runs after authentik's first pass made the flow.
+    local cur pk out
+    cur=$(authentik_signin_blueprint) || { wfail "authentik: its blueprints are unreadable — its own sign-in blueprint not switched off"; return 0; }
+    [[ -n "$cur" ]] || return 0   # none of that path: a sign-in of your own, nothing to switch off
+    pk=${cur%%$'\t'*}
+    if [[ "${cur#*$'\t'}" != true ]]; then ok "authentik: its own sign-in blueprint is off (it cannot put app passwords back on the website)"; return 0; fi
+    w_would "authentik: switch off its own sign-in blueprint (each authentik start re-applied it, putting app passwords back on the website)" || return 0
+    out=$(ak_api PATCH "/managed/blueprints/$pk/" '{"enabled":false}') || true
+    cur=$(authentik_signin_blueprint 2>/dev/null) || cur=""   # read back either way
+    if [[ -n "$cur" && "${cur#*$'\t'}" == false ]]; then ok "authentik: its own sign-in blueprint switched off — app passwords stay off the website across restarts"
+    else wfail "authentik did not switch off its own sign-in blueprint ($AUTHENTIK_SIGNIN_BLUEPRINT): $(oneline "$out") — switch it off by hand: Customization -> Blueprints"; fi
+}
+
 wire_authentik_web_tokens() { # the portal's website refuses app passwords (docs/design-access.md, decision 1): only the LDAP bind may take them
     # authentik's default sign-in checks passwords with TokenBackend too, so a
     # device's app password signed into the website as its owner (found live,
-    # 15 Nov 2026). Our blueprint takes it out on each of its applies; this
-    # catches authentik's own default flow applied alone (an upgrade).
+    # 15 Nov 2026). Our blueprint takes it out on each of its applies, and
+    # wire_authentik_signin_blueprint keeps authentik's own from putting it
+    # back; this catches what it did before that, or by hand.
     local cur pk backends keep out
     cur=$(authentik_web_backends) || { wfail "authentik: its sign-in password step is unreadable — app passwords not checked"; return 0; }
     if [[ -z "$cur" ]]; then
