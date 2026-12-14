@@ -110,15 +110,20 @@ passwords until the next wire. So our blueprint now sets that stage's
 backends itself, after the default brand (the other three as authentik lists
 them); wire and doctor remain for authentik's default flow applied alone, on
 an authentik upgrade.
-*Found by the install matrix (13 Dec 2026):* each start of authentik's worker
-applies its blueprints and ours in no set order, and its own sign-in landed
-last once in three (ours 11:45:28, its own 11:45:29): the website took app
-passwords for two minutes, until wire's own step. Any later start — a reboot,
-an update — would leave it so until the next wire. So `wire authentik` now
-switches authentik's own sign-in blueprint off (`wire_authentik_signin_blueprint`,
-through its API, before the step is set), and doctor fails while it is on. A
-disabled blueprint is never applied — by the worker, nor through the default
-brand's meta-apply — so what it made stays and ours alone edits it. The cost:
+*Found by the install matrix (13 Dec 2026):* a first start queues authentik's
+blueprints behind a slow worker, and an apply of its own sign-in landed after
+wire had set the step: once the install's closing doctor failed (an app
+password signing into the website); once it was put back a second after ours
+(11:45:28, 11:45:29) and wire's own step took it out two minutes later. An
+authentik upgrade re-applies it too (a changed file). Neither a restart nor
+an apply of ours applies it — proven live on a kept install (three restarts;
+an apply of ours forced with it on and off). So `wire authentik` now switches
+authentik's own sign-in blueprint off (`wire_authentik_signin_blueprint`,
+through its API — the path sent back, as authentik requires — before the step
+is set), and doctor fails while it is on. Off, an apply of it still runs and
+is recorded (its time changes) but changes nothing — proven live: one queued
+with it off left the step alone, the same one with it on put `TokenBackend`
+back, and wire put it right. What it made stays and ours alone edits it. The cost:
 a later authentik's changes to its default sign-in flow are not taken; that
 flow is ours to keep (`services/authentik/README.md`).
 *Proof:* an app password refused at the website; the main password still

@@ -786,7 +786,7 @@ authentik_doctor_accounts() { # doctor: accounts — the portal's own checks: it
         local sbp
         if sbp=$(authentik_signin_blueprint) && [[ "${sbp#*$'\t'}" == true ]]; then
             d_fail "authentik: its own sign-in blueprint is on" \
-                "each authentik start may put app passwords back on the portal's website (a TV's password opening its owner's whole account)" \
+                "an apply of it (a late one at install, an authentik upgrade's) puts app passwords back on the portal's website (a TV's password opening its owner's whole account)" \
                 "./mediastack.sh wire authentik"
         fi
         authentik_app_passwords_doctor
@@ -1010,25 +1010,27 @@ authentik_signin_blueprint() { # -> "PK<TAB>ENABLED" of authentik's own sign-in 
     all=$(ak_api_all /managed/blueprints/) || return 1
     jq -r --arg p "$AUTHENTIK_SIGNIN_BLUEPRINT" '[.results[] | select(.path == $p)][0] // empty | "\(.pk)\t\(.enabled)"' <<<"$all"
 }
-wire_authentik_signin_blueprint() { # authentik's own sign-in blueprint switched off: it put app passwords back on the website at each authentik start
-    # Each start of authentik's worker applies its blueprints and ours in no
-    # set order; when its own sign-in landed last, the website took app
-    # passwords until the next wire (the matrix, 13 Dec 2026: ours 11:45:28,
-    # its own 11:45:29). Off, authentik never applies it again — what it made
-    # stays, ours alone edits it; a later authentik's changes to that flow are
-    # not taken (docs/design-access.md). A blueprint never applied is
-    # disabled by nobody: wire runs after authentik's first pass made the flow.
+wire_authentik_signin_blueprint() { # authentik's own sign-in blueprint switched off: each apply of it put app passwords back on the website
+    # A first start queues its blueprints behind a slow worker, and an apply
+    # of its own sign-in could land after wire had set the step (the matrix,
+    # 13 Dec 2026); an authentik upgrade re-applies it too (a changed file).
+    # Neither a restart nor an apply of ours applies it (proven live, 13 Dec).
+    # Off, an apply of it still runs and is recorded, but changes nothing:
+    # proven live by queueing one off (no TokenBackend) and on (TokenBackend
+    # back). What it made stays, ours alone edits it; a later authentik's
+    # changes to that flow are not taken (docs/design-access.md). Wire runs
+    # after authentik's first pass made the flow, so it is never off unmade.
     local cur pk out
     cur=$(authentik_signin_blueprint) || { wfail "authentik: its blueprints are unreadable — its own sign-in blueprint not switched off"; return 0; }
     [[ -n "$cur" ]] || return 0   # none of that path: a sign-in of your own, nothing to switch off
     pk=${cur%%$'\t'*}
     if [[ "${cur#*$'\t'}" != true ]]; then ok "authentik: its own sign-in blueprint is off (it cannot put app passwords back on the website)"; return 0; fi
-    w_would "authentik: switch off its own sign-in blueprint (each authentik start re-applied it, putting app passwords back on the website)" || return 0
+    w_would "authentik: switch off its own sign-in blueprint (each apply of it — a late one at install, an upgrade's — puts app passwords back on the website)" || return 0
     # its path sent back too: authentik validates "path or content" on a
     # partial update as well, and refuses enabled alone (the matrix, 13 Dec 2026)
     out=$(ak_api PATCH "/managed/blueprints/$pk/" "$(jq -cn --arg p "$AUTHENTIK_SIGNIN_BLUEPRINT" '{path: $p, enabled: false}')") || true
     cur=$(authentik_signin_blueprint 2>/dev/null) || cur=""   # read back either way
-    if [[ -n "$cur" && "${cur#*$'\t'}" == false ]]; then ok "authentik: its own sign-in blueprint switched off — app passwords stay off the website across restarts"
+    if [[ -n "$cur" && "${cur#*$'\t'}" == false ]]; then ok "authentik: its own sign-in blueprint switched off — no apply of it can put app passwords back on the website"
     else wfail "authentik did not switch off its own sign-in blueprint ($AUTHENTIK_SIGNIN_BLUEPRINT): $(oneline "$out") — switch it off by hand: Customization -> Blueprints"; fi
 }
 

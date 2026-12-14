@@ -74,7 +74,7 @@ The ones that touch the portal; every option is in
   sends each person's email, hashed, to Gravatar), once: Gravatar chosen in
   its settings stays.
 - **Safety on its sign-in**: a show-password button; app passwords refused on
-  its website, kept so across restarts (`doctor` fails if that changes); usernames the
+  its website, kept so when authentik re-applies its own setup (`doctor` fails if that changes); usernames the
   apps would confuse refused at sign-up.
 - **The household's manual**: the dashboard's first card, **Getting
   started**, opens a page listing the household's own apps — each one's
@@ -124,7 +124,8 @@ authentik's UI, it stays off). The portal's website takes only a person's
 password, never an app password (Settings → Credentials → Tokens and App passwords):
 authentik's own sign-in would let one in as its owner, so `wire authentik`
 turns that off — and switches off authentik's own sign-in blueprint, which
-put it back at each authentik start; `doctor` fails if either comes back on
+put it back whenever authentik applied it (late at install, on an upgrade);
+`doctor` fails if either comes back on
 ([docs/design-access.md](../../docs/design-access.md)). The cost: a later
 authentik's changes to its default sign-in flow are not applied (that flow is
 the stack's to keep; to take them, switch the blueprint on in Customization →
