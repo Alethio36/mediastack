@@ -339,15 +339,31 @@ trash_stop() { # end a failed trash-sync: exit when it is the command run, retur
 
 # Radarr answers 500 on a custom format it did save: reading the new one back
 # misses its cache (KeyNotFoundException in CustomFormatService.GetById;
-# Radarr v7.0.3, once in 22 installs of the matrix, 11 Dec 2026). A second
-# sync adopts the saved format by name. Only that error is given a second
-# run: any other, alongside it or alone, fails as it always did.
+# Radarr v7.0.3, once in 22 installs of the matrix, 11 Dec 2026). Its cache
+# then still lacks the format, so a second sync straight after creates it
+# again and the database refuses (HTTP 409 "constraint failed": 02-library,
+# 13 Dec 2026): the instance is restarted first, its cache read afresh from
+# the database, and the second sync adopts the saved format by name. Only
+# that error is given a second run: any other, alongside it or alone, fails
+# as it always did.
 TRASH_CF_RACE="HTTP 500: The given key '[0-9]+' was not present in the dictionary"
 trash_cf_race() { # LOG -> rc 0 when its only errors are Radarr's cache race (and recyclarr's echo of the request)
     local others
     grep -qE "$TRASH_CF_RACE" "$1" || return 1
     others=$(grep -E '^\[ERR\]' "$1" | grep -vE "$TRASH_CF_RACE|^\[ERR\] [a-z0-9-]+: Request body:" || true)
     [[ -z "$others" ]]
+}
+trash_race_arrs() { # LOG -> the instances (services) the cache race hit, once each
+    grep -oE "^\[ERR\] [a-z0-9-]+: $TRASH_CF_RACE" "$1" | awk '{sub(/:$/, "", $2); print $2}' | sort -u
+}
+trash_race_restart() { # LOG — each instance the race hit restarted and answering again; rc 1 (said) when one is not
+    local a
+    for a in $(trash_race_arrs "$1"); do
+        # gate-ok: inside trash-sync's own run (its gate is the caller's); an arr's restart drops no stream
+        DC restart "$a" >/dev/null 2>&1 || { fail "recyclarr: $a did not restart (its cache must be read afresh before the second sync) — ./mediastack.sh logs $a"; return 1; }
+        arr_api_ready "$a" $(( $(date +%s) + API_WAIT )) || { fail "recyclarr: $a did not answer after its restart — ./mediastack.sh logs $a"; return 1; }
+        info "recyclarr: $a restarted — its cache now holds what it saved"
+    done
 }
 
 trash_recyclarr() { # trash_recyclarr LOG [-t] ARGS... — one recyclarr run, shown and kept in LOG; returns recyclarr's exit code
@@ -446,9 +462,9 @@ cmd_trash_sync() { # trash-sync [--dry-run]
         || warn "recyclarr image pull failed (registry unreachable?) — syncing with the local image"
     rc=0; trash_recyclarr "$slog" sync || rc=$?
     if (( rc != 0 )) && trash_cf_race "$slog"; then
-        warn "recyclarr: Radarr answered 500 on a custom format it saved (its cache — docs/trash-sync.md) — syncing once more"
+        warn "recyclarr: Radarr answered 500 on a custom format it saved (its cache — docs/trash-sync.md) — restarting it, then syncing once more"
         local slog2; slog2=$(mktemp)
-        rc=0; trash_recyclarr "$slog2" sync || rc=$?
+        if trash_race_restart "$slog"; then rc=0; trash_recyclarr "$slog2" sync || rc=$?; fi
         { echo "── the second sync (Radarr's cache race above) ──"; cat "$slog2"; } >> "$slog"
         summary=$(trash_summarize "$slog2"); rm -f "$slog2"
     else

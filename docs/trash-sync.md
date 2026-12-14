@@ -69,8 +69,11 @@ weekly schedule syncs weekly — so age alone is never the warning.
 was not present in the dictionary") on a custom format it did save: it reads
 the new one back from a cache that does not have it yet (seen once in 22
 installs, Radarr v7.0.3, Dec 2026). When that is the sync's only error,
-trash-sync says so and syncs once more — Recyclarr adopts the saved format by
-name; both runs are in `local/trash-sync.log`. Twice, or beside any other
+trash-sync says so, restarts that instance — its cache still lacks the
+format, and a second sync straight after would create it again and be refused
+(HTTP 409 "constraint failed", seen once in 36 installs) — and syncs once
+more: Recyclarr adopts the saved format by name; both runs are in
+`local/trash-sync.log`. Twice, or beside any other
 error, the sync fails as it always does.
 
 The pinned `recyclarr:8` image is refreshed (patch releases) at the start of every trash-sync; a major version bump is a schema migration and stays a deliberate manual tag change in `services/recyclarr/compose.yml`.

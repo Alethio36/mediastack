@@ -10,7 +10,8 @@
 #     adds Seerr's entries that waited for the profiles
 #   * a failed provision, a tunnel that cannot reach out, or a failed sync:
 #     the run fails (trash_stop), no record of a sync
-#   * Radarr's cache race (a 500 on a custom format it saved), alone: one
+#   * Radarr's cache race (a 500 on a custom format it saved), alone: the
+#     instance restarted (its cache read afresh — else a 409), then one
 #     more sync, said, both runs in the log; twice, or beside any other
 #     error, or another 500: it fails as before
 #   * --dry-run: refused with no recyclarr yet, no terminal, or a profile
@@ -80,9 +81,15 @@ RR_RC=1 SEERR_WAITS=yes ts; [[ $rc == 1 && ! -e "$TRASH_STAMP" && -s "$TRASH_LOG
 RACE="[ERR] radarr: HTTP 500: The given key '23' was not present in the dictionary.
 [ERR] radarr: Request body: {\"id\":0,\"name\":\"x265 (HD)\"}"
 RR_RC=1 RR_LOG="$RACE" ts
-[[ $rc == 0 && "$(calls)" == *"recyclarr sync|recyclarr sync" && -s "$TRASH_STAMP" && "$(cat "$TRASH_SUMMARY")" == "2 profiles updated" ]] \
+[[ $rc == 0 && "$(calls)" == *"recyclarr sync|DC restart radarr|recyclarr sync" && -s "$TRASH_STAMP" && "$(cat "$TRASH_SUMMARY")" == "2 profiles updated" ]] \
     && grep -q "Radarr answered 500 on a custom format it saved" "$T/out" && grep -q "The given key '23'" "$TRASH_LOG" && grep -q 'the second sync' "$TRASH_LOG" \
-    || fail_ "the cache race: a second sync, said; both runs in the log, the second one summarized (rc=$rc): $(calls)"; pass
+    || fail_ "the cache race: the instance restarted (its cache read afresh), then a second sync, said; both runs in the log, the second one summarized (rc=$rc): $(calls)"; pass
+# the instance not answering after its restart: no second sync, the sync fails (a 409 would follow otherwise: 02-library, 13 Dec 2026)
+RR_RC=1 RR_LOG="$RACE" DOWN_ARR=radarr ts
+[[ $rc == 1 && "$(grep -c '^recyclarr sync' "$T/calls")" == 1 && ! -e "$TRASH_STAMP" ]] && grep -q 'radarr did not answer after its restart' "$T/out" \
+    || fail_ "the race, the instance not back: no second sync, it fails, said (rc=$rc): $(calls)"; pass
+[[ "$(printf '%s\n' "$RACE" "[ERR] radarr-4k: HTTP 500: The given key '7' was not present in the dictionary." "$RACE" > "$T/rl"; trash_race_arrs "$T/rl" | paste -sd' ' -)" == "radarr radarr-4k" ]] \
+    || fail_ "trash_race_arrs: each instance the race hit, once"; pass
 RR_RC=1 RR_LOG="$RACE" RR_RC2=1 RR_LOG2="$RACE" ts
 [[ $rc == 1 && ! -e "$TRASH_STAMP" && "$(grep -c '^recyclarr sync' "$T/calls")" == 2 ]] && grep -q 'recyclarr sync failed' "$T/out" \
     || fail_ "the race twice: no third run, the sync fails (rc=$rc): $(calls)"; pass
