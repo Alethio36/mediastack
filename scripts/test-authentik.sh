@@ -627,8 +627,20 @@ rm -f "$T/myapp/wire/sign-in.authentik.yaml"
 [[ "$(authentik_own_fragment_problem myapp "$T/myapp/wire/sign-in.authentik.yaml")" == *"ships no"* ]] || fail_ "no file: refused, said"; pass
 printf '%s\n' '  - model: x' '    identifiers:' '      name: myapp-x' '    attrs:' '      client_secret: "{{env.MYAPP_KEY}}"' '      url: "{{self.url}}/cb"' > "$T/myapp/wire/sign-in.authentik.yaml"
 out=$( printf 'MYAPP_KEY=k2\n' > "$T/g4.env"; ENV_FILE=$T/g4.env; svc_url() { echo "https://$1.media.example.com"; }; WF_OWN["myapp"]=1; WF_FILE["myapp"]="$T/myapp/wire.tsv"; authentik_own_blueprint myapp 2>&1 )
-[[ "$out" == $'version: 1\nmetadata:\n  name: Mediastack - yours: myapp\n'*$'entries:\n  - model: x'*'client_secret: "k2"'*'url: "https://myapp.media.example.com/cb"' ]] \
+[[ "$out" == $'version: 1\nmetadata:\n  name: "Mediastack - yours: myapp"\n'*$'entries:\n  - model: x'*'client_secret: "k2"'*'url: "https://myapp.media.example.com/cb"' ]] \
     || fail_ "its blueprint: a header naming it, then its entries filled in: $out"; pass
+# and it is YAML authentik can read (its tags aside): unquoted, the name's ": " made it a file authentik
+# could not parse (found live, 15 Dec 2026) — parsed here, with a whoami-like fragment's tags
+printf '%s\n' '  - model: authentik_core.application' '    id: app-myapp' '    identifiers:' '      slug: myapp-signin' '    attrs:' \
+    '      provider: !KeyOf provider-myapp' '      flow: !Find [authentik_flows.flow, [slug, x]]' > "$T/myapp/wire/sign-in.authentik.yaml"
+parsed=$( ENV_FILE=$T/g4.env; svc_url() { echo "https://$1.media.example.com"; }; WF_OWN["myapp"]=1; WF_FILE["myapp"]="$T/myapp/wire.tsv"
+          authentik_own_blueprint myapp | python3 -I -c '
+import sys, yaml
+class L(yaml.SafeLoader): pass
+L.add_multi_constructor("!", lambda l, suffix, node: None)
+d = yaml.load(sys.stdin, Loader=L)
+print(d["metadata"]["name"], len(d["entries"]), d["entries"][0]["identifiers"]["slug"])' 2>&1 )
+[[ "$parsed" == "Mediastack - yours: myapp 1 myapp-signin" ]] || fail_ "its blueprint parses as YAML, its name whole: $parsed"; pass
 # its apply: made known to authentik and applied by wire, not left to authentik's discovery (found live, 15 Dec 2026)
 chk() { # chk INSTANCE-JSON APPLIED-STATUS -> what the check said, then the calls
     ( rm -f "$T/akc"; INST=$1 AST=$2

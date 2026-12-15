@@ -307,7 +307,9 @@ authentik_own_fragment_problem() { # authentik_own_fragment_problem SVC FRAGMENT
 }
 authentik_own_blueprint() { # authentik_own_blueprint SVC -> its blueprint as authentik gets it: a header, then its fragment filled in; rc 1 (said) when it cannot be filled
     local svc=$1
-    printf 'version: 1\nmetadata:\n  name: %s\n  labels:\n    blueprints.goauthentik.io/description: "a service of yours: its sign-in through the portal (custom/services/%s)"\nentries:\n' "$(authentik_own_name "$svc")" "$svc"
+    # the name quoted: its ": " unquoted is a mapping in YAML, and authentik could
+    # not parse the file at all (found live, 15 Dec 2026: "mapping values are not allowed here")
+    printf 'version: 1\nmetadata:\n  name: "%s"\n  labels:\n    blueprints.goauthentik.io/description: "a service of yours: its sign-in through the portal (custom/services/%s)"\nentries:\n' "$(authentik_own_name "$svc")" "$svc"
     authentik_fill "$svc" "$(wf_dir "$svc")/wire/sign-in.authentik.yaml"
 }
 authentik_fill() { # authentik_fill SVC FRAGMENT -> its lines, placeholders filled; rc 1 (said) on one it cannot fill
@@ -1062,7 +1064,8 @@ authentik_own_signin_check() { # each household's own service's sign-in: its blu
             w_would "authentik: apply the sign-in of your own service '$s'" || continue
             if [[ -z "$pk" ]]; then
                 inst=$(ak_api POST /managed/blueprints/ "$(jq -cn --arg n "$(authentik_own_name "$s")" --arg p "$path" '{name: $n, path: $p, enabled: true, context: {}}')") \
-                    || { warn "your own service '$s': authentik refused to take its sign-in ($(oneline "$inst")) — everything else signs in as before"; continue; }
+                    || { [[ "$inst" == *"<!DOCTYPE"* || "$inst" == *"<html"* ]] && inst="an error page, not an answer — why is in its log: ./mediastack.sh logs authentik --no-follow | grep -i blueprint"   # found live: a file it could not parse
+                         warn "your own service '$s': authentik refused to take its sign-in ($(oneline "$inst")) — everything else signs in as before"; continue; }
                 pk=$(jq -r '.pk // ""' <<<"$inst")
             fi
             n=$(authentik_blueprint_inflight "$pk") || n=0
