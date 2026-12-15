@@ -737,7 +737,14 @@ agreed first:
       included (NordVPN's gains the timeout F4 listed); gluetun's key check
       writes its own request into busybox `nc`, off every command line. The
       tests' 17 `curl` stubs became `scurl` stubs. `test-secrets` fails a
-      bare host `curl` (a call inside a container says why: `# curl-ok:`). *F3, the lock (done):* verbs that
+      bare host `curl` (a call inside a container says why: `# curl-ok:`).
+      *15 Dec 2026:* jq's command line carried them still — about 100
+      `--arg`/`--argjson` values were logins, keys, client secrets and
+      entries holding them (found adding qBittorrent's API key). The
+      stack's `jq` became a function (lib/common.sh) that binds every such
+      value from one pipe ahead of the filter, so every call — and every one
+      written later — is covered without a rule; `test-secrets` proves no
+      value reaches jq's command line and every answer matches jq's own. *F3, the lock (done):* verbs that
       change the stack (`down`, `enable`/`disable`, `set-credentials`,
       `configure`, nuke/uninstall, `brand`, `trash-sync`, `notify`, `vpn` …)
       ran without the maintenance lock, so a nightly backup could start what

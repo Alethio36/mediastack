@@ -264,7 +264,9 @@ A service's code lives in its folder beside its fragment:
 (`x_wire`), sourced by the entrypoint. The client calls `scurl`
 (`lib/common.sh`), never `curl`: it takes curl's options and sends the
 headers, login, body, cookie and URL through a pipe, off the command line
-`ps` shows; `test-secrets` fails a bare host `curl`. A secret for a command
+`ps` shows; `test-secrets` fails a bare host `curl`. `jq` needs nothing:
+the stack's `jq` is a function (`lib/common.sh`) that sends every `--arg` and
+`--argjson` value through a pipe too, so write jq as usual. A secret for a command
 inside a container goes in on stdin, never as an argument (sudo logs them). Nothing is
 appended anywhere: `wire` takes a turn per family in the order the
 `wire.tsv` files make (MVP 12b stage 4b), and finds its hooks by name —

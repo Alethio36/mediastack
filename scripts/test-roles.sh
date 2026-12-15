@@ -16,7 +16,6 @@
 #     app's client has the field, the login where it has none (Lidarr)
 #   * qBittorrent's API key: made only when it holds none, one made in its
 #     WebUI followed; each client given it once (role_key_*), never re-read;
-#     re-points carry values on jq's stdin, never its command line
 #
 #   scripts/test-roles.sh     run (exit 1 on the first failed check)
 set -euo pipefail
@@ -179,12 +178,9 @@ role_key_reset qbittorrent; role_key_given qbittorrent sonarr && fail_ "reset: n
 # a re-point's values reach jq on stdin, never its command line (a key, a password)
 lst='[{"id":7,"name":"q","fields":[{"name":"host","value":"old"},{"name":"port","value":1},{"name":"apiKey","value":""},{"name":"password","value":"********"}]}]'
 api() { echo "$1 $2" >> "$T/calls"; [[ "$1" == PUT ]] && printf '%s' "$4" > "$T/put"; return 0; }
-jq() { printf '%s\n' "$*" >> "$T/jqargs"; command jq "$@"; }
-: > "$T/calls"; : > "$T/jqargs"
+: > "$T/calls"
 arr_repoint http://h/api/v3 k downloadclient "$lst" q "host=new" "port=8085" $'apiKey=qbt_s\tx' "password=" >/dev/null
-unset -f jq
-[[ "$(command jq -c '[.fields[] | .value]' "$T/put")" == '["new",8085,"qbt_s\tx",""]' ]] || fail_ "re-point: each value set, a number kept a number: $(cat "$T/put")"; pass
-! grep -q qbt_s "$T/jqargs" || fail_ "re-point: a value on jq's command line: $(cat "$T/jqargs")"; pass
+[[ "$(jq -c '[.fields[] | .value]' "$T/put")" == '["new",8085,"qbt_s\tx",""]' ]] || fail_ "re-point: each value set, a number kept a number: $(cat "$T/put")"; pass
 [[ "$(cat "$T/calls")" == "PUT http://h/api/v3/downloadclient/7" ]] || fail_ "re-point: one PUT, with the app's test: $(cat "$T/calls")"; pass
 # whether an app's client of a kind signs in with a key: its own schema says
 sch='[{"implementation":"QBittorrent","fields":[{"name":"host"},{"name":"apiKey"}]},{"implementation":"Deluge","fields":[{"name":"password"}]}]'

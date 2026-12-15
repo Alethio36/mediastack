@@ -514,6 +514,48 @@ sched_words() { # sched_words EXPR -> the wizard's words for it ("never" when em
     esac
 }
 
+# jq: every --arg and --argjson value kept off jq's command line, which ps
+# shows any user on the host — they carry passwords, keys, and entries that
+# hold them. The stack's jq is this function (the binary is `command jq`), so
+# every call, and every one written later, is covered without a rule to keep:
+# the values go in on one file descriptor, a line each (backslash and newline
+# escaped, no process forked for it), and are bound to their
+# names ahead of the filter — `$v[0] as $name | FILTER`: the same names, the
+# same values. A call with neither option runs jq as it is. A --argjson value
+# that is not JSON stops the call when the filter runs (fromjson), not before
+# it reads its input: with no input at all it is not seen. $ARGS is as jq's
+# own makes it.
+jq() {
+    local a; for a in "$@"; do [[ "$a" == --arg || "$a" == --argjson ]] && break; done
+    [[ "$a" == --arg || "$a" == --argjson ]] || { command jq "$@"; return; }
+    local -a opts=() rest=() kinds=() names=() vals=()
+    local filter="" have=0 pre i obj=""
+    while (( $# )); do
+        case "$1" in
+            --arg|--argjson)
+                (( $# >= 3 )) || die "jq: $1 needs a name and a value"
+                [[ "$2" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "jq: '$2' is not a name $1 can bind"
+                kinds+=("$1"); names+=("$2"); vals+=("$3"); shift 3 ;;
+            --slurpfile|--rawfile) (( $# >= 3 )) || die "jq: $1 needs a name and a file"; opts+=("$1" "$2" "$3"); shift 3 ;;
+            --indent) opts+=("$1" "$2"); shift 2 ;;
+            -f|--from-file|-L) die "jq: $1 with --arg is not supported by the stack's jq (lib/common.sh)" ;;
+            -?*) opts+=("$1"); shift ;;
+            *) if (( have )); then rest+=("$1"); else filter=$1; have=1; fi; shift ;;
+        esac
+    done
+    # one line each, its backslashes and newlines escaped (no fork: a here-string on fd 3)
+    local data="" v
+    for v in "${vals[@]}"; do v=${v//\\/\\\\}; data+="${v//$'\n'/\\n}"$'\n'; done
+    pre='($__jq_vals | split("\n") | map(gsub("\\\\(?<c>[n\\\\])"; if .c == "n" then "\n" else "\\" end))) as $__jq_v | '
+    for i in "${!names[@]}"; do
+        if [[ "${kinds[i]}" == --arg ]]; then pre+="\$__jq_v[$i] as \$${names[i]} | "
+        else pre+="(\$__jq_v[$i] | fromjson) as \$${names[i]} | "; fi
+        obj+="${obj:+, }\$${names[i]}"
+    done
+    pre+="(\$ARGS | .named = ((.named | del(.__jq_vals)) + {$obj})) as \$ARGS | "   # \$ARGS.named as jq's own
+    command jq "${opts[@]}" --rawfile __jq_vals /dev/fd/3 "$pre$filter" "${rest[@]}" 3<<<"$data"
+}
+
 # ------------------------------------------------------------ filesystem --
 abspath() { case "$1" in /*) echo "$1" ;; *) echo "$SCRIPT_DIR/${1#./}" ;; esac; }
 # scurl: curl with what it carries off its command line, which ps shows any

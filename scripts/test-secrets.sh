@@ -18,6 +18,8 @@
 #     pasted one (ask_secret_token), the stack's logins and the mail password
 #   * the answers file takes .env's forms, and a flag's value is literal
 #   * env_get prints a value such as -n as itself
+#   * jq (the stack's, lib/common.sh): no --arg or --argjson value on jq's
+#     command line, and every answer the same as jq's own given them there
 #
 #   scripts/test-secrets.sh     run (exit 1 on the first failed check)
 set -euo pipefail
@@ -148,5 +150,35 @@ bare=$(awk 'FNR==1 { p1=""; p2="" } { l=$0; if (l !~ /^[[:space:]]*#/ && l ~ /(^
        mediastack.sh lib/*.sh services/*/*.sh services/*/providers/*/*.sh)
 [[ -z "$bare" ]] || fail_ "host curl runs through scurl (lib/common.sh), or the line says why not (# curl-ok: …):
 $bare"; pass
+
+# ---- the stack's jq: what --arg and --argjson carry stays off jq's command line ----
+JQBIN=$(type -P jq)
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/jq.argv"; exec "%s" "$@"\n' "$T" "$JQBIN" > "$T/fakebin/jq"
+chmod +x "$T/fakebin/jq"
+JS='p@ss w"o\rd$x&y	z
+line2 -n ü'
+jqsame() { # RC-TOO | INPUT -- ARGS... : the stack's jq and jq's own give the same answer (and exit), and the argv carries no secret
+    local input=$1 got want grc=0 wrc=0; shift 2
+    : > "$T/jq.argv"
+    got=$(PATH=$T/fakebin:$PATH; jq "$@" <<<"$input" 2>/dev/null) || grc=$?
+    want=$("$JQBIN" "$@" <<<"$input" 2>/dev/null) || wrc=$?
+    [[ "$got" == "$want" && $grc == "$wrc" ]] || fail_ "jq $*: [$got] rc=$grc, jq's own [$want] rc=$wrc"
+    ! grep -qE 'p@ss|SECRETK|line2' "$T/jq.argv" || fail_ "jq $*: a value on jq's command line: $(cat "$T/jq.argv")"
+}
+jqsame '' -- -cn --arg p "$JS" '{password:$p}'; pass
+jqsame '{"a":1}' -- -c --arg k SECRETK --argjson e '{"pw":"p@ss","n":[1,2.50,"x"]}' '. + {key:$k, e:$e}'; pass
+jqsame '{"a":1}' -- -r --arg k SECRETK '.a' ; pass
+jqsame '[1,2]' -- -c '.[] | . + $n' --argjson n 5; pass   # an option after the filter
+jqsame '' -- -n --arg a SECRETK 'def f(x): x + "!"; f($a)'; pass   # a filter that begins with def
+jqsame 'null' -- -e --arg a SECRETK '$a == "nope"'; pass   # -e: false, exit 1
+jqsame '' -- -n --arg a '' --arg b '-x' '[$a, $b]'; pass   # empty and dash-led values
+jqsame '' -- -cn --arg a 'SECRETK\\n\\\\ & \\' --arg b $'SECRETK\n\n\\n' '[$a, $b]'; pass   # backslashes, a literal \\n, newlines, &
+jqsame '' -- -cn --arg a SECRETK --arg a2 "$JS" --argjson b 'null' '[$a, $a2, $b]'; pass
+printf '{"x":1}' > "$T/s.json"; jqsame '' -- -cn --slurpfile s "$T/s.json" --arg a SECRETK '[$s, $a]'; pass   # a file option passes through
+jqsame '' -- -cn --arg a SECRETK '[$a, $ARGS.positional]' --args x y; pass   # positional arguments after --args
+jqsame '' -- -cn --arg a SECRETK --argjson b '[1]' '$ARGS.named'; pass   # $ARGS.named as jq's own
+[[ "$(PATH=$T/fakebin:$PATH; : > "$T/jq.argv"; jq -cn '[1]' >/dev/null; cat "$T/jq.argv")" == "-cn [1]" ]] || fail_ "no --arg: jq runs as called"; pass
+(PATH=$T/fakebin:$PATH; jq -n --argjson x 'not json' '$x' >/dev/null 2>&1) && fail_ "--argjson that is not JSON stops the call"; pass
+[[ "$(type -t jq)" == function ]] || fail_ "the stack's jq is the function in lib/common.sh"; pass
 
 echo "OK secrets: $checks checks"
