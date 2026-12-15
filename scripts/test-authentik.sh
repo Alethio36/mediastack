@@ -629,6 +629,30 @@ printf '%s\n' '  - model: x' '    identifiers:' '      name: myapp-x' '    attrs
 out=$( printf 'MYAPP_KEY=k2\n' > "$T/g4.env"; ENV_FILE=$T/g4.env; svc_url() { echo "https://$1.media.example.com"; }; WF_OWN["myapp"]=1; WF_FILE["myapp"]="$T/myapp/wire.tsv"; authentik_own_blueprint myapp 2>&1 )
 [[ "$out" == $'version: 1\nmetadata:\n  name: Mediastack - yours: myapp\n'*$'entries:\n  - model: x'*'client_secret: "k2"'*'url: "https://myapp.media.example.com/cb"' ]] \
     || fail_ "its blueprint: a header naming it, then its entries filled in: $out"; pass
+# its apply: made known to authentik and applied by wire, not left to authentik's discovery (found live, 15 Dec 2026)
+chk() { # chk INSTANCE-JSON APPLIED-STATUS -> what the check said, then the calls
+    ( rm -f "$T/akc"; INST=$1 AST=$2
+      WF_OWN["myapp"]=1; WF_FILE["myapp"]="$T/myapp/wire.tsv"; ENV_FILE=$T/g4.env
+      authentik_own_sign_in() { echo myapp; }; svc_url() { echo "https://$1.media.example.com"; }
+      authentik_blueprint_inflight() { echo 0; }; authentik_blueprint_settled() { :; }; state_get() { :; }; state_set() { :; }
+      ok() { echo "OK $*"; }; warn() { echo "WARN $*"; }; info() { echo "INFO $*"; }
+      H=$(authentik_own_blueprint myapp 2>/dev/null | sha512sum | cut -d' ' -f1)
+      ak_api_all() { if [[ -n "$INST" ]]; then jq -cn --argjson i "$INST" --arg h "$H" '{results: [$i | if .last_applied_hash == "CUR" then .last_applied_hash = $h else . end]}'; else echo '{"results":[]}'; fi; }
+      ak_api() { echo "$1 $2" >> "$T/akc"
+          case "$1 $2" in
+              "POST /managed/blueprints/") echo '{"pk":"bp-own"}' ;;
+              "GET /managed/blueprints/"*) jq -cn --arg h "$H" --arg s "$AST" '{pk:"bp-own", status:$s, last_applied_hash:$h}' ;;
+              *) echo '{}' ;;
+          esac; }
+      authentik_own_signin_check 2>&1; echo "--"; cat "$T/akc" 2>/dev/null || true ) }   # no call: no file
+out=$(chk "" successful)
+[[ "$out" == *"OK your own service 'myapp' signs in through the portal"* && "$out" == *$'POST /managed/blueprints/\nPOST /managed/blueprints/bp-own/apply/'* ]] \
+    || fail_ "a new one: made known to authentik, applied, read back: $out"; pass
+out=$(chk '{"pk":"bp-own","path":"mediastack/own-myapp.yaml","status":"successful","last_applied_hash":"CUR"}' successful)
+[[ "$out" == *"signs in through the portal"* && "$out" != *POST* ]] || fail_ "applied already, the same file: nothing posted: $out"; pass
+out=$(chk '{"pk":"bp-own","path":"mediastack/own-myapp.yaml","status":"successful","last_applied_hash":"OLD"}' error)
+[[ "$out" == *"authentik refused its sign-in (error) — everything else signs in as before"* && "$out" == *"POST /managed/blueprints/bp-own/apply/"* && "$out" != *"POST /managed/blueprints/"$'\n'* ]] \
+    || fail_ "a changed one refused: its existing blueprint applied again, a warning, never a failure: $out"; pass
 sync_src=$(awk '/^authentik_blueprints_sync\(\)/,/^}/' services/authentik/authentik.sh)   # the source: a stub stands in for it above
 grep -q 'AUTHENTIK_OWN_PREFIX' <<<"$sync_src" && grep -qF '"$keep" == *" $f "*' <<<"$sync_src" \
     || fail_ "the sync writes each one's own file, and keeps it from the clean-up"; pass

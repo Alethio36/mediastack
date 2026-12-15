@@ -1045,22 +1045,40 @@ authentik_wire() { # wire's setup (lib/wire.sh): the portal's setup applied and 
     authentik_brand_apply   # the household's kit on the portal (services/authentik/kit.sh)
     authentik_own_signin_check
 }
-authentik_own_signin_check() { # each household's own service's sign-in: what authentik made of its blueprint — said, never the run's failure (best effort)
-    local s inst all want got st
+authentik_own_signin_check() { # each household's own service's sign-in: its blueprint applied now, and what authentik made of it — said, never the run's failure (best effort)
+    # authentik finds a new file on its own schedule (its discovery: found live, 15
+    # Dec 2026, not within two wires), so wire makes it known and applies it, as
+    # the portal's (authentik_blueprint_apply): one apply at a time, waited for
+    local s inst all want st pk path n
     [[ -n "$(authentik_own_sign_in)" ]] || return 0
     all=$(ak_api_all "/managed/blueprints/") || { warn "authentik: the blueprints of your own services are unreadable — their sign-in unchecked"; return 0; }
     for s in $(authentik_own_sign_in); do
         [[ -z "$(authentik_own_fragment_problem "$s" "$(wf_dir "$s")/wire/sign-in.authentik.yaml")" ]] || continue   # refused: said by the sync
         want=$(authentik_own_blueprint "$s" 2>/dev/null | sha512sum | cut -d' ' -f1)
-        inst=$(jq -c --arg n "$(authentik_own_name "$s")" '[.results[] | select(.name == $n)][0] // {}' <<<"$all")
-        got=$(jq -r '.last_applied_hash // ""' <<<"$inst"); st=$(jq -r '.status // ""' <<<"$inst")
-        if [[ "$got" != "$want" && "$st" != error ]]; then
-            info "your own service '$s': authentik applies its sign-in within a minute or two (its worker watches the folder) — check: ./mediastack.sh wire authentik"
-        elif [[ "$st" == successful ]]; then
+        path="mediastack/$AUTHENTIK_OWN_PREFIX$s.yaml"   # as the worker sees the folder
+        inst=$(jq -c --arg p "$path" '[.results[] | select(.path == $p)][0] // {}' <<<"$all")
+        pk=$(jq -r '.pk // ""' <<<"$inst")
+        if [[ "$(jq -r '.last_applied_hash // ""' <<<"$inst")" != "$want" ]]; then
+            w_would "authentik: apply the sign-in of your own service '$s'" || continue
+            if [[ -z "$pk" ]]; then
+                inst=$(ak_api POST /managed/blueprints/ "$(jq -cn --arg n "$(authentik_own_name "$s")" --arg p "$path" '{name: $n, path: $p, enabled: true, context: {}}')") \
+                    || { warn "your own service '$s': authentik refused to take its sign-in ($(oneline "$inst")) — everything else signs in as before"; continue; }
+                pk=$(jq -r '.pk // ""' <<<"$inst")
+            fi
+            n=$(authentik_blueprint_inflight "$pk") || n=0
+            if (( ! n )); then
+                ak_api POST "/managed/blueprints/$pk/apply/" >/dev/null \
+                    || { warn "your own service '$s': authentik refused to apply its sign-in — everything else signs in as before"; continue; }
+            fi
+            authentik_blueprint_settled "$pk" || { info "your own service '$s': authentik is still applying its sign-in — check: ./mediastack.sh wire authentik"; continue; }
+            inst=$(ak_api GET "/managed/blueprints/$pk/") || { warn "your own service '$s': its sign-in unreadable after the apply"; continue; }
+        fi
+        st=$(jq -r '.status // ""' <<<"$inst")
+        if [[ "$(jq -r '.last_applied_hash // ""' <<<"$inst")" == "$want" && "$st" == successful ]]; then
             wire_own_said "$s" sign-in
             ok "your own service '$s' signs in through the portal"
         else
-            warn "your own service '$s': authentik refused its sign-in ($st) — everything else signs in as before. Its validator: ./mediastack.sh logs authentik-worker --no-follow | grep -i '$(authentik_own_name "$s")'"
+            warn "your own service '$s': authentik refused its sign-in (${st:-not applied}) — everything else signs in as before. Its validator: ./mediastack.sh logs authentik-worker --no-follow | grep -i '$(authentik_own_name "$s")'"
         fi
     done
 }
