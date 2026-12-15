@@ -322,7 +322,7 @@ see this.
 
 ### qBittorrent API keys
 
-**Verdict:** evaluated, parked (Sept 2026, verified in source at the versions then running).
+**Verdict:** adopted, built 15 Dec 2026 (below); parked first (Sept 2026, verified in source at the versions then running).
 
 qBittorrent 5.2+ has one WebUI API key (`Authorization: Bearer`;
 `app/rotateAPIKey` / `app/deleteAPIKey`; readable in preferences; a session is
@@ -343,6 +343,8 @@ LazyLibrarian would still need the login), or qBittorrent's login becomes
 unreliable again as it did in 5.2.
 
 *Checked 11 Dec 2026, in the images on the test box — adopted, as MVP step 12b's download-client relation:* Sonarr, Radarr and Prowlarr have the field; Cleanuparr since v2.10.10; Lidarr's master (3.1.6.5079) has none — only its develop branch, since 3.1.3; LazyLibrarian has none (its client reads only host, port, base, SSL, user and password). Those two keep the login; each app's mode is read from its own field list at every `wire`, as above.
+
+*Built 15 Dec 2026, after a live probe (qBittorrent 5.3.1):* `wire qbittorrent` makes the key when qBittorrent holds none (`rotateAPIKey`) and stores it (`QBITTORRENT_API_KEY`), following one made in its WebUI; Sonarr, Radarr and Prowlarr sign in with it alone (their own Test passed with the key and an empty login; a wrong key failed on `ApiKey`), Cleanuparr too; Lidarr and LazyLibrarian keep the login. A new key reaches each app once (listed in state, the list emptied when the key changes); `rotate-secrets` makes a new one, `set-credentials qbit` still changes the login.
 
 ### Write-only wire recipes
 

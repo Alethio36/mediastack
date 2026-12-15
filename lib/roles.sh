@@ -159,6 +159,20 @@ role_login_fields() { # role_login_fields LIST-JSON ENTRY-NAME ENTRY-JSON -> fie
     jq -r '.fields | to_entries[] | select(.key == "username" or .key == "password") | "\(.key)=\(.value)"' <<<"$3"
 }
 
+# A provider's API key its clients sign in with (qBittorrent's): the clients
+# that hold its current one are listed in state (role-key-given-<provider>).
+# The provider's code empties the list when its key changes; a consumer's
+# connect gives the key to an entry not on it, once — never every run (a
+# second wire writes nothing). An entry's key is never read back: the apps
+# mask it. A client is named as wire names it (sonarr-4k, prowlarr, cleanuparr).
+role_key_given() { [[ " $(state_get "role-key-given-$1") " == *" $2 "* ]]; }   # role_key_given PROVIDER CLIENT -> rc 0: it holds the current key
+role_key_mark() { # role_key_mark PROVIDER CLIENT — CLIENT holds the current key now
+    role_key_given "$1" "$2" && return 0
+    local had; had=$(state_get "role-key-given-$1")
+    state_set "role-key-given-$1" "${had:+$had }$2"
+}
+role_key_reset() { state_del "role-key-given-$1"; }   # role_key_reset PROVIDER — its key changed: no client holds it
+
 dl_login_follow() { # dl_login_follow PROVIDER — after a download client's login changed (set-credentials): every copy of it follows —
     # the arr family's entries (by mediastack's own entry name), then each enabled
     # service's <svc>_dl_login_resync PROVIDER, found by its name (Cleanuparr, LazyLibrarian)

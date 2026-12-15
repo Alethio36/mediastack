@@ -5,6 +5,7 @@
   "type": "Torrent",
   "host": "http://{self.addr}",
   "urlBase": "",
-  "username": "{env.QBITTORRENT_USER}",
-  "password": "{env.QBITTORRENT_PASSWORD}"
+  "apiKey": "{env.QBITTORRENT_API_KEY}",
+  "username": "",
+  "password": ""
 }

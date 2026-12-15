@@ -86,6 +86,22 @@ cup_wire_key() { # cup_wire_key USER PASS -> CUP_KEY: its durable API key (a dry
     fi
 }
 
+cup_dl_key() { # cup_dl_key PROVIDER KEY-HEADER CLIENTS-JSON NAME ENTRY-JSON — the existing entry signs in with the provider's current API key (given once: role_key_given)
+    local p=$1 hdr=$2 name=$4 e=$5 body out
+    [[ -n "$(jq -r '.apiKey // empty' <<<"$e")" ]] || return 0   # the provider has no key: its login it is
+    role_key_given "$p" cleanuparr && return 0
+    w_would "cleanuparr: '$name' signs in with $p's current API key, not a login" || return 0
+    body=$(jq -c --arg n "$name" --slurpfile e <(printf '%s' "$e") \
+        '$e[0] as $e | [.clients[]? | select(.name == $n)][0] | .apiKey = $e.apiKey | .username = "" | .password = ""' <<<"$3")
+    # tested first: a key it cannot use leaves the entry as it was
+    out=$(cup_api POST /configuration/download_client/test "$hdr" "$body") \
+        || { wfail "cleanuparr: '$name' cannot reach $p with its API key [HTTP $(cup_code)]: $(head -c200 <<<"$out") — the entry left as it was"; return 0; }
+    out=$(cup_api PUT "/configuration/download_client/$(jq -r '.id' <<<"$body")" "$hdr" "$body") \
+        || { wfail "cleanuparr: '$name' did not take $p's API key [HTTP $(cup_code)]: $(head -c200 <<<"$out")"; return 0; }
+    role_key_mark "$p" cleanuparr
+    ok "cleanuparr: '$name' signs in with $p's API key"
+}
+
 cleanuparr_download_client_connect() { # PROVIDER CONSUMER — the download client connected by name (made when absent), the others switched off once it is
     local dl=$1 KH cdc="" p e name other cst cbody dc out dl_ok=1
     KH="X-Api-Key: ${CUP_KEY:-$(env_get CLEANUPARR_API_KEY)}"
@@ -97,10 +113,16 @@ cleanuparr_download_client_connect() { # PROVIDER CONSUMER — the download clie
             ok "$name already connected — untouched"
             cst=$(addr_of "$(jq -r --arg n "$name" '.clients[]? | select(.name == $n) | .host' <<<"$cdc" 2>/dev/null | sed -n 1p)")
             if addr_stale "cleanuparr -> $dl" "$dl" "$cst"; then
-                cbody=$(jq -c --arg n "$name" --argjson e "$e" \
-                    '[.clients[]? | select(.name == $n)][0] | .host = $e.host | .username = $e.username | .password = $e.password' <<<"$cdc")
+                cbody=$(jq -c --arg n "$name" --slurpfile e <(printf '%s' "$e") \
+                    '$e[0] as $e | [.clients[]? | select(.name == $n)][0] | .host = $e.host | .username = $e.username | .password = $e.password
+                     | if ($e.apiKey // "") != "" then .apiKey = $e.apiKey else . end' <<<"$cdc")
                 addr_repoint "cleanuparr -> $dl" "$cst" "$(svc_addr "$dl")" -- \
                     cup_api PUT "/configuration/download_client/$(jq -r '.id' <<<"$cbody")" "$KH" "$cbody"
+                # the re-point changed the entry: what follows works from what it is now
+                if (( ! WIRE_DRY )); then
+                    cdc=$(cup_api GET /configuration/download_client "$KH") \
+                        || { wfail "cleanuparr: could not re-read its download clients [HTTP $(cup_code)]"; return 0; }
+                fi
             fi
             if [[ "$(jq -r --arg n "$name" '.clients[]? | select(.name == $n) | .enabled' <<<"$cdc")" == false ]] \
                 && w_would "cleanuparr: switch $name back on — it is the download client"; then
@@ -108,13 +130,17 @@ cleanuparr_download_client_connect() { # PROVIDER CONSUMER — the download clie
                 out=$(cup_api PUT "/configuration/download_client/$(jq -r '.id' <<<"$cbody")" "$KH" "$cbody") \
                     && ok "cleanuparr: $name switched back on" || wfail "cleanuparr: switching $name back on was rejected [HTTP $(cup_code)]"
             fi
+            cup_dl_key "$dl" "$KH" "$cdc" "$name" "$e"
         elif w_would "cleanuparr: connect $name (the download client)"; then
             dc=$(jq -c '{enabled: true} + del(.priority)' <<<"$e")
             out=$(cup_api POST /configuration/download_client/test "$KH" "$dc") \
                 || { wfail "cleanuparr could not reach $(jq -r '.typeName' <<<"$e") [HTTP $(cup_code)]: $(head -c200 <<<"$out")"; wire_halt; return 0; }   # the rest of wire cleanuparr waits for it, as before
-            out=$(cup_api POST /configuration/download_client "$KH" "$dc") \
-                && ok "$name connected" \
-                || { wfail "$name entry rejected [HTTP $(cup_code)]: $(head -c200 <<<"$out")"; dl_ok=0; }
+            if out=$(cup_api POST /configuration/download_client "$KH" "$dc"); then
+                ok "$name connected"
+                [[ -z "$(jq -r '.apiKey // empty' <<<"$e")" ]] || role_key_mark "$dl" cleanuparr
+            else
+                wfail "$name entry rejected [HTTP $(cup_code)]: $(head -c200 <<<"$out")"; dl_ok=0
+            fi
         fi
         # the others go off only once the chosen one is there: never no client at all
         (( dl_ok )) || warn "cleanuparr: the other download clients stay on — $name could not be connected"
@@ -410,7 +436,8 @@ cleanuparr_dl_login_resync() { # cleanuparr_dl_login_resync PROVIDER — after i
     id=$(jq -r --arg n "$name" '.clients[]? | select(.name == $n) | .id' <<<"$dcs" 2>/dev/null | sed -n 1p)
     [[ -n "$id" ]] || return 0
     e=$(role_entry "$p" download-client cleanuparr)
-    ent=$(jq -c --arg i "$id" --argjson e "$e" '.clients[] | select(.id == $i) | .username = $e.username | .password = $e.password' <<<"$dcs")
+    [[ -z "$(jq -r '.apiKey // empty' <<<"$e")" ]] || { info "cleanuparr: '$name' signs in with $p's API key — the login change does not apply"; return 0; }
+    ent=$(jq -c --arg i "$id" --slurpfile e <(printf '%s' "$e") '$e[0] as $e | .clients[] | select(.id == $i) | .username = $e.username | .password = $e.password' <<<"$dcs")
     cup_api PUT "/configuration/download_client/$id" "$KH" "$ent" >/dev/null \
         && ok "cleanuparr: '$name' connection updated" \
         || wfail "cleanuparr: '$name' connection not updated [HTTP $(cup_code)] — fix in its UI"

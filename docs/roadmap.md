@@ -1542,6 +1542,9 @@ agreed first:
        LazyLibrarian have no field: their login stays) moved behind a live
        probe: qBittorrent 5.2 makes keys in its WebUI settings, but whether
        its API makes one, and the field each arr takes it in, is unseen here.
+       *Probed and built 15 Dec 2026* (design-wire.md, stage 3): the key made
+       by `wire qbittorrent`, given to each app once, rotated by
+       `rotate-secrets`.
     4. **`WIRE_ROLES` and the hand-kept lists gone**, check-core-names a
        ceiling that only falls; the full matrix, two rounds. *Split 14 Dec
        2026 (design-wire.md, stage 4):* **4a, built** — `DOCTOR_APPS` and

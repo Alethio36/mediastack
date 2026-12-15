@@ -188,7 +188,7 @@ look up — and hard to change once written (a rename is a migration).
 
 | Relation | Shape | Provider → consumers (today) | Note |
 |---|---|---|---|
-| `download-client` | pair, one | qBittorrent, Deluge, Transmission → the arrs, Prowlarr, Cleanuparr; qBittorrent → LazyLibrarian | data already; qBittorrent's API keys arrive here (watchlist) |
+| `download-client` | pair, one | qBittorrent, Deluge, Transmission → the arrs, Prowlarr, Cleanuparr; qBittorrent → LazyLibrarian | data already; qBittorrent's API key in place of its login where the app has the field (`arr_dl_keyed`: Lidarr and LazyLibrarian have none) |
 | `live-tv` | pair, one | Dispatcharr, ErsatzTV → Jellyfin | data already; the first in priority order, as today |
 | `indexer` | pair, all | Prowlarr → the arrs, LazyLibrarian | the arrs' own word; Prowlarr's API called |
 | `captcha-solver` | pair, one | FlareSolverr → Prowlarr | Prowlarr calls it an indexer proxy |
@@ -242,9 +242,14 @@ by side until the last.
    client of an app disabled since stays in authentik unused, as all three
    did before. A household's own service wanting sign-in is left out, said,
    until stage 4 checks fragments before they are applied (section 6a).
-   qBittorrent's API keys wait for a live probe: qBittorrent 5.2 makes them
-   in its WebUI settings, but whether its API makes one, and which field
-   each arr takes it in, is not yet seen on this stack.
+   qBittorrent's API keys waited for a live probe — done 15 Dec 2026
+   (qBittorrent 5.3.1): `POST /api/v2/app/rotateAPIKey` makes one
+   (`{"apiKey":"qbt_…"}`), `web_ui_api_key` in its preferences holds it, a
+   Bearer header signs in with it; Sonarr, Radarr and Prowlarr take it in an
+   `apiKey` field with the login empty (both at once are refused), Cleanuparr
+   in `apiKey`. Built the same day: the key made only when qBittorrent has
+   none, one made in its WebUI followed; each client given it once, listed in
+   state (`role-key-given-qbittorrent`), the list emptied when the key changes.
 4. **The lists gone, the loop driving** — `WIRE_ROLES`, `WIRE_BLIND`,
    `WIRE_CALLERS`, `DOCTOR_APPS` (`ROLES` and `ROLE_CONSUMERS` went in stage
    2); every connect signing in itself; `check-core-names` a ceiling that may

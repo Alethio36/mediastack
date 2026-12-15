@@ -143,6 +143,23 @@ sr() { # sr CODE -> "rc=N env=K"
 [[ "$(sr 200)" == "rc=0 env=SNEW" ]] || fail_ "seerr: regenerated: .env takes it: $(sr 200)"; pass
 [[ "$(sr 403)" == "rc=1 env=SOLD" ]] || fail_ "seerr: the regenerate refused: unchanged: $(sr 403)"; pass
 
+qr() { # qr ROTATE(ok|no|same) PROVEN(0|1) -> "rc=N env=K given=G inflight=X"
+    ( printf 'QBITTORRENT_API_KEY=QOLD\nQBITTORRENT_USER=u\nQBITTORRENT_PASSWORD=p\n' > "$T/env"; echo "point	p" > "$ROTATE_JOURNAL"
+      STATE_DIR=$T/qstate; state_set role-key-given-qbittorrent "sonarr prowlarr"
+      http_ready() { :; }; qb_login() { :; }; R=$1; P=$2
+      qb_post() { case "$R" in ok) echo '{"apiKey":"QNEW"}' ;; same) echo '{"apiKey":"QOLD"}' ;; *) echo Forbidden; return 1 ;; esac; }
+      rotate_proven() { echo "$3|$4" > "$T/qproof"; return "$P"; }
+      rc=0; qbittorrent_secret_rotate >/dev/null 2>&1 || rc=$?
+      echo "rc=$rc env=$(env_get QBITTORRENT_API_KEY) given=$(state_get role-key-given-qbittorrent) inflight=$(rotate_inflight)" )
+}
+[[ "$(qr ok 0)" == "rc=0 env=QNEW given= inflight=" ]] || fail_ "qbittorrent: rotated, proven: .env takes it, every client takes it again: $(qr ok 0)"; pass
+[[ "$(cat "$T/qproof")" == "Authorization: Bearer QNEW|Authorization: Bearer QOLD" ]] || fail_ "qbittorrent: proven with its Bearer header: $(cat "$T/qproof")"; pass
+[[ "$(qr no 0)" == "rc=1 env=QOLD given=sonarr prowlarr inflight=" ]] || fail_ "qbittorrent: the rotate refused: unchanged: $(qr no 0)"; pass
+[[ "$(qr same 0)" == "rc=2 env=QOLD given=sonarr prowlarr inflight=QBITTORRENT_API_KEY" ]] || fail_ "qbittorrent: no new key in its answer: stuck, held: $(qr same 0)"; pass
+[[ "$(qr ok 1)" == "rc=2 env=QNEW given= inflight=QBITTORRENT_API_KEY" ]] || fail_ "qbittorrent: the new key not proven: stuck, held: $(qr ok 1)"; pass
+[[ "$(svc_enabled() { :; }; env_get() { echo k; }; qbittorrent_secrets)" == "QBITTORRENT_API_KEY	" ]] || fail_ "qbittorrent on, with a key: its key, no cost"; pass
+[[ "$(svc_enabled() { :; }; env_get() { :; }; qbittorrent_secrets)" == "" ]] || fail_ "qbittorrent without a key yet: nothing to rotate"; pass
+
 bz() { ( echo "point	p" > "$ROTATE_JOURNAL"; bazarr_key() { echo BOLD; }; arr_url() { echo http://b; }; scurl() { echo "$C"; }
          rotate_proven() { :; }; C=$1; rc=0; bazarr_secret_rotate >/dev/null 2>&1 || rc=$?; echo "rc=$rc inflight=$(rotate_inflight)" ); }
 [[ "$(bz 204)" == "rc=0 inflight=" && "$(bz 400)" == "rc=1 inflight=" ]] || fail_ "bazarr: taken -> done; refused -> unchanged: $(bz 204) / $(bz 400)"; pass

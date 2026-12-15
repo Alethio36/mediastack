@@ -42,7 +42,7 @@ prowlarr_app_key() { # <target> <entry name> <prowlarr api url> <prowlarr key> <
         || wfail "prowlarr -> $t: its API key was not updated — API said: $(oneline "$out")"
 }
 prowlarr_download_client_connect() { # PROVIDER CONSUMER — manual grabs in prowlarr's UI go to the download client (category 'prowlarr'); the others' entries switched off
-    local dl=$1 key url ver base dcs e name impl schema tmpl body resp p other out
+    local dl=$1 key url ver base dcs e name impl schema tmpl body resp p other out keyed
     key=$(arr_key prowlarr); url=$(arr_url prowlarr); ver=$(arr_apiver prowlarr); base="$url/api/$ver"
     [[ -n "$key" ]] || { wfail "prowlarr: no ApiKey readable — re-run wire in a minute"; return 0; }
     dcs=$(api GET "$base/downloadclient" "$key") \
@@ -66,12 +66,17 @@ prowlarr_download_client_connect() { # PROVIDER CONSUMER — manual grabs in pro
             out=$(arr_entry_enable "$base" "$key" downloadclient "$dcs" "$name" true) \
                 && ok "prowlarr: $name switched back on" || wfail "prowlarr: switching $name back on was rejected — $(oneline "$out")"
         fi
+        arr_dl_key prowlarr "$base" "$key" "$dcs" "$name" "$e" "$dl"
     elif w_would "prowlarr: register $impl as its download client (manual grabs -> category 'prowlarr')"; then
         schema=$(api GET "$base/downloadclient/schema" "$key" || true)   # soft read: create path only: an empty schema FAILs below, nothing created
         tmpl=$(jq -c --arg i "$impl" '[.[] | select(.implementation == $i)][0] // empty' <<<"$schema" 2>/dev/null)
         [[ -n "$tmpl" ]] || { wfail "prowlarr: its API offers no $impl client type — is the image very old?"; return 0; }
-        body=$(jq -c --argjson e "$e" '
-            .name = $e.name | .enable = true
+        # an API key alone when its client of this kind takes one, else the login (arr_dl_signin);
+        # the entry reaches jq as a file, never its command line: it holds the key or the password
+        keyed=0; jq -e 'any(.fields[]?; .name == "apiKey")' <<<"$tmpl" >/dev/null && [[ -n "$(jq -r '.fields.apiKey // empty' <<<"$e")" ]] && keyed=1
+        body=$(jq -c --slurpfile e <(arr_dl_signin "$e" "$keyed") '
+            $e[0] as $e
+            | .name = $e.name | .enable = true
             | .fields = [ .fields[]
                 | .name as $n
                 | if ($e.fields | has($n)) then .value = $e.fields[$n]
@@ -80,6 +85,7 @@ prowlarr_download_client_connect() { # PROVIDER CONSUMER — manual grabs in pro
         resp=$(api POST "$base/downloadclient" "$key" "$body") \
             && ok "prowlarr download client $name registered" \
             || { wfail "prowlarr: download client $name rejected: $(head -c200 <<<"$resp")"; return 0; }
+        (( ! keyed )) || role_key_mark "$dl" prowlarr
     fi
     for p in $(role_all_providers download-client prowlarr); do
         [[ "$p" == "$dl" ]] && continue

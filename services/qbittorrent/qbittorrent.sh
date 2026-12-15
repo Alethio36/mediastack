@@ -218,7 +218,8 @@ qbittorrent_wire() {
     qb_gate_trust
     # categories: one per service that sends it downloads (mediastack.category:
     # each arr instance, LazyLibrarian's books), distinct save paths = hardlink discipline
-    [[ -n "$QB_COOKIE" ]] || { info "no qBittorrent session — categories skipped"; return 0; }
+    [[ -n "$QB_COOKIE" ]] || { info "no qBittorrent session — its API key and categories skipped"; return 0; }
+    qb_key_sync
     local existing s cat cexists
     existing=$(qb_api /torrents/categories || true)
     render   # in this scope: each $(svc_label) below reuses it (render's CACHING SEMANTICS)
@@ -236,8 +237,42 @@ qbittorrent_wire() {
         -- qb_api /torrents/createCategory "category=prowlarr" "savePath=/data/torrent/prowlarr"
 }
 
-sc_explain_qbit() { echo "Changes the WebUI login and updates everything that stores it: each
-arr's download-client entry, cleanuparr's connection and lazylibrarian's."; }   # set-credentials qbit (lib/access.sh)
+# ---- its API key (qBittorrent 5.2+): what the arrs, Prowlarr and Cleanuparr sign in with ----
+# qBittorrent holds one key; .env a copy (QBITTORRENT_API_KEY) for the
+# templates. Made here only when qBittorrent has none: a key rotated in its
+# WebUI is followed, never replaced. A changed key empties the list of the
+# clients that hold it (role_key_reset), and each takes the new one at its
+# turn (arr_dl_key, cleanuparr_download_client_connect).
+qb_post() { # qb_post PATH -> body on stdout, rc from http — a POST with no form (rotateAPIKey takes none)
+    local out code
+    out=$(scurl -sS -m 20 -b "$QB_COOKIE" -X POST -w '\n%{http_code}' "$(qb_url)/api/v2$1" 2>&1) || { echo "$out"; return 1; }
+    code=${out##*$'\n'}; echo "${out%$'\n'*}"
+    [[ "$code" =~ ^2 ]]
+}
+qb_key_sync() { # requires QB_COOKIE — qBittorrent's API key made when it has none; .env follows the one it holds
+    local held have prefs out
+    held=$(env_get QBITTORRENT_API_KEY)
+    prefs=$(qb_api /app/preferences) || { wfail "qBittorrent: its settings are unreadable — its API key not checked [$(oneline "$prefs")]"; return 0; }
+    have=$(jq -r '.web_ui_api_key // empty' <<<"$prefs" 2>/dev/null)
+    if [[ -z "$have" ]]; then
+        w_would "qBittorrent: make its API key (the arrs, Prowlarr and Cleanuparr sign in with it)" || return 0
+        out=$(qb_post /app/rotateAPIKey) \
+            || { wfail "qBittorrent $(qb_api /app/version 2>/dev/null || echo '(version unread)') made no API key [$(oneline "$out")] — 5.2 or newer makes one; its clients wait for it"; return 0; }
+        have=$(jq -r '.apiKey // empty' <<<"$out" 2>/dev/null)
+        [[ -n "$have" ]] || { wfail "qBittorrent: asked for an API key, its answer holds none — its clients wait for it"; return 0; }
+        ok "qBittorrent: API key made"
+    fi
+    if [[ "$have" == "$held" ]]; then ok "qBittorrent: its clients' API key is in .env"; return 0; fi
+    w_would "qBittorrent: .env takes the API key it holds${held:+ (changed in its WebUI)}" || return 0
+    env_set QBITTORRENT_API_KEY "$have"
+    role_key_reset qbittorrent   # every client takes it again, at its turn
+    if [[ -n "$held" ]]; then info "qBittorrent's API key changed in its WebUI — each client takes the new one at its turn"
+    else ok "qBittorrent: its API key stored in .env"; fi
+}
+
+sc_explain_qbit() { echo "Changes the WebUI login and updates everything that stores it: LazyLibrarian's
+and Lidarr's entries (no key field). The other arrs, Prowlarr and Cleanuparr
+sign in with qBittorrent's API key — the login change does not touch them."; }   # set-credentials qbit (lib/access.sh)
 sc_rotate_qbit() { # USER PASS — qbit + every place that stores its login
         local user="$1" pass="$2"
         svc_enabled qbittorrent || { info "qbittorrent not enabled — skipped"; return 0; }
@@ -256,6 +291,26 @@ sc_rotate_qbit() { # USER PASS — qbit + every place that stores its login
         # every copy of the login follows, found by mediastack's own entry name
         # (it matched the first QBittorrent entry once: a second one of yours took the stack's login)
         dl_login_follow qbittorrent
+}
+
+# ---- rotate-secrets (lib/rotate.sh) ----
+qbittorrent_secrets() { svc_enabled qbittorrent && [[ -n "$(env_get QBITTORRENT_API_KEY)" ]] && printf 'QBITTORRENT_API_KEY\t\n'; return 0; }
+qbittorrent_secret_rotate() { # qBittorrent makes its own (rotateAPIKey); .env takes it, its clients at the full wire after the run
+    local old new out
+    old=$(env_get QBITTORRENT_API_KEY)
+    http_ready qbittorrent "$(qb_url)/api/v2/app/webapiVersion" '^[1-9]' || return 1   # after the restore point's restart: up before it is asked
+    qb_login "$(env_get QBITTORRENT_USER)" "$(env_get QBITTORRENT_PASSWORD)" \
+        || { fail "qBittorrent: its stored login is refused ($QB_LOGIN_BODY) — its key is unchanged"; return 1; }
+    rotate_journal_hold QBITTORRENT_API_KEY "$old" ""
+    out=$(qb_post /app/rotateAPIKey) \
+        || { fail "qBittorrent: refused the rotate [$(oneline "$out")] — its key is unchanged"; rotate_journal_release; return 1; }
+    new=$(jq -r '.apiKey // empty' <<<"$out" 2>/dev/null)
+    [[ -n "$new" && "$new" != "$old" ]] || { fail "qBittorrent: rotated, but its answer holds no new key — ./mediastack.sh wire qbittorrent stores its current one"; return 2; }
+    rotate_journal_hold QBITTORRENT_API_KEY "$old" "$new"
+    env_set QBITTORRENT_API_KEY "$new"
+    role_key_reset qbittorrent
+    rotate_proven qbittorrent "$(qb_url)/api/v2/app/version" "Authorization: Bearer $new" "Authorization: Bearer $old" || return 2
+    rotate_journal_release
 }
 
 qbittorrent_doctor_tun0() { # qbit must be bound to the tunnel interface (wire sets it; doctor: runtime audit)

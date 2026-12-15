@@ -17,7 +17,7 @@
 # Whatever holds a copy is rewired once, by a full `wire` after the last one:
 # an owner-made key cannot go back anyway, and every holder's step follows
 # the owner's current key (desired state).
-ROTATE_ORDER=(authentik jellyfin arr seerr cleanuparr bazarr lazylibrarian meilisearch gluetun portal_sessions)
+ROTATE_ORDER=(authentik jellyfin arr seerr cleanuparr qbittorrent bazarr lazylibrarian meilisearch gluetun portal_sessions)
 
 # What a cost tag means: said before the run (a cost), and in the closing
 # warning when the tag is set (left empty: nothing outside the stack to do).

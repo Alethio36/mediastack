@@ -25,10 +25,12 @@ arr_repoint() { # arr_repoint [--force] <api base> <key> <resource> <list JSON> 
     local base="$1" key="$2" res="$3" list="$4" name="$5" kv entry; shift 5
     entry=$(jq -c --arg n "$name" '[.[]? | select(.name == $n)][0] // empty' <<<"$list")
     [[ -n "$entry" ]] || { echo "entry '$name' is gone"; return 1; }
-    for kv in "$@"; do
-        entry=$(jq -c --arg f "${kv%%=*}" --arg v "${kv#*=}" \
-            '.fields |= map(if .name == $f then .value = (if (.value | type) == "number" then ($v | tonumber) else $v end) else . end)' <<<"$entry")
-    done
+    # the values reach jq on its stdin, never its command line: a key or a password among them (printf is a builtin)
+    entry=$(for kv in "$@"; do printf '%s\t%s\n' "${kv%%=*}" "${kv#*=}"; done \
+        | jq -Rnc --slurpfile e <(printf '%s' "$entry") '
+            [inputs | split("\t") | {k: .[0], v: (.[1:] | join("\t"))}] as $kv
+            | $e[0] | .fields |= map(.name as $f | (first($kv[] | select(.k == $f)) // null) as $m
+                | if $m == null then . else .value = (if (.value | type) == "number" then ($m.v | tonumber) else $m.v end) end)')
     api PUT "$base/$res/$(jq -r '.id' <<<"$entry")$q" "$key" "$entry"
 }
 arr_entry_enable() { # arr_entry_enable <api base> <key> <resource> <list JSON> <entry name> true|false
@@ -323,6 +325,37 @@ arr_wire() { # wire's setup (lib/wire.sh) for every arr instance: login, name, r
     done
 }
 
+# A client the provider lets sign in with its API key (qBittorrent's template
+# carries apiKey beside the login): an app whose client of that kind has the
+# field takes the key alone, one without it (Lidarr) the login — the arrs
+# refuse both at once.
+arr_dl_keyed() { # arr_dl_keyed API-BASE KEY IMPLEMENTATION -> rc 0: its client of that kind signs in with an API key; 1: with a login; 2: unreadable
+    local sch; sch=$(api GET "$1/downloadclient/schema" "$2") || return 2
+    jq -e --arg i "$3" 'any(.[]? | select(.implementation == $i) | .fields[]?; .name == "apiKey")' <<<"$sch" >/dev/null 2>&1 || return 1
+}
+arr_dl_signin() { # arr_dl_signin ENTRY-JSON KEYED(1|0) -> the template signing in one way: its API key alone, or its login
+    if (( $2 )); then jq -c '.fields |= del(.username, .password)' <<<"$1"; else jq -c '.fields |= del(.apiKey)' <<<"$1"; fi
+}
+arr_dl_key() { # arr_dl_key CLIENT API-BASE KEY LIST NAME ENTRY-JSON PROVIDER — an existing entry whose app signs in with the provider's API key holds the current one
+    local who=$1 base=$2 key=$3 list=$4 name=$5 e=$6 p=$7 want impl out rc=0
+    want=$(jq -r '.fields.apiKey // empty' <<<"$e"); [[ -n "$want" ]] || return 0   # the provider has no key: its login it is
+    role_key_given "$p" "$who" && return 0
+    impl=$(jq -r --arg n "$name" '[.[]? | select(.name == $n)][0].implementation // empty' <<<"$list")
+    arr_dl_keyed "$base" "$key" "$impl" || rc=$?
+    (( rc != 2 )) || { wfail "$who: its download client kinds are unreadable — '$name' keeps how it signs in"; return 0; }
+    (( rc == 0 )) || return 0   # its app has no key field (Lidarr): the login stays
+    if [[ -z "$(arr_entry_field "$list" "$name" apiKey)" ]]; then
+        w_would "$who: '$name' signs in with $p's API key from now on, not its login" || return 0
+    else
+        w_would "$who: '$name' takes $p's current API key" || return 0
+    fi
+    # saved with the app's own test: a key it cannot use is refused, the entry as it was
+    out=$(arr_repoint "$base" "$key" downloadclient "$list" "$name" "apiKey=$want" "username=" "password=") \
+        || { wfail "$who: '$name' did not take $p's API key — $(oneline "$out")"; return 0; }
+    role_key_mark "$p" "$who"
+    ok "$who: '$name' signs in with $p's API key"
+}
+
 arr_download_client_connect() { # PROVIDER INSTANCE — the download client in one arr, with its category; the others' entries mediastack made switched off, never deleted
     local dl=$1 s=$2 key url t catfield cat cur base
     key=$(arr_key "$s"); url=$(arr_url "$s"); t=$(svc_label "$s" mediastack.arrtype)
@@ -337,9 +370,15 @@ arr_download_client_connect() { # PROVIDER INSTANCE — the download client in o
     cur=$(api GET "$base/downloadclient" "$key") \
         || { wfail "$s: could not read its download clients — nothing created [$(oneline "$cur")]"; return 0; }
     dexists=no; [[ -n "$(jq -r --arg n "$name" '.[]? | select(.name == $n) | .id' <<<"$cur")" ]] && dexists=yes
-    dbody=$(jq -c --arg cf "$catfield" --arg cat "$cat" '{enable: true, protocol, priority,
+    local keyed=0 krc=0
+    if [[ "$dexists" == no && -n "$(jq -r '.fields.apiKey // empty' <<<"$e")" ]]; then
+        arr_dl_keyed "$base" "$key" "$(jq -r '.implementation' <<<"$e")" || krc=$?
+        (( krc != 2 )) || { wfail "$s: its download client kinds are unreadable — $disp not registered"; return 0; }
+        (( krc )) || keyed=1
+    fi
+    dbody=$(arr_dl_signin "$e" "$keyed" | jq -c --arg cf "$catfield" --arg cat "$cat" '{enable: true, protocol, priority,
         removeCompletedDownloads, removeFailedDownloads, name, implementation, implementationName, configContract,
-        fields: ([.fields | to_entries[] | {name: .key, value}] + [{name: $cf, value: $cat}])}' <<<"$e")
+        fields: ([.fields | to_entries[] | {name: .key, value}] + [{name: $cf, value: $cat}])}')
     if [[ "$dexists" == yes ]]; then
         local dst; dst="$(arr_entry_field "$cur" "$name" host):$(arr_entry_field "$cur" "$name" port)"
         if addr_stale "$s -> $dl" "$dl" "$dst"; then
@@ -358,11 +397,13 @@ arr_download_client_connect() { # PROVIDER INSTANCE — the download client in o
             out=$(arr_entry_enable "$base" "$key" downloadclient "$cur" "$name" true) \
                 && ok "$s: $disp switched back on" || wfail "$s: switching $disp back on was rejected — $(oneline "$out")"
         fi
+        arr_dl_key "$s" "$base" "$key" "$cur" "$name" "$e" "$dl"
     fi
     fails_before=$WIRE_FAILS
     ensure_resource "$dexists" "$s: register $disp (category $cat)" \
         "$s: download client $disp registered" "$s: download client $disp registration failed — check: logs $s" \
         -- api POST "$base/downloadclient" "$key" "$dbody"
+    if [[ "$dexists" == no ]] && (( keyed && ! WIRE_DRY && WIRE_FAILS == fails_before )); then role_key_mark "$dl" "$s"; fi
     # the others go off only once the chosen one is there: never no client at all
     if (( WIRE_FAILS > fails_before )); then
         warn "$s: the other download clients stay on — $disp could not be registered"; return 0

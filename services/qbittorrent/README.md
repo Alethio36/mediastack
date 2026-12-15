@@ -20,10 +20,19 @@ on the LAN — this host only while the portal guards it.
 `set-credentials qbit` changes it, and every app that holds it follows):
 `wire` replaces the temporary password a fresh qBittorrent prints with it.
 
+**Its API key** (qBittorrent 5.2+, `QBITTORRENT_API_KEY`) is what the other
+apps sign in with: Sonarr, Radarr, Prowlarr and Cleanuparr hold the key, not
+your login, so a leaked copy of their settings gives away no password of
+yours, and a new login never has to reach them. `wire qbittorrent` makes the
+key when qBittorrent has none; one you make or rotate yourself (its Web UI
+settings, "API Key") is followed, never replaced, and each app takes it at
+the next `wire`. `rotate-secrets` makes a new one. Lidarr and LazyLibrarian
+have no field for a key: they keep the login.
+
 **With the portal (authentik)** it is an admin tool behind the gate, and asks
 nothing more of the people the gate let through: it skips its login for
 Traefik's fixed address alone. The script, the arrs and Cleanuparr still sign
-in. Its reverse-proxy mode stays off — with it on, qBittorrent would believe a
+in (the script with its login, the arrs and Cleanuparr with its API key). Its reverse-proxy mode stays off — with it on, qBittorrent would believe a
 client's own forwarded-address header ([docs/design-logins.md](../../docs/design-logins.md)).
 
 ## How the stack uses a download client
@@ -54,10 +63,11 @@ The ones that touch qBittorrent; every option is in
 ```
 ./mediastack.sh status qbittorrent            # a deep view: state, health, version, address
 ./mediastack.sh logs qbittorrent              # its log, live (--no-follow: what is there now)
-./mediastack.sh wire qbittorrent              # its login, tun0 bind, gate trust, categories
+./mediastack.sh wire qbittorrent              # its login, API key, tun0 bind, gate trust, categories
 ./mediastack.sh leak-test                     # proves its traffic stays in the tunnel
 ./mediastack.sh credentials qbittorrent       # its login, and what it is for
-./mediastack.sh set-credentials qbit          # a new login — every app holding it follows
+./mediastack.sh set-credentials qbit          # a new login — Lidarr and LazyLibrarian follow (the others hold its key)
+./mediastack.sh rotate-secrets                # a new API key, among the stack's other secrets
 ./mediastack.sh update qbittorrent            # its newest image, after a restore point
 ./mediastack.sh disable qbittorrent           # off; the next client takes its place
 ```
@@ -65,6 +75,8 @@ The ones that touch qBittorrent; every option is in
 ## What mediastack sets up
 
 - **Its login**, from `.env`, in place of the temporary one.
+- **Its API key**, made when it has none, stored in `.env`; each app's
+  download-client entry signs in with it (above).
 - **Transfers bound to the tunnel** (`tun0`): on top of gluetun's kill switch,
   even a firewall gone wrong inside gluetun cannot send them past the tunnel.
 - **Its categories**, each with its own folder (above), and `prowlarr` for
@@ -86,9 +98,12 @@ The ones that touch qBittorrent; every option is in
 
 ## Known gaps
 
-- **API keys** (qBittorrent 5.2+) are not used: Cleanuparr and LazyLibrarian
-  can sign in only with the login, so it stays the one way in
-  ([watchlist](../../docs/watchlist.md), "qBittorrent API keys").
+- **Lidarr and LazyLibrarian sign in with the login**: neither has a field
+  for qBittorrent's API key yet (Lidarr's develop branch has one; each app's
+  own field list decides at every `wire`, so one that gains it moves over).
+- **A key an app holds is never read back** (the apps mask it): an app whose
+  settings are restored from before the key changed is not seen by `wire`
+  (Troubleshooting, below).
 
 ## Troubleshooting
 
@@ -98,3 +113,8 @@ The ones that touch qBittorrent; every option is in
   `QBITTORRENT_PASSWORD`), then `wire qbittorrent`.
 - **An arr says it cannot reach the download client** after
   `set-credentials`: `wire` puts the new login in every entry that holds it.
+- **…after a key rotated in its Web UI**: `wire` gives each app the new key.
+  An app's settings restored from before the key changed hold the old one,
+  and `wire` does not see it (the apps never show a key back): put the key in
+  that app's download client by hand (`credentials qbittorrent` shows it), or
+  `rotate-secrets` (every app takes the new one).

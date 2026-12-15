@@ -12,7 +12,11 @@
 #     credentials are named; the stack uses one (DOWNLOAD_CLIENT, else the
 #     first), a setting it cannot honour stops it, and its allowed values are
 #     exactly the providers; switching an entry off changes .enable only
-#   * what the consumers send for qBittorrent is what they sent before roles
+#   * what the consumers send for qBittorrent: its API key alone where the
+#     app's client has the field, the login where it has none (Lidarr)
+#   * qBittorrent's API key: made only when it holds none, one made in its
+#     WebUI followed; each client given it once (role_key_*), never re-read;
+#     re-points carry values on jq's stdin, never its command line
 #
 #   scripts/test-roles.sh     run (exit 1 on the first failed check)
 set -euo pipefail
@@ -22,7 +26,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 source scripts/testhead.sh
 
 ENV_FILE=$T/env
-printf '%s\n' 'COMPOSE_PROFILES=gluetun,qbittorrent,radarr' 'QBITTORRENT_USER=admin' 'QBITTORRENT_PASSWORD=p{a}ss\1&x' > "$ENV_FILE"
+printf '%s\n' 'COMPOSE_PROFILES=gluetun,qbittorrent,radarr' 'QBITTORRENT_USER=admin' 'QBITTORRENT_PASSWORD=p{a}ss\1&x' 'QBITTORRENT_API_KEY=qbt_k{1}' > "$ENV_FILE"
 svc_host()  { echo gluetun; }
 svc_cport() { echo 8085; }
 svc_addr()  { echo gluetun:8085; }
@@ -83,7 +87,7 @@ printf 'COMPOSE_PROFILES=jellyfin,flaresolverr\n' > "$T/env7"
     || fail_ "a relation with no templates picks its enabled offerer: $(ENV_FILE=$T/env7 role_pick media-server)|$(ENV_FILE=$T/env7 role_pick captcha-solver)"; pass
 [[ -z "$(role_env_missing qbittorrent download-client arr)" ]] || fail_ "credentials present: nothing missing"; pass
 printf 'COMPOSE_PROFILES=qbittorrent\nQBITTORRENT_USER=admin\n' > "$T/env3"
-[[ "$(ENV_FILE=$T/env3 role_env_missing qbittorrent download-client arr)" == QBITTORRENT_PASSWORD ]] || fail_ "a missing credential is named"; pass
+[[ "$(ENV_FILE=$T/env3 role_env_missing qbittorrent download-client arr | paste -sd' ' -)" == "QBITTORRENT_API_KEY QBITTORRENT_PASSWORD" ]] || fail_ "a missing credential is named"; pass
 
 # ---- the one the stack uses ----
 [[ "$(role_pick download-client)" == qbittorrent ]] || fail_ "empty setting: the first enabled"; pass
@@ -138,30 +142,112 @@ grep -qF '.categories[$c] // $c' services/_arr/arr.sh || fail_ "arr_wire must us
 grep -q 'WIRE_FAILS > fails_before' services/_arr/arr.sh && grep -q 'if (( dl_ok )); then for p in' services/cleanuparr/cleanuparr.sh \
     || fail_ "a failed registration must keep the other clients on"; pass
 
-# ---- what the consumers send for qBittorrent: the same as before roles ----
+# ---- what the consumers send for qBittorrent: its API key alone, or its login where the app has no key field ----
 cat='movies'; catfield='movieCategory'
-before=$(jq -c . <<<'{"enable":true,"protocol":"torrent","priority":1,
- "removeCompletedDownloads":true,"removeFailedDownloads":true,
- "name":"qBittorrent (mediastack)","implementation":"QBittorrent",
- "implementationName":"qBittorrent","configContract":"QBittorrentSettings",
- "fields":[{"name":"host","value":"gluetun"},{"name":"port","value":8085},{"name":"useSsl","value":false},
-   {"name":"username","value":"admin"},{"name":"password","value":"p{a}ss\\1&x"},{"name":"movieCategory","value":"movies"}]}')
-now=$(jq -c --arg cf "$catfield" --arg cat "$cat" '{enable: true, protocol, priority,
-    removeCompletedDownloads, removeFailedDownloads, name, implementation, implementationName, configContract,
-    fields: ([.fields | to_entries[] | {name: .key, value}] + [{name: $cf, value: $cat}])}' <<<"$e")
-[[ "$now" == "$before" ]] || fail_ "an arr's qBittorrent entry changed:
-  before $before
-  now    $now"; pass
-grep -qF '{name: $cf, value: $cat}' services/_arr/arr.sh || fail_ "the test's body must be the one arr_wire builds"; pass
+arrbody() { # KEYED -> the body arr_download_client_connect builds
+    arr_dl_signin "$e" "$1" | jq -c --arg cf "$catfield" --arg cat "$cat" '{enable: true, protocol, priority,
+        removeCompletedDownloads, removeFailedDownloads, name, implementation, implementationName, configContract,
+        fields: ([.fields | to_entries[] | {name: .key, value}] + [{name: $cf, value: $cat}])}'
+}
+head='"enable":true,"protocol":"torrent","priority":1,"removeCompletedDownloads":true,"removeFailedDownloads":true,"name":"qBittorrent (mediastack)","implementation":"QBittorrent","implementationName":"qBittorrent","configContract":"QBittorrentSettings"'
+hp='{"name":"host","value":"gluetun"},{"name":"port","value":8085},{"name":"useSsl","value":false}'
+[[ "$(arrbody 1)" == "{$head,\"fields\":[$hp,{\"name\":\"apiKey\",\"value\":\"qbt_k{1}\"},{\"name\":\"movieCategory\",\"value\":\"movies\"}]}" ]] \
+    || fail_ "an arr with the key field: the key alone, no login: $(arrbody 1)"; pass
+[[ "$(arrbody 0)" == "{$head,\"fields\":[$hp,{\"name\":\"username\",\"value\":\"admin\"},{\"name\":\"password\",\"value\":\"p{a}ss\\\\1&x\"},{\"name\":\"movieCategory\",\"value\":\"movies\"}]}" ]] \
+    || fail_ "an arr without it (Lidarr): the login, no key: $(arrbody 0)"; pass
+grep -qF 'arr_dl_signin "$e" "$keyed" | jq -c --arg cf "$catfield" --arg cat "$cat"' services/_arr/arr.sh || fail_ "the test's body must be the one arr_download_client_connect builds"; pass
 c=$(jq -c '{enabled: true} + del(.priority)' <<<"$(role_entry qbittorrent download-client cleanuparr)")
-[[ "$c" == "$(jq -cn '{enabled:true,name:"qbittorrent",typeName:"qBittorrent",type:"Torrent",host:"http://gluetun:8085",urlBase:"",username:"admin",password:"p{a}ss\\1&x"}')" ]] \
-    || fail_ "cleanuparr's qBittorrent entry changed: $c"; pass
-schema='[{"implementation":"QBittorrent","fields":[{"name":"host","value":"localhost"},{"name":"port","value":8080},{"name":"username","value":""},{"name":"password","value":""},{"name":"category","value":""},{"name":"useSsl","value":false}]}]'
+[[ "$c" == "$(jq -cn '{enabled:true,name:"qbittorrent",typeName:"qBittorrent",type:"Torrent",host:"http://gluetun:8085",urlBase:"",apiKey:"qbt_k{1}",username:"",password:""}')" ]] \
+    || fail_ "cleanuparr's qBittorrent entry: the key, an empty login: $c"; pass
+schema='[{"implementation":"QBittorrent","fields":[{"name":"host","value":"localhost"},{"name":"port","value":8080},{"name":"apiKey","value":""},{"name":"username","value":""},{"name":"password","value":""},{"name":"category","value":""},{"name":"useSsl","value":false}]}]'
 pe=$(role_entry qbittorrent download-client prowlarr)
-body=$(jq -c --argjson e "$pe" '.name = $e.name | .enable = true | .fields = [ .fields[] | .name as $n
+body=$(jq -c --slurpfile e <(arr_dl_signin "$pe" 1) '$e[0] as $e | .name = $e.name | .enable = true | .fields = [ .fields[] | .name as $n
     | if ($e.fields | has($n)) then .value = $e.fields[$n] elif .name == "category" then .value = "prowlarr" else . end ]' <<<"$(jq -c '.[0]' <<<"$schema")")
-[[ "$(jq -c '[.name, .enable, (.fields | map({(.name): .value}) | add)]' <<<"$body")" == '["qbittorrent",true,{"host":"gluetun","port":8085,"username":"admin","password":"p{a}ss\\1&x","category":"prowlarr","useSsl":false}]' ]] \
-    || fail_ "prowlarr's qBittorrent entry changed: $body"; pass
+[[ "$(jq -c '[.name, .enable, (.fields | map({(.name): .value}) | add)]' <<<"$body")" == '["qbittorrent",true,{"host":"gluetun","port":8085,"apiKey":"qbt_k{1}","username":"","password":"","category":"prowlarr","useSsl":false}]' ]] \
+    || fail_ "prowlarr's qBittorrent entry: the key, the login left empty: $body"; pass
+grep -qF -- '--slurpfile e <(arr_dl_signin "$e" "$keyed")' services/prowlarr/prowlarr.sh || fail_ "the test's prowlarr body must be the one prowlarr_download_client_connect builds"; pass
+
+# ---- qBittorrent's API key ----
+STATE_DIR=$T/state; mkdir -p "$STATE_DIR"
+# the list of clients that hold it
+role_key_reset qbittorrent
+role_key_given qbittorrent sonarr && fail_ "an empty list holds no one"; pass
+role_key_mark qbittorrent sonarr; role_key_mark qbittorrent sonarr-4k; role_key_mark qbittorrent sonarr
+[[ "$(state_get role-key-given-qbittorrent)" == "sonarr sonarr-4k" ]] || fail_ "marked once each, in order: $(state_get role-key-given-qbittorrent)"; pass
+role_key_given qbittorrent sonarr-4k && ! role_key_given qbittorrent sonarr-anime || fail_ "a name is matched whole"; pass
+role_key_reset qbittorrent; role_key_given qbittorrent sonarr && fail_ "reset: no one holds the new key"; pass
+# a re-point's values reach jq on stdin, never its command line (a key, a password)
+lst='[{"id":7,"name":"q","fields":[{"name":"host","value":"old"},{"name":"port","value":1},{"name":"apiKey","value":""},{"name":"password","value":"********"}]}]'
+api() { echo "$1 $2" >> "$T/calls"; [[ "$1" == PUT ]] && printf '%s' "$4" > "$T/put"; return 0; }
+jq() { printf '%s\n' "$*" >> "$T/jqargs"; command jq "$@"; }
+: > "$T/calls"; : > "$T/jqargs"
+arr_repoint http://h/api/v3 k downloadclient "$lst" q "host=new" "port=8085" $'apiKey=qbt_s\tx' "password=" >/dev/null
+unset -f jq
+[[ "$(command jq -c '[.fields[] | .value]' "$T/put")" == '["new",8085,"qbt_s\tx",""]' ]] || fail_ "re-point: each value set, a number kept a number: $(cat "$T/put")"; pass
+! grep -q qbt_s "$T/jqargs" || fail_ "re-point: a value on jq's command line: $(cat "$T/jqargs")"; pass
+[[ "$(cat "$T/calls")" == "PUT http://h/api/v3/downloadclient/7" ]] || fail_ "re-point: one PUT, with the app's test: $(cat "$T/calls")"; pass
+# whether an app's client of a kind signs in with a key: its own schema says
+sch='[{"implementation":"QBittorrent","fields":[{"name":"host"},{"name":"apiKey"}]},{"implementation":"Deluge","fields":[{"name":"password"}]}]'
+api() { echo "$1 $2" >> "$T/calls"; case "$1 $2" in "GET http://h/api/v3/downloadclient/schema") echo "$SCH"; [[ -n "$SCH" ]] ;; PUT*) printf '%s' "$4" > "$T/put"; [[ "${PUTRC:-0}" == 0 ]] || { echo "refused"; return 1; } ;; esac; }
+krc() { local rc=0; SCH=$1 arr_dl_keyed http://h/api/v3 k "$2" || rc=$?; echo $rc; }
+[[ "$(krc "$sch" QBittorrent)|$(krc "$sch" Deluge)|$(krc '[]' QBittorrent)|$(krc '' QBittorrent)" == "0|1|1|2" ]] \
+    || fail_ "keyed: the field there 0, absent 1, schema unreadable 2: $(krc "$sch" QBittorrent)|$(krc "$sch" Deluge)|$(krc '[]' QBittorrent)|$(krc '' QBittorrent)"; pass
+# an existing entry takes the key once: converted from its login, marked, then left alone
+el='[{"id":3,"name":"qBittorrent (mediastack)","implementation":"QBittorrent","fields":[{"name":"host","value":"gluetun"},{"name":"apiKey","value":""},{"name":"username","value":"admin"},{"name":"password","value":"********"}]}]'
+dk() { # SCHEMA [dry] -> what arr_dl_key did: its PUT body's values, the list after
+    : > "$T/calls"; rm -f "$T/put"
+    ( SCH=$1; WIRE_DRY=${2:-0}; WIRE_FAILS=0; WIRE_CHANGES=0
+      arr_dl_key sonarr http://h/api/v3 k "$el" "qBittorrent (mediastack)" "$e" qbittorrent >/dev/null 2>&1
+      echo "fails=$WIRE_FAILS" ) > "$T/dk"
+    echo "$(cat "$T/dk") put=$( [[ -f "$T/put" ]] && command jq -c '[.fields[] | .value]' "$T/put") given=$(state_get role-key-given-qbittorrent)"
+}
+role_key_reset qbittorrent
+[[ "$(dk "$sch")" == 'fails=0 put=["gluetun","qbt_k{1}","",""] given=sonarr' ]] || fail_ "converted: the key in, the login emptied, marked: $(dk "$sch")"; pass
+[[ "$(dk "$sch"; cat "$T/calls")" == "fails=0 put= given=sonarr" ]] || fail_ "marked: nothing asked, nothing written: $(dk "$sch"; cat "$T/calls")"; pass
+role_key_reset qbittorrent
+[[ "$(dk '[{"implementation":"QBittorrent","fields":[{"name":"username"}]}]')" == "fails=0 put= given=" ]] || fail_ "no key field (Lidarr): the login stays, unmarked"; pass
+[[ "$(dk "$sch" 1)" == "fails=0 put= given=" ]] || fail_ "dry: nothing written, nothing marked: $(dk "$sch" 1)"; pass
+[[ "$(PUTRC=1 dk "$sch")" == fails=1*"given=" ]] || fail_ "refused by the app: a failure, unmarked: $(PUTRC=1 dk "$sch")"; pass
+[[ "$(dk '')" == "fails=1 put= given=" ]] || fail_ "its kinds unreadable: a failure, nothing written"; pass
+[[ "$(e=$(arr_dl_signin "$e" 0) dk "$sch")" == "fails=0 put= given=" ]] || fail_ "a template without a key (Deluge's): the login, untouched"; pass
+# qBittorrent's side: made when it holds none, followed when its WebUI made one
+qks() { # HELD-IN-QBIT ENV-BEFORE [dry] [rotate-fails] -> "env=K given=G posts=N fails=F"
+    printf 'QBITTORRENT_API_KEY=%s\n' "$2" > "$T/envq"
+    state_set role-key-given-qbittorrent "sonarr"; : > "$T/posts"
+    ( ENV_FILE=$T/envq; WIRE_DRY=${3:-0}; WIRE_FAILS=0; WIRE_CHANGES=0; HELD=$1; RF=${4:-0}
+      qb_api() { case "$1" in /app/preferences) printf '{"web_ui_api_key":"%s","listen_port":1}' "$HELD" ;; /app/version) echo v5.3.1 ;; esac; }
+      qb_post() { echo "$1" >> "$T/posts"; (( RF )) && { echo "Not Found"; return 1; }; echo '{"apiKey":"qbt_new"}'; }
+      qb_key_sync >/dev/null 2>&1; echo "fails=$WIRE_FAILS" ) > "$T/qks"
+    echo "env=$(ENV_FILE=$T/envq env_get QBITTORRENT_API_KEY) given=$(state_get role-key-given-qbittorrent) posts=$(wc -l < "$T/posts") $(cat "$T/qks")"
+}
+[[ "$(qks "" "")" == "env=qbt_new given= posts=1 fails=0" ]] || fail_ "none held: made, stored, no client holds it yet: $(qks "" "")"; pass
+[[ "$(qks qbt_a qbt_a)" == "env=qbt_a given=sonarr posts=0 fails=0" ]] || fail_ "the same key: nothing changes: $(qks qbt_a qbt_a)"; pass
+[[ "$(qks qbt_b qbt_a)" == "env=qbt_b given= posts=0 fails=0" ]] || fail_ "made in its WebUI: followed, never replaced, the clients take it again: $(qks qbt_b qbt_a)"; pass
+[[ "$(qks "" "" 1)" == "env= given=sonarr posts=0 fails=0" ]] || fail_ "dry: nothing made, nothing stored: $(qks "" "" 1)"; pass
+[[ "$(qks "" "" 0 1)" == "env= given=sonarr posts=1 fails=1" ]] || fail_ "a qBittorrent that makes no key: a failure, said: $(qks "" "" 0 1)"; pass
+# Cleanuparr's entry: tested with the key before it is saved
+cl='{"clients":[{"id":"c1","name":"qbittorrent","host":"http://gluetun:8085","apiKey":"","username":"admin","password":"••••••••"}]}'
+ce=$(role_entry qbittorrent download-client cleanuparr)
+cdk() { # TEST-RC -> calls and the saved entry
+    : > "$T/cc"; rm -f "$T/cput"
+    ( WIRE_DRY=0; WIRE_FAILS=0; WIRE_CHANGES=0; TR=$1
+      cup_api() { echo "$1 $2" >> "$T/cc"; case "$1" in POST) return "$TR" ;; PUT) printf '%s' "$4" > "$T/cput" ;; esac; }
+      cup_code() { echo 400; }
+      cup_dl_key qbittorrent "X-Api-Key: c" "$cl" qbittorrent "$ce" >/dev/null 2>&1; echo "fails=$WIRE_FAILS" ) > "$T/cdk"
+    echo "$(cat "$T/cdk") $(paste -sd, "$T/cc") saved=$( [[ -f "$T/cput" ]] && command jq -c '[.apiKey, .username, .password]' "$T/cput") given=$(state_get role-key-given-qbittorrent)"
+}
+role_key_reset qbittorrent
+[[ "$(cdk 0)" == 'fails=0 POST /configuration/download_client/test,PUT /configuration/download_client/c1 saved=["qbt_k{1}","",""] given=cleanuparr' ]] \
+    || fail_ "cleanuparr: tested, saved with the key and no login, marked: $(cdk 0)"; pass
+[[ "$(cdk 0)" == "fails=0  saved= given=cleanuparr" ]] || fail_ "cleanuparr, marked: nothing asked: $(cdk 0)"; pass
+role_key_reset qbittorrent
+[[ "$(cdk 1)" == "fails=1 POST /configuration/download_client/test saved= given=" ]] || fail_ "cleanuparr: a failed test saves nothing: $(cdk 1)"; pass
+# set-credentials qbit: a client holding the key keeps it
+{ cat "$ENV_FILE"; echo CLEANUPARR_API_KEY=c; } > "$T/envc"
+r=$( ( ENV_FILE=$T/envc; svc_enabled() { :; }
+       cup_api() { echo "$1 $2" >> "$T/cc"; [[ "$1" == GET ]] && echo "$cl"; return 0; }
+       : > "$T/cc"; cleanuparr_dl_login_resync qbittorrent 2>&1; cat "$T/cc" ) )
+[[ "$r" == *"signs in with qbittorrent's API key — the login change does not apply"* && "$r" != *PUT* ]] || fail_ "cleanuparr's entry on the key: the login change passes it by: $r"; pass
 
 # ---- disable takes a provider out of the setting naming it, enable puts it back ----
 # (the install matrix, 30 Nov 2026: `disable deluge` with DOWNLOAD_CLIENT=deluge

@@ -11,6 +11,7 @@
     "host": "{self.host}",
     "port": "{self.port}",
     "useSsl": false,
+    "apiKey": "{env.QBITTORRENT_API_KEY}",
     "username": "{env.QBITTORRENT_USER}",
     "password": "{env.QBITTORRENT_PASSWORD}"
   }
