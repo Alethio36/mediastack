@@ -295,10 +295,11 @@ hub_
 unset HUB_PUT_RC
 [[ "$(grep -c 'made, but its events were refused (the next wire retries)' "$T/o")" == 2 ]] || fail_ "a refused update after the create is said: $(cat "$T/o")"; pass
 [[ "$(grep -c 'notification/schema' "$T/calls")" == 1 ]] || fail_ "the schema read once for both"; pass
-# both owners of hub entries (each arr, and Prowlarr) go through the one function, Prowlarr with its own news
-body=$(declare -f apprise_notifications_connect)
-[[ "$(declare -f wire_apprise)" == *'relation_connect "$s" notifications'* && "$(grep -c 'apprise_arr_hub' <<<"$body")" == 2 ]] && grep -q 'apprise_arr_hub prowlarr "$APPRISE_PROWLARR_NEWS"' <<<"$body" \
-    || fail_ "wire_apprise checks the arrs' and Prowlarr's entries"; pass
+# both owners of hub entries (each arr, and Prowlarr) go through the one function, Prowlarr with its own news —
+# the arrs' from Apprise's side, Prowlarr's from its own (12b stage 4b: else a cycle)
+[[ "$(declare -f apprise_notifications_connect)" == *'apprise_arr_hub "$c" "$APPRISE_ARR_NEWS"'* ]] \
+    && [[ "$(declare -f prowlarr_notifications_connect)" == *'apprise_arr_hub prowlarr "$APPRISE_PROWLARR_NEWS"'* ]] \
+    || fail_ "the arrs' and Prowlarr's entries go through apprise_arr_hub"; pass
 body=$(declare -f apprise_arr_hub)
 grep -q 'its hub entries not checked' <<<"$body" || fail_ "a re-point must be re-read before the entry check (else the second PUT undoes it)"; pass
 # the hub entry's address is re-pointed without the app's test too; arr_repoint
@@ -439,7 +440,7 @@ wa() { # wa 200|204 — wire apprise's endpoint step, the hub configured (200) o
     ( svc_enabled() { [[ "$1" == apprise ]]; }; wire_gate() { :; }; http_ready() { :; }; wire_arrs_ready() { :; }
       arr_instances() { :; }; notify() { echo "SENT $1" >> "$T/hub"; }; hub_cfg_get() { :; }; hub_local_url() { echo http://hub; }
       hub_configured() { [[ $GETCODE == 200 ]]; }; hub_cfg_put() { echo "PUT" >> "$T/hub"; }; discord_senders_sync() { :; }
-      GETCODE=$1; wire_apprise ) > "$T/out" 2>&1
+      GETCODE=$1; apprise_wire ) > "$T/out" 2>&1
 }
 : > "$T/hub"; state_set "$NOTIFY_URLS_STATE" $'ops\tntfy://ntfy.sh/a,ntfy://ntfy.sh/b\nusers\tdiscord://1/x'
 wa 204 || fail_ "wire apprise with configure's URLs runs: $(cat "$T/out")"

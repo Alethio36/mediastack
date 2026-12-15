@@ -49,7 +49,7 @@ deluge_listen_port() { # deluge_listen_port PORT [check] — (check: only says w
     jq -e --argjson p "$1" "$want" <<<"$cur" >/dev/null 2>&1 || { echo "it reads back $(oneline "$cur")"; return 1; }
 }
 
-wire_deluge() {
+deluge_wire() {
     hr "wire: Deluge"
     svc_enabled deluge || { info "deluge not enabled — skipped"; return 0; }
     wire_gate deluge

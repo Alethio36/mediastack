@@ -48,7 +48,7 @@ vc() { # vc VERSIONCHECK [DONE] -> "fails=N|its POST|state"
 [[ "$(DRY=1 vc false)" == 'fails=0|none|-' ]] || fail_ "seerr: a dry run remembers nothing: $(DRY=1 vc false)"; pass
 o=$(DRY=1 vc true); [[ "$o" == 'fails=0|none|-' ]] && grep -q 'would: seerr: stop its version check' "$T/out" || fail_ "seerr: a dry run says it, writes nothing: $o"; pass
 KEEP=no; [[ "$(vc true)" == 'fails=1|{"versionCheck":false}|-' ]] && grep -q 'still checks for new versions' "$T/out" || fail_ "seerr: answered but not kept: a failure, nothing remembered: $(vc true)"; KEEP=yes; pass
-grep -q 'seerr_versioncheck_off "$jar"' <(awk '/^seerr_wire_steps\(\)/,/^}/' services/seerr/seerr.sh) || fail_ "wire seerr runs it, on a fresh Seerr and an initialised one"; pass
+grep -q 'seerr_versioncheck_off "$SEERR_JAR"' <(awk '/^seerr_wire_done\(\)/,/^}/' services/seerr/seerr.sh) || fail_ "wire seerr runs it, on a fresh Seerr and an initialised one"; pass
 # its own sign-in (Seerr-only accounts, around the portal): off once, the same way (the restore drill, 7 Dec 2026)
 ll() { # ll LOCALLOGIN [DONE] -> "fails=N|its POST|state"
     ( WIRE_FAILS=0; WIRE_DRY=${DRY:-0}; rm -f "$T/post" "$T/state-SEERR_LOCALLOGIN_OFF"; [[ -z "${2:-}" ]] || echo 1 > "$T/state-SEERR_LOCALLOGIN_OFF"
@@ -62,7 +62,7 @@ ll() { # ll LOCALLOGIN [DONE] -> "fails=N|its POST|state"
 [[ "$(ll false)" == 'fails=0|none|1' ]] || fail_ "seerr: its own sign-in already off: no write: $(ll false)"; pass
 o=$(DRY=1 ll true); [[ "$o" == 'fails=0|none|-' ]] && grep -q 'would: seerr: turn off its own sign-in' "$T/out" || fail_ "seerr: a dry run says it, writes nothing: $o"; pass
 KEEP=no; [[ "$(ll true)" == 'fails=1|{"localLogin":false}|-' ]] && grep -q 'still offers its own sign-in' "$T/out" || fail_ "seerr: answered but not kept: a failure: $(ll true)"; KEEP=yes; pass
-grep -q 'seerr_locallogin_off "$jar"' <(awk '/^seerr_wire_steps\(\)/,/^}/' services/seerr/seerr.sh) || fail_ "wire seerr turns its own sign-in off"; pass
+grep -q 'seerr_locallogin_off "$SEERR_JAR"' <(awk '/^seerr_wire_done\(\)/,/^}/' services/seerr/seerr.sh) || fail_ "wire seerr turns its own sign-in off"; pass
 grep -qx '      - NPM_CONFIG_UPDATE_NOTIFIER=false' services/seerr/compose.yml || fail_ "seerr: npm's update check off (its image starts with npm start)"; pass
 
 # ---- Dispatcharr: its plugin catalogue ----
@@ -90,7 +90,7 @@ o=$(DRY=1 pr true); [[ "$o" == 'fails=0|none|-' ]] && grep -q 'would: dispatchar
 KEEP=no; [[ "$(pr true)" == 'fails=1|/api/plugins/repos/1/ {"enabled":false}|-' ]] && grep -q 'still fetches its plugin catalogue' "$T/out" || fail_ "dispatcharr: answered but not kept: a failure: $(pr true)"; KEEP=yes; pass
 o=$( WIRE_FAILS=0; echo '[{"id":4,"is_official":false,"enabled":true}]' > "$T/repos"; dsp_plugin_repo_off tok 2>&1; echo "fails=$WIRE_FAILS" )
 [[ "$o" == *"no official plugin repository"*"fails=1" ]] || fail_ "dispatcharr: no official repository in its list: a failure, nothing guessed: $o"; pass
-grep -q 'dsp_plugin_repo_off "$tok"' <(awk '/^wire_dispatcharr\(\)/,/^}/' services/dispatcharr/dispatcharr.sh) || fail_ "wire dispatcharr runs it"; pass
+grep -q 'dsp_plugin_repo_off "$tok"' <(awk '/^dispatcharr_wire\(\)/,/^}/' services/dispatcharr/dispatcharr.sh) || fail_ "wire dispatcharr runs it"; pass
 
 # ---- Navidrome: its login page's pictures ----
 bg=$(sed -n 's/^      - ND_UILOGINBACKGROUNDURL=//p' services/navidrome/compose.yml)

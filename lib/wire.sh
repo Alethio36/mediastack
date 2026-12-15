@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # lib/wire.sh — the `wire` engine: idempotent app-to-app configuration.
-# The shared plumbing (api, ensure_*, readiness and gates, the role registry
-# and cmd_wire); each role's code lives with its service in services/<name>/.
+# The shared plumbing (api, ensure_*, readiness and gates, the loop and
+# cmd_wire); each service's code lives in its folder, services/<name>/.
 # Sourced by the entrypoint; relies on lib/common.sh primitives and the
 # entrypoint's service/render helpers.
 
@@ -11,30 +11,21 @@
 WIRE_DRY=0
 WIRE_CHANGES=0
 WIRE_FAILS=0
-# The roles `wire` drives, in the order `wire all` runs them. This is the single
-# source of truth for the role list: arg validation, the usage string, and
-# dispatch all derive from it. Order is load-bearing — seerr signs in via
-# jellyfin's admin and wizarr's first-run UI wants jellyfin claimed first, so
-# jellyfin precedes both; authentik precedes jellyfin, whose portal sign-in
-# needs the LDAP token `wire authentik` fetches (one `wire` finishes a fresh
-# install). To add an integration: append its role here and define a matching
-# wire_<role> function in its service's folder (services/<name>/<name>.sh);
-# CI checks every role has exactly one.
-# lazylibrarian before prowlarr: prowlarr registers it with the key wire switches on
-# clamav after the arrs and lazylibrarian: it switches the import gate on in each, with their keys
-# apprise before bazarr, authentik, cleanuparr, seerr, audiobookshelf: each points its own notifications at the hub (wire.tsv: want notifications)
-# authentik before cleanuparr: its sign-in through the portal is proven against the portal's applied setup
-WIRE_ROLES=(qbit deluge transmission arr lazylibrarian clamav prowlarr apprise bazarr authentik cleanuparr dispatcharr jellyfin seerr wizarr audiobookshelf kavita navidrome panel)
-# roles that write without observing (one big settings blob): their dry-run
+# The order is the services' own: each folder's wire.tsv says what it needs,
+# wants and offers (lib/wirefile.sh), and wire takes a turn per family in the
+# order those make (rel_order) — the loop below. A service's setup is its
+# <family>_wire, found by its name; CI checks each names a family with a
+# wire.tsv (scripts/check-registries.sh).
+# setups that write without observing (one big settings blob): their dry-run
 # always says "would", so --verify cannot read drift from them. Each says so
-# itself: a `blind` line in its wire.tsv (MVP 12b stage 4 — Bazarr, Seerr).
+# itself: a `blind` line in its wire.tsv (Bazarr, Seerr).
 # LazyLibrarian is not (29 Nov 2026): its settings are read from config.ini, compared
 WIRE_VERIFY=0
 # shellcheck disable=SC2034  # read by wire_arrs_ready (services/_arr/arr.sh)
 WIRE_ARRS_OK=0   # wire_arrs_ready passed this run
-wire_is_blind() { rel_load; (( ${WF_BLIND[$1]:-0} )); }   # wire_is_blind ROLE — its wire.tsv says blind
+wire_is_blind() { rel_load; local f; for f in $(wire_members "$1"); do (( ${WF_BLIND[$f]:-0} )) && return 0; done; return 1; }   # wire_is_blind FAMILY — its wire.tsv says blind
 WIRE_FAIL_LIST=()   # one line per failure, named by its step, for the summary
-WIRE_STEP=""        # the step running (cmd_wire sets it)
+export WIRE_STEP=""   # the turn running (wire_turn sets it); exported: scripts/dryrun-live.sh tags a write with the turn that made it
 wfail() {
     fail "$@"; WIRE_FAILS=$((WIRE_FAILS+1))
     # "<step>: <first line>", always: the read-back finds a failure's step by
@@ -50,9 +41,9 @@ wfail() {
 # The app may still have made the change, after the timeout. Every API helper
 # marks such a call (api_timed_out, from inside its $( ): a file, not a
 # variable); the failure that follows it is noted as unanswered; when the run
-# ends, each role that had one is read back with its own `wire <role> --verify`
+# ends, each turn that had one is read back with its own `wire <family> --verify`
 # in a separate process: nothing missing, and those failures are taken back.
-# A role that writes blind (WIRE_BLIND) cannot be read back: its stand.
+# A family that writes blind (its wire.tsv) cannot be read back: its stand.
 WIRE_UNANSWERED_F=""     # made by cmd_wire; one line per call that got no answer since the last failure
 WIRE_FAIL_UNANSWERED=()  # indexes into WIRE_FAIL_LIST of failures that followed one
 WIRE_LATE_WAIT=20        # seconds an app gets to finish late before it is read back
@@ -65,11 +56,11 @@ wire_unanswered_take() { # a call got no answer since the last failure: say so o
     [[ -n "$WIRE_UNANSWERED_F" && -s "$WIRE_UNANSWERED_F" ]] || return 1
     : > "$WIRE_UNANSWERED_F"
 }
-wire_unanswered_roles() { # the roles with an unanswered failure, once each
+wire_unanswered_roles() { # the turns (families) with an unanswered failure, once each
     local i; for i in "${WIRE_FAIL_UNANSWERED[@]}"; do echo "${WIRE_FAIL_LIST[i]%%: *}"; done | sort -u
 }
 wire_unanswered_cleanup() { [[ -n "$WIRE_UNANSWERED_F" ]] && rm -f "$WIRE_UNANSWERED_F"; return 0; }
-wire_recheck() { # when the run ends: read back each role that had a call go unanswered
+wire_recheck() { # when the run ends: read back each turn that had a call go unanswered
     local role out rc i n
     local -a keep=() still=()
     (( ${#WIRE_FAIL_UNANSWERED[@]} )) || return 0
@@ -84,7 +75,7 @@ wire_recheck() { # when the run ends: read back each role that had a call go una
         # its own process, with the usual timeouts (not an API_TIMEOUT this run was given)
         rc=0; out=$(env -u API_TIMEOUT MAINT_LOCKED=1 "$SCRIPT_DIR/mediastack.sh" wire "$role" --verify 2>&1) || rc=$?
         if (( rc == 0 )); then
-            # take this role's unanswered failures off; the others keep their place (re-indexed)
+            # take this turn's unanswered failures off; the others keep their place (re-indexed)
             n=0; keep=(); still=()
             for i in "${!WIRE_FAIL_LIST[@]}"; do
                 if [[ " ${WIRE_FAIL_UNANSWERED[*]} " == *" $i "* ]]; then
@@ -132,10 +123,11 @@ wire_fail_summary() { # the failures again, together, after everything else scro
         if [[ "$f" == *": "* && "$first" == "$step" ]]; then echo "  - $rest"; else echo "  - $f"; fi
     done
 }
-# A wire step (wire_<role>) reports a failure with wfail and returns 0: the
-# failure is counted, the run goes on to the next app, and the summary at the
-# end exits 1. A step returning 1 would end the whole run at the error trap
-# (scripts/test-wire.sh holds this). A helper may return 1 to its caller.
+# A wire step (a setup, <family>_wire, or a connect) reports a failure with
+# wfail and returns 0: the failure is counted, the run goes on, and the
+# summary at the end exits 1. A step returning 1 would end the whole run at the
+# error trap (scripts/test-wire.sh holds this) — one that must stop what
+# follows it says so with wire_halt. A helper may return 1 to its caller.
 
 WIRE_PENDS=0   # a preview waited on something the real run creates first (w_pends)
 w_pends() { info "$1"; WIRE_PENDS=1; }   # w_pends "what waits on what" — said, and the dry run's closing note follows
@@ -248,16 +240,143 @@ http_ready() {
     done
 }
 
-wire_services() { # the enabled services the wire roles touch — derived, so a new role can't be missed
-    local r s
-    for r in "${WIRE_ROLES[@]}"; do
-        case "$r" in
-            qbit) s=qbittorrent ;;
-            arr)  arr_instances; continue ;;
-            *)    s=$r ;;       # every other role is named for its service
-        esac
+wire_services() { # the enabled services a wire setup touches — from the wire.tsv files, so a new one can't be missed
+    local s
+    rel_load
+    for s in "${WF_SERVICES[@]}"; do
+        declare -F "${WF_FAMILY[$s]//-/_}_wire" >/dev/null || continue
         if svc_enabled "$s"; then echo "$s"; fi
     done
+}
+
+wire_members() { rel_load; local s; for s in "${WF_SERVICES[@]}"; do [[ "${WF_FAMILY[$s]}" == "$1" ]] && echo "$s"; done; return 0; }   # wire_members FAMILY -> its services
+wire_sections() { rel_load; local s; for s in "${WF_SERVICES[@]}"; do echo "${WF_FAMILY[$s]}"; done | sort -u; }   # the names `wire` takes: every family
+wire_section_set() { # wire_section_set NAME — WIRE_SECTION: the family `wire NAME` runs (an arr instance: its family); dies on a name it does not take
+    rel_load
+    case "$1" in   # renamed with MVP 12b stage 4b (Dec 2026): sections are named for their service
+        qbit)  die "wire: 'qbit' is now 'qbittorrent' — ./mediastack.sh wire qbittorrent" ;;
+        panel) die "wire: 'panel' is now 'olivetin' — ./mediastack.sh wire olivetin" ;;
+    esac
+    if [[ -n "${WF_FAMILY[$1]:-}" ]]; then WIRE_SECTION=${WF_FAMILY[$1]}; return 0; fi
+    if [[ " $(wire_sections | paste -sd' ' -) " == *" $1 "* ]]; then WIRE_SECTION=$1; return 0; fi
+    wire_usage
+}
+
+# ---- the loop (docs/design-wire.md, MVP 12b stage 4b) ----
+# A turn per family, in the order the wire.tsv files make (rel_order): its
+# setup (<family>_wire), then its pairs. A pair is one consumer's need or want,
+# run at the turn of whichever of the consumer and its picked providers comes
+# last — the edges put there the app whose API is called. At a turn: the
+# family's own pairs, in its wire.tsv's order; then <family>_wire_done, where
+# a setup has steps that must follow its connects; then the pairs its code
+# connects for others. A gather is collected by its provider's own setup.
+#
+# Stopping without the error trap (a step returning 1 would end the run):
+# wire_halt. In a setup or a session: it has no session this run — said by
+# it — and the pairs its code connects wait for a run where it has one. In a
+# connect: that consumer's remaining pairs and its family's _wire_done wait.
+#
+# Sessions (wire_session): before a family's code connects a pair, its setup
+# must have run without halting — or, where it did not run (`wire <family>`
+# of another), its <family>_session signs in, once a run (found by its name;
+# none: it needs no sign-in). `wire <family>`: its setup and every pair it is
+# in, either side.
+WIRE_SECTION=all   # what `wire` was given: all, or one family
+WIRE_HALT=0
+wire_halt() { WIRE_HALT=1; }
+declare -A WIRE_OWN=() WIRE_FOR=()
+WIRE_TURNS=()
+WIRE_SKIPPED=""
+wire_picked() { # wire_picked REL — WIRE_PICKED: the providers its pairs connect, the one picked or every enabled one (in this shell: a setting the pick cannot honour stops wire here, once)
+    local p
+    WIRE_PICKED=()
+    if [[ "${REL_CHOOSE[$1]}" == one ]]; then
+        role_pick_set "$1"; [[ -z "$ROLE_PICKED" ]] || WIRE_PICKED=("$ROLE_PICKED")
+    else
+        for p in $(rel_offered_by "$1"); do if svc_enabled "$p"; then WIRE_PICKED+=("$p"); fi; done
+    fi
+}
+WIRE_PICKED=()
+wire_offers() { local s; for s in $(wire_members "$1"); do [[ " ${WF_OFFER[$s]} " == *" $2 "* ]] && return 0; done; return 1; }   # wire_offers FAMILY REL
+wire_plan() { # wire_plan SECTION — the turns (WIRE_TURNS) and each one's pairs, "CONSUMER REL" per line (WIRE_OWN, WIRE_FOR)
+    local sec=$1 c r p f fam turn i
+    local -A idx=()
+    rel_load
+    WIRE_OWN=(); WIRE_FOR=()
+    mapfile -t WIRE_TURNS < <(rel_order)
+    for i in "${!WIRE_TURNS[@]}"; do idx[${WIRE_TURNS[i]}]=$i; done
+    for c in "${WF_SERVICES[@]}"; do
+        svc_enabled "$c" || continue
+        fam=${WF_FAMILY[$c]}
+        for r in ${WF_RELS[$c]}; do
+            [[ "${REL_SHAPE[$r]}" == pair ]] || continue
+            if [[ "$sec" != all && "$fam" != "$sec" ]] && ! wire_offers "$sec" "$r"; then continue; fi
+            turn=$fam
+            wire_picked "$r"
+            for p in "${WIRE_PICKED[@]}"; do
+                f=${WF_FAMILY[$p]}
+                if (( ${idx[$f]:-0} > ${idx[$turn]:-0} )); then turn=$f; fi
+            done
+            if [[ "$turn" == "$fam" ]]; then WIRE_OWN[$turn]+="$c $r"$'\n'; else WIRE_FOR[$turn]+="$c $r"$'\n'; fi
+        done
+    done
+}
+wire_run() { # wire_run SECTION — `all`, or a family: every turn it is in, in order
+    local sec=$1 fam
+    WIRE_SECTION=$sec
+    wire_plan "$sec"
+    # a section not enabled has no turn: its setup says so, and its pairs (undone where code for it exists) run at theirs
+    if [[ "$sec" != all && " ${WIRE_TURNS[*]} " != *" $sec "* ]]; then wire_turn "$sec" 1; fi
+    for fam in "${WIRE_TURNS[@]}"; do
+        if [[ "$sec" == all || "$fam" == "$sec" ]]; then wire_turn "$fam" 1
+        elif [[ -n "${WIRE_OWN[$fam]:-}${WIRE_FOR[$fam]:-}" ]]; then wire_turn "$fam" 0; fi
+    done
+    WIRE_STEP=""
+}
+wire_turn() { # wire_turn FAMILY SETUP — its setup (SETUP 1), then its pairs
+    local fam=$1 fn c r stop=" " line
+    local -a own=() others=()
+    if (( WIRE_VERIFY )) && wire_is_blind "$fam"; then WIRE_SKIPPED+="$fam "; return 0; fi
+    [[ -z "$WIRE_UNANSWERED_F" ]] || : > "$WIRE_UNANSWERED_F"   # a timeout belongs to the turn it happened in
+    WIRE_STEP=$fam
+    mapfile -t own < <(printf '%s' "${WIRE_OWN[$fam]:-}")
+    mapfile -t others < <(printf '%s' "${WIRE_FOR[$fam]:-}")
+    fn="${fam//-/_}_wire"
+    if (( $2 )) && declare -F "$fn" >/dev/null; then
+        WIRE_HALT=0; "$fn"
+        # its word on its session: halted, none this run (said) — its own code's
+        # pairs wait. Not enabled (a section of its own, no turn): no word — its
+        # undo code (a disconnect) needs no session of an app that is not there
+        if [[ " ${WIRE_TURNS[*]} " == *" $fam "* ]]; then
+            if (( WIRE_HALT )); then WIRE_SESSION[$fam]=no; else WIRE_SESSION[$fam]=ok; fi
+        fi
+    elif (( ${#own[@]} + ${#others[@]} )); then
+        if (( $2 )); then hr "wire: $fam"; else hr "wire: $fam — for what ${WIRE_SECTION} is in"; fi
+    fi
+    for line in "${own[@]}"; do
+        read -r c r <<<"$line"
+        [[ "$stop" == *" $c "* ]] && continue
+        WIRE_HALT=0; relation_connect "$c" "$r"
+        if (( WIRE_HALT )); then stop+="$c "; fi
+    done
+    fn="${fam//-/_}_wire_done"
+    if (( $2 )) && [[ "$stop" == " " && "${WIRE_SESSION[$fam]:-}" == ok ]] && declare -F "$fn" >/dev/null; then "$fn"; fi
+    for line in "${others[@]}"; do
+        read -r c r <<<"$line"
+        relation_connect "$c" "$r"
+    done
+}
+declare -A WIRE_SESSION=()   # family -> ok | no, this run: its setup's word, else its session's
+wire_session() { # wire_session FAMILY — WIRE_SESSION[FAMILY]: ok when its code may call its API (its setup ran and did not halt, else its <family>_session, once a run; none: no sign-in needed), no when not (said)
+    # called bare, never in a condition: a condition would switch errexit off inside the session
+    local fn="${1//-/_}_session" asked=$WIRE_HALT
+    [[ -z "${WIRE_SESSION[$1]:-}" ]] || return 0
+    WIRE_SESSION[$1]=ok
+    if declare -F "$fn" >/dev/null; then
+        WIRE_HALT=0; "$fn"
+        if (( WIRE_HALT )); then WIRE_SESSION[$1]=no; fi
+    fi
+    WIRE_HALT=$asked   # its halt is its own, not the connect's that asked
 }
 
 oneline() { # an app's (multi-line JSON) reply, for a message: one line, no stray space at either end (it showed as "refused )"), 200 characters
@@ -268,7 +387,7 @@ oneline() { # an app's (multi-line JSON) reply, for a message: one line, no stra
     printf '%s' "${s:0:200}"
 }
 
-wire_usage() { local IFS='|'; die "usage: wire [${WIRE_ROLES[*]}] [--dry-run|--verify]"; }
+wire_usage() { die "usage: wire [$(wire_sections | paste -sd'|' -)] [--dry-run|--verify]"; }
 
 cmd_wire() {
     load_env; render
@@ -276,22 +395,22 @@ cmd_wire() {
     # apps wire talks to); inside one — up's re-point during an update — it is
     # already held, and maint_lock lets it through
     maint_lock wire 0
-    local section="all" given=""
+    local section given=""
+    WIRE_SECTION=all
     while [[ $# -gt 0 ]]; do case "$1" in
         --dry-run) WIRE_DRY=1; shift ;;
         --verify)  WIRE_DRY=1; WIRE_VERIFY=1; shift ;;
-        *)  local r matched=""
-            [[ "$1" == all ]] && matched=1
-            for r in "${WIRE_ROLES[@]}"; do [[ "$1" == "$r" ]] && { matched=1; break; }; done
-            [[ -n "$matched" ]] || wire_usage
-            # one section: a second one used to replace the first, unsaid (found live, 17 Nov 2026)
+        *)  # one section: a second one used to replace the first, unsaid (found live, 17 Nov 2026)
             [[ -z "$given" ]] || die "wire takes one app at a time — '$given' and '$1' were both given. Run it once per app, or ./mediastack.sh wire for all of them"
-            given=$1; section="$1"; shift ;;
+            given=$1
+            if [[ "$1" != all ]]; then wire_section_set "$1"; fi
+            shift ;;
     esac; done
+    section=$WIRE_SECTION
     if (( WIRE_VERIFY )); then
         hr "wire --verify: checking for drift, touching nothing"
         [[ "$section" != all ]] && wire_is_blind "$section" \
-            && die "wire --verify: '$section' writes without observing, so drift cannot be read from it (see WIRE_BLIND)"
+            && die "wire --verify: '$section' writes without observing, so drift cannot be read from it (its wire.tsv says blind)"
     elif (( WIRE_DRY )); then
         hr "wire --dry-run: showing changes, touching nothing"
     fi
@@ -316,25 +435,14 @@ cmd_wire() {
         (( ${#settle[@]} == 0 )) || wait_verdict "${settle[@]}" \
             || warn "not settled: $VERDICT_BAD — wiring anyway; anything that refuses gets a per-item FAIL and a re-run picks it up"
     fi
-    # dispatch by the WIRE_ROLES registry: `all` runs every role in order,
-    # a section runs its one wire_<role>. Both resolve the function by name,
-    # so there is no second list to keep in sync with the one above.
-    local role skipped="" pending_before=""
+    local pending_before=""
     (( WIRE_DRY || WIRE_VERIFY )) || pending_before=$(compose_pending)
     WIRE_UNANSWERED_F=$(mktemp); on_exit wire_unanswered_cleanup
-    if [[ "$section" == all ]]; then
-        for role in "${WIRE_ROLES[@]}"; do
-            if (( WIRE_VERIFY )) && wire_is_blind "$role"; then skipped+="$role "; continue; fi
-            : > "$WIRE_UNANSWERED_F"   # a timeout belongs to the role it happened in
-            WIRE_STEP=$role; "wire_$role"
-        done
-    else
-        WIRE_STEP=$section; "wire_$section"
-    fi
+    wire_run "$section"
     WIRE_STEP=""
     echo
     if (( WIRE_VERIFY )); then
-        [[ -n "$skipped" ]] && info "not verifiable (write blind, skipped): ${skipped% }"
+        [[ -n "$WIRE_SKIPPED" ]] && info "not verifiable (write blind, skipped): ${WIRE_SKIPPED% }"
         if (( WIRE_FAILS )); then
             fail "wire --verify: $WIRE_FAILS check(s) could not run:"; wire_fail_summary; exit 1
         elif (( WIRE_CHANGES )); then

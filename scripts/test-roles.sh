@@ -4,7 +4,8 @@
 #   * every template parses, is named <role>.<consumer>.json for a known role
 #     and consumer, and uses only the placeholder vocabulary
 #   * a provider of a role ships a template for every consumer of it; every
-#     role has consumers, and each consumer is a wire role (it re-points)
+#     role has consumers, and each consumer connects it from its own code (the
+#     loop runs it, and `wire <provider>` re-points it)
 #   * placeholders resolve once: .env values are never read as placeholders
 #     (braces, backslashes and & in a password survive), {self.port} is a number
 #   * providers are the enabled ones, in their priority order; missing
@@ -48,16 +49,9 @@ done; pass
 for role in download-client live-tv; do
     [[ -n "$(role_consumers "$role")" ]] || fail_ "role $role has no consumers: no wire.tsv wants or needs it"
     for cons in $(role_consumers "$role"); do
-        [[ " ${WIRE_ROLES[*]} " == *" $cons "* ]] || fail_ "$role's consumer $cons is no wire role (WIRE_ROLES)"
+        declare -F "${cons}_${role//-/_}_connect" >/dev/null || fail_ "$role's consumer $cons has no ${cons}_${role//-/_}_connect"
     done
 done; pass
-# a provider names its callers by the templates it ships: a VPN toggle on it re-points them
-[[ " $(wire_callers ersatztv | paste -sd' ') " == *" jellyfin "* ]] || fail_ "wire_callers: ersatztv ships a jellyfin template, so jellyfin calls it (got: $(wire_callers ersatztv | paste -sd' '))"; pass
-for p in qbittorrent deluge transmission; do
-    [[ "$(wire_callers "$p" | sort | paste -sd' ')" == *"arr cleanuparr"*"prowlarr"* ]] || fail_ "wire_callers: $p's templates name arr, prowlarr and cleanuparr (got: $(wire_callers "$p" | paste -sd' '))"
-done; pass
-eq_q=$(wire_callers qbittorrent | sort | paste -sd' ')
-[[ "$eq_q" == "arr cleanuparr lazylibrarian prowlarr" ]] || fail_ "wire_callers qbittorrent: the table's lazylibrarian and its templates' consumers, once each (got: $eq_q)"; pass
 
 # ---- resolution ----
 e=$(role_entry qbittorrent download-client arr)
@@ -125,9 +119,9 @@ lst='[{"id":4,"name":"Deluge (mediastack)","enable":true,"fields":[{"name":"pass
 : > "$T/calls"; arr_entry_enable http://h/api/v3 k downloadclient "$lst" "Deluge (mediastack)" true >/dev/null
 [[ "$(cat "$T/calls")" == "PUT http://h/api/v3/downloadclient/4" ]] || fail_ "on: the app tests the client as it saves: $(cat "$T/calls")"; pass
 arr_entry_enable http://h/api/v3 k downloadclient "$lst" gone true >/dev/null && fail_ "a missing entry is an error"; pass
-for f in services/_arr/arr.sh services/prowlarr/prowlarr.sh services/cleanuparr/cleanuparr.sh; do
-    grep -q 'relation_connect .* download-client' "$f" && grep -q 'role_all_providers download-client' "$f" \
-        || fail_ "$f must wire the picked client (relation_connect) and switch the others off"
+for f in services/_arr/arr.sh services/prowlarr/prowlarr.sh services/cleanuparr/cleanuparr.sh services/lazylibrarian/lazylibrarian.sh; do
+    grep -qE '^[a-z]+_download_client_connect\(\)' "$f" && grep -q 'role_all_providers download-client' "$f" \
+        || fail_ "$f must connect the picked client (its download-client connect) and switch the others off"
 done; pass
 
 # ---- categories as each client names them ----
@@ -138,7 +132,7 @@ for c in $(grep -hoE 'mediastack\.category: *"[^"]+"' services/*/compose.yml | s
     m=$(jq -r --arg c "$c" '.categories[$c] // $c' "$tr")
     [[ "$m" =~ ^[a-z-]+$ ]] || fail_ "Transmission cannot take category '$m' (from '$c') — map it in $tr"
 done; pass
-grep -qF '.categories[$c] // $c' services/_arr/arr.sh || fail_ "wire_arr must use the client's own name for a category"; pass
+grep -qF '.categories[$c] // $c' services/_arr/arr.sh || fail_ "arr_wire must use the client's own name for a category"; pass
 # the others go off only once the chosen one is there (found live: a failed
 # Transmission entry left radarr-4k with no client at all)
 grep -q 'WIRE_FAILS > fails_before' services/_arr/arr.sh && grep -q 'if (( dl_ok )); then for p in' services/cleanuparr/cleanuparr.sh \
@@ -158,7 +152,7 @@ now=$(jq -c --arg cf "$catfield" --arg cat "$cat" '{enable: true, protocol, prio
 [[ "$now" == "$before" ]] || fail_ "an arr's qBittorrent entry changed:
   before $before
   now    $now"; pass
-grep -qF '{name: $cf, value: $cat}' services/_arr/arr.sh || fail_ "the test's body must be the one wire_arr builds"; pass
+grep -qF '{name: $cf, value: $cat}' services/_arr/arr.sh || fail_ "the test's body must be the one arr_wire builds"; pass
 c=$(jq -c '{enabled: true} + del(.priority)' <<<"$(role_entry qbittorrent download-client cleanuparr)")
 [[ "$c" == "$(jq -cn '{enabled:true,name:"qbittorrent",typeName:"qBittorrent",type:"Torrent",host:"http://gluetun:8085",urlBase:"",username:"admin",password:"p{a}ss\\1&x"}')" ]] \
     || fail_ "cleanuparr's qBittorrent entry changed: $c"; pass

@@ -1,5 +1,7 @@
 # services/lazylibrarian/wire.tsv — what lazylibrarian relates to (docs/design-wire.md; the relations: lib/relations.tsv)
 format	1
 offer	media-manager
+want	download-client
 want	indexer
 want	virus-scan
+want	notifications

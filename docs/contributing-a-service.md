@@ -123,8 +123,9 @@ hook without it — `mediastack.auth.inject`, `mediastack.people: follow`,
   `--dry-run` shows exactly what a real run does
   ([two rules](adding-a-service.md#its-code)).
 - Addresses of other apps from `svc_addr`, never a literal.
-- **Outside the folder:** its word in `WIRE_ROLES` (`lib/wire.sh`), placed
-  in the order it must run in — before the apps that consume it.
+- **Its order:** nothing outside the folder — its `wire.tsv` says what it
+  needs, wants and offers, and `wire` runs it after what it connects to
+  (an `after` line where nothing else says so, e.g. Navidrome after authentik).
 - If it plays a role the stack already has (a download client, a live TV
   source), it ships `provides/<role>.<consumer>.json` — data only, and the
   consumers' code is already written

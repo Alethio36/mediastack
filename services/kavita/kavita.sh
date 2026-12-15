@@ -175,7 +175,7 @@ kav_admin_email_check() { # the stack's admin must carry an email nobody can sig
     warn "kavita: the stack's admin has the email '$email' — Kavita signs a portal user in as whichever account has their email, so anyone who signs up with it becomes this admin. Change it in Kavita (as this admin: Settings → Account) to one nobody else has, e.g. $(env_or_note KAVITA_ADMIN_USER mediastack)@$(gen_secret 12 | tr '[:upper:]' '[:lower:]').invalid"
 }
 
-wire_kavita() {
+kavita_wire() {
     hr "wire: kavita"
     svc_enabled kavita || { info "kavita not enabled — skipped"; return 0; }
     wire_gate kavita

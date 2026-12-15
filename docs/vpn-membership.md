@@ -99,10 +99,11 @@ side. Only the *target's* side matters, so moving a service means re-pointing
 the apps that call it, never the other way round.
 
 That happens by itself: `vpn` marks the service (only when its side really
-changes), and the next `up` re-runs the `wire` steps that write its address —
-`WIRE_CALLERS` in `lib/addr.sh` lists who calls whom. For example,
-moving apprise re-points the arrs', Prowlarr's, cleanuparr's and seerr's
-notifications. Only addresses mediastack wrote are changed; one you set by hand
+changes), and the next `up` runs `wire <service>` — its setup and every pair
+it is in, either side, so each app that holds its address re-points it (the
+services' `wire.tsv` files say who that is; nothing else keeps a list). For
+example, moving apprise re-points the arrs', Prowlarr's, cleanuparr's and
+seerr's notifications. Only addresses mediastack wrote are changed; one you set by hand
 is reported and left alone. If a re-point fails, the mark stays: the next `up`
 retries, and `doctor` shows "re-pointing pending" until it succeeds.
 `wire --verify` reports any address that is out of date.

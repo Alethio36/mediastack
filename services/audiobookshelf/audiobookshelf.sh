@@ -127,31 +127,30 @@ abs_admin_sync() { # portal-linked accounts follow the admin group between sign-
     return 0
 }
 
-wire_audiobookshelf() {
+audiobookshelf_wire() { # wire's setup (lib/wire.sh): its root account made, signed in (audiobookshelf_session), its portal sign-in; its hub entry is its connect
     hr "wire: audiobookshelf"
-    svc_enabled audiobookshelf || { info "audiobookshelf not enabled — skipped"; return 0; }
+    svc_enabled audiobookshelf || { info "audiobookshelf not enabled — skipped"; wire_halt; return 0; }
     wire_gate audiobookshelf
-    http_ready audiobookshelf "$(abs_url)/healthcheck" '^2' || return 0
+    http_ready audiobookshelf "$(abs_url)/healthcheck" '^2' || { wire_halt; return 0; }
     local st user pass out tok
-    st=$(abs_api GET /status "") || { wfail "audiobookshelf: status unreadable"; return 0; }
+    st=$(abs_api GET /status "") || { wfail "audiobookshelf: status unreadable"; wire_halt; return 0; }
     user=$(env_get ABS_ADMIN_USER); pass=$(env_get ABS_ADMIN_PASSWORD)
     if [[ "$(jq -r '.isInit' <<<"$st")" != true ]]; then
-        w_would "create Audiobookshelf's root account — the stack's own (see: credentials)" || return 0
+        w_would "create Audiobookshelf's root account — the stack's own (see: credentials)" || { wire_halt; return 0; }
         [[ -n "$user" && -n "$pass" ]] \
-            || { wfail "audiobookshelf's root login is not in .env (ABS_ADMIN_USER / ABS_ADMIN_PASSWORD) — ./mediastack.sh up records one, then re-run wire"; return 0; }
+            || { wfail "audiobookshelf's root login is not in .env (ABS_ADMIN_USER / ABS_ADMIN_PASSWORD) — ./mediastack.sh up records one, then re-run wire"; wire_halt; return 0; }
         abs_api POST /init "" "$(jq -cn --arg u "$user" --arg p "$pass" '{newRoot:{username:$u, password:$p}}')" >/dev/null \
-            || { wfail "audiobookshelf refused its first-run setup"; return 0; }
+            || { wfail "audiobookshelf refused its first-run setup"; wire_halt; return 0; }
         ok "audiobookshelf: root account '$user' created (the stack's own — people sign in with their own accounts)"
     elif [[ -z "$user" || -z "$pass" ]]; then
         wfail "audiobookshelf was set up by hand and its root login is not in .env. Either put it there (ABS_ADMIN_USER / ABS_ADMIN_PASSWORD), or start it fresh — this deletes its users, libraries and progress:
        ./mediastack.sh disable audiobookshelf && sudo mv \"$(env_get CONFIG_ROOT)/audiobookshelf\" \"$(env_get CONFIG_ROOT)/audiobookshelf.old\" && ./mediastack.sh enable audiobookshelf && ./mediastack.sh wire audiobookshelf"
-        return 0
+        wire_halt; return 0
     fi
-    (( WIRE_DRY )) && [[ -z "$(env_get ABS_ADMIN_PASSWORD)" ]] && return 0
-    tok=$(abs_login) || { wfail "$tok — set up by hand? Put its root login in .env (ABS_ADMIN_USER / ABS_ADMIN_PASSWORD)"; return 0; }
+    audiobookshelf_session
+    (( ! WIRE_HALT )) || return 0
     ok "audiobookshelf: root login works"
-    ABS_TOK=$tok
-    relation_connect audiobookshelf notifications   # audiobookshelf_notifications_connect, through the relation (lib/roles.sh)
+    tok=$ABS_TOK
     signin_is authentik || return 0
     abs_oidc "$tok" || return 0
     abs_root_unlink "$tok"
@@ -423,8 +422,15 @@ audiobookshelf_link_do() { # TOKEN CANDIDATE PORTAL-USER
     ok "audiobookshelf: '$who' is linked (same account: listening progress kept)"
 }
 
-ABS_TOK=""   # wire audiobookshelf's root session, for the connect below (MVP 12b stage 4: a connect signs in itself)
+ABS_TOK=""   # its root session (audiobookshelf_session), for the connect below
+audiobookshelf_session() { # wire's session (lib/wire.sh): the root account from .env signed in — ABS_TOK; none: wire_halt (said)
+    [[ -z "$ABS_TOK" ]] || return 0
+    local tok
+    if (( WIRE_DRY )) && [[ -z "$(env_get ABS_ADMIN_PASSWORD)" ]]; then wire_halt; return 0; fi   # a dry run before its account is made: said by its setup
+    http_ready audiobookshelf "$(abs_url)/healthcheck" '^2' || { wire_halt; return 0; }
+    tok=$(abs_login) || { wfail "$tok — set up by hand? Put its root login in .env (ABS_ADMIN_USER / ABS_ADMIN_PASSWORD)"; wire_halt; return 0; }
+    ABS_TOK=$tok
+}
 audiobookshelf_notifications_connect() { # PROVIDER CONSUMER — its notifications to the hub, read back
-    [[ -n "$ABS_TOK" ]] || { wfail "audiobookshelf: notifications not wired — no root session (wire audiobookshelf signs in first)"; return 0; }
     abs_hub "$ABS_TOK"
 }

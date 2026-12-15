@@ -54,7 +54,7 @@ The ones that touch qBittorrent; every option is in
 ```
 ./mediastack.sh status qbittorrent            # a deep view: state, health, version, address
 ./mediastack.sh logs qbittorrent              # its log, live (--no-follow: what is there now)
-./mediastack.sh wire qbit                     # its login, tun0 bind, gate trust, categories
+./mediastack.sh wire qbittorrent              # its login, tun0 bind, gate trust, categories
 ./mediastack.sh leak-test                     # proves its traffic stays in the tunnel
 ./mediastack.sh credentials qbittorrent       # its login, and what it is for
 ./mediastack.sh set-credentials qbit          # a new login — every app holding it follows
@@ -93,8 +93,8 @@ The ones that touch qBittorrent; every option is in
 ## Troubleshooting
 
 - `./mediastack.sh doctor` and `leak-test` — its bind and its tunnel.
-- `./mediastack.sh wire qbit` — sets it all again. Set up by hand with a
+- `./mediastack.sh wire qbittorrent` — sets it all again. Set up by hand with a
   password `.env` does not hold: put it in `.env` (`QBITTORRENT_USER` /
-  `QBITTORRENT_PASSWORD`), then `wire qbit`.
+  `QBITTORRENT_PASSWORD`), then `wire qbittorrent`.
 - **An arr says it cannot reach the download client** after
   `set-credentials`: `wire` puts the new login in every entry that holds it.

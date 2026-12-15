@@ -1,0 +1,9 @@
+{
+  "priority": 2,
+  "name": "deluge",
+  "downloader": "deluge",
+  "host": "{self.host}",
+  "port": "{self.port}",
+  "user": "",
+  "pass": "{env.DELUGE_PASSWORD}"
+}

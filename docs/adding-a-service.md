@@ -256,14 +256,19 @@ the code. A change you did not mean is what it is there to catch.
 ### Its code
 
 A service's code lives in its folder beside its fragment:
-`services/x/x.sh` holds the app's API client and its `wire` role
-(`wire_x`), sourced by the entrypoint. The client calls `scurl`
+`services/x/x.sh` holds the app's API client and its `wire` setup
+(`x_wire`), sourced by the entrypoint. The client calls `scurl`
 (`lib/common.sh`), never `curl`: it takes curl's options and sends the
 headers, login, body, cookie and URL through a pipe, off the command line
 `ps` shows; `test-secrets` fails a bare host `curl`. A secret for a command
-inside a container goes in on stdin, never as an argument (sudo logs them). A new role is also appended to
-`WIRE_ROLES` in `lib/wire.sh` — that list sets the order `wire` runs in, and
-CI fails a role without exactly one `wire_<role>` under `services/`. The arr
+inside a container goes in on stdin, never as an argument (sudo logs them). Nothing is
+appended anywhere: `wire` takes a turn per family in the order the
+`wire.tsv` files make (MVP 12b stage 4b), and finds its hooks by name —
+`x_wire` (its setup), `x_wire_done` (steps that must follow its connects:
+Seerr's first-run initialise, Cleanuparr's cleaners), `x_session` (signing
+in where its setup did not run: `wire` of another service whose pairs its
+code connects). CI fails a hook named for no family with a `wire.tsv`, and a
+setup defined twice or outside `services/`. The arr
 family shares one implementation in `services/_arr/arr.sh`; an arr instance
 is a fragment only. A service with nothing to wire (Navidrome, say) has no
 `.sh` at all; one with more to say can hold several, named by topic
@@ -271,9 +276,9 @@ is a fragment only. A service with nothing to wire (Navidrome, say) has no
 
 A verb that covers several services keeps its own short list of them, in the
 order it runs or prints them; a service's part lives in its folder. So far:
-`wire` (`WIRE_ROLES` in `lib/wire.sh` -> `wire_<role>`), `rotate-secrets`
-(`ROTATE_ORDER` in `lib/rotate.sh` -> `<stem>_secrets` and
-`<stem>_secret_rotate`). A verb where order does not matter keeps no list:
+`rotate-secrets` (`ROTATE_ORDER` in `lib/rotate.sh` -> `<stem>_secrets` and
+`<stem>_secret_rotate`); `wire`'s order comes from the `wire.tsv` files
+(above). A verb where order does not matter keeps no list:
 it runs each enabled service's hook, found by its name — doctor's app checks
 (`<name>_doctor`, run once, in name order, when the app is enabled and up;
 `check-registries` fails a `<x>_doctor` named for no service that nothing
@@ -389,10 +394,14 @@ by `scripts/test-wire.sh`:
 * **A wire step and a credential rotation first check their service is
   enabled** (`svc_enabled x || { info "x not enabled — skipped"; return 0; }`).
   Without it, a stack that never chose the service waits out its API and dies
-  (`wire_qbit` on a Deluge-only stack did, until Oct 2026).
+  (`qbittorrent_wire` on a Deluge-only stack did, until Oct 2026).
 * **A failure is reported with `wfail` and the function returns 0** — the step
-  itself and any helper it calls unguarded. Under `set -e` a `return 1` ends
-  the entire `wire`, not just this app.
+  itself (a setup, a done hook, a session, a connect or disconnect) and any
+  helper it calls unguarded. Under `set -e` a `return 1` ends the entire
+  `wire`, not just this app. A step that must stop what follows it says so
+  with `wire_halt`: in a setup or a session, the pairs its code connects wait
+  for a run where it signs in; in a connect, that app's remaining pairs and
+  its done hook wait.
 
 **Its own test runs in CI by itself.** `scripts/test-<name>.sh` (sourcing
 the entrypoint minus its last line, its app's API as stubs — see
@@ -472,8 +481,9 @@ consumer declares that no function connects.
   setting, if it has one (`DOWNLOAD_CLIENT`), else the first enabled in
   priority order; the others' entries are switched off, never deleted. A new
   provider joins that setting's `enum:` in `lib/env.schema.tsv`.
-* **No `WIRE_CALLERS` line:** the templates a provider ships name who calls
-  it, so a VPN toggle on it re-points them (`wire_callers`, `lib/addr.sh`).
+* **Nothing to list for a VPN toggle:** `up` runs `wire <moved>` — its setup
+  and every pair it is in, either side — so its consumers' entries are
+  re-pointed by their connects.
 * `scripts/test-roles.sh` fails an unknown relation, consumer or placeholder,
   and a provider missing a consumer's file. qBittorrent's are the worked
   example.
@@ -538,16 +548,18 @@ all (a token turned into a key, say) gets a row with writer `answers`.
 
 ### Wiring it to other apps (`wire`)
 
-If a `wire` role writes this service's address into another app's settings:
+If `wire` writes this service's address into another app's settings:
 
 * **Build the address with `svc_addr <svc>`** (or `svc_host` + `svc_cport`),
   never a literal: it follows the service's VPN side (`gluetun:<port>` inside,
   `<svc>:<port>` outside). CI (`scripts/test-addr.sh`) rejects a hard-coded
   loopback or gluetun address.
-* **List who calls it in `WIRE_CALLERS`** (`lib/addr.sh`), so a VPN
-  toggle re-points those roles — unless it reaches them through a role
-  template (above), which says so itself. CI (`scripts/test-repoint.sh`) fails if `wire`
-  writes an address for a service the table doesn't list.
+* **Write it in a relation's connect, and have the service `offer` that
+  relation** — a VPN toggle runs `wire <moved>`, which runs every pair the
+  service is in, so the connects re-point what they wrote. CI
+  (`scripts/test-repoint.sh`) fails an address written for a service that
+  offers nothing, and an app handed the hub's address that does not want
+  `notifications`.
 * **A read that decides whether to create something must fail loud.** A refused
   API read must never look like "nothing configured" — that creates duplicates.
   CI rejects a swallowed read (`|| true`) that doesn't carry a

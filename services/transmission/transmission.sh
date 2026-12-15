@@ -69,7 +69,7 @@ transmission_login_live() { # -> rc 0 when the running container asks for a logi
     [[ "$(transmission_code_anon)" == 401 ]] && transmission_rpc session-get '{"fields": ["version"]}' >/dev/null
 }
 
-wire_transmission() {
+transmission_wire() {
     hr "wire: Transmission"
     svc_enabled transmission || { info "transmission not enabled — skipped"; return 0; }
     wire_gate transmission

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # lib/addr.sh — app-to-app addresses: how one app reaches another (VPN-aware),
-# who stores whose address (WIRE_CALLERS), and re-pointing them when a
-# service moves in or out of the VPN. Sourced by the entrypoint.
+# and re-pointing them when a service moves in or out of the VPN. Sourced by
+# the entrypoint.
 
 # ---- app-to-app addresses ----
 # How one app reaches another — what wire writes INTO an app's settings (the
@@ -12,7 +12,7 @@
 # from either side. The address depends only on the TARGET: moving a caller
 # in or out of the VPN never breaks a connection, moving a target means
 # re-pointing its callers — addr_stale/addr_repoint do it, and after a VPN
-# toggle `up` runs them for every caller in WIRE_CALLERS.
+# toggle `up` runs `wire <moved>`: every pair it is in, either side.
 svc_host() { # svc_host <target> -> gluetun | <target>, from its effective VPN membership
     if [[ "$(vpn_effective "$1" "$(svc_label "$1" mediastack.vpn)")" == true ]]; then echo gluetun; else echo "$1"; fi
 }
@@ -54,50 +54,30 @@ addr_repoint() { # addr_repoint <what> <stored> <want> -- <command...> — re-po
     if out=$("$@" 2>&1); then ok "$what: re-pointed to $want"
     else wfail "$what: re-point to $want rejected — $(oneline "$out")"; fi
 }
-# WIRE_CALLERS — who calls whom: for each service wire points OTHER apps at,
-# the wire roles that write its address. A VPN toggle moves that address
-# (svc_addr), so after the move these roles re-run and re-point their entries
-# (wire_repoint_pending, from `up`). "arr" stands for every arr instance.
-# recyclarr's arr addresses need no role: trash-sync regenerates them each run.
-# A role's provider needs no line: the templates it ships name its callers
-# (wire_callers reads them) — only addresses written outside roles are here.
-# CI (scripts/test-repoint.sh) fails if wire points at a service not listed.
-declare -A WIRE_CALLERS=(
-    [qbittorrent]="lazylibrarian"
-    [apprise]="apprise authentik cleanuparr seerr lazylibrarian bazarr audiobookshelf"
-    [arr]="prowlarr cleanuparr seerr bazarr"
-    [prowlarr]="prowlarr"
-    [lazylibrarian]="prowlarr cleanuparr"
-    [flaresolverr]="prowlarr"
-    [jellyfin]="seerr"
-)
-wire_callers() { # wire_callers <svc> -> the roles that write an address of <svc>, one per line
-    # the table, and every consumer of a role template <svc> ships (services/<svc>/provides/<role>.<consumer>.json):
-    # a provider says who reaches it by the files it ships, so a new one needs no line here
-    local key="$1" f c; [[ -n "$(svc_label "$1" mediastack.arrtype)" ]] && key=arr
-    { tr ' ' '\n' <<<"${WIRE_CALLERS[$key]:-}"
-      for f in "$SCRIPT_DIR/services/$1"/provides/*.json; do
-          [[ -e "$f" ]] || continue
-          c=$(basename "$f" .json); echo "${c#*.}"
-      done
-    } | awk 'NF && !seen[$0]++'
-}
+# Who holds a service's address is what its relations say: an address wire
+# writes is written by a pair's connect (an entry for the provider; Prowlarr's
+# apps hold both sides'), so `wire <moved>` — its setup and every pair it is
+# in, either side — re-points them all, with nothing kept about callers
+# (MVP 12b stage 4b). recyclarr's arr addresses need no pair: trash-sync
+# regenerates them each run. CI (scripts/test-repoint.sh) fails if wire writes
+# an address anywhere else, or of a service that offers nothing.
 repoint_mark() { # repoint_mark <svc> — its address is about to move: re-point its callers after `up`
     local cur; cur=$(state_get WIRE_REPOINT)
     [[ " $cur " == *" $1 "* ]] || state_set WIRE_REPOINT "${cur:+$cur }$1"
 }
-wire_repoint_pending() { # after `up`: re-point the callers of every service a VPN toggle moved
-    local pending s role want="" roles="" failed=""
+wire_repoint_pending() { # after `up`: `wire <family>` for every service a VPN toggle moved — its pairs re-point their entries
+    local pending s fam fams=" " order="" failed=""
     pending=$(state_get WIRE_REPOINT); [[ -n "$pending" ]] || return 0
     # never wired: no app holds an address yet, so nothing can be stale
     [[ -f "$WIRED_FILE" ]] || { state_del WIRE_REPOINT; return 0; }
-    for s in $pending; do want+=" $(wire_callers "$s" | tr '\n' ' ')"; done
-    for role in "${WIRE_ROLES[@]}"; do [[ " $want " == *" $role "* ]] && roles+="$role "; done   # wire's own order
-    [[ -n "$roles" ]] || { state_del WIRE_REPOINT; return 0; }
+    rel_load
+    for s in $pending; do [[ -n "${WF_FAMILY[$s]:-}" ]] && fams+="${WF_FAMILY[$s]} "; done   # no wire.tsv: nothing holds its address
+    for fam in $(rel_order); do [[ "$fams" == *" $fam "* ]] && order+="$fam "; done   # wire's own order
+    [[ -n "$order" ]] || { state_del WIRE_REPOINT; return 0; }
     hr "Re-pointing what calls: $pending (moved in or out of the VPN)"
-    for role in $roles; do
+    for fam in $order; do
         # cmd_wire exits on failure: a subshell keeps `up` alive to report it
-        ( cmd_wire "$role" ) || failed+="$role "
+        ( cmd_wire "$fam" ) || failed+="$fam "
     done
     if [[ -n "$failed" ]]; then
         fail "re-pointing incomplete — wire ${failed% } reported failures (above). Fix, then: ./mediastack.sh up (retries) or ./mediastack.sh wire"

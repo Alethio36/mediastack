@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # services/qbittorrent/qbittorrent.sh — qBittorrent's API client (login,
-# tun0 bind) and its `wire qbit` role. How the arrs, Prowlarr and Cleanuparr
+# tun0 bind) and its `wire qbittorrent` setup. How the arrs, Prowlarr and Cleanuparr
 # reach it as a download client: provides/download-client.<consumer>.json.
 # Sourced by the entrypoint; relies on lib/wire.sh, lib/addr.sh and the
 # entrypoint's helpers at call time.
@@ -141,7 +141,7 @@ qb_api() { # qb_api PATH [data...] (form-encoded) -> body on stdout, rc from htt
     [[ "$code" =~ ^2 ]]
 }
 
-wire_qbit() {
+qbittorrent_wire() {
     hr "wire: qBittorrent"
     svc_enabled qbittorrent || { info "qbittorrent not enabled — skipped"; return 0; }
     wire_gate qbittorrent
@@ -242,7 +242,7 @@ sc_rotate_qbit() { # USER PASS — qbit + every place that stores its login
         local user="$1" pass="$2"
         svc_enabled qbittorrent || { info "qbittorrent not enabled — skipped"; return 0; }
         qb_login "$(env_get QBITTORRENT_USER)" "$(env_get QBITTORRENT_PASSWORD)" \
-            || die "cannot sign in to qBittorrent with the stored credentials — fix that first (wire qbit)"
+            || die "cannot sign in to qBittorrent with the stored credentials — fix that first (wire qbittorrent)"
         local took=0   # its answer says whether it took the write; the re-login below proves it
         qb_api /app/setPreferences "json=$(jq -cn --arg u "$user" --arg p "$pass" '{web_ui_username:$u,web_ui_password:$p}')" >/dev/null && took=1
         if ! qb_login_new "$user" "$pass"; then
@@ -264,7 +264,7 @@ if svc_enabled qbittorrent && [[ "$(c_state "$(svc_cname qbittorrent)")" == runn
         local iface
         iface=$(qb_api /app/preferences | jq -r '.current_network_interface // .network_interface // empty' 2>/dev/null || true)
         [[ "$iface" == tun0 ]] && ok "qBittorrent transfers bound to tun0" \
-            || warn "qBittorrent is NOT bound to tun0 (currently: '${iface:-unset}') — fix: ./mediastack.sh wire qbit"
+            || warn "qBittorrent is NOT bound to tun0 (currently: '${iface:-unset}') — fix: ./mediastack.sh wire qbittorrent"
     else
         warn "could not sign in to qBittorrent to verify the tun0 bind"
     fi

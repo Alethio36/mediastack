@@ -49,33 +49,33 @@ wizarr_server_problem() { # KEY -> why Wizarr's Jellyfin entry sends people the 
     fi
 }
 
-wire_wizarr() {
+wizarr_wire() { # wire's setup (lib/wire.sh): its API key verified, or asked for at a terminal (WZ_KEY); none: wire_halt
     hr "wire: wizarr"
-    svc_enabled wizarr || { info "wizarr not enabled — skipped"; return 0; }
+    svc_enabled wizarr || { info "wizarr not enabled — skipped"; wire_halt; return 0; }
     wire_gate wizarr
     # a virgin wizarr 302s /health to /setup (onboarding middleware) —
     # any 2xx/3xx means the app is up and serving
-    http_ready wizarr "$(wizarr_url)/health" '^[23]' || return 0
+    http_ready wizarr "$(wizarr_url)/health" '^[23]' || { wire_halt; return 0; }
     local key
     key=$(env_get WIZARR_API_KEY)
     if [[ -n "$key" ]]; then
-        if wizarr_key_works "$key"; then ok "API key verified — mint invites with: ./mediastack.sh invite"; WZ_KEY=$key; relation_connect wizarr media-server; return 0; fi
-        [[ "$WZ_CODE" != 000 ]] || { wfail "wizarr did not answer while its API key was checked — ./mediastack.sh logs wizarr"; return 0; }
+        if wizarr_key_works "$key"; then ok "API key verified — mint invites with: ./mediastack.sh invite"; WZ_KEY=$key; return 0; fi
+        [[ "$WZ_CODE" != 000 ]] || { wfail "wizarr did not answer while its API key was checked — ./mediastack.sh logs wizarr"; wire_halt; return 0; }
         # refused: the stored key is not Wizarr's (a paste cut short, or deleted in its UI) — a new one is asked, never the dead end of keeping it
         if (( WIRE_DRY )) || [[ ! -t 0 ]]; then
             w_would "replace the stored wizarr API key (wizarr refuses it, HTTP $WZ_CODE) — a new one from $WIZARR_KEY_WHERE, pasted at a terminal: ./mediastack.sh wire wizarr" || true
-            return 0
+            wire_halt; return 0
         fi
         warn "wizarr refuses the stored API key [HTTP $WZ_CODE] — make a new one in $WIZARR_KEY_WHERE and paste it"
         wizarr_key_ask refused; return 0
     fi
     if (( WIRE_DRY )); then
         w_would "store + verify a wizarr API key (pasted by you after wizarr's one-time UI first-run)" || true
-        return 0
+        wire_halt; return 0
     fi
     if [[ ! -t 0 ]]; then
         info "no WIZARR_API_KEY yet — wizarr's first-run is a one-time UI step; run './mediastack.sh wire wizarr' interactively after it"
-        return 0
+        wire_halt; return 0
     fi
     local jfkey; jfkey=$(env_or_note JELLYFIN_API_KEY "(empty — run 'wire jellyfin' first to mint it)")
     explain "Wizarr first-run (one-time, in its UI)" \
@@ -95,7 +95,16 @@ Paste nothing to skip for now — re-run 'wire wizarr' any time."
     wizarr_key_ask
 }
 
-WZ_KEY=""   # the key wire_wizarr verified, for the connect below
+WZ_KEY=""   # the key its setup or session verified, for the connect below
+wizarr_session() { # wire's session (lib/wire.sh): the stored API key, verified — WZ_KEY; none: wire_halt (said; a key is pasted only by its own setup)
+    [[ -z "$WZ_KEY" ]] || return 0
+    local key; key=$(env_get WIZARR_API_KEY)
+    http_ready wizarr "$(wizarr_url)/health" '^[23]' || { wire_halt; return 0; }
+    if [[ -z "$key" ]] || ! wizarr_key_works "$key"; then
+        wfail "wizarr has no API key it takes — ./mediastack.sh wire wizarr (at a terminal) stores one"; wire_halt; return 0
+    fi
+    WZ_KEY=$key
+}
 wizarr_media_server_connect() { # PROVIDER CONSUMER — Wizarr's Jellyfin entry sends people to this stack's Jellyfin (only its UI can change it): checked
     local why; why=$(wizarr_server_problem "$WZ_KEY")
     if [[ -n "$why" ]]; then wfail "wizarr: $why"; else ok "wizarr: sends people to $(svc_url "$1") after signing up"; fi
@@ -107,13 +116,13 @@ wizarr_key_ask() { # wizarr_key_ask [refused] — a pasted key goes into .env on
         if [[ -z "$REPLY_VAL" ]]; then
             if [[ "${1:-}" == refused ]]; then wfail "wizarr still refuses the stored API key — 'invite' cannot mint links until: ./mediastack.sh wire wizarr"
             else info "skipped — invites stay in wizarr's UI until a key is stored: ./mediastack.sh wire wizarr"; fi
-            return 0
+            wire_halt; return 0
         fi
         if wizarr_key_works "$REPLY_VAL"; then
             env_set WIZARR_API_KEY "$REPLY_VAL"; ok "API key verified and stored — mint invites with: ./mediastack.sh invite"
-            WZ_KEY=$REPLY_VAL; relation_connect wizarr media-server; return 0
+            WZ_KEY=$REPLY_VAL; return 0
         fi
-        [[ "$WZ_CODE" != 000 ]] || { wfail "wizarr did not answer while the key was checked — nothing stored; ./mediastack.sh logs wizarr"; return 0; }
+        [[ "$WZ_CODE" != 000 ]] || { wfail "wizarr did not answer while the key was checked — nothing stored; ./mediastack.sh logs wizarr"; wire_halt; return 0; }
         fail "wizarr refuses that key [HTTP $WZ_CODE] — nothing stored (a paste cut short?). Paste it again, or Enter to skip."
     done
 }

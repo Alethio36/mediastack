@@ -97,13 +97,13 @@ r=$( set -eE; trap on_err ERR; dsp_login() { echo "dispatcharr rejected the stor
 
 # ---- wire: the stack's admin on a fresh install; one set up by hand fails loud ----
 wire_gate() { :; }; dsp_ready() { :; }; dsp_signin() { echo SIGNIN >> "$CALLS"; }; dsp_plugin_repo_off() { echo REPOOFF >> "$CALLS"; }   # its own test: test-phone-home.sh
-wd() { # wd FIRST-RUN-STATE [no-login] — wire_dispatcharr's run: fails, then the calls made
+wd() { # wd FIRST-RUN-STATE [no-login] — dispatcharr_wire's run: fails, then the calls made
     ( set -eE; trap on_err ERR; : > "$CALLS"; WIRE_FAILS=0; ST=$1; NL=${2:-}
       dsp_api() { echo "$1 $2" >> "$CALLS"; case "$1 $2" in
           "GET /api/accounts/initialize-superuser/") [[ "$ST" != refused ]] || { echo refused; return 1; }; echo "$ST" ;;
           "POST /api/accounts/initialize-superuser/") echo '{"superuser_exists":true}' ;; esac; }
       if [[ -n "$NL" ]]; then env_get() { case $1 in CONFIG_ROOT) echo /x ;; *) echo "" ;; esac; }; fi
-      wire_dispatcharr > "$T/out" 2>&1; echo "fails=$WIRE_FAILS"; paste -sd, "$CALLS" )
+      dispatcharr_wire > "$T/out" 2>&1; echo "fails=$WIRE_FAILS"; paste -sd, "$CALLS" )
 }
 r=$(wd '{"superuser_exists":false,"client_ip":"172.31.250.1","setup_allowed":true}')
 [[ "$r" == $'fails=0\nGET /api/accounts/initialize-superuser/,POST /api/accounts/initialize-superuser/,SIGNIN,REPOOFF' ]] || fail_ "fresh: its admin created, then its sign-in: $r $(cat "$T/out")"; pass

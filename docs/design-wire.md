@@ -158,11 +158,24 @@ for each service, in that order:
   each gather X is in, re-gathered without it. **`enable X`**: its loop
   entries; connect puts a saved entry back onto the one of its name.
 - **VPN toggles**: X's callers are the consumers of what X offers —
-  `WIRE_CALLERS` is derived, not kept.
+  `WIRE_CALLERS` is derived, not kept. *As built (4b, 14 Dec 2026): not even
+  derived — `up` runs `wire X`, whose pairs are every one X is in, either
+  side, so whoever holds X's address re-points it; no column says whose
+  address an entry holds.*
 - **Fixed hook names, found by presence:** `<svc>_wire`, `<svc>_ready`
   (replaces the readiness waits written into each role), `<svc>_people_follow`
   (already), `<svc>_in_use` (interruptions), `<svc>_doctor` (replaces
-  `DOCTOR_APPS`), `<svc>_provision` (already).
+  `DOCTOR_APPS`), `<svc>_provision` (already). *As built (4b):* by family —
+  `<family>_wire`; `<family>_session` (the readiness wait and the sign-in in
+  one, for `wire` of another service whose pairs its code connects —
+  Jellyfin, Seerr, Audiobookshelf, Wizarr, LazyLibrarian), not `_ready`;
+  and `<family>_wire_done`, the steps that must follow its connects (Seerr's
+  first-run initialise, last so one that stopped half-way runs as a
+  bootstrap again; Cleanuparr's cleaners, after its clients and arrs, as
+  before). A step that must stop what follows says `wire_halt`, never
+  `return 1` (the error trap would end the run): a setup or session that
+  halts has no session this run, and the pairs its code connects wait; a
+  connect that halts stops its app's remaining pairs and done hook.
 - **Bash, `jq`, `tsort`.** Revisit the language only on evidence: the engine
   past ~800 lines, or `wire` slower by more than ~10 s.
 
@@ -254,6 +267,19 @@ by side until the last.
    `custom/services/`, fragments checked before applied), with `new-service`
    writing a `wire.tsv` and `docs/your-own-app.md`'s part on joining —
    written once joining works, not before.
+   *4b built (14 Dec 2026):* the loop drives (`wire_run`, `lib/wire.sh`): a
+   turn per family in `rel_order`, each pair at the turn of whichever of its
+   consumer and picked providers comes last — where the edges put the app
+   whose code connects it. `wire <family>` is its setup and every pair it is
+   in, either side (`wire qbit` and `wire panel` are `qbittorrent` and
+   `olivetin` now); a VPN toggle runs it for the moved one. Found building it:
+   Prowlarr's hub entries move to its own side (Apprise's side put Prowlarr
+   after Apprise, Apprise after LazyLibrarian, LazyLibrarian after Prowlarr: a
+   cycle); LazyLibrarian's client comes from each client's template
+   (`provides/download-client.lazylibrarian.json`), its one `config.ini`
+   write carrying both relations (`ll_settings_once`); a template's settings
+   reach jq on its stdin, never its command line (they hold passwords).
+   Household services joining is **4c**.
 
 An install the old wire set up needs nothing: every connect finds its entry
 by name and leaves it as it is (the matrix's upgrade passes prove it in step

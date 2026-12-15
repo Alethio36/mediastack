@@ -7,10 +7,13 @@
 #                   the panel's wrapper, fstab, audit rules, the service users)
 #                   and every container (id, start time, restarts, state) as
 #                   they were
-#   wire            each role alone, through scripts/dryrun-live.sh's wrappers
+#   wire            each family alone (`wire <family>`: its setup and every
+#                   pair it is in), through scripts/dryrun-live.sh's wrappers
 #                   for sudo, docker and curl, recording instead of blocking:
-#                   a settled role writes nothing, and changes none of the above.
-#                   Roles that write blind (WIRE_BLIND) run, unjudged.
+#                   a settled one writes nothing, and changes none of the above.
+#                   The turns of families that write blind (their wire.tsv)
+#                   run, unjudged: their writes, tagged with their turn, are
+#                   left out.
 # wire --verify asks a dry run whether anything would change; this asks the
 # real run — a step that rewrites, restarts or re-creates every time is seen here.
 #
@@ -31,10 +34,10 @@ case "${1:-}" in
 esac
 [[ -f .env ]] || { echo "ERROR no .env — this checks an installed stack" >&2; exit 2; }
 [[ -t 0 ]] || { echo "ERROR run it in a terminal" >&2; exit 2; }
-wire_list() { sed -n "s/^$1=(\(.*\))\$/\1/p" lib/wire.sh; }   # wire_list WIRE_ROLES
-read -ra roles <<<"$(wire_list WIRE_ROLES)"
-blind=" $(grep -lx 'blind' services/*/wire.tsv | sed -E 's|services/([^/]+)/wire.tsv|\1|' | tr '\n' ' ') "   # each says so in its wire.tsv
-(( ${#roles[@]} )) || { echo "ERROR no WIRE_ROLES in lib/wire.sh" >&2; exit 2; }
+family() { local v; v=$(awk -F'\t' '$1 == "family" { print $2 }' "services/$1/wire.tsv"); echo "${v:-$1}"; }   # family SVC -> what its wire.tsv says it goes by
+read -ra roles <<<"$(for f in services/*/wire.tsv; do d=${f%/wire.tsv}; family "${d##*/}"; done | sort -u | tr '\n' ' ')"   # the families `wire` takes
+blind=" $(grep -lx 'blind' services/*/wire.tsv | sed -E 's|services/([^/]+)/wire.tsv|\1|' | while read -r d; do family "$d"; done | tr '\n' ' ') "   # each says so in its wire.tsv
+(( ${#roles[@]} )) || { echo "ERROR no services/*/wire.tsv" >&2; exit 2; }
 for t in sudo docker curl; do
     p=$(command -v "$t") || { echo "ERROR $t not found" >&2; exit 2; }
     export "DRYRUN_REAL_${t^^}=$p"
@@ -89,8 +92,11 @@ second() { # second VERB ARG... — a second run: it passes and changes nothing 
     if ! diff "$work/before" "$work/after" > "$work/diff"; then
         echo "FAIL $tag: a second run changed (< before, > after):"; sed 's/^/  /' "$work/diff"; bad=1
     fi
-    if [[ -n "${JUDGED:-}" && -s "$DRYRUN_LOG" ]]; then
-        echo "FAIL $tag: a settled run wrote:"; sort "$DRYRUN_LOG" | uniq -c | sed 's/^/  /'; bad=1
+    if [[ -n "${JUDGED:-}" ]]; then
+        local b; for b in $blind; do sed -i "/\[$b\] /d" "$DRYRUN_LOG"; done   # a blind turn's writes: run, not judged
+        if [[ -s "$DRYRUN_LOG" ]]; then
+            echo "FAIL $tag: a settled run wrote:"; sort "$DRYRUN_LOG" | uniq -c | sed 's/^/  /'; bad=1
+        fi
     fi
     if (( bad )); then fails=$((fails + 1)); else echo "ok   $tag"; fi
 }
@@ -103,7 +109,6 @@ echo "── second runs"
 if [[ -n "$answers" ]]; then second configure --answers "$work/answers.env"; fi
 second up
 for r in "${roles[@]}"; do
-    if [[ "$blind" == *" $r "* ]]; then second wire "$r"; continue; fi   # writes blind: run, not judged
     : > "$DRYRUN_LOG"
     JUDGED=$r second wire "$r"
 done
@@ -111,4 +116,4 @@ done
 echo
 if (( fails )); then echo "settled-live: $fails second run(s) not settled"; exit 1; fi
 read -ra b <<<"$blind"
-echo "settled-live: every second run changed nothing (run, not judged — they write blind: ${b[*]})"
+echo "settled-live: every second run changed nothing (their turns run, not judged — they write blind: ${b[*]})"

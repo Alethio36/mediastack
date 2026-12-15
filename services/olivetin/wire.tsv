@@ -1,0 +1,4 @@
+# services/olivetin/wire.tsv — what olivetin relates to (docs/design-wire.md; the relations: lib/relations.tsv)
+format	1
+# its config follows the portal's groups, which authentik's setup applies
+after	authentik

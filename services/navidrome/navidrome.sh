@@ -108,7 +108,7 @@ nd_library_grant() { # nd_library_grant TOKEN — every account that is not an a
     done < <(jq -c '.[]? | select(.isAdmin | not)' <<<"$users")
 }
 
-wire_navidrome() {
+navidrome_wire() {
     hr "wire: navidrome"
     svc_enabled navidrome || { info "navidrome not enabled — skipped"; return 0; }
     wire_gate navidrome

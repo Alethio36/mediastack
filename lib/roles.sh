@@ -46,7 +46,9 @@ role_all_providers() { # role_all_providers ROLE CONSUMER -> every provider ship
     done
 }
 
-role_pick() { # role_pick ROLE -> the one provider the stack uses ("" when none is enabled); dies on a setting it cannot honour
+role_pick() { role_pick_set "$1"; echo "$ROLE_PICKED"; }   # role_pick ROLE -> the one provider the stack uses ("" when none is enabled); dies on a setting it cannot honour
+ROLE_PICKED=""
+role_pick_set() { # role_pick_set ROLE — ROLE_PICKED: role_pick's answer, in this shell: its die ends the run, not a $( ) around it
     local var want="" enabled
     var=$(role_setting "$1")
     if [[ -n "$var" ]]; then want=$(env_get "$var"); fi
@@ -54,9 +56,9 @@ role_pick() { # role_pick ROLE -> the one provider the stack uses ("" when none 
     if [[ -n "$want" ]]; then
         grep -qx "$want" <<<"$enabled" \
             || die "$var=$want, but $want is not an enabled $1 (enabled: ${enabled//$'\n'/ }) — enable it, or change it: ./mediastack.sh configure"
-        echo "$want"
+        ROLE_PICKED=$want
     else
-        head -1 <<<"$enabled"
+        ROLE_PICKED=$(head -1 <<<"$enabled")
     fi
 }
 
@@ -120,7 +122,7 @@ role_env_missing() { # role_env_missing PROVIDER ROLE CONSUMER -> the settings i
 }
 
 role_entry() { # role_entry PROVIDER ROLE CONSUMER -> the template, resolved (JSON); dies on an unknown placeholder
-    local p="$1" f env="{}" v bad
+    local p="$1" f v bad
     rel_load
     [[ -n "${REL_SHAPE[$2]:-}" ]] || die "role: unknown role '$2' (lib/relations.tsv: ${REL_NAMES[*]})"
     [[ " $(role_consumers "$2") " == *" $3 "* ]] || die "role: $3 is no consumer of $2 (its consumers: $(role_consumers "$2"))"
@@ -131,14 +133,18 @@ role_entry() { # role_entry PROVIDER ROLE CONSUMER -> the template, resolved (JS
     # value from .env is never read as one)
     bad=$({ grep -oE '\{[^{}" ]+\}' "$f" || true; } | { grep -vxE '\{self\.(host|port|addr)\}|\{env\.[A-Z0-9_]+\}' || true; } | sort -u | paste -sd' ' -)   # none is no error
     [[ -z "$bad" ]] || die "role: $f uses placeholders that do not exist: $bad"
-    for v in $(role_env_names "$@"); do env=$(jq -c --arg k "$v" --arg val "$(env_get "$v")" '. + {($k): $val}' <<<"$env"); done
-    jq -c --arg host "$(svc_host "$p")" --arg addr "$(svc_addr "$p")" --argjson port "$(svc_cport "$p")" --argjson env "$env" '
-        ({host: $host, addr: $addr, port: ($port | tostring)}) as $self
+    # the settings reach jq on its stdin, one "NAME<TAB>value" a line, never on
+    # its command line: they hold passwords (printf is a builtin)
+    for v in $(role_env_names "$@"); do printf '%s\t%s\n' "$v" "$(env_get "$v")"; done \
+    | jq -Rnc --slurpfile tmpl "$f" --arg host "$(svc_host "$p")" --arg addr "$(svc_addr "$p")" --argjson port "$(svc_cport "$p")" '
+        ([inputs | split("\t") | {(.[0]): (.[1:] | join("\t"))}] | add // {}) as $env
+        | ({host: $host, addr: $addr, port: ($port | tostring)}) as $self
+        | $tmpl[0]
         | walk(if type == "string" then
                    if . == "{self.port}" then $port
                    else gsub("\\{self\\.(?<k>host|addr|port)\\}"; $self[.k]) | gsub("\\{env\\.(?<k>[A-Z0-9_]+)\\}"; $env[.k])
                    end
-               else . end)' "$f"
+               else . end)'
 }
 
 role_login_fields() { # role_login_fields LIST-JSON ENTRY-NAME ENTRY-JSON -> field=value lines to re-send on a re-point
@@ -164,11 +170,12 @@ dl_login_follow() { # dl_login_follow PROVIDER — after a download client's log
 # picks it, a provider still without its credentials is said once and left
 # for the full run that makes them, and the connect of whichever app's API is
 # called does the rest — <family>_<relation>_connect PROVIDER CONSUMER, the
-# consumer's family first. 12b stage 2: called where each consumer's own
-# setup called its step before; stage 4 calls them from one loop (rel_order).
+# consumer's family first. Called by wire's loop (lib/wire.sh: wire_turn) at
+# the turn of the app whose code connects; a connect that must stop what
+# follows it says so with wire_halt.
 REL_NOTED=" "
-relation_connect() { # relation_connect CONSUMER REL — rc: the last connect's own (0 when there is nothing to connect)
-    local c=$1 r=$2 how p fn rc=0
+relation_connect() { # relation_connect CONSUMER REL — each provider it gets connected (a connect that stops what follows: wire_halt)
+    local c=$1 r=$2 how p fn fam
     local -a ps=()
     rel_load
     how=$(rel_wants "$c" "$r") || die "relation_connect: $c's wire.tsv neither needs nor wants $r"
@@ -194,15 +201,17 @@ relation_connect() { # relation_connect CONSUMER REL — rc: the last connect's 
             # code for it exists (an app pointed at a provider that is gone would
             # fail), else left as it is, quietly (every wire would say it)
             for p in $(rel_offered_by "$r"); do
-                fn=$(rel_code "$c" "$r" "$p" disconnect) && "$fn" "$p" "$c"
+                fn=$(rel_code "$c" "$r" "$p" disconnect) || continue
+                fam=$(rel_code_family "$fn" "$c" "$p"); wire_session "$fam"
+                [[ "${WIRE_SESSION[$fam]}" == ok ]] || continue   # its app has no session this run (said)
+                "$fn" "$p" "$c"
             done
             return 0
         fi
         wfail "$c needs a $r, and none is enabled — enable one of: $(rel_offered_by "$r" | paste -sd' ' -)"
         return 0
     fi
-    for p in "${ps[@]}"; do rel_connect_one "$c" "$r" "$p" || rc=$?; done
-    return "$rc"
+    for p in "${ps[@]}"; do rel_connect_one "$c" "$r" "$p"; done
 }
 
 rel_connect_one() { # CONSUMER REL PROVIDER — one pair: a provider still without its credentials said once, else the connect of the app whose API is called
@@ -227,7 +236,13 @@ rel_connect_one() { # CONSUMER REL PROVIDER — one pair: a provider still witho
         fi
         die "wire: nothing connects $c to $p for $r — neither ${fam}_${r//-/_}_connect nor $(wf_family "$p")_${r//-/_}_connect exists"
     fi
+    fam=$(rel_code_family "$fn" "$c" "$p"); wire_session "$fam"
+    [[ "${WIRE_SESSION[$fam]}" == ok ]] || return 0   # its app has no session this run (said)
     "$fn" "$p" "$c"
+}
+rel_code_family() { # rel_code_family FUNCTION CONSUMER PROVIDER -> the family whose code it is (rel_code's pick)
+    local f; f=$(wf_family "$2")
+    if [[ "$1" == "${f//-/_}_"* ]]; then echo "$f"; else wf_family "$3"; fi
 }
 
 

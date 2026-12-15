@@ -188,7 +188,7 @@ grep -qF "$h1" "$CF/config.yaml" || fail_ "the installed password hash kept"; pa
 h2=$(awk -F"'" '/^      password: /{print $2; exit}' "$CF/config.yaml")
 [[ "$(panel_hash 'env-Pass-4567' "$h2")" == "$h2" && "$h2" != "$h1" ]] || fail_ "its hash is .env's password's now"; pass
 [[ "$(pcf 0 ops 'env-Pass-4567')" == "fails=0 restarts=0 user=ops group=$PORTAL_ADMIN" ]] || fail_ "followed once: nothing more, no restart: $(pcf 0 ops 'env-Pass-4567')"; pass
-grep -qx 'WIRE_ROLES=(.* panel)' lib/wire.sh && declare -F wire_panel >/dev/null || fail_ "wire's last step is the panel's (wire_panel)"; pass
+grep -qxP 'after\tauthentik' services/olivetin/wire.tsv && declare -F olivetin_wire >/dev/null || fail_ "the panel is wired after authentik (olivetin_wire; its wire.tsv: after authentik — test-relations holds the order)"; pass
 panel_config_render 'ops.admin' "$h1" > "$CF/config.yaml"   # as installed, for the checks below
 
 # what records it: missing → recorded the stack's way; there → untouched; each, no terminal → stop

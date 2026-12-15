@@ -74,11 +74,11 @@ scurl() {
     echo "$body"
 }
 
-# jf_livetv as wire runs it (set -eE, the ERR trap): it never stops a run —
+# the live-tv pair as wire's loop runs it (set -eE, the ERR trap): it never stops a run —
 # a failure is wfail and return 0 — so stopping here fails the test
 run()    { : > "$CALLS"; : > "$T/curled"; echo 0 > "$T/served"; rm -f "$T/fails"; WIRE_FAILS=0
-           set +e; ( set -eE; trap on_err ERR; jf_livetv tok; echo "$WIRE_FAILS" > "$T/fails" ) > "$T/out" 2>&1; RC=$?; set -e
-           (( RC == 0 )) && [[ -s "$T/fails" ]] || fail_ "jf_livetv stopped where a run would stop (rc $RC): $(cat "$T/out")"
+           set +e; ( set -eE; trap on_err ERR; JF_TOK=tok; relation_connect jellyfin live-tv; echo "$WIRE_FAILS" > "$T/fails" ) > "$T/out" 2>&1; RC=$?; set -e
+           (( RC == 0 )) && [[ -s "$T/fails" ]] || fail_ "the live-tv pair stopped where a run would stop (rc $RC): $(cat "$T/out")"
            WIRE_FAILS=$(cat "$T/fails"); }
 writes() { grep -c '^POST' "$CALLS" || true; }
 tuner()  { jq -r --arg k "$1" '[.TunerHosts[] | select(.DeviceId == "12345678")][0][$k]' "$CFG"; }
@@ -156,7 +156,7 @@ run
 [[ "$(jq -r '.TunerHosts[0].Url' "$CFG")" == http://dispatcharr:9191/hdhr ]] || fail_ "both: Dispatcharr wired: $(cat "$CFG")"; pass
 grep -q 'live-tv: dispatcharr (also enabled: ersatztv' "$T/out" || fail_ "both: the other named: $(cat "$T/out")"; pass
 
-# ---- wire_jellyfin runs it ----
-grep -q '^    jf_livetv "\$tok"' services/jellyfin/jellyfin.sh || fail_ "wire_jellyfin must call jf_livetv"; pass
+# ---- wire's loop runs it: jellyfin wants live-tv, its own code connects it ----
+grep -qxP 'want\tlive-tv' services/jellyfin/wire.tsv && declare -F jellyfin_live_tv_connect >/dev/null || fail_ "jellyfin wants live-tv, and connects it (jellyfin_live_tv_connect)"; pass
 
 echo "OK livetv: $checks checks"

@@ -194,7 +194,7 @@ if [[ "${1:-}" == --wrap ]]; then   # the wrappers' body: judge, then run or blo
     fi
     verdict=$("judge_$tool" "${args[@]}")
     if [[ "$verdict" != ok ]]; then
-        echo "${DRYRUN_TAG:+$DRYRUN_TAG: }${verdict#write: }" >> "$DRYRUN_LOG"
+        echo "${DRYRUN_TAG:+$DRYRUN_TAG: }${WIRE_STEP:+[$WIRE_STEP] }${verdict#write: }" >> "$DRYRUN_LOG"   # [turn]: wire's, which made it
         if [[ "${DRYRUN_RECORD:-}" != 1 ]]; then
             [[ -z "$cfg" ]] || rm -f "$cfg"
             echo "dryrun-live: BLOCKED ${verdict#write: }" >&2

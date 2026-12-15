@@ -144,23 +144,15 @@ clamav_gate_set() { # clamav_gate_set SVC on|off
 clamav_answers() { # clamd answers, waiting out its first signature load (up to 5 minutes)
     sudo docker exec "$(svc_cname clamav)" clamdscan --ping 60:5 >/dev/null 2>&1
 }
-wire_clamav() {
+clamav_wire() { # wire's setup (lib/wire.sh): ClamAV answers; the gate in each app that imports is its connect (clamav_virus_scan_connect) — off, each one's undo
     hr "wire: the import gate (ClamAV)"
-    local s n=0
-    if ! svc_enabled clamav; then
-        # off: what an earlier wire switched on is switched off — an app
-        # pointed at a gate no longer mounted would fail every import
-        for s in $(clamav_gate_apps); do relation_connect "$s" virus-scan; done   # none enabled: clamav_virus_scan_disconnect
-        info "import gate: off (ClamAV not enabled)"
-        return 0
-    fi
+    svc_enabled clamav || { info "import gate: off (ClamAV not enabled)"; wire_halt; return 0; }
+    # off: what an earlier wire switched on is switched off at each app's turn
+    # (clamav_virus_scan_disconnect) — an app pointed at a gate no longer
+    # mounted would fail every import
     wire_gate clamav
-    clamav_answers || { wfail "ClamAV does not answer on its socket (it loads its signatures for a minute or two after a start) — inspect: ./mediastack.sh logs clamav"; return 0; }
-    for s in $(clamav_gate_apps); do
-        n=$((n + 1))
-        relation_connect "$s" virus-scan   # clamav_virus_scan_connect, through the relation (lib/roles.sh)
-    done
-    (( n )) || info "import gate: no app that imports downloads is enabled"
+    clamav_answers || { wfail "ClamAV does not answer on its socket (it loads its signatures for a minute or two after a start) — inspect: ./mediastack.sh logs clamav"; wire_halt; return 0; }
+    [[ -n "$(clamav_gate_apps)" ]] || info "import gate: no app that imports downloads is enabled"
 }
 
 clamav_virus_scan_connect() { # PROVIDER CONSUMER — the import gate switched on in the consumer, once proven there: in it and reaching ClamAV, as its own user

@@ -55,7 +55,7 @@ dispatcharr_provision() {
 }
 
 # ---- wire: the stack's own admin, then its header sign-in ----
-wire_dispatcharr() {
+dispatcharr_wire() {
     hr "wire: dispatcharr"
     svc_enabled dispatcharr || { info "dispatcharr not enabled — skipped"; return 0; }
     wire_gate dispatcharr

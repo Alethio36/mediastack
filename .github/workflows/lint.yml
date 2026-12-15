@@ -20,7 +20,7 @@ jobs:
           fi
       - name: wiring by role — templates, resolution, what consumers send (scripts/test-roles.sh)
         run: scripts/test-roles.sh
-      - name: wire from each folder — wire.tsv read and refused by line, relation_connect, the stack's own files agree with their templates and WIRE_ROLES (scripts/test-relations.sh)
+      - name: wire from each folder — wire.tsv read and refused by line, relation_connect, the loop and its order, the stack's own files agree with their templates (scripts/test-relations.sh)
         run: scripts/test-relations.sh
       - name: every listed service has its function in services/ (scripts/check-registries.sh)
         run: scripts/check-registries.sh
@@ -156,7 +156,7 @@ jobs:
         run: scripts/test-frontdoor.sh
       - name: app-to-app addresses follow the target's VPN side (scripts/test-addr.sh)
         run: scripts/test-addr.sh
-      - name: a VPN toggle re-points every caller of the moved service (scripts/test-repoint.sh)
+      - name: a VPN toggle re-points every caller of the moved service — wire of it (scripts/test-repoint.sh)
         run: scripts/test-repoint.sh
       - name: repo state stays the operator's, whoever ran the script (scripts/test-ownership.sh)
         run: scripts/test-ownership.sh

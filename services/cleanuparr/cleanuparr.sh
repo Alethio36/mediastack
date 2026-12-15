@@ -41,7 +41,7 @@ cup_api() { # cup_api METHOD PATH AUTHHDR [json-body] -> body; rc = http 2xx
     [[ "$code" =~ ^2 ]]
 }
 
-# ---- wire cleanuparr's steps: wire_cleanuparr (below) runs them in order;
+# ---- wire cleanuparr's steps: cleanuparr_wire (below) runs them in order;
 # a step returning 1 has said why (wfail) and the rest cannot go on ----
 cup_account_setup() { # cup_account_setup USER PASS — its account (the arr login) made and its setup completed, once
     local user="$1" pass="$2" st out
@@ -111,7 +111,7 @@ cleanuparr_download_client_connect() { # PROVIDER CONSUMER — the download clie
         elif w_would "cleanuparr: connect $name (the download client)"; then
             dc=$(jq -c '{enabled: true} + del(.priority)' <<<"$e")
             out=$(cup_api POST /configuration/download_client/test "$KH" "$dc") \
-                || { wfail "cleanuparr could not reach $(jq -r '.typeName' <<<"$e") [HTTP $(cup_code)]: $(head -c200 <<<"$out")"; return 1; }   # the rest of wire cleanuparr waits for it, as before
+                || { wfail "cleanuparr could not reach $(jq -r '.typeName' <<<"$e") [HTTP $(cup_code)]: $(head -c200 <<<"$out")"; wire_halt; return 0; }   # the rest of wire cleanuparr waits for it, as before
             out=$(cup_api POST /configuration/download_client "$KH" "$dc") \
                 && ok "$name connected" \
                 || { wfail "$name entry rejected [HTTP $(cup_code)]: $(head -c200 <<<"$out")"; dl_ok=0; }
@@ -298,28 +298,27 @@ cup_hub() { # cup_hub KEY-HEADER — ops notifications via the hub, when the hub
     fi
 }
 
-wire_cleanuparr() {
+cleanuparr_wire() { # wire's setup (lib/wire.sh): its account and key, its portal sign-in; the download client, the arrs and the hub are its connects, its cleaners then cleanuparr_wire_done
     hr "wire: cleanuparr"
-    svc_enabled cleanuparr || { info "cleanuparr not enabled — skipped"; return 0; }
+    svc_enabled cleanuparr || { info "cleanuparr not enabled — skipped"; wire_halt; return 0; }
     wire_gate cleanuparr
-    http_ready cleanuparr "$(cup_url)/health" '^2' || return 0
+    http_ready cleanuparr "$(cup_url)/health" '^2' || { wire_halt; return 0; }
 
     local user pass
     user=$(env_get ARR_USER); pass=$(env_get ARR_PASSWORD)
-    [[ -n "$user" && -n "$pass" ]] || { wfail "cleanuparr bootstrap reuses the arr login — run 'wire arr' first (a full 'wire' does both in order)"; return 0; }
-    cup_account_setup "$user" "$pass" || return 0
-    cup_wire_key "$user" "$pass" || return 0
+    [[ -n "$user" && -n "$pass" ]] || { wfail "cleanuparr bootstrap reuses the arr login — run 'wire arr' first (a full 'wire' does both in order)"; wire_halt; return 0; }
+    cup_account_setup "$user" "$pass" || { wire_halt; return 0; }
+    cup_wire_key "$user" "$pass" || { wire_halt; return 0; }
     unwire_restore cleanuparr   # an arr enabled again: its connection back as it was (lib/unwire.sh)
-    local KH="X-Api-Key: $CUP_KEY"
-    cup_oidc "$KH"
-    relation_connect cleanuparr download-client || return 0   # cleanuparr_download_client_connect, through the relation (lib/roles.sh)
+    cup_oidc "X-Api-Key: $CUP_KEY"
     wire_arrs_ready || true
-    relation_connect cleanuparr media-manager   # cleanuparr_media_manager_connect: each arr, and LazyLibrarian (lib/roles.sh)
+}
+cleanuparr_wire_done() { # after its connects, as before them (12b stage 4b): the cleaners its connected clients and arrs are cleaned by
+    local KH="X-Api-Key: $CUP_KEY"
     cup_queue_cleaner "$KH"
     cup_malware_blocker "$KH"
     cup_malware_books "$KH"
     cup_status_off "$KH"
-    relation_connect cleanuparr notifications   # cleanuparr_notifications_connect, through the relation (lib/roles.sh)
 }
 
 # ---- sign-in through the portal (docs/design-logins.md) ----

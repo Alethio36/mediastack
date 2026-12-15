@@ -483,7 +483,7 @@ cmd_trash_sync() { # trash-sync [--dry-run]
     for f in "$TRASH_LOG" "$TRASH_STAMP" "$TRASH_SUMMARY"; do [[ -e "$f" ]] && owned+=("$f"); done
     repo_owned "${owned[@]}"
     # Seerr's entries that waited for these profiles (seerr_media_manager_connect): added now
-    if (( rc == 0 )) && [[ -n "$(state_get "$SEERR_WAITS_STATE")" ]] && svc_enabled seerr; then wire_seerr; fi
+    if (( rc == 0 )) && [[ -n "$(state_get "$SEERR_WAITS_STATE")" ]] && svc_enabled seerr; then wire_run seerr; fi
     if (( WIRE_FAILS )); then
         fail "trash-sync finished with $WIRE_FAILS failure(s)."; trash_stop; return 1
     fi

@@ -307,7 +307,7 @@ base() { # base CURRENT OURS -> the PATCH body sent, or "none"
             "PATCH /admin/settings/") : ;;
             "GET /managed/blueprints/?page=1&page_size=100") jq -cn --arg h "$BP_CUR" '{results:[{name:"Mediastack - Portal", status:"successful", last_applied_hash:$h, pk:"bp-1"}]}' ;;
         esac; }
-    wire_authentik >/dev/null
+    authentik_wire >/dev/null
     if grep -q '^PATCH' "$T/calls"; then grep '^PATCH' "$T/calls" | cut -d' ' -f3-; else echo none; fi
 }
 BP_CUR=$(authentik_portal_blueprint 2>/dev/null | sha512sum | cut -d' ' -f1)   # the setup as gathered (each enabled app's sign-in)
@@ -316,7 +316,7 @@ BP_CUR=$(authentik_portal_blueprint 2>/dev/null | sha512sum | cut -d' ' -f1)   #
 [[ "$(base "https://sso.mine.net" "")" == none ]] || fail_ "set in authentik's UI: never touched"; pass
 [[ "$(base "https://portal.media.example.com" "")" == none ]] || fail_ "already right: no write"; pass
 SYNCED=0; base "https://portal.media.example.com" "" >/dev/null; (( SYNCED == 1 )) || fail_ "wire authentik gathers the file before it reads its status (a disable runs wire, not up): $SYNCED"; pass
-SYNCED=0; ( WIRE_DRY=1; wire_authentik >/dev/null 2>&1; echo "$SYNCED" > "$T/synced" ); [[ "$(cat "$T/synced")" == 0 ]] || fail_ "a dry run writes no file"; pass
+SYNCED=0; ( WIRE_DRY=1; authentik_wire >/dev/null 2>&1; echo "$SYNCED" > "$T/synced" ); [[ "$(cat "$T/synced")" == 0 ]] || fail_ "a dry run writes no file"; pass
 
 # ---- the gate ----
 svc_enabled() { [[ "$1" == authentik && -n "${AK_ON:-}" ]]; }
@@ -451,7 +451,7 @@ by_wire() { # by_wire DRY BY-RC -> "applied|none fails=N ok-lines why"
       wire_authentik_identity() { :; }; wire_authentik_avatars() { :; }; wire_authentik_recovery() { :; }; wire_authentik_show_password() { :; }; wire_authentik_web_tokens() { :; }; wire_authentik_app_password_lifetime() { :; }; wire_authentik_alerts() { :; }
       wire_authentik_gate() { :; }
       rm -f "$T/app"; WIRE_DRY=$1 BYRC=$2 WIRE_FAILS=0
-      wire_authentik > "$T/wout" 2>&1   # not in $( ): WIRE_FAILS is counted in this shell
+      authentik_wire > "$T/wout" 2>&1   # not in $( ): WIRE_FAILS is counted in this shell
       echo "$(cat "$T/app" 2>/dev/null || echo none) fails=$WIRE_FAILS $(grep -c 'portal setup applied' "$T/wout")$(grep -o 'before its worker was made' "$T/wout" | sed -n '1s/^/ /p')" )
 }
 [[ "$(by_wire 0 0)" == "none fails=0 1" ]] || fail_ "applied since this worker was made: current, no apply: $(by_wire 0 0)"; pass
@@ -479,10 +479,8 @@ authentik_applied_by_this_worker() { return 0; }
 
 # ---- a first start: one `wire` finishes it — authentik before jellyfin, and
 #      wire waits (bounded) for the blueprint to be discovered ----
-ai=; ji=; for i in "${!WIRE_ROLES[@]}"; do
-    [[ "${WIRE_ROLES[$i]}" == authentik ]] && ai=$i; [[ "${WIRE_ROLES[$i]}" == jellyfin ]] && ji=$i
-done
-(( ai < ji )) || fail_ "authentik is wired before jellyfin (Jellyfin's portal sign-in needs the LDAP token)"; pass
+grep -qxP 'want\tuser-directory' services/jellyfin/wire.tsv && grep -qxP 'offer\tuser-directory' services/authentik/wire.tsv \
+    || fail_ "authentik is wired before jellyfin (the user-directory relation: Jellyfin's portal sign-in needs the LDAP token; test-relations holds the order)"; pass
 ak_api() { case "$1 $2" in
     "GET /managed/blueprints/?page=1&page_size=100")
         n=$(( $(cat "$T/seen") + 1 )); echo "$n" > "$T/seen"
@@ -495,13 +493,13 @@ echo 0 > "$T/seen"; BP_FOUND_AT=3
 echo 0 > "$T/seen"; BP_FOUND_AT=999
 [[ -z "$(authentik_blueprint_discovered)" ]] || fail_ "never discovered: empty"; pass
 [[ "$(cat "$T/seen")" == $(( AUTHENTIK_DISCOVER_WAIT / 5 + 1 )) ]] || fail_ "the wait is bounded: $(cat "$T/seen") looks"; pass
-first_start() { # first_start DRY DISCOVERED -> what wire_authentik did: "gate|nogate fails=N waited|nowait"
+first_start() { # first_start DRY DISCOVERED -> what authentik_wire did: "gate|nogate fails=N waited|nowait"
     ( ak_api() { [[ "$1 $2" == "GET /admin/settings/" ]] && echo '{"base_url":"https://portal.media.example.com"}' || echo '{}'; }
       authentik_blueprint_status() { echo ""; }
       authentik_blueprint_discovered() { echo waited > "$T/waited"; echo "$DISC"; }
       wire_authentik_gate() { echo gate > "$T/gated"; }; wire_authentik_avatars() { :; }; wire_authentik_recovery() { :; }; wire_authentik_show_password() { :; }; wire_authentik_web_tokens() { :; }; wire_authentik_app_password_lifetime() { :; }; wire_authentik_alerts() { :; }   # their own sections below
       rm -f "$T/waited" "$T/gated"; WIRE_DRY=$1 DISC=$2 WIRE_FAILS=0
-      wire_authentik >/dev/null 2>&1
+      authentik_wire >/dev/null 2>&1
       echo "$(cat "$T/gated" 2>/dev/null || echo nogate) fails=$WIRE_FAILS $(cat "$T/waited" 2>/dev/null || echo nowait)" )
 }
 [[ "$(first_start 0 successful)" == "gate fails=0 waited" ]] || fail_ "discovered while waiting: the gate and cards follow in the same run: $(first_start 0 successful)"; pass
@@ -512,7 +510,7 @@ why_said() { # why_said STATUS APPLIED-HASH -> the reason wire gives for applyin
       authentik_blueprint_status() { echo "$ST"; }
       authentik_blueprint_instance() { jq -cn --arg h "$HASH" '{last_applied_hash:$h}'; }
       wire_authentik_gate() { :; }
-      WIRE_DRY=1 ST=$1 HASH=$2; wire_authentik 2>&1 | sed -n 's/.*portal setup now (\(.*\))$/\1/p' )
+      WIRE_DRY=1 ST=$1 HASH=$2; authentik_wire 2>&1 | sed -n 's/.*portal setup now (\(.*\))$/\1/p' )
 }
 [[ -z "$(why_said outdated "")" ]] || fail_ "a first start is never forced: $(why_said outdated "")"; pass
 # a first start, for real: authentik's own first pass applies it (after its default
@@ -526,7 +524,7 @@ first_pass() { # first_pass STATUS-AFTER-THE-WAIT -> "forced|waited-only fails=N
       wire_authentik_identity() { :; }; wire_authentik_avatars() { :; }; wire_authentik_recovery() { :; }; wire_authentik_show_password() { :; }; wire_authentik_web_tokens() { :; }; wire_authentik_app_password_lifetime() { :; }; wire_authentik_alerts() { :; }
       wire_authentik_gate() { echo gate > "$T/gated"; }
       rm -f "$T/forced" "$T/gated"; WIRE_DRY=0 AFTER=$1 WIRE_FAILS=0
-      wire_authentik >/dev/null 2>&1
+      authentik_wire >/dev/null 2>&1
       echo "$(cat "$T/forced" 2>/dev/null || echo waited-only) fails=$WIRE_FAILS $(cat "$T/gated" 2>/dev/null || echo nogate)" )
 }
 [[ "$(first_pass successful)" == "waited-only fails=0 gate" ]] || fail_ "applied by its own first pass: nothing forced, the gate follows: $(first_pass successful)"; pass
@@ -1183,15 +1181,15 @@ abs_api() { echo "$1 $2 ${4:-}" >> "$T/calls"
         "POST /login") echo '{"user":{"accessToken":"ABSTOK"}}' ;;
         *) echo '{}' ;;
     esac; }
-wire_audiobookshelf >/dev/null
+audiobookshelf_wire >/dev/null
 grep -q '^POST /init {"newRoot":{"username":"admin","password":"Pw0123456789ab"}}' "$T/calls" \
     || fail_ "a fresh Audiobookshelf: the stack's root account, as configure recorded it"; pass
 grep -q '^POST /login' "$T/calls" || fail_ "then it logs in with it"; pass
 rm -f "$T/calls"; printf 'STACK_DOMAIN=media.example.com\n' > "$ENV_FILE"; WIRE_FAILS=0
-as_run wire_audiobookshelf; out=$OUT
+as_run audiobookshelf_wire; out=$OUT
 ! grep -q '^POST /init' "$T/calls" && [[ "$out" == *"root login is not in .env"* ]] || fail_ "no recorded login: wire makes none — it says so"; pass
 rm -f "$T/calls"; printf '' > "$ENV_FILE"; ABS_INIT=true; WIRE_FAILS=0
-as_run wire_audiobookshelf; out=$OUT
+as_run audiobookshelf_wire; out=$OUT
 ! grep -q '^POST /init' "$T/calls" && [[ "$out" == *"set up by hand"*"ABS_ADMIN_USER"* ]] || fail_ "one set up by hand is never taken over — it says what to do"; pass
 # admin sync: portal-linked accounts follow admins; root and local ones are untouched
 rm -f "$T/calls"
@@ -1339,7 +1337,7 @@ kav_api() { echo "$1 $2 ${4:-}" >> "$T/calls"
         "POST /api/account/login") echo '{"token":"KTOK"}' ;;
         *) echo '{}' ;;
     esac; }
-kav_stubbed() { ( kav_admin_email_check() { :; }; kav_oidc() { echo "KAV_OIDC" >> "$T/calls"; }; kav_admin_sync() { :; }; wire_kavita ); }
+kav_stubbed() { ( kav_admin_email_check() { :; }; kav_oidc() { echo "KAV_OIDC" >> "$T/calls"; }; kav_admin_sync() { :; }; kavita_wire ); }
 rm -f "$T/calls"; printf 'STACK_DOMAIN=media.example.com\nKAVITA_ADMIN_USER=admin\nKAVITA_ADMIN_PASSWORD=Pw0123456789ab\n' > "$ENV_FILE"
 kav_stubbed >/dev/null
 grep -q '^POST /api/account/register {"username":"admin","password":"Pw0123456789ab","email":"admin@[a-z0-9]*\.invalid"}' "$T/calls" \
@@ -1770,7 +1768,7 @@ grep -q 'FAIL authentik rejected the password-reset link on the sign-in-page: {"
 [[ -z "$(rec no "" "")" ]] || fail_ "no email, no link: nothing to do"; pass
 [[ -z "$(rec yes F-THEIRS F-THEIRS)" && -z "$(rec no F-THEIRS F-THEIRS)" ]] || fail_ "a recovery flow set in authentik's UI is never touched"; pass
 [[ -z "$(rec yes "" "" 1)" ]] || fail_ "a dry run writes nothing"; pass
-grep -q 'wire_authentik_recovery' <(awk '/^wire_authentik\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "wire authentik sets the link"; pass
+grep -q 'wire_authentik_recovery' <(awk '/^authentik_wire\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "wire authentik sets the link"; pass
 grep -q 'authentik_recovery_refresh' <(awk '/^cmd_email\(\)/,/^}/' services/authentik/email.sh) \
     && [[ "$(awk '/^authentik_configure_email\(\)/,/^}/' services/authentik/email.sh | grep -cw 'email_changed')" == 2 ]] \
     && grep -q '^email_changed() { state_set "$EMAIL_STATE" yes; }' services/authentik/email.sh \
@@ -1826,7 +1824,7 @@ showpw() { # showpw CURRENT SEEDED -> the PATCH calls made, then the state
     || fail_ "show password: no answer, read back as made — no failure, remembered: $(PATCH_LATE=true showpw false "")"; pass
 [[ "$(PATCH_LATE=false showpw false "")" == *"WFAIL authentik did not take the show-password button: no answer within 90s"*"seeded=" ]] \
     || fail_ "show password: no answer, read back as not made — a failure, not called rejected: $(PATCH_LATE=false showpw false "")"; pass
-grep -q 'wire_authentik_show_password' <(awk '/^wire_authentik\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "wire authentik sets the show-password button"; pass
+grep -q 'wire_authentik_show_password' <(awk '/^authentik_wire\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "wire authentik sets the show-password button"; pass
 # the portal's website refuses app passwords (docs/design-access.md, decision 1; found live 15 Nov 2026: a TV's app password signed into the website)
 webtok() { # webtok BACKENDS-JSON|none|unreadable [DRY] -> the PATCH bodies sent, WFAIL lines, then the step's backends after
     ( echo "$1" > "$T/wt-cur"; rm -f "$T/calls"; WIRE_DRY=${2:-0}
@@ -1859,7 +1857,7 @@ WN='["authentik.core.auth.InbuiltBackend","authentik.sources.kerberos.auth.Kerbe
 [[ "$(PATCH_LATE=1 webtok "$WT")" == "PATCH {\"backends\":$WN}"$'\n'"after=$WN" ]] || fail_ "no answer, read back as made: no failure: $(PATCH_LATE=1 webtok "$WT")"; pass
 [[ "$(PATCH_DROP=1 webtok "$WT")" == *"WFAIL authentik did not stop its website taking app passwords: no answer within 90s"*"after=$WT" ]] \
     || fail_ "no answer, read back as not made: a failure: $(PATCH_DROP=1 webtok "$WT")"; pass
-grep -q 'wire_authentik_web_tokens' <(awk '/^wire_authentik\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "wire authentik makes the website refuse app passwords"; pass
+grep -q 'wire_authentik_web_tokens' <(awk '/^authentik_wire\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "wire authentik makes the website refuse app passwords"; pass
 grep -q 'an app password signs into the portal.s website' <(awk '/^authentik_doctor_accounts\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "doctor fails while the website takes app passwords"; pass
 # authentik's own sign-in blueprint off, so a start cannot put TokenBackend back (the matrix, 13 Dec 2026: its own landed after ours)
 sbp() { # sbp true|false|none|unreadable [DRY] -> the PATCH bodies sent, WFAIL lines, then the blueprint's enabled after
@@ -1890,7 +1888,7 @@ sbp() { # sbp true|false|none|unreadable [DRY] -> the PATCH bodies sent, WFAIL l
 [[ "$(sbp unreadable)" == "WFAIL "*"unreadable"*"after=unreadable" ]] || fail_ "blueprints unreadable: a failure, never assumed off: $(sbp unreadable)"; pass
 [[ "$(sbp true 1)" == "after=true" ]] || fail_ "a dry run writes nothing"; pass
 [[ "$(PATCH_DROP=1 sbp true)" == *"WFAIL authentik did not switch off its own sign-in blueprint"*"after=true" ]] || fail_ "not switched off: a failure: $(PATCH_DROP=1 sbp true)"; pass
-awk '/^wire_authentik\(\)/,/^}/' services/authentik/authentik.sh | grep -A1 'wire_authentik_signin_blueprint' | grep 'wire_authentik_web_tokens' >/dev/null \
+awk '/^authentik_wire\(\)/,/^}/' services/authentik/authentik.sh | grep -A1 'wire_authentik_signin_blueprint' | grep 'wire_authentik_web_tokens' >/dev/null \
     || fail_ "wire authentik switches the blueprint off just before it sets the website's step"; pass
 grep -q "its own sign-in blueprint is on" <(awk '/^authentik_doctor_accounts\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "doctor fails while authentik's own sign-in blueprint is on"; pass
 # authentik's default sign-in flow puts TokenBackend on the website each time it is applied
@@ -1945,7 +1943,7 @@ r=$(alt no '{}' '{}'); [[ "$r" != *PATCH* ]] || fail_ "no and nothing set: nothi
 r=$(alt yes '{}' '{}' 1); [[ "$r" != *PATCH* && "$r" != *WFAIL* && "$r" == *"after={} {}" ]] || fail_ "a dry run writes nothing, fails nothing: $r"; pass
 r=$(PATCH_DROP=1 alt yes '{}' '{}'); [[ "$r" == *"WFAIL authentik did not take the app-password lifetime on frontend,admin"* ]] \
     || fail_ "a write not made: a failure naming the groups: $r"; pass
-grep -q 'wire_authentik_app_password_lifetime' <(awk '/^wire_authentik\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "wire authentik sets the lifetime"; pass
+grep -q 'wire_authentik_app_password_lifetime' <(awk '/^authentik_wire\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "wire authentik sets the lifetime"; pass
 grep -q 'authentik_app_passwords_doctor' <(awk '/^authentik_doctor_accounts\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "doctor checks the switch against authentik"; pass
 # doctor: the live step and groups against the switch
 apd() { # apd SWITCH LDAP-BACKENDS-JSON LIFETIME(-|days=365) -> doctor's word

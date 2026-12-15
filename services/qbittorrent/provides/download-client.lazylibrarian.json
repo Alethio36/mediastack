@@ -1,0 +1,9 @@
+{
+  "priority": 1,
+  "name": "qbittorrent",
+  "downloader": "qbittorrent",
+  "host": "{self.host}",
+  "port": "{self.port}",
+  "user": "{env.QBITTORRENT_USER}",
+  "pass": "{env.QBITTORRENT_PASSWORD}"
+}

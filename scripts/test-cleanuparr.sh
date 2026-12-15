@@ -119,7 +119,7 @@ sco() { # sco ON [DONE] -> "fails=N|its PUT's statusCheckEnabled|state"
 [[ "$(sco true)" == 'fails=0|[false,"Information"]|1' ]] || fail_ "its update check on: off, the rest of its settings sent back as they were, remembered: $(sco true)"; pass
 [[ "$(sco true 1)" == 'fails=0|none|1' ]] || fail_ "turned back on in its UI after ours: untouched: $(sco true 1)"; pass
 [[ "$(sco false)" == 'fails=0|none|1' ]] || fail_ "already off: no write, remembered: $(sco false)"; pass
-grep -q 'cup_status_off "\$KH"' <(awk '/^wire_cleanuparr\(\)/,/^}/' services/cleanuparr/cleanuparr.sh) || fail_ "wire cleanuparr stops its update check"; pass
+grep -q 'cup_status_off "\$KH"' <(awk '/^cleanuparr_wire_done\(\)/,/^}/' services/cleanuparr/cleanuparr.sh) || fail_ "wire cleanuparr stops its update check"; pass
 
 # ---- cup_malware_blocker: on once, our allow-lists in its config folder first ----
 mb() { # mb ON [DONE] [REFUSE] -> "fails=N|its PUT|state|lists"
@@ -143,7 +143,7 @@ V=/config/mediastack-blocklists/video A=/config/mediastack-blocklists/audio
 [[ "$(mb true)" == "fails=0|none|1|3" ]] || fail_ "already on (yours): untouched, remembered: $(mb true)"; pass
 [[ "$(mb false '' 1)" == "fails=1|none|-|3" ]] && grep -q 'refused its malware blocker .*: {"error":"Sonarr blocklist does not exist"}' "$T/out" \
     || fail_ "refused: a failure with its reason, nothing remembered: $(mb false '' 1) $(cat "$T/out")"; pass
-grep -q 'cup_malware_blocker "\$KH"' <(awk '/^wire_cleanuparr\(\)/,/^}/' services/cleanuparr/cleanuparr.sh) || fail_ "wire cleanuparr sets up its malware blocker"; pass
+grep -q 'cup_malware_blocker "\$KH"' <(awk '/^cleanuparr_wire_done\(\)/,/^}/' services/cleanuparr/cleanuparr.sh) || fail_ "wire cleanuparr sets up its malware blocker"; pass
 # the lists: one pattern a line (Cleanuparr has no comments), every one an extension; no archive, no program
 for f in services/cleanuparr/blocklists/*; do
     ! grep -vqE '^\*\.[a-z0-9]+$' "$f" || fail_ "$f: only *.ext lines"; pass
@@ -192,8 +192,8 @@ cll() { # cll INSTANCES-JSON -> "fails=N|its POST"
     || fail_ "not connected: connected by name, at its address, its key, version 1 (Cleanuparr's 'latest'): $(cll '[]')"; pass
 [[ "$(cll '[{"id":"i1","name":"lazylibrarian","url":"http://gluetun:5299/","apiKey":"'"$MASK"'","version":1}]')" == 'fails=0|none' ]] && grep -q 'already connected' "$T/out" \
     || fail_ "connected: untouched, its key tested: $(cat "$T/out")"; pass
-grep -q 'relation_connect cleanuparr media-manager' <(awk '/^wire_cleanuparr\(\)/,/^}/' services/cleanuparr/cleanuparr.sh) \
-    && grep -q 'cup_malware_books "\$KH"' <(awk '/^wire_cleanuparr\(\)/,/^}/' services/cleanuparr/cleanuparr.sh) \
+grep -qxP 'want\tmedia-manager' services/cleanuparr/wire.tsv && grep -qxP 'offer\tmedia-manager' services/lazylibrarian/wire.tsv \
+    && grep -q 'cup_malware_books "\$KH"' <(awk '/^cleanuparr_wire_done\(\)/,/^}/' services/cleanuparr/cleanuparr.sh) \
     || fail_ "wire cleanuparr connects LazyLibrarian and sets its list"; pass
 # disable lazylibrarian: its connection is what Cleanuparr holds for it (lib/unwire.sh)
 o=$( ENV_FILE=$T/env-links; printf 'CLEANUPARR_API_KEY=K\n' > "$ENV_FILE"; cup_api() { CODE=200; echo '{"instances":[{"id":"i1","name":"lazylibrarian"},{"id":"i2","name":"other"}]}'; }; cleanuparr_links lazylibrarian )
@@ -246,7 +246,7 @@ grep -qx 'want	sign-in' services/cleanuparr/wire.tsv && ! grep -q 'MEDIASTACK_CL
 grep -q 'AUTHENTIK_KAVITA_CLIENT_SECRET AUTHENTIK_CLEANUPARR_CLIENT_SECRET; do' services/authentik/authentik.sh \
     && grep -q 'AUTHENTIK_CLEANUPARR_CLIENT_SECRET:48' services/authentik/rotate.sh \
     || fail_ "its secret generated like the others, and rotated with authentik's settings"; pass
-[[ " ${WIRE_ROLES[*]} " == *" authentik cleanuparr "* ]] || fail_ "wire: authentik before cleanuparr (its button is proven against the portal's setup)"; pass
-[[ "$(awk '/^wire_cleanuparr\(\)/,/^}/' services/cleanuparr/cleanuparr.sh | grep -c 'cup_oidc "\$KH"')" == 1 ]] || fail_ "wire cleanuparr sets its sign-in"; pass
+grep -qxP 'want\tsign-in' services/cleanuparr/wire.tsv || fail_ "wire: authentik before cleanuparr (its sign-in, gathered by authentik; its button is proven against the portal's setup — test-relations holds the order)"; pass
+[[ "$(awk '/^cleanuparr_wire\(\)/,/^}/' services/cleanuparr/cleanuparr.sh | grep -c 'cup_oidc "X-Api-Key: \$CUP_KEY"')" == 1 ]] || fail_ "wire cleanuparr sets its sign-in"; pass
 
 echo "OK cleanuparr: $checks checks"

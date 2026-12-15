@@ -92,26 +92,20 @@ prowlarr_download_client_connect() { # PROVIDER CONSUMER — manual grabs in pro
     return 0
 }
 
-wire_prowlarr() {
+# its own side (12b stage 4b): Apprise's side made the arrs' and its entries,
+# which put Prowlarr after Apprise and Apprise after LazyLibrarian (its
+# config.ini) — after Prowlarr, which registers it: a cycle
+prowlarr_notifications_connect() { apprise_arr_hub prowlarr "$APPRISE_PROWLARR_NEWS"; }   # PROVIDER CONSUMER — its hub entries (tag: ops): indexer and health events are ops signal
+prowlarr_wire() { # wire's setup (lib/wire.sh): its key and login, what disable took out put back; the apps it feeds, FlareSolverr and the download client are its connects
     hr "wire: Prowlarr"
-    svc_enabled prowlarr || { info "prowlarr not enabled — skipped"; return 0; }
+    svc_enabled prowlarr || { info "prowlarr not enabled — skipped"; wire_halt; return 0; }
     wire_gate prowlarr
     wire_arrs_ready || true
-    local pkey purl; pkey=$(arr_key prowlarr); purl=$(arr_url prowlarr)
-    [[ -n "$pkey" ]] || { wfail "prowlarr: no ApiKey yet — re-run wire shortly"; return 0; }
-    # prowlarr has no arrtype label so wire_arr's loop never sees it: its login
+    [[ -n "$(arr_key prowlarr)" ]] || { wfail "prowlarr: no ApiKey yet — re-run wire shortly"; wire_halt; return 0; }
+    # prowlarr has no arrtype label so arr_wire's loop never sees it: its login
     # here — its own, or trusting the portal (gate_trusted), like the arrs
     arr_login prowlarr
     unwire_restore prowlarr   # what disable took out, back as it was before anything is made new (lib/unwire.sh)
-    # each arr and LazyLibrarian as a Prowlarr app (Full Sync): the indexer
-    # relation, connected by prowlarr_indexer_connect (lib/roles.sh)
-    local s
-    for s in $(arr_instances) lazylibrarian; do
-        svc_enabled "$s" && rel_wants "$s" indexer >/dev/null || continue
-        relation_connect "$s" indexer
-    done
-    relation_connect prowlarr captcha-solver   # prowlarr_captcha_solver_connect: FlareSolverr as its indexer proxy
-    relation_connect prowlarr download-client   # prowlarr_download_client_connect, through the relation (lib/roles.sh)
 }
 
 prowlarr_indexer_connect() { # PROVIDER CONSUMER — the consumer (an arr, LazyLibrarian) as a Prowlarr app, Full Sync: its indexers come from Prowlarr; address and key kept current

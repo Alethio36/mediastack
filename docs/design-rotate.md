@@ -127,7 +127,7 @@ secret is proven, so a put-back is always possible.
   `wire prowlarr` — its sync then reaches each arr with its new key. **Hidden work:** a
   wire step that only creates an entry and never corrects an existing one's
   key would leave a stale copy — spike 7 audits every holder first.
-- **Order** — an explicit list in `lib/rotate.sh`, like `WIRE_ROLES`:
+- **Order** — an explicit list in `lib/rotate.sh` (as `WIRE_ROLES` was, before wire's order came from the `wire.tsv` files):
   authentik's (DB password, secret key, API token, akadmin, LDAP token, bind
   password, client secrets), Jellyfin's key, the arrs', then Prowlarr's,
   Seerr's, Cleanuparr's, Bazarr's, LazyLibrarian's, Wizarr's, Meilisearch's,

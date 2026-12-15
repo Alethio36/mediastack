@@ -26,7 +26,7 @@ WIREFILE_FORMAT=1
 REL_LOADED=0
 declare -A REL_SHAPE=() REL_CHOOSE=() REL_SETTING=()
 REL_NAMES=()
-declare -A WF_NEED=() WF_WANT=() WF_OFFER=() WF_AFTER=() WF_FAMILY=() WF_BLIND=() WF_FILE=() WF_OWN=()
+declare -A WF_NEED=() WF_WANT=() WF_OFFER=() WF_AFTER=() WF_FAMILY=() WF_BLIND=() WF_FILE=() WF_OWN=() WF_RELS=()
 WF_SERVICES=()
 
 rel_registry_load() { # lib/relations.tsv into REL_*; dies on a malformed row
@@ -56,7 +56,7 @@ wf_refuse() { # OWN FILE LINE MESSAGE — a file of the stack's own stops wire; 
 
 wf_read() { # SVC FILE OWN — one wire.tsv into WF_*; rc 1: a household's own file refused (said)
     local svc=$1 f=$2 own=$3 n=0 word val extra seen_format=0 known
-    local need="" want="" offer="" after="" family="" blind=0
+    local need="" want="" offer="" after="" family="" blind=0 rels=""
     while IFS=$'\t' read -r word val extra || [[ -n "$word" ]]; do
         n=$((n + 1))
         word=${word%$'\r'}; val=${val%$'\r'}
@@ -72,8 +72,8 @@ wf_read() { # SVC FILE OWN — one wire.tsv into WF_*; rc 1: a household's own f
             need|want|offer)
                 [[ -n "${REL_SHAPE[$val]:-}" ]] || { wf_refuse "$own" "$f" "$n" "'$val' is no relation (lib/relations.tsv: ${REL_NAMES[*]})"; return 1; }
                 case "$word" in
-                    need)  need+=" $val" ;;
-                    want)  want+=" $val" ;;
+                    need)  need+=" $val"; rels+=" $val" ;;   # rels: its needs and wants in file order, the order its connects run in
+                    want)  want+=" $val"; rels+=" $val" ;;
                     offer) offer+=" $val" ;;
                 esac ;;
             after)
@@ -95,6 +95,7 @@ wf_read() { # SVC FILE OWN — one wire.tsv into WF_*; rc 1: a household's own f
     (( seen_format )) || { wf_refuse "$own" "$f" 1 "no format line"; return 1; }
     WF_NEED[$svc]=${need# }; WF_WANT[$svc]=${want# }; WF_OFFER[$svc]=${offer# }
     WF_AFTER[$svc]=${after# }; WF_FAMILY[$svc]=${family:-$svc}; WF_BLIND[$svc]=$blind
+    WF_RELS[$svc]=${rels# }
     WF_FILE[$svc]=$f; WF_OWN[$svc]=$own
     WF_SERVICES+=("$svc")
 }
@@ -165,11 +166,15 @@ rel_edges() { # the order a pair needs, one "first then" per line: the app whose
     done
 }
 
-rel_order() { # the enabled services that relate to anything, in the order their pairs need (rel_edges, tsort); dies on a cycle, naming it
+rel_order() { # the families of the enabled services that relate to anything, in the order their pairs need (rel_edges, tsort): wire's turns; dies on a cycle, naming it
+    # by family: an arr instance's turn is the family's (its setup sets up every
+    # instance), and the instances share their lines, so their edges agree
     rel_load
     local out
     out=$(
-        rel_edges | while read -r a b; do svc_enabled "$a" && svc_enabled "$b" && echo "$a $b"; done | tsort 2>&1
+        rel_edges | while read -r a b; do
+            if svc_enabled "$a" && svc_enabled "$b"; then echo "${WF_FAMILY[$a]} ${WF_FAMILY[$b]}"; fi   # an if: a last line not enabled is no failed loop (pipefail)
+        done | tsort 2>&1
     ) || die "wire: the services' wire.tsv files make a cycle — $(awk '/^tsort:/ && !/loop/ { sub(/^tsort: /, ""); printf "%s ", $0 }' <<<"$out")"
-    grep -v '^tsort:' <<<"$out"
+    [[ -z "$out" ]] || grep -v '^tsort:' <<<"$out"   # nothing enabled: no turns, not one empty one
 }

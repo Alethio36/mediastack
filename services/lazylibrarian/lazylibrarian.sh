@@ -51,19 +51,22 @@ ll_ini_get() { # ll_ini_get SECTION KEY -> its value in config.ini ("" when unse
         }' <<<"$ini"
 }
 ll_dl_settings() { # ll_dl_settings CLIENT -> "SECTION<TAB>key<TAB>value" lines: CLIENT as its torrent client, books under one label
-    local c="$1" o u p s
-    for o in qbittorrent deluge transmission; do
-        printf 'TORRENT\ttor_downloader_%s\t%s\n' "$o" "$([[ "$o" == "$c" ]] && echo 1 || echo 0)"
+    # what it needs of each client is the client's template
+    # (services/<client>/provides/download-client.lazylibrarian.json): the name
+    # LazyLibrarian knows it by, its address and login — Deluge's with no user,
+    # its web UI, as the arrs (a user means its daemon)
+    local c="$1" o d e
+    for o in $(role_all_providers download-client lazylibrarian); do
+        d=$(jq -r '.downloader' "$(role_file "$o" download-client lazylibrarian)")
+        printf 'TORRENT\ttor_downloader_%s\t%s\n' "$d" "$([[ "$o" == "$c" ]] && echo 1 || echo 0)"
     done
-    case "$c" in
-        qbittorrent)  u=$(env_get QBITTORRENT_USER); p=$(env_get QBITTORRENT_PASSWORD) ;;
-        deluge)       u=""; p=$(env_get DELUGE_PASSWORD) ;;   # no user: its web UI, as the arrs (a user means its daemon)
-        transmission) u=$(env_get TRANSMISSION_USER); p=$(env_get TRANSMISSION_PASSWORD) ;;
-        *) return 0 ;;
-    esac
-    s=${c^^}   # printf, a builtin: the password reaches no command line
-    printf '%s\t%s_host\t%s\n%s\t%s_port\t%s\n%s\t%s_user\t%s\n%s\t%s_pass\t%s\n%s\t%s_label\t%s\n%s\t%s_dir\t%s\n' \
-        "$s" "$c" "$(svc_host "$c")" "$s" "$c" "$(svc_cport "$c")" "$s" "$c" "$u" "$s" "$c" "$p" "$s" "$c" "$LL_LABEL" "$s" "$c" "$LL_SAVE"
+    [[ -n "$c" ]] || return 0
+    e=$(role_entry "$c" download-client lazylibrarian)
+    # the entry on jq's stdin, never its command line: it holds the password
+    jq -r --arg label "$LL_LABEL" --arg dir "$LL_SAVE" '
+        .downloader as $d | ($d | ascii_upcase) as $s
+        | [["host", .host], ["port", (.port | tostring)], ["user", .user], ["pass", .pass], ["label", $label], ["dir", $dir]][]
+        | "\($s)\t\($d)_\(.[0])\t\(.[1])"' <<<"$e"
 }
 ll_settings() { # ll_settings CLIENT -> every setting wire owns in it, as ll_dl_settings
     ll_dl_settings "$1"
@@ -179,6 +182,25 @@ ll_settings_write() { # ll_settings_write FILE — FILE's settings into config.i
     done < "$spec"
     [[ -z "$bad" ]] || { wfail "lazylibrarian did not take ${bad% } from its config.ini — inspect: ./mediastack.sh logs lazylibrarian"; return 1; }
     return 0
+}
+# Its download client and its hub entries are settings in config.ini, read at
+# its start: one write (and restart) carries both relations. Its setup makes it;
+# its connects and disconnects (the download-client and notifications
+# relations) make it where its setup did not run this time (`wire
+# qbittorrent`, `wire apprise`), and find it made where it did.
+LL_APPLIED=0
+ll_settings_once() { # its settings written once a run, for the download client the relation picks; could not be: wire_halt (said)
+    (( LL_APPLIED )) && return 0
+    LL_APPLIED=1
+    role_pick_set download-client   # in this shell: a setting it cannot honour stops wire, never an empty client
+    ll_settings_apply "$ROLE_PICKED" || wire_halt
+}
+lazylibrarian_download_client_connect() { ll_settings_once; }      # PROVIDER CONSUMER — the client the relation picks, in its config.ini
+lazylibrarian_download_client_disconnect() { ll_settings_once; }   # none enabled: its settings as with no client (ll_settings "")
+lazylibrarian_notifications_connect() { ll_settings_once; }        # PROVIDER CONSUMER — its two hub entries (mediastack-ops, mediastack-users), in its config.ini
+lazylibrarian_session() { # wire's session (lib/wire.sh): up, with its API key — what its settings are written and read back with; none: wire_halt (said)
+    [[ -n "$(ll_key)" ]] || { wfail "lazylibrarian: its API is not on yet — ./mediastack.sh wire lazylibrarian"; wire_halt; return 0; }
+    http_ready lazylibrarian "$(ll_url)/" '^([23][0-9][0-9]|401|403)$' || wire_halt
 }
 ll_settings_apply() { # ll_settings_apply CLIENT — wire's settings, written when any differs; rc 1 when they could not be
     local spec stale n
@@ -299,21 +321,21 @@ ll_login_proven() { # ll_login_proven USER PASS — the page refuses a stranger 
     return 1
 }
 
-wire_lazylibrarian() {
+lazylibrarian_wire() { # wire's setup (lib/wire.sh): its API on, its login, its settings — the download client and the hub among them, one write (ll_settings_once)
     hr "wire: LazyLibrarian"
-    svc_enabled lazylibrarian || { info "lazylibrarian not enabled — skipped"; return 0; }
+    svc_enabled lazylibrarian || { info "lazylibrarian not enabled — skipped"; wire_halt; return 0; }
     wire_gate lazylibrarian
-    http_ready lazylibrarian "$(ll_url)/" '^([23][0-9][0-9]|401|403)$' || return 0
+    http_ready lazylibrarian "$(ll_url)/" '^([23][0-9][0-9]|401|403)$' || { wire_halt; return 0; }
     local key; key=$(ll_key)
     if [[ -z "$key" ]]; then
         # a fresh LazyLibrarian has its API off and no key; config.ini holds only
         # what differs from its defaults, and is read at start
-        w_would "lazylibrarian: switch its API on, with a key of its own" || return 0
-        ll_api_enable || return 0
+        w_would "lazylibrarian: switch its API on, with a key of its own" || { wire_halt; return 0; }
+        ll_api_enable || { wire_halt; return 0; }
         key=$(ll_key)
     fi
     ok "API key found"
-    ll_login || return 0
+    ll_login || { wire_halt; return 0; }
 
     # download client: the one the stack uses (DOWNLOAD_CLIENT, as the arrs),
     # books under the label 'books' in /data/torrent/books, picked up there and
@@ -323,7 +345,8 @@ wire_lazylibrarian() {
     # its drop folder, the media group's (as the recycle bin): made on a real run, drift on a dry one
     if (( WIRE_DRY )); then sudo test -d "$(ll_intake_host)" || w_would "lazylibrarian: make its drop folder $(ll_intake_host)" || true
     else dir_ensure "$(ll_intake_host)" 2775 "" mediacenter; fi
-    ll_settings_apply "$dl" || return 0
+    ll_settings_once
+    (( ! WIRE_HALT )) || return 0
     ll_telemetry_said
     ll_source_said
     if [[ -n "$dl" ]]; then ok "lazylibrarian: sends to $dl (label '$LL_LABEL', $LL_SAVE), files into $(ll_dir books) and $(ll_dir audiobooks)"

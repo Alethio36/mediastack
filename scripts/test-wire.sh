@@ -43,9 +43,12 @@ set +e +E; trap - ERR   # each check reads its own status
 source scripts/testlib.sh   # as_run: the code under test as a run runs it
 
 
-# ---- no wire step returns 1 ----
-roles=$(IFS='|'; echo "${WIRE_ROLES[*]}")
-bad=$(for f in services/*/*.sh; do awk -v F="$f" -v R="^wire_($roles)\$" '
+# ---- no wire step returns 1: a setup, a done hook, a session, a relation's
+# connect or disconnect (lib/wire.sh: one that must stop what follows says
+# wire_halt) ----
+rels=$(awk -F'\t' '!/^#/ && NF { gsub(/-/, "_", $1); print $1 }' lib/relations.tsv | paste -sd'|' -)
+hooks="^[a-z0-9_]+_(wire|wire_done|session)\$|^[a-z0-9_]+_($rels)_(connect|disconnect)\$"
+bad=$(for f in services/*/*.sh; do awk -v F="$f" -v R="$hooks" '
     /^[a-z_]+\(\) *\{/ { fn=$1; sub(/\(\).*/, "", fn) }
     fn ~ R && /return 1/ { print F ":" NR ": " $0 }
     /^}/ { fn="" }' "$f"; done)
@@ -54,7 +57,7 @@ bad=$(for f in services/*/*.sh; do awk -v F="$f" -v R="^wire_($roles)\$" '
 returners=$(awk '/^[a-z_]+\(\) *\{/ { fn=$1; sub(/\(\).*/, "", fn) }
     fn != "" && /return 1/ { print fn }
     /^}/ { fn="" }' mediastack.sh lib/*.sh services/*/*.sh | sort -u | tr '\n' ' ')
-bad=$(for f in services/*/*.sh; do awk -v F="$f" -v R="^wire_($roles)\$" -v L="$returners" '
+bad=$(for f in services/*/*.sh; do awk -v F="$f" -v R="$hooks" -v L="$returners" '
     BEGIN { n = split(L, a, " "); for (i = 1; i <= n; i++) ret[a[i]] = 1 }
     /^[a-z_]+\(\) *\{/ { fn=$1; sub(/\(\).*/, "", fn) }
     /^}/ { fn=""; st=""; next }
@@ -68,8 +71,8 @@ bad=$(for f in services/*/*.sh; do awk -v F="$f" -v R="^wire_($roles)\$" -v L="$
 
 # ---- every wire step and every credential rotation skips a service that is
 # off: on a stack without it, the step otherwise waits out its API and dies
-# (wire_qbit on a Deluge-only stack, found Oct 2026) ----
-unguarded=$(for f in services/*/*.sh; do awk -v F="$f" -v R="^(wire_($roles)|sc_rotate_[a-z_]+)\$" '
+# (qbittorrent_wire on a Deluge-only stack, found Oct 2026) ----
+unguarded=$(for f in services/*/*.sh; do awk -v F="$f" -v R="^([a-z0-9_]+_wire|sc_rotate_[a-z_]+)\$" '
     /^[a-z_]+\(\) *\{/ { fn=$1; sub(/\(\).*/, "", fn); n=0; g=0; next }
     fn ~ R { n++; if ($0 ~ /svc_enabled|arr_instances|signin_is/) g=1
              if (n == 4) { if (!g) print F ": " fn; fn="" } }' "$f"; done)
@@ -101,7 +104,7 @@ jr=$( ( DC() { echo "DC $*" >> "$T/jr"; }; interrupt_gate() { return 1; }; inter
         rm -f "$T/jr"; JF_RESTART_FOR=("its proxies"); JF_PROXIES_CHANGED=1; JF_PLUGINS_LOADED=("Webhook|x")
         rc=0; jf_restart_pending tok > "$T/jo" 2>&1 || rc=$?; out=$(cat "$T/jo"); echo "rc $rc|${#JF_RESTART_FOR[@]}${#JF_PLUGINS_LOADED[@]}${JF_PROXIES_CHANGED:-0}|$(cat "$T/jr" 2>/dev/null)|$out" ) )
 [[ "$jr" == "rc 0|000||WARN jellyfin: its proxies take effect at its next restart"* ]] || fail_ "someone watching: no restart, its next wire does it: $jr"; pass
-[[ "$(grep -c 'DC restart jellyfin' services/jellyfin/jellyfin.sh)" == 1 && "$(grep -c 'jf_restart_pending' <(awk '/^wire_jellyfin\(\)/,/^}/' services/jellyfin/jellyfin.sh))" == 1 ]] \
+[[ "$(grep -c 'DC restart jellyfin' services/jellyfin/jellyfin.sh)" == 1 && "$(grep -c 'jf_restart_pending' <(awk '/^jellyfin_wire\(\)/,/^}/' services/jellyfin/jellyfin.sh))" == 1 ]] \
     || fail_ "jellyfin is restarted in one place only (jf_restart_pending), called once in wire"; pass
 
 # ---- LazyLibrarian's API switched on ----
@@ -219,7 +222,7 @@ WIRE_DRY=0
     || fail_ "LazyLibrarian's book source: OpenLibrary on once when none is, remembered, yours kept, warned when all are off — $(cat "$T/src-out")"; pass
 state_del LL_BOOKSOURCE_ON
 # remembered only if wire says it: without the call a source you turned off would come back at the next wire
-grep -qE '^ +ll_source_said;?$' <(declare -f wire_lazylibrarian) || fail_ "wire_lazylibrarian says (and remembers) its book source"; pass
+grep -qE '^ +ll_source_said;?$' <(declare -f lazylibrarian_wire) || fail_ "lazylibrarian_wire says (and remembers) its book source"; pass
 [[ "$(printf 'TELEMETRY\ttelemetry_enable\t0\n' | ( ll_ini_get() { :; }; ll_settings_stale ))" == $'TELEMETRY\ttelemetry_enable\t0' ]] \
     || fail_ "left out of config.ini, its telemetry is on (its default): stale"; pass
 ! grep -q 'll_api writeCFG' services/lazylibrarian/lazylibrarian.sh || fail_ "no writeCFG: it logs the value it is given (a password would land in its log)"; pass
@@ -236,11 +239,11 @@ wire_is_blind bazarr && wire_is_blind seerr || fail_ "Bazarr and Seerr write wit
   env_get() { [[ "$1" == DATA_ROOT ]] && echo "$T/llroot"; }
   getent() { [[ "$1 ${2:-}" == "group mediacenter" ]] && echo "mediacenter:x:$(id -g):"; }
   sudo() { printf '%s\n' "$*" >> "$T/ll-sudo"; "$@"; }
-  WIRE_DRY=1 WIRE_CHANGES=0; out=$(wire_lazylibrarian 2>&1)
+  WIRE_DRY=1 WIRE_CHANGES=0; out=$(lazylibrarian_wire 2>&1)
   [[ ! -e "$T/llroot/intake/books" && "$out" == *"make its drop folder $T/llroot/intake/books"* ]] || { echo "dry: $out"; exit 1; }
-  WIRE_DRY=0; out=$(wire_lazylibrarian 2>&1)
+  WIRE_DRY=0; out=$(lazylibrarian_wire 2>&1)
   [[ "$(stat -c %a "$T/llroot/intake/books")" == 2775 && "$out" == *"its drop folder is $T/llroot/intake/books"* ]] || { echo "real: $out $(stat -c %a "$T/llroot/intake/books" 2>&1)"; exit 1; }
-  : > "$T/ll-sudo"; wire_lazylibrarian >/dev/null 2>&1
+  : > "$T/ll-sudo"; lazylibrarian_wire >/dev/null 2>&1
   ! grep -q '^install ' "$T/ll-sudo" || { echo "second run wrote: $(cat "$T/ll-sudo")"; exit 1; } ) > "$T/ll-out" 2>&1 \
     || fail_ "LazyLibrarian's drop folder: drift when dry, made 2775 when real, untouched once there — $(cat "$T/ll-out")"; pass
 grep -qx $'GENERAL\talternate_dir\t/data/intake/books' <(ll_settings qbittorrent) && ! grep -qi destination_copy <(ll_settings qbittorrent) \
@@ -361,11 +364,9 @@ ks() { # ks DRY STORED -> SEERR_API_KEY after, fails=N
 [[ "$(ks 0 SEERROLD)" == "SEERRNEW fails=0" ]] || fail_ "a key regenerated in Seerr: stored: $(ks 0 SEERROLD)"; pass
 [[ "$(ks 1 SEERROLD)" == "SEERROLD fails=0" ]] || fail_ "a dry run: reported, .env untouched: $(ks 1 SEERROLD)"; pass
 [[ "$(ks 0 SEERRNEW)" == "SEERRNEW fails=0" ]] || fail_ "already Seerr's: nothing to do: $(ks 0 SEERRNEW)"; pass
-( seerr_api() { [[ "$2" == /settings/public ]] && echo '{"initialized":true}'; return 0; }
-  env_get() { echo set; }; w_would() { return 0; }; ok() { :; }; WIRE_DRY=0
-  relation_connect() { :; }; wire_arrs_ready() { :; }; state_del() { :; }; seerr_brand_apply() { :; }
+( SEERR_INIT=true SEERR_JAR=/tmp/jar; ok() { :; }; seerr_brand_apply() { :; }; signin_is() { return 1; }
   seerr_key_store() { echo KEYSTORE; }; seerr_versioncheck_off() { echo VCOFF; }; seerr_locallogin_off() { echo LLOFF; }   # their own tests: test-phone-home.sh
-  [[ "$(seerr_wire_steps /tmp/jar)" == $'KEYSTORE\nVCOFF\nLLOFF' ]] ) \
+  [[ "$(seerr_wire_done)" == $'KEYSTORE\nVCOFF\nLLOFF' ]] ) \
     || fail_ "an initialised Seerr has its key checked on every wire, not only at its first"; pass
 
 # ---- an arr's key in Cleanuparr follows the arr (found live Nov 2026: a new
@@ -403,7 +404,7 @@ cv() { # cv STORED-KEY-STATE(ok|refused|none) -> the writes a dry run sent, then
       wire_arrs_ready() { :; }; arr_instances() { echo sonarr; }; arr_known() { :; }; arr_key() { echo K; }; arr_meta() { echo 4; }
       svc_label() { echo sonarr; }; hub_configured() { :; }; cup_code() { echo 200; }
       sudo() { return 1; }; state_get() { :; }   # the malware blocker's lists not there yet, nothing set up
-      role_pick() { echo qbittorrent; }; role_env_missing() { :; }
+      role_pick() { echo qbittorrent; }; role_pick_set() { ROLE_PICKED=qbittorrent; }; role_env_missing() { :; }
       role_entry() { echo '{"name":"qBittorrent","typeName":"qBittorrent","host":"http://gluetun:8080"}'; }
       env_get() { case "$1" in ARR_USER) echo admin ;; ARR_PASSWORD) echo pw ;; CLEANUPARR_API_KEY) [[ "$KS" == none ]] || echo CK ;; esac; }
       cup_api() { echo "$1 $2" >> "$T/c"
@@ -417,12 +418,12 @@ cv() { # cv STORED-KEY-STATE(ok|refused|none) -> the writes a dry run sent, then
               "GET /configuration/notification_providers") echo '{"providers":[]}' ;;
               *) echo '{}' ;;
           esac; }
-      as_run wire_cleanuparr; out=$OUT
+      as_run wire_run cleanuparr; out=$OUT   # its setup, its connects, then its done hook (lib/wire.sh)
       { grep -vE '^GET' "$T/c" 2>/dev/null || true; } | paste -sd' ' -; grep -o 'would: cleanuparr: [A-Za-z ]*' <<<"$out" | paste -sd'|' - )
 }
 r=$(cv ok)
 [[ "$(sed -n 1p <<<"$r")" == "" ]] || fail_ "a dry run writes nothing (no sign-in, no create, no switch): $(sed -n 1p <<<"$r")"; pass
-[[ "$(sed -n 2p <<<"$r")" == "would: cleanuparr: connect qBittorrent |would: cleanuparr: connect sonarr|would: cleanuparr: switch its queue cleaner on |would: cleanuparr: its list of the files audio downloads keep |would: cleanuparr: its list of the files books downloads keep |would: cleanuparr: its list of the files video downloads keep |would: cleanuparr: switch its malware blocker on |would: cleanuparr: notify the hub " ]] \
+[[ "$(sed -n 2p <<<"$r")" == "would: cleanuparr: connect qBittorrent |would: cleanuparr: connect sonarr|would: cleanuparr: notify the hub |would: cleanuparr: switch its queue cleaner on |would: cleanuparr: its list of the files audio downloads keep |would: cleanuparr: its list of the files books downloads keep |would: cleanuparr: its list of the files video downloads keep |would: cleanuparr: switch its malware blocker on " ]] \
     || fail_ "--verify reads on with the stored key and reports each missing piece: $(sed -n 2p <<<"$r")"; pass
 [[ "$(cv refused)" == $'\nwould: cleanuparr: sign in and store its API key ' ]] || fail_ "the stored key refused: drift, not a quiet stop: $(cv refused)"; pass
 [[ "$(cv none)" == $'\nwould: cleanuparr: sign in and store its API key ' ]] || fail_ "no stored key: drift, not a quiet stop: $(cv none)"; pass
@@ -434,7 +435,7 @@ bw() { # bw DRY KEY-AFTER-N-LOOKS -> "fails=N looks=N"
       svc_enabled() { [[ "$1" == bazarr ]]; }; wire_gate() { :; }; hr() { :; }; sleep() { :; }
       bazarr_key() { n=$(( $(cat "$T/looks") + 1 )); echo "$n" > "$T/looks"; (( n > AFTER )) && echo BK; return 0; }
       arr_url() { echo http://b; }; scurl() { echo 200; }; bazarr_analytics_off() { :; }; bazarr_login() { :; }   # past the key: the rest is not this check's
-      wire_bazarr >/dev/null 2>&1; echo "fails=$WIRE_FAILS looks=$(cat "$T/looks")" )
+      bazarr_wire >/dev/null 2>&1; echo "fails=$WIRE_FAILS looks=$(cat "$T/looks")" )
 }
 [[ "$(bw 0 3)" == "fails=0 looks=4" ]] || fail_ "no key yet: wire waits for it, then goes on: $(bw 0 3)"; pass
 [[ "$(bw 0 9999)" == "fails=1 looks=$(( BAZARR_KEY_WAIT / 3 + 2 ))" ]] || fail_ "never written: bounded, then a failure: $(bw 0 9999)"; pass
@@ -477,7 +478,7 @@ bl() { # bl TRUSTED(0|1) TYPE USER DRY NOTAKE [force] -> "fails=N posts=N type=T
     || fail_ "accepted but not taken: a failure, never assumed: $(cat "$T/bl-out")"; pass
 [[ "$(UNREAD=1 bl 1 '"form"' admin 0 0)" == "fails=1 posts=0 type=form user=admin" ]] && grep -q "could not read its settings" "$T/bl-out" \
     || fail_ "its settings unreadable: a failure, nothing written: $(cat "$T/bl-out")"; pass
-awk '/^wire_bazarr\(\)/,/^}/' services/bazarr/bazarr.sh | grep '^    bazarr_login$' >/dev/null && ! grep -q 'settings-auth-' <(awk '/^wire_bazarr\(\)/,/^}/' services/bazarr/bazarr.sh) \
+awk '/^bazarr_wire\(\)/,/^}/' services/bazarr/bazarr.sh | grep '^    bazarr_login$' >/dev/null && ! grep -q 'settings-auth-' <(awk '/^bazarr_wire\(\)/,/^}/' services/bazarr/bazarr.sh) \
     || fail_ "wire bazarr: its login is bazarr_login's, and the pairing form carries none"; pass
 declare -f bazarr_arr_login_follow | grep 'bazarr_login force' >/dev/null || fail_ "set-credentials arr: Bazarr takes the new login too"; pass
 # set-credentials arr: every running app with <svc>_arr_login_follow follows, found by its name, with the old login
@@ -530,7 +531,7 @@ for c in "172.31.250.2 172.31.250.2/32 0" "172.31.250.2 172.31.250.0/24 0" "172.
     read -r ip net want <<<"$c"; got=0; ipv4_in_cidr "$ip" "$net" || got=1
     [[ "$got" == "$want" ]] || fail_ "ipv4_in_cidr $ip $net: want rc $want, got $got"; pass
 done
-awk '/^wire_qbit\(\)/,/^}/' services/qbittorrent/qbittorrent.sh | grep -A1 '^    qb_bind_tun0$' | grep '^    qb_gate_trust$' >/dev/null || fail_ "wire qbit: the gate's bypass after the tunnel bind"; pass
+awk '/^qbittorrent_wire\(\)/,/^}/' services/qbittorrent/qbittorrent.sh | grep -A1 '^    qb_bind_tun0$' | grep '^    qb_gate_trust$' >/dev/null || fail_ "wire qbit: the gate's bypass after the tunnel bind"; pass
 
 # ---- invite with Wizarr: --link-only prints the link alone (the panel's copy button copies all) ----
 wi() { # wi [EXPIRES] [LINK-ONLY] -> what wizarr_invite printed
@@ -728,7 +729,12 @@ se() { # se ENTRY-PROFILE-ID MARKED -> the PUTs, then the marks
     || fail_ "an entry an earlier mediastack left on the arr's first moves to the TRaSH profile, once: $(se 1 '')"; pass
 [[ "$(se 5 '')" == 'marked=[radarr]' ]] || fail_ "a profile chosen in Seerr stays: $(se 5 '')"; pass
 [[ "$(se 1 'radarr')" == 'marked=[radarr]' ]] || fail_ "after the once, even the arr's first is a choice: $(se 1 radarr)"; pass
-[[ "$(declare -f cmd_trash_sync)" == *SEERR_WAITS_STATE* && "$(declare -f seerr_wire_steps)" == *SEERR_WAITS_STATE* ]] \
-    || fail_ "seerr_wire_steps records the entries that wait; trash-sync adds them when it made the profiles"; pass
+[[ "$(declare -f cmd_trash_sync)" == *SEERR_WAITS_STATE* && "$(declare -f seerr_media_manager_connect)" == *seerr_waits_note* && "$(declare -f seerr_waits_note)" == *SEERR_WAITS_STATE* ]] \
+    || fail_ "seerr_media_manager_connect records each entry that waits; trash-sync adds them when it made the profiles"; pass
+# each arr's wait kept or taken out on its own: `wire radarr` connects one arr alone (12b stage 4b)
+w=$( st=""; state_get() { echo "$st"; }; state_set() { st=$2; }; state_del() { st=""; }
+     SEERR_WAITS="radarr "; seerr_waits_note radarr; SEERR_WAITS="sonarr "; seerr_waits_note sonarr; a=$st
+     SEERR_WAITS=""; seerr_waits_note radarr; b=$st; seerr_waits_note sonarr; echo "$a|$b|$st" )
+[[ "$w" == "radarr sonarr|sonarr|" ]] || fail_ "each arr's wait added and taken out on its own: $w"; pass
 
 echo "OK wire: $checks checks"

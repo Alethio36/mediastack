@@ -1,0 +1,9 @@
+{
+  "priority": 3,
+  "name": "transmission",
+  "downloader": "transmission",
+  "host": "{self.host}",
+  "port": "{self.port}",
+  "user": "{env.TRANSMISSION_USER}",
+  "pass": "{env.TRANSMISSION_PASSWORD}"
+}

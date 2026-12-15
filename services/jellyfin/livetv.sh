@@ -14,15 +14,10 @@
 # their other settings are yours. With several providers enabled, the first
 # in priority order is wired; another's entries are left as they are.
 
-JF_TOK=""   # wire jellyfin's admin session, for the connect below (MVP 12b stage 4: a connect signs in itself)
-jf_livetv() { # TOKEN — the live-tv relation's provider as Jellyfin's tuner and guide (lib/roles.sh: relation_connect)
-    JF_TOK=$1
-    relation_connect jellyfin live-tv
-}
+JF_TOK=""   # its admin session (jellyfin_session, jellyfin.sh), for the connects
 
 jellyfin_live_tv_connect() { # PROVIDER CONSUMER — the provider as Jellyfin's tuner and guide: added, or re-pointed; read back
     local tok=$JF_TOK p=$1 e cfg
-    [[ -n "$tok" ]] || { wfail "jellyfin: live TV from $p not wired — no admin session (wire jellyfin signs in first)"; return 0; }
     if [[ "$(c_state "$(svc_cname "$p")")" != running ]]; then
         wfail "jellyfin: live TV from $p not wired — $p is not running (./mediastack.sh up, then: ./mediastack.sh wire jellyfin)"
         return 0
@@ -96,7 +91,7 @@ jf_livetv_guide() { # TOKEN PROVIDER ENTRY CONFIG
 }
 
 # ---- what it holds for a live TV source, taken out at disable (lib/unwire.sh) ----
-jellyfin_links() { # PROVIDER -> its tuner and guide from that source, known by its port and path (as jf_livetv finds them)
+jellyfin_links() { # PROVIDER -> its tuner and guide from that source, known by its port and path (as jellyfin_live_tv_connect finds them)
     local p="$1" f tok cfg ttail gtail
     f="services/$p/provides/live-tv.jellyfin.json"; [[ -f "$f" ]] || return 0
     tok=$(env_get JELLYFIN_API_KEY); [[ -n "$tok" ]] || { echo "no JELLYFIN_API_KEY in .env yet"; return 1; }
@@ -118,7 +113,7 @@ jellyfin_link_restore() { # PROVIDER KIND ENTRY — as saved (its channel mappin
     local tok id e out
     tok=$(env_get JELLYFIN_API_KEY)
     # one of that source made since (a put-back that failed, then a wire that
-    # made it new — found by its port and path, as jf_livetv finds it): the
+    # made it new — found by its port and path, as jellyfin_live_tv_connect finds it): the
     # saved settings go onto it by its id, never a twin (as Prowlarr's, 11 Dec 2026).
     # Jellyfin replaces the entry whose Id a POST carries.
     id=$(jellyfin_links "$1" | jq -r --arg k "$2" 'select(.kind == $k) | .entry.Id' | sed -n 1p) || id=""

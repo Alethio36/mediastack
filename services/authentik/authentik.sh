@@ -520,7 +520,7 @@ authentik_first_pass_wait() { # a first start: wait for authentik's own first pa
     done
 }
 
-authentik_first_pass_settle() { # before the first wire's restore point: let a first start finish its own pass. Never fails: wire_authentik judges
+authentik_first_pass_settle() { # before the first wire's restore point: let a first start finish its own pass. Never fails: authentik_wire judges
     # The point stops the stack; authentik stopped mid-pass starts the whole
     # pass over (~3 min lost, found live Nov 2026 on an answers-file install)
     [[ "$(c_state "$(svc_cname authentik)")" == running ]] || return 0
@@ -888,18 +888,18 @@ authentik_doctor_accounts() { # doctor: accounts — the portal's own checks: it
     return 0
 }
 
-wire_authentik() {
+authentik_wire() { # wire's setup (lib/wire.sh): the portal's setup applied and checked, then its own settings; its alerts through the hub are its connect
     hr "wire: authentik"
-    svc_enabled authentik || { info "authentik not enabled — skipped"; return 0; }
+    svc_enabled authentik || { info "authentik not enabled — skipped"; wire_halt; return 0; }
     wire_gate authentik
-    http_ready authentik "$(authentik_url)/-/health/ready/" '^2' || return 0
+    http_ready authentik "$(authentik_url)/-/health/ready/" '^2' || { wire_halt; return 0; }
     # its base URL: the address in links it generates (invitations included).
     # Set when unset, or when it is still the one mediastack last wrote (a
     # renamed host); a URL you set in authentik's UI is left alone.
     local want cur mine
     want=$(authentik_portal); mine=$(state_get AUTHENTIK_BASE_URL)
     cur=$(ak_api GET /admin/settings/ | jq -r '.base_url // ""') \
-        || { wfail "authentik: its settings are unreadable — is AUTHENTIK_API_TOKEN the one it started with?"; return 0; }
+        || { wfail "authentik: its settings are unreadable — is AUTHENTIK_API_TOKEN the one it started with?"; wire_halt; return 0; }
     if [[ "$cur" == "$want" ]]; then
         ok "authentik: base URL $want"
     elif [[ -n "$cur" && "$cur" != "$mine" ]]; then
@@ -925,12 +925,12 @@ wire_authentik() {
     # never applied: a first start — authentik's own first pass applies it, at
     # no set point among its defaults: wait for that pass (authentik_first_pass_wait)
     if [[ "$st" == outdated && -z "$(authentik_blueprint_instance 2>/dev/null | jq -r '.last_applied_hash // ""' 2>/dev/null)" ]]; then
-        if (( WIRE_DRY )); then info "authentik: its own first pass applies mediastack's portal setup (a first start) — the real run waits for it"; return 0; fi
+        if (( WIRE_DRY )); then info "authentik: its own first pass applies mediastack's portal setup (a first start) — the real run waits for it"; wire_halt; return 0; fi
         info "authentik: waiting for its own first pass to apply mediastack's portal setup (a first start; up to $((AUTHENTIK_DISCOVER_WAIT / 60)) minutes)"
         st=$(authentik_first_pass_wait)
         if [[ "$st" == outdated ]]; then
             wfail "authentik has not applied mediastack's portal setup within $((AUTHENTIK_DISCOVER_WAIT / 60)) minutes of a first start — ./mediastack.sh logs authentik-worker --no-follow | grep -i blueprint"
-            return 0
+            wire_halt; return 0
         fi
     fi
     # why it is not current: a failed apply, an older file, or a worker made since it was applied
@@ -942,7 +942,7 @@ wire_authentik() {
             authentik_applied_by_this_worker || rc=$?
             case $rc in
                 1) why="applied before its worker was made — the worker's values may have changed" ;;
-                2) wfail "authentik: whether the portal setup has the worker's values is unreadable — is authentik-worker running? ./mediastack.sh status"; return 0 ;;
+                2) wfail "authentik: whether the portal setup has the worker's values is unreadable — is authentik-worker running? ./mediastack.sh status"; wire_halt; return 0 ;;
             esac ;;
     esac
     if [[ -n "$why" ]] && w_would "authentik: apply mediastack's current portal setup now ($why)"; then
@@ -960,11 +960,11 @@ wire_authentik() {
             authentik_rename_check wfail ;;
         "") if (( WIRE_DRY )); then info "authentik: mediastack's portal setup not discovered yet — the real run waits for it"
             else wfail "authentik: mediastack's portal setup was not discovered within $((AUTHENTIK_DISCOVER_WAIT / 60)) minutes — ./mediastack.sh logs authentik --no-follow | grep -i blueprint"; fi
-            return 0 ;;
-        outdated) wfail "authentik: an earlier version of mediastack's portal setup is still in place — ./mediastack.sh logs authentik --no-follow | grep -i blueprint"; return 0 ;;
+            wire_halt; return 0 ;;
+        outdated) wfail "authentik: an earlier version of mediastack's portal setup is still in place — ./mediastack.sh logs authentik --no-follow | grep -i blueprint"; wire_halt; return 0 ;;
         *) wfail "authentik rejected mediastack's portal setup ($st). Its validator says:"
            authentik_blueprint_why | sed 's/^/       /'
-           return 0 ;;
+           wire_halt; return 0 ;;
     esac
     wire_authentik_identity
     wire_authentik_avatars
@@ -973,8 +973,7 @@ wire_authentik() {
     wire_authentik_signin_blueprint   # first: off, authentik's own blueprint can no longer undo the step below
     wire_authentik_web_tokens
     wire_authentik_app_password_lifetime
-    relation_connect authentik notifications   # authentik_notifications_connect: its alerts through the hub (lib/roles.sh)
-    wire_authentik_gate   # the panel's config follows the portal's groups in wire_panel, wire's last step
+    wire_authentik_gate   # the panel's config follows the portal's groups in olivetin_wire (after authentik: its wire.tsv)
     authentik_brand_apply   # the household's kit on the portal (services/authentik/kit.sh)
 }
 

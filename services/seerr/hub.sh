@@ -20,7 +20,7 @@ declare -A SEERR_EVENT_BIT=(
 # knows, nested ones too, and an empty one with nothing. The text ends in a
 # zero-width space: the hub refuses an empty text, and a title with no
 # overview would be lost.
-# shellcheck disable=SC2034  # read by wire_seerr (seerr.sh)
+# shellcheck disable=SC2034  # read by seerr_hub_agent (seerr.sh)
 SEERR_HUB_PAYLOAD='{"title":"{{subject}}","body":"{{message}}​","tag":"{{notification_type}}","type":"info","format":"markdown","template":{"poster":"{{image}}","event":"{{event}}","who":"{{requestedBy_username}}{{reportedBy_username}}"}}'
 # every template wire seerr wrote before (tag "activity", the stream before
 # ops; then "ops"; then the plain one before the cards; then the first card,

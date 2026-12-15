@@ -168,9 +168,25 @@ jf_admin_sync() { # directory users in the portal's admin group are Jellyfin adm
     return 0
 }
 
-jf_ldap() { # with the portal: the user-directory relation (jellyfin_user_directory_connect, lib/roles.sh)
-    JF_TOK=$1
-    relation_connect jellyfin user-directory
+jellyfin_session() { # wire's session (lib/wire.sh): the admin from .env signed in — JF_TOK; none: wire_halt (said)
+    [[ -z "$JF_TOK" ]] || return 0
+    jf_ready || { wire_halt; return 0; }
+    local juser jpass auth tok
+    juser=$(env_get JELLYFIN_ADMIN_USER); jpass=$(env_get JELLYFIN_ADMIN_PASSWORD)
+    if [[ -z "$juser" || -z "$jpass" ]]; then
+        if (( WIRE_DRY )); then
+            w_pends "library/API-key previews pend on the admin login — created earlier in the same real run"
+        else
+            info "jellyfin was configured outside wire and no JELLYFIN_ADMIN_USER/PASSWORD is in .env — libraries and the stack API key stay manual (set them in .env to let wire manage those)"
+        fi
+        wire_halt; return 0
+    fi
+    auth=$(jf_api POST /Users/AuthenticateByName "" "$(jq -cn --arg u "$juser" --arg p "$jpass" '{Username:$u,Pw:$p}')") \
+        || { (( WIRE_DRY )) && { info "cannot verify further without logging in — real run continues from here"; wire_halt; return 0; }
+             wfail "jellyfin rejected the admin login from .env [HTTP $(jf_code)]: $(head -c200 <<<"$auth")"; wire_halt; return 0; }
+    tok=$(jq -r '.AccessToken // empty' <<<"$auth")
+    [[ -n "$tok" ]] || { wfail "jellyfin login succeeded but returned no token: $(head -c200 <<<"$auth")"; wire_halt; return 0; }
+    JF_TOK=$tok
 }
 jellyfin_user_directory_connect() { # PROVIDER CONSUMER — Jellyfin checks passwords against the portal's directory (LDAP), admin rights follow its admin group
     local tok=$JF_TOK
@@ -180,7 +196,7 @@ jellyfin_user_directory_connect() { # PROVIDER CONSUMER — Jellyfin checks pass
     jf_api GET "/Plugins/$JF_LDAP_GUID/Configuration" "$tok" >/dev/null || return 0
     jf_ldap_configure "$tok" || return 0
     people_follow_on jellyfin
-    jf_admin_sync "$tok"
+    jf_admin_sync "$tok" || true   # its failure is counted (wfail): a bare rc 1 ended the whole run at the error trap
 }
 
 jellyfin_people_follow() { # lib/people.sh: the sign-in filter, who may sign in, then admin rights — each follows the portal
@@ -530,17 +546,17 @@ jf_library_folders() { # jf_library_folders TOKEN — each extra folder of a kin
     done
 }
 
-wire_jellyfin() {
+jellyfin_wire() { # wire's setup (lib/wire.sh): claimed, signed in (jellyfin_session), its settings, libraries and key; live TV and the portal's directory are its connects
     hr "wire: jellyfin"
-    svc_enabled jellyfin || { info "jellyfin not enabled — skipped"; return 0; }
+    svc_enabled jellyfin || { info "jellyfin not enabled — skipped"; wire_halt; return 0; }
     wire_gate jellyfin
-    jf_ready || return 0
+    jf_ready || { wire_halt; return 0; }
     local pub completed juser jpass
     pub=$(jf_api GET /System/Info/Public "" || true)   # soft read: checked two lines below
     # NB: jq's // operator treats false as missing — read booleans plainly
     completed=$(jq -r '.StartupWizardCompleted' <<<"$pub" 2>/dev/null)
     [[ "$completed" == true || "$completed" == false ]] \
-        || { wfail "jellyfin gave no readable public info [HTTP $(jf_code)]: $(head -c200 <<<"$pub")"; return 0; }
+        || { wfail "jellyfin gave no readable public info [HTTP $(jf_code)]: $(head -c200 <<<"$pub")"; wire_halt; return 0; }
     juser=$(env_get JELLYFIN_ADMIN_USER); jpass=$(env_get JELLYFIN_ADMIN_PASSWORD)
 
     # --- first-run wizard: only ever runs while jellyfin says it is unclaimed.
@@ -551,7 +567,7 @@ wire_jellyfin() {
         # of the stack's own logins: configure records it (lib/logins.sh)
         if [[ -z "$juser" || -z "$jpass" ]]; then
             wfail "jellyfin's admin login is not in .env (JELLYFIN_ADMIN_USER / JELLYFIN_ADMIN_PASSWORD) — ./mediastack.sh up records one, then re-run wire"
-            return 0
+            wire_halt; return 0
         fi
         if [[ -n "$juser" && -n "$jpass" ]] && w_would "complete jellyfin's first-run wizard (admin '$juser', remote access on, UPnP off)"; then
             local step out
@@ -562,7 +578,7 @@ wire_jellyfin() {
                     postuser) out=$(jf_api POST /Startup/User "" "$(jq -cn --arg u "$juser" --arg p "$jpass" '{Name:$u,Password:$p}')") ;;
                     remote)   out=$(jf_api POST /Startup/RemoteAccess "" '{"EnableRemoteAccess":true,"EnableAutomaticPortMapping":false}') ;;
                     complete) out=$(jf_api POST /Startup/Complete "") ;;
-                esac || { wfail "jellyfin wizard step '$step' rejected [HTTP $(jf_code)]: $(head -c200 <<<"$out")"; return 0; }
+                esac || { wfail "jellyfin wizard step '$step' rejected [HTTP $(jf_code)]: $(head -c200 <<<"$out")"; wire_halt; return 0; }
             done
             ok "first-run wizard completed — admin '$juser'"
         fi
@@ -571,29 +587,16 @@ wire_jellyfin() {
     fi
 
     # --- everything below needs an admin session
-    if [[ -z "$juser" || -z "$jpass" ]]; then
-        if (( WIRE_DRY )); then
-            w_pends "library/API-key previews pend on the admin login — created earlier in the same real run"
-        else
-            info "jellyfin was configured outside wire and no JELLYFIN_ADMIN_USER/PASSWORD is in .env — libraries and the stack API key stay manual (set them in .env to let wire manage those)"
-        fi
-        return 0
-    fi
-    local auth tok
-    auth=$(jf_api POST /Users/AuthenticateByName "" "$(jq -cn --arg u "$juser" --arg p "$jpass" '{Username:$u,Pw:$p}')") \
-        || { (( WIRE_DRY )) && { info "cannot verify further without logging in — real run continues from here"; return 0; }
-             wfail "jellyfin rejected the admin login from .env [HTTP $(jf_code)]: $(head -c200 <<<"$auth")"; return 0; }
-    tok=$(jq -r '.AccessToken // empty' <<<"$auth")
-    [[ -n "$tok" ]] || { wfail "jellyfin login succeeded but returned no token: $(head -c200 <<<"$auth")"; return 0; }
+    jellyfin_session
+    (( ! WIRE_HALT )) || return 0
+    local tok=$JF_TOK
     jf_server_name "$tok"
     jf_transcode_path "$tok"
     jf_known_proxies "$tok"
     jf_plugins_wanted "$tok"
     jf_restart_pending "$tok" || true   # a failure is reported by it
     jf_plugin_task "$tok"   # its own plugin updater, as JELLYFIN_PLUGIN_UPDATES says (services/jellyfin/plugins.sh)
-    jf_ldap "$tok"
     unwire_restore jellyfin   # a live TV source enabled again: its tuner and guide back as they were (lib/unwire.sh)
-    jf_livetv "$tok"   # the live-tv role's provider as its tuner and guide (services/jellyfin/livetv.sh)
 
     # --- libraries: create-if-path-missing, derived from the arrs' own
     # rootfolder labels. Match by the HOST directory a library's location

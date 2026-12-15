@@ -279,7 +279,7 @@ mm() { echo "{\"id\":1,\"recycleBin\":\"/data/r\",\"useScriptImport\":$2,\"scrip
 ll_ini_get() { [[ "$1 $2" == "$LL_GATE_SECTION $LL_GATE_KEY" ]] && cat "$T/ll-pre" 2>/dev/null; return 0; }
 ll_settings_write() { local v; cp "$1" "$T/ll-spec"; v=$(cut -f3 "$1"); if [[ -n $v ]]; then echo "$v" > "$T/ll-pre"; else rm -f "$T/ll-pre"; fi; }
 w() { # w -> "fails=N"; output in $T/out
-    ( WIRE_FAILS=0; WIRE_DRY=${DRY:-0}; wire_clamav > "$T/out" 2>&1; echo "fails=$WIRE_FAILS" )
+    ( WIRE_FAILS=0; WIRE_DRY=${DRY:-0}; wire_run clamav > "$T/out" 2>&1; echo "fails=$WIRE_FAILS" )   # its setup and every pair it is in (lib/wire.sh)
 }
 reset() { rm -f "$T"/put-* "$T/execs" "$T/apicalls" "$T/ll-spec" "$T/ll-pre"; mm sonarr false ""; mm lidarr false ""; }
 
@@ -355,7 +355,8 @@ mm lidarr true /mediastack/gate/import-gate.sh
     && grep -q "DFAIL import gate: could not check 1 download(s) in the last day — Lidarr: /data/torrent/music/A" "$T/out" && ! grep -q Old "$T/out" \
     || fail_ "the last day's refusals and downloads not checked reach ops (doctor's problems), older ones not: $(cat "$T/out")"; pass
 grep -qE '^clamav_doctor\(\)' services/clamav/*.sh && grep -q 'declare -F "${s}_doctor"' <(awk '/^_doctor_apps\(\)/,/^}/' lib/doctor.sh) || fail_ "doctor runs clamav_doctor (found by its name)"; pass
-[[ " $(sed -n 's/^WIRE_ROLES=(\(.*\))$/\1/p' lib/wire.sh) " == *" arr lazylibrarian clamav "* ]] || fail_ "wire clamav after the arrs and LazyLibrarian (their keys)"; pass
+[[ "$(declare -f clamav_virus_scan_connect)" == *clamav_gate_set* ]] && ! declare -F arr_virus_scan_connect >/dev/null && ! declare -F lazylibrarian_virus_scan_connect >/dev/null \
+    || fail_ "wire clamav after the arrs and LazyLibrarian (its own code connects them, with their keys — test-relations holds the order)"; pass
 
 # ---- provision ----
 o=$( sudo() { echo "$*"; }; clamav_provision )

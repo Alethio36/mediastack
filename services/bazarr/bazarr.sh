@@ -56,9 +56,9 @@ bazarr_gate_login() { bazarr_login; }   # `disable authentik` (GATE_UNTRUSTED=1)
 
 # ---- bazarr ----
 BAZARR_KEY_WAIT=90   # seconds a first start may take to write its key
-wire_bazarr() {
+bazarr_wire() { # wire's setup (lib/wire.sh): its key and readiness, analytics off, its login; the hub and the arrs are its connects
     hr "wire: Bazarr"
-    svc_enabled bazarr || { info "bazarr not enabled — skipped"; return 0; }
+    svc_enabled bazarr || { info "bazarr not enabled — skipped"; wire_halt; return 0; }
     wire_gate bazarr
     local bkey burl kw=0
     bkey=$(bazarr_key)
@@ -68,7 +68,7 @@ wire_bazarr() {
         info "waiting for bazarr to write its API key (budget ${BAZARR_KEY_WAIT}s)..."
         until bkey=$(bazarr_key); [[ -n "$bkey" ]] || (( kw >= BAZARR_KEY_WAIT )); do sleep 3; kw=$((kw + 3)); done
     fi
-    [[ -n "$bkey" ]] || { wfail "bazarr: no api key in config/config.yaml$( ((kw)) && echo " after ${kw}s") — re-run wire shortly; check: logs bazarr"; return 0; }
+    [[ -n "$bkey" ]] || { wfail "bazarr: no api key in config/config.yaml$( ((kw)) && echo " after ${kw}s") — re-run wire shortly; check: logs bazarr"; wire_halt; return 0; }
     burl=$(arr_url bazarr)
     # readiness gate: on a virgin install bazarr is still migrating its DB when
     # wire reaches it and resets the connection (HTTP 000). Poll before posting.
@@ -79,7 +79,7 @@ wire_bazarr() {
                 && [[ "$bprobe" == 200 ]]; do
             if (( waited >= 90 )); then
                 wfail "bazarr not ready after ${waited}s (last probe: $(head -c120 <<<"$bprobe")) — re-run wire once it settles; check: logs bazarr"
-                return 0
+                wire_halt; return 0
             fi
             (( waited == 0 )) && info "waiting for bazarr to come up (budget 90s)..."
             sleep 3; waited=$((waited+3))
@@ -87,8 +87,6 @@ wire_bazarr() {
     fi
     bazarr_analytics_off "$bkey" "$burl"
     bazarr_login
-    relation_connect bazarr notifications   # bazarr_notifications_connect, through the relation (lib/roles.sh)
-    relation_connect bazarr media-manager   # bazarr_media_manager_connect: base Sonarr and Radarr, through the relation (lib/roles.sh)
 }
 
 bazarr_analytics_read() { # KEY URL -> true|false (anything else: Bazarr's answer, rc 1)
@@ -171,7 +169,7 @@ bazarr_media_manager_connect() { # PROVIDER CONSUMER — Bazarr paired with the 
     skey=$(arr_key "$t"); [[ -n "$skey" ]] || { wfail "$t: no ApiKey readable — bazarr not paired with it; re-run wire in a minute"; return 0; }
     w_would "point bazarr at $t" || return 0
     bkey=$(bazarr_key); burl=$(arr_url bazarr)
-    # its login is bazarr_login's (wire_bazarr), never in this form
+    # its login is bazarr_login's (bazarr_wire), never in this form
     for a in "settings-general-use_${t}=true" "settings-${t}-ip=$(svc_host "$t")" "settings-${t}-port=$(svc_cport "$t")" \
              "settings-${t}-base_url=/" "settings-${t}-ssl=false" "settings-${t}-apikey=${skey}"; do
         args+=(--data-urlencode "$a")

@@ -13,7 +13,7 @@
 #   panel_portal_render             its sign-in through the portal (only while it runs)
 #   panel_signin_check              wire's word on whether the installed
 #                                   config signs in through the portal yet
-#   wire_panel                      wire's step: the installed config the stack's
+#   olivetin_wire                   wire's step: the installed config the stack's
 #                                   today, its admin the login in .env
 #
 # A second panel app defines the same names. Its admin is one of the stack's
@@ -94,7 +94,7 @@ olivetin_doctor() { # doctor: apps — the installed panel signs its admin in wi
     if [[ -z "$user" || -z "$pass" ]]; then
         d_fail "the web panel's admin is not one of the stack's logins yet" "credentials cannot show it, set-credentials cannot change it" "./mediastack.sh frontdoor-install (records it as the others are)"
     elif [[ "$(cut -f1 <<<"$got")" != "$user" ]] || [[ "$(panel_hash "$pass" "$(cut -f2 <<<"$got")")" != "$(cut -f2 <<<"$got")" ]]; then
-        d_fail "the web panel's admin is not the login in .env" "signing in with what credentials shows fails" "./mediastack.sh wire panel   (its admin follows .env)"
+        d_fail "the web panel's admin is not the login in .env" "signing in with what credentials shows fails" "./mediastack.sh wire olivetin   (its admin follows .env)"
     else
         ok "the web panel's admin is the login in .env ($user)"
     fi
@@ -116,7 +116,7 @@ authHttpHeaderUserGroupSep: "|"
 EOF
 }
 
-wire_panel() { # wire: the web panel — its config the one the stack writes today, its admin the login in .env
+olivetin_wire() { # wire: the web panel — its config the one the stack writes today, its admin the login in .env
     hr "wire: the web panel"
     svc_enabled olivetin || { info "the web panel not enabled — skipped"; return 0; }
     frontdoor_installed || { info "the web panel is enabled but not installed yet — ./mediastack.sh frontdoor-install"; return 0; }
@@ -164,7 +164,7 @@ panel_signin_check() { # the installed config signs in through the portal, or sa
     local cfg; cfg="$(env_get CONFIG_ROOT)/olivetin/config.yaml"
     sudo test -f "$cfg" || return 0   # the panel is not installed
     if sudo grep -q '^authHttpHeaderUsername: X-authentik-username$' "$cfg"; then ok "authentik: the panel signs in through the portal"
-    else warn "authentik: the panel still asks for its own login after the portal — to sign in through it: ./mediastack.sh wire panel"; fi
+    else warn "authentik: the panel still asks for its own login after the portal — to sign in through it: ./mediastack.sh wire olivetin"; fi
 }
 
 _fd_otcfg_head() {

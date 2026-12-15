@@ -27,6 +27,7 @@ APPRISE_ARR_ENTRIES=(   # name<TAB>type<TAB>events ("-": the app's news events, 
     "mediastack-apprise-restored"$'\t'"success"$'\t'"onHealthRestored"
 )
 APPRISE_ARR_NEWS="onGrab onDownload onUpgrade onReleaseImport onImportComplete onApplicationUpdate"   # an arr's
+# shellcheck disable=SC2034  # read by prowlarr_notifications_connect (services/prowlarr/prowlarr.sh)
 APPRISE_PROWLARR_NEWS="onApplicationUpdate"                                                         # Prowlarr's
 
 apprise_type_num() { local i; for i in "${!APPRISE_TYPES[@]}"; do [[ "${APPRISE_TYPES[$i]}" == "$1" ]] && { echo "$i"; return 0; }; done; return 1; }
@@ -160,11 +161,11 @@ apprise_brand_apply() { # the kit (lib/brand.sh) reaches the running hub: its co
     discord_senders_sync
 }
 
-wire_apprise() {
+apprise_wire() { # wire's setup (lib/wire.sh): the hub's endpoints and routing; each arr's and Prowlarr's entries are its connects (apprise_notifications_connect)
     hr "wire: apprise"
-    svc_enabled apprise || { info "apprise not enabled — skipped"; return 0; }
+    svc_enabled apprise || { info "apprise not enabled — skipped"; wire_halt; return 0; }
     wire_gate apprise
-    http_ready apprise "$(hub_local_url)/status" '^2' || return 0
+    http_ready apprise "$(hub_local_url)/status" '^2' || { wire_halt; return 0; }
     wire_arrs_ready || true
 
     # --- notification endpoints: stored once under key 'mediastack';
@@ -180,7 +181,7 @@ wire_apprise() {
         # configuration made YAML) and the rest kept as written
         local cur want
         cur=$(hub_cfg_get)
-        if ! notify_cfg_read "$cur"; then wfail "notifications: $NOTIFY_CFG_WHY"; return 0; fi
+        if ! notify_cfg_read "$cur"; then wfail "notifications: $NOTIFY_CFG_WHY"; wire_halt; return 0; fi
         want=$(notify_cfg_render)
         local t; while IFS= read -r t; do warn "$(notify_legacy_note "$t")"; done < <(notify_legacy_lines <<<"$cur")
         if [[ "$cur" == "$want" ]]; then
@@ -194,26 +195,14 @@ wire_apprise() {
         info "no notification URLs to store — ./mediastack.sh configure asks them (or: ./mediastack.sh notify set)"
     else
         if w_would "store the notification endpoints configure recorded, under key 'mediastack'"; then
-            apprise_store_recorded || { wfail "the hub did not take the endpoints configure recorded (its answer is above) — check the URL syntax against https://github.com/caronc/apprise/wiki"; return 0; }
+            apprise_store_recorded || { wfail "the hub did not take the endpoints configure recorded (its answer is above) — check the URL syntax against https://github.com/caronc/apprise/wiki"; wire_halt; return 0; }
             info "a test notification went to the ops stream — check it arrived"
         fi
     fi
-
-    # --- each arr, and Prowlarr, notifies the hub (tag: ops): its three entries
-    # — the notifications relation, connected by apprise_notifications_connect
-    local s
-    for s in $(arr_instances) prowlarr; do
-        svc_enabled "$s" && rel_wants "$s" notifications >/dev/null || continue
-        relation_connect "$s" notifications
-    done
 }
 
-apprise_notifications_connect() { # PROVIDER CONSUMER — an arr's or Prowlarr's hub entries (tag: ops), made by Apprise's side: they share one notification API
+apprise_notifications_connect() { # PROVIDER CONSUMER — an arr's hub entries (tag: ops), made by Apprise's side (apprise_arr_hub: Prowlarr's connect shares it)
     local c=$2 ty
-    if [[ "$c" == prowlarr ]]; then
-        apprise_arr_hub prowlarr "$APPRISE_PROWLARR_NEWS"   # indexer and health events are ops signal
-        return 0
-    fi
     ty=$(svc_label "$c" mediastack.arrtype)
     arr_known "$ty" || return 0   # another consumer connects from its own side (its <family>_notifications_connect)
     apprise_arr_hub "$c" "$APPRISE_ARR_NEWS"

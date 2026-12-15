@@ -4,7 +4,7 @@
 #   * every API helper marks a timeout (curl 28) and only a timeout; its
 #     message says wire reads it back
 #   * the failure that follows such a call is noted as unanswered; one that
-#     follows none is not; a timeout is cleared at each role's start
+#     follows none is not; a timeout is cleared at each turn's start
 #   * when the run ends, each role with one is read back with its own
 #     `wire <role> --verify`: nothing missing -> its unanswered failures are
 #     taken back (others stay); drift -> they stand, what is missing shown;
@@ -43,9 +43,9 @@ fresh; WIRE_STEP=jellyfin
 echo x >> "$WIRE_UNANSWERED_F"; wfail "jellyfin: setting X — no answer" >/dev/null
 wfail "jellyfin: setting Y refused" >/dev/null
 [[ "${WIRE_FAIL_UNANSWERED[*]}" == 0 && $WIRE_FAILS == 2 ]] || fail_ "only the failure after the timeout is unanswered: ${WIRE_FAIL_UNANSWERED[*]}"; pass
-body=$(awk '/^cmd_wire\(\)/,/^}/' lib/wire.sh)   # the source: declare -f drops comments
-grep -qF ': > "$WIRE_UNANSWERED_F"   # a timeout belongs to the role it happened in' <<<"$body" || fail_ "cleared at each role's start"; pass
-[[ "$(sed -n '/WIRE_STEP=apply; wire_apply_settings/,/wire_fail_summary/p' <<<"$body")" == *wire_recheck* ]] || fail_ "read back before the summary"; pass
+body=$(awk '/^wire_turn\(\)/,/^}/' lib/wire.sh)   # the source: declare -f drops comments
+grep -qF ': > "$WIRE_UNANSWERED_F"   # a timeout belongs to the turn it happened in' <<<"$body" || fail_ "cleared at each turn's start"; pass
+[[ "$(awk '/^cmd_wire\(\)/,/^}/' lib/wire.sh | sed -n '/WIRE_STEP=apply; wire_apply_settings/,/wire_fail_summary/p')" == *wire_recheck* ]] || fail_ "read back before the summary"; pass
 
 # ---- a read that got no answer: a failure of its own, nothing written, the run goes on ----
 # (found live 13 Nov: arr_instance_name fed the timeout's text to jq, which ended wire)
@@ -69,8 +69,9 @@ unset -f api jf_api arr_key arr_url arr_apiver gate_trusted env_get
 source "$lib"; set +e +E; trap - ERR
 
 # ---- the read-back ----
-mkdir -p "$T/repo/lib" "$T/repo/services/seerr"; WIRE_LATE_WAIT=0
-cp lib/relations.tsv "$T/repo/lib/"; cp services/seerr/wire.tsv "$T/repo/services/seerr/"   # its blind line: wire_is_blind reads the folders
+mkdir -p "$T/repo/lib"; WIRE_LATE_WAIT=0
+cp lib/relations.tsv "$T/repo/lib/"   # the wire.tsv files: wire_is_blind (seerr's blind line) and the section names read the folders
+for f in services/*/wire.tsv; do mkdir -p "$T/repo/${f%/wire.tsv}"; cp "$f" "$T/repo/$f"; done
 SCRIPT_DIR=$T/repo
 cat > "$T/repo/mediastack.sh" <<'S'
 #!/usr/bin/env bash
@@ -107,7 +108,7 @@ as_run eval 'wire_recheck; echo "FAILS=$WIRE_FAILS"'; [[ "$OUT" == *"authentik: 
     || fail_ "read back as authentik, and taken back: $OUT"; pass
 
 # ---- one app at a time: a second one is refused, never dropped (found live, 17 Nov 2026) ----
-wargs() { ( load_env() { :; }; render() { :; }; maint_lock() { :; }; wire_navidrome() { echo RAN-navidrome; if [[ -n "${PEND:-}" ]]; then w_pends "$PEND"; fi; }
+wargs() { ( load_env() { :; }; render() { :; }; maint_lock() { :; }; navidrome_wire() { echo RAN-navidrome; if [[ -n "${PEND:-}" ]]; then w_pends "$PEND"; fi; }
             WIRED_FILE=$T/wired; state_get() { echo yes; }; compose_pending() { :; }; wire_apply_settings() { :; }; wire_recheck() { :; }
             WIRE_DRY=0 WIRE_VERIFY=0 cmd_wire "$@" ) 2>&1; }
 out=$(wargs kavita navidrome); [[ "$out" == *"wire takes one app at a time — 'kavita' and 'navidrome' were both given"* && "$out" != *RAN-* ]] \

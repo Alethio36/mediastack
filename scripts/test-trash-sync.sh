@@ -50,7 +50,7 @@ trash_recyclarr() { # RR_RC: its exit code; RR_LOG: what it printed (RR_RC2 / RR
 }
 trash_summarize() { if grep -q 'second sync' "$1"; then echo "wrong log summarized"; else echo "2 profiles updated"; fi; }
 trash_preview_summarize() { echo "${PREVIEW:-3|3 changes previewed}"; }
-state_get() { echo "${SEERR_WAITS:-}"; }; svc_enabled() { [[ "$1" == seerr ]]; }; wire_seerr() { rec seerr; }
+state_get() { echo "${SEERR_WAITS:-}"; }; svc_enabled() { [[ "$1" == seerr ]]; }; seerr_wire() { rec seerr; }
 STUBS
 # shellcheck disable=SC1091
 source "$T/stubs.sh"

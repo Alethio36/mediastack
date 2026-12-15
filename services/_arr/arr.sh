@@ -280,10 +280,10 @@ arr_library_folders() { # arr_library_folders SVC API-BASE KEY TYPE ROOTFOLDERS-
 }
 
 # ---- arr root folders + download client ----
-wire_arr() {
+arr_wire() { # wire's setup (lib/wire.sh) for every arr instance: login, name, recycle bin, root and library folders; the download client is each one's connect
     hr "wire: arr instances (root folders + download client + recycle bin)"
     local insts; insts=$(arr_instances)
-    [[ -n "$insts" ]] || { info "no arr instances enabled"; return 0; }
+    [[ -n "$insts" ]] || { info "no arr instances enabled"; wire_halt; return 0; }
     wire_gate $insts
     wire_arrs_ready || true
     local recycle_ok=1   # the bin's placement is checked once, before any arr
@@ -292,7 +292,7 @@ wire_arr() {
     local auser apass
     auser=$(env_get ARR_USER); apass=$(env_get ARR_PASSWORD)
     if [[ -z "$auser" || -z "$apass" ]]; then
-        wfail "the arrs' login is not in .env (ARR_USER / ARR_PASSWORD) — ./mediastack.sh up records one, then re-run wire"; return 0
+        wfail "the arrs' login is not in .env (ARR_USER / ARR_PASSWORD) — ./mediastack.sh up records one, then re-run wire"; wire_halt; return 0
     fi
     local s key url root t cur
     for s in $insts; do
@@ -320,16 +320,13 @@ wire_arr() {
             "$s: root folder $root registered" "$s: root folder rejected" \
             -- api POST "$url/api/$(arr_apiver "$s")/rootfolder" "$key" "$rbody"
         arr_library_folders "$s" "$url/api/$(arr_apiver "$s")" "$key" "$t" "$cur"   # the extra library folders of its kind (custom/libraries.ini)
-        # the download client, with this arr's category: the one the relation
-        # picks (DOWNLOAD_CLIENT, else the first enabled in priority order —
-        # lib/roles.sh), connected by arr_download_client_connect
-        relation_connect "$s" download-client
     done
 }
 
 arr_download_client_connect() { # PROVIDER INSTANCE — the download client in one arr, with its category; the others' entries mediastack made switched off, never deleted
     local dl=$1 s=$2 key url t catfield cat cur base
     key=$(arr_key "$s"); url=$(arr_url "$s"); t=$(svc_label "$s" mediastack.arrtype)
+    [[ -n "$key" ]] || { wfail "$s: no ApiKey in config.xml yet (still initialising?) — its download client not connected; re-run wire in a minute"; return 0; }
     base="$url/api/$(arr_apiver "$s")"
     local e name disp dexists dbody p other out fails_before
     e=$(role_entry "$dl" download-client arr); name=$(jq -r '.name' <<<"$e"); disp=$(jq -r '.implementationName' <<<"$e")

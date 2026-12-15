@@ -520,7 +520,7 @@ _doctor_runtime_audit() {
 }
 
 # doctor runs these in order; adding a section = append here + define
-# _doctor_<name>. Mirrors WIRE_ROLES: one registry, no second list to sync.
+# _doctor_<name>: one registry, no second list to sync.
 _doctor_upstream() { # mediastack itself against its branch (SCRIPT_UPDATES): behind is a warning — the stack runs; ops hears it from the update run
     hr "doctor: mediastack itself"
     script_behind

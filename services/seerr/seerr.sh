@@ -92,7 +92,7 @@ seerr_locallogin_off() { # JAR — its own sign-in off once (accounts only Seerr
     state_set SEERR_LOCALLOGIN_OFF 1; ok "seerr: its own sign-in turned off — people sign in with their Jellyfin (portal) login"
 }
 
-# ---- wire seerr's steps: wire_seerr (below) runs them with one cookie jar;
+# ---- wire seerr's steps: its session's one cookie jar (seerr_session, below);
 # each returns 1 after its own wfail when the rest cannot go on ----
 seerr_sign_in() { # seerr_sign_in JAR INITIALISED — the jellyfin admin signs in (seerr's owner); the hostname sent only while seerr has none
     local jar="$1" init="$2" juser jpass jfport out
@@ -139,7 +139,7 @@ seerr_libraries_enable() { # seerr_libraries_enable JAR — a first bootstrap: j
 # (local/state/seerr-waits), which adds it when it has made the profile.
 SEERR_PROFILES_STATE=seerr-profiles   # the entries whose profile mediastack has set: from then on, theirs to change
 SEERR_WAITS_STATE=seerr-waits         # the arrs whose entry waits for trash-sync's profile
-SEERR_WAITS=""
+SEERR_WAITS=""                        # this connect's arr waits (seerr_waits_note)
 seerr_arr_profiles() { api GET "$(arr_url "$1")/api/$(arr_apiver "$1")/qualityprofile" "$2"; }   # seerr_arr_profiles ARR KEY -> its quality profiles (JSON)
 seerr_arr_profile() { # seerr_arr_profile ARR PROFILES-JSON -> "ID<TAB>NAME"; rc 2: its TRaSH profile is not made yet, rc 1: unreadable
     local want line
@@ -239,12 +239,24 @@ seerr_media_manager_connect() { # PROVIDER CONSUMER — the arr's server entry i
     ty=$(svc_label "$s" mediastack.arrtype)
     [[ "$ty" == radarr || "$ty" == sonarr ]] || { info "$s: seerr does not manage ${ty:-$s} — skipped"; return 0; }
     have=$(seerr_api GET "/settings/$ty" "$SEERR_JAR") \
-        || { wfail "seerr: could not read its $ty servers — $s not connected [HTTP $(seerr_code)]"; return 1; }
+        || { wfail "seerr: could not read its $ty servers — $s not connected [HTTP $(seerr_code)]"; wire_halt; return 0; }
+    SEERR_WAITS=""
     if [[ " $(jq -r '[.[].name] | join(" ")' <<<"$have" 2>/dev/null || true) " == *" $s "* ]]; then
         seerr_arr_current "$SEERR_JAR" "$s" "$ty" "$have"
     else
         seerr_arr_add "$SEERR_JAR" "$s" "$ty"
     fi
+    seerr_waits_note "$s"
+}
+seerr_waits_note() { # seerr_waits_note ARR — its entry waiting for trash-sync's profile kept in local/state (trash-sync adds it), or taken out
+    local have; have=" $(state_get "$SEERR_WAITS_STATE") "
+    if [[ -n "$SEERR_WAITS" ]]; then
+        [[ "$have" == *" $1 "* ]] || state_set "$SEERR_WAITS_STATE" "$(xargs <<<"$have $1")"
+    elif [[ "$have" == *" $1 "* ]]; then
+        have=$(xargs <<<"${have/ $1 / }")
+        if [[ -n "$have" ]]; then state_set "$SEERR_WAITS_STATE" "$have"; else state_del "$SEERR_WAITS_STATE"; fi
+    fi
+    return 0
 }
 
 seerr_hub_agent() { # seerr_hub_agent JAR — request/media/issue events -> the hub, each tagged with its event name (routed per stream)
@@ -283,9 +295,16 @@ seerr_hub_agent() { # seerr_hub_agent JAR — request/media/issue events -> the 
     return 0
 }
 
-seerr_wire_steps() { # seerr_wire_steps JAR — sign in, the libraries (first bootstrap), the arrs, the hub, then initialise
-    local jar="$1" pub init=false out
-    pub=$(seerr_api GET /settings/public "$jar" || true)   # soft read: unread = uninitialised: the hostname re-send below is handled as already configured
+seerr_session() { # wire's session (lib/wire.sh): Seerr ready and the jellyfin admin signed in as its owner — SEERR_JAR, SEERR_INIT; none: wire_halt (said)
+    [[ -z "$SEERR_JAR" ]] || return 0
+    # /settings/public, not /status: /status asks GitHub for the latest release
+    # on every call, so without outbound DNS it outlasts the probe (seen live:
+    # EAI_AGAIN on api.github.com, HTTP 000 for 90s on a healthy seerr)
+    http_ready seerr "$(seerr_url)/api/v1/settings/public" '^200$' || { wire_halt; return 0; }
+    jf_ready || { wire_halt; return 0; }   # seerr checks jellyfin's address as it signs in: its API must answer
+    local jar pub init=false
+    jar=$(mktemp)
+    pub=$(seerr_api GET /settings/public "$jar" || true)   # soft read: unread = uninitialised: the hostname re-send is handled as already configured
     [[ "$(jq -r '.initialized' <<<"$pub" 2>/dev/null)" == true ]] && init=true
     if [[ -z "$(env_get JELLYFIN_ADMIN_USER)" || -z "$(env_get JELLYFIN_ADMIN_PASSWORD)" ]]; then
         if (( WIRE_DRY )); then
@@ -293,34 +312,34 @@ seerr_wire_steps() { # seerr_wire_steps JAR — sign in, the libraries (first bo
         else
             wfail "seerr bootstrap needs the jellyfin admin login — run 'wire jellyfin' first (a full 'wire' does both in order)"
         fi
-        return 0
+        rm -f "$jar"; wire_halt; return 0
     fi
     if [[ "$init" == true ]]; then
         # initialised = its settings are yours; wire only CREATES missing arr
         # entries (matched by name), mirroring the jellyfin library contract
-        w_would "verify seerr's arr entries (the missing ones created; existing ones keep their address and the arr's API key current)" || return 0
+        w_would "verify seerr's arr entries (the missing ones created; existing ones keep their address and the arr's API key current)" || { rm -f "$jar"; wire_halt; return 0; }
     else
-        w_would "bootstrap seerr: jellyfin sign-in ('$(env_get JELLYFIN_ADMIN_USER)'), libraries, arr servers, initialise" || return 0
+        w_would "bootstrap seerr: jellyfin sign-in ('$(env_get JELLYFIN_ADMIN_USER)'), libraries, arr servers, initialise" || { rm -f "$jar"; wire_halt; return 0; }
     fi
+    seerr_sign_in "$jar" "$init" || { rm -f "$jar"; wire_halt; return 0; }
     SEERR_JAR=$jar SEERR_INIT=$init
-    relation_connect seerr media-server || return 0   # seerr_media_server_connect: signed in, its libraries (lib/roles.sh)
-    [[ "$init" != true ]] || unwire_restore seerr   # an arr enabled again: its server back as it was (lib/unwire.sh)
-    SEERR_WAITS=""
-    wire_arrs_ready || true
-    relation_connect seerr media-manager || return 0   # seerr_media_manager_connect, one entry per radarr/sonarr instance
-    if [[ -n "$SEERR_WAITS" ]]; then state_set "$SEERR_WAITS_STATE" "${SEERR_WAITS% }"; else state_del "$SEERR_WAITS_STATE"; fi
-    relation_connect seerr notifications   # seerr_notifications_connect
-    if [[ "$init" == true ]]; then
-        seerr_key_store "$jar"
+    on_exit seerr_jar_cleanup
+}
+seerr_jar_cleanup() { [[ -z "$SEERR_JAR" ]] || rm -f "$SEERR_JAR"; return 0; }
+
+seerr_wire_done() { # after its connects (the libraries, the arrs, the hub): a first bootstrap initialised — last, so one that stopped half-way runs as a bootstrap again — then its own settings
+    local out
+    if [[ "$SEERR_INIT" == true ]]; then
+        seerr_key_store "$SEERR_JAR"
         ok "seerr arr entries verified"
     else
-        out=$(seerr_api POST /settings/initialize "$jar") \
+        out=$(seerr_api POST /settings/initialize "$SEERR_JAR") \
             || { wfail "seerr initialise call failed [HTTP $(seerr_code)]: $(head -c200 <<<"$out")"; return 0; }
-        seerr_key_store "$jar"
+        seerr_key_store "$SEERR_JAR"
         ok "seerr initialised — users sign in with their jellyfin logins"
     fi
-    seerr_versioncheck_off "$jar"
-    seerr_locallogin_off "$jar"
+    seerr_versioncheck_off "$SEERR_JAR"
+    seerr_locallogin_off "$SEERR_JAR"
     seerr_brand_apply   # its title: the household's name (services/seerr/kit.sh)
     if signin_is authentik; then people_follow_on seerr; seerr_people_follow; ok "seerr: admin rights follow the portal's $PORTAL_ADMIN group — any change is above"; fi
 }
@@ -400,19 +419,21 @@ seerr_rights() {
         ([$bits[] | select((($p / .[1]) | floor) % 2 == 1) | .[0]] | sort | join(","))] | @tsv' <<<"$users"
 }
 
-wire_seerr() {
+seerr_wire() { # wire's setup (lib/wire.sh): signed in, an arr enabled again put back; its connects, then seerr_wire_done
     hr "wire: seerr"
-    svc_enabled seerr || { info "seerr not enabled — skipped"; return 0; }
-    svc_enabled jellyfin || { wfail "seerr is enabled but jellyfin is not — seerr cannot function without it"; return 0; }
+    svc_enabled seerr || { info "seerr not enabled — skipped"; wire_halt; return 0; }
+    svc_enabled jellyfin || { wfail "seerr is enabled but jellyfin is not — seerr cannot function without it"; wire_halt; return 0; }
     wire_gate seerr jellyfin
-    # /settings/public, not /status: /status asks GitHub for the latest release
-    # on every call, so without outbound DNS it outlasts the probe (seen live:
-    # EAI_AGAIN on api.github.com, HTTP 000 for 90s on a healthy seerr)
-    http_ready seerr "$(seerr_url)/api/v1/settings/public" '^200$' || return 0
-    jf_ready || return 0   # seerr checks jellyfin's address as it signs in: its API must answer
-    local jar; jar=$(mktemp)
-    seerr_wire_steps "$jar"
-    rm -f "$jar"
+    seerr_session
+    (( ! WIRE_HALT )) || return 0
+    [[ "$SEERR_INIT" != true ]] || unwire_restore seerr   # an arr enabled again: its server back as it was (lib/unwire.sh)
+    seerr_waits_prune
+    wire_arrs_ready || true
+}
+seerr_waits_prune() { # an arr no longer enabled waits for nothing
+    local s keep=""
+    for s in $(state_get "$SEERR_WAITS_STATE"); do if svc_enabled "$s"; then keep+="$s "; fi; done
+    if [[ -n "$keep" ]]; then state_set "$SEERR_WAITS_STATE" "${keep% }"; else state_del "$SEERR_WAITS_STATE"; fi
 }
 
 seerr_doctor() { # doctor: apps — initialised
@@ -510,12 +531,8 @@ seerr_link_restore() { # PROVIDER KIND ENTRY — as saved (its profile, tags, fo
     fi
 }
 
-SEERR_JAR="" SEERR_INIT=false   # wire seerr's session and whether Seerr was initialised, for the connects (MVP 12b stage 4: a connect signs in itself)
-seerr_media_server_connect() { # PROVIDER CONSUMER — the media server's admin signs in as Seerr's owner; a first bootstrap enables its libraries; rc 1 stops wire seerr
-    seerr_sign_in "$SEERR_JAR" "$SEERR_INIT" || return 1
-    [[ "$SEERR_INIT" == true ]] || seerr_libraries_enable "$SEERR_JAR" || return 1
+SEERR_JAR="" SEERR_INIT=false   # its session (seerr_session) and whether Seerr was initialised, for the connects
+seerr_media_server_connect() { # PROVIDER CONSUMER — signed in by its session; a first bootstrap enables the media server's libraries, or the rest of wire seerr waits
+    [[ "$SEERR_INIT" == true ]] || seerr_libraries_enable "$SEERR_JAR" || wire_halt
 }
-seerr_notifications_connect() { # PROVIDER CONSUMER — request, media and issue events to the hub, each tagged with its event name
-    [[ -n "$SEERR_JAR" ]] || { wfail "seerr: notifications not wired — no session (wire seerr signs in first)"; return 0; }
-    seerr_hub_agent "$SEERR_JAR"
-}
+seerr_notifications_connect() { seerr_hub_agent "$SEERR_JAR"; }   # PROVIDER CONSUMER — request, media and issue events to the hub, each tagged with its event name

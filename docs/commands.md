@@ -465,10 +465,12 @@ out of the VPN. An app slow to answer may still have made the change, so
 a new install takes a restore point first.
 
 **Options**
-- `app` — only one: `qbit`, `deluge`, `transmission`, `arr`, `lazylibrarian`,
-  `prowlarr`, `bazarr`, `apprise`, `authentik`, `cleanuparr`, `dispatcharr`,
-  `jellyfin`, `seerr`, `wizarr`, `audiobookshelf`, `kavita`, `navidrome`,
-  `panel` (the web panel: its config the stack's, its admin the login in `.env`).
+- `app` — only one, by its service's name: its own setup and every connection
+  it is in, either side (`wire apprise` also re-points each app's
+  notifications; `wire qbittorrent`, each app's download client). `arr` (or
+  any arr: `radarr`, `radarr-4k`, …) is every arr; `olivetin` is the web
+  panel (its config the stack's, its admin the login in `.env`). Renamed in
+  Dec 2026: `qbit` is `qbittorrent`, `panel` is `olivetin`.
 - `--dry-run` — show what it would change.
 - `--verify` — the same, but exits 1 if anything would change (drift) — for
   scripts and checks. Bazarr and Seerr write without reading back, so they

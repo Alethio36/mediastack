@@ -162,14 +162,14 @@ navidrome_people_sync tok-1 > "$T/out"
 
 # ---- the timer, the verb, the port ----
 ! grep -q people_timer_ensure <(awk '/^cmd_up\(\)/,/^}/' mediastack.sh) || fail_ "up never installs it: its first run could beat wire's createAdmin (found live)"; pass
-wired() { # wired [VAR=value...] — wire_navidrome against the fake; -> what ran, in order
+wired() { # wired [VAR=value...] — navidrome_wire against the fake; -> what ran, in order
     rm -f "$T/order"
     ( for a in "$@"; do export "${a?}"; done
       svc_enabled() { return 0; }; wire_gate() { :; }; nd_ready() { return 0; }
       signin_is() { [[ "${SIGNIN_X:-authentik}" == "$1" ]]; }
       people_timer_ensure() { echo timer >> "$T/order"; }   # people_follow_on's, after it records navidrome
       navidrome_people_sync() { echo sync >> "$T/order"; }
-      wire_navidrome >/dev/null 2>&1 )
+      navidrome_wire >/dev/null 2>&1 )
     [[ ! -e "$T/order" ]] || tr '\n' ' ' < "$T/order"
 }
 fresh; nd_set; portal_set
@@ -179,7 +179,7 @@ fresh; [[ -z "$(wired ND_HAS_ADMIN=)" ]] || fail_ "the admin does not sign in: n
 fresh; [[ "$(wired WIRE_DRY=1)" == "sync " ]] && ! people_followed navidrome || fail_ "a dry run follows nothing, installs no timer"; pass
 fresh; [[ -z "$(wired SIGNIN_X=wizarr)" ]] || fail_ "without the portal: no timer"; pass
 grep -q '"${MEDIASTACK_GATE_BIND:-${MEDIASTACK_DOMAIN_BIND:-}}${NAVIDROME_PORT:-4533}:4533"' services/navidrome/compose.yml || fail_ "Navidrome's port: this host only behind the portal or with a domain, the LAN with neither"; pass
-r=" ${WIRE_ROLES[*]} "; [[ "$r" == *" authentik "*" navidrome "* ]] || fail_ "navidrome is wired after authentik"; pass
+grep -qxP 'after\tauthentik' services/navidrome/wire.tsv || fail_ "navidrome is wired after authentik (its wire.tsv; test-relations holds the order)"; pass
 
 # ---- set-credentials navidrome: its own password, the current one with the new ----
 nr() { # nr PUT(ok|no) OLD-STILL(yes|no) -> "rc=N env=PASS" (the PUT's body in $T/put)

@@ -25,8 +25,19 @@ list() { # list <file> <sed expression printing the list's words>
     echo "$words"
 }
 
-# wire: WIRE_ROLES -> wire_<role>
-for r in $(list lib/wire.sh 's/^WIRE_ROLES=(\(.*\))$/\1/p'); do want_one WIRE_ROLES "wire_$r"; done
+# wire: its hooks are found by name, a family's (lib/wire.sh: wire_turn) — a
+# <x>_wire, <x>_wire_done or <x>_session whose x is no family with a wire.tsv
+# never runs; every setup is defined once, under services/
+fams=" $(for f in services/*/wire.tsv; do d=${f%/wire.tsv}; d=${d##*/}; v=$(awk -F'\t' '$1 == "family" { print $2 }' "$f"); echo "${v:-$d}"; done | sort -u | tr '\n' ' ') "
+while IFS=: read -r file fn; do
+    fn=${fn%()}; b=${fn%_wire}; b=${b%_wire_done}; b=${b%_session}
+    [[ "$fams" == *" ${b//_/-} "* ]] || { echo "FAIL $file: ${fn}() is a wire hook of '${b//_/-}', which no wire.tsv names (a family, or a folder with one) — it never runs"; rc=1; }
+done < <(grep -oHE '^[a-z0-9_]+_(wire|wire_done|session)\(\)' services/*/*.sh)
+for f in $fams; do
+    n=$({ grep -lE "^${f//-/_}_wire\(\)" services/*/*.sh || true; } | wc -l)   # none: a family with no setup of its own (its pairs alone)
+    (( n <= 1 )) || { echo "FAIL wire: $n definitions of ${f//-/_}_wire() under services/ (want at most 1)"; rc=1; }
+    if grep -qE "^${f//-/_}_(wire|wire_done|session)\(\)" lib/*.sh mediastack.sh; then echo "FAIL wire: ${f}'s hooks are defined outside services/"; rc=1; fi
+done
 # set-credentials: each login a service declares (<stem>_logins) is a target —
 # its target= option, else the stem — rotated by sc_rotate_<target>; the
 # portal's admin is the verb's own target. A rotation, an explanation

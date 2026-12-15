@@ -101,7 +101,7 @@ printf 'SEERR_API_KEY=K\n' > "$ENV_FILE"
 
 # joined to people-sync: its label, and wire starts following it (with the portal)
 grep -q 'mediastack.people: "follow"' services/seerr/compose.yml || fail_ "Seerr follows the portal (its label)"; pass
-awk '/^seerr_wire_steps\(\)/,/^}/' services/seerr/seerr.sh | grep -xF '    if signin_is authentik; then people_follow_on seerr; seerr_people_follow; ok "seerr: admin rights follow the portal'"'"'s $PORTAL_ADMIN group — any change is above"; fi' >/dev/null \
+awk '/^seerr_wire_done\(\)/,/^}/' services/seerr/seerr.sh | grep -xF '    if signin_is authentik; then people_follow_on seerr; seerr_people_follow; ok "seerr: admin rights follow the portal'"'"'s $PORTAL_ADMIN group — any change is above"; fi' >/dev/null \
     || fail_ "wire seerr starts following and syncs (with the portal), and says so"; pass
 
 echo "test-seerr-people: $checks checks passed"
