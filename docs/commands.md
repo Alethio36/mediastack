@@ -333,7 +333,7 @@ mediastack set that an app no longer holds (`wire --verify`'s drift — the next
 ```
 
 ### manifest
-`manifest [--accept|diff [A [B]]|find <text>]`
+`manifest [--accept|diff [A [B]]|find <text>|checksums [accept <text>]]`
 
 A snapshot of every file in the media library, kept to answer "what happened
 to X". The timer takes one nightly, and ops hears when a folder loses media
@@ -350,6 +350,12 @@ each folder.
   two by default; a timestamp may be shortened to a unique start).
 - `manifest find <text>` — when each path matching the text was first and
   last seen, and whether it is still there.
+- `manifest checksums` — read tonight's slice of the library back against
+  each file's checksum (its timer, `CHECKSUM_SCHEDULE`, runs it nightly): a
+  file whose contents changed while its size and time did not is named to
+  ops and by `doctor`. `manifest checksums accept <text>` — the files found
+  changed whose path holds the text: their contents now are right
+  ([disaster-recovery.md](disaster-recovery.md#checksums--is-each-file-still-what-it-was)).
 
 **Examples**
 ```

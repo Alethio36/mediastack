@@ -280,3 +280,34 @@ day), not *who*.
 
 Existing installs get the schedule on `upgrade`; install its timer with
 `./mediastack.sh apply-timer`.
+
+### Checksums — is each file still what it was
+
+The manifest knows a file's size, time and inode, not its contents: a file
+that rots on the disk (a failing drive, a bad copy, bitrot) keeps all three,
+and its loss shows only when someone plays it. So each file's sha256 is kept
+too (`BACKUP_ROOT/manifest/sums.tsv`), and every night the
+`mediastack-checksums` timer (`CHECKSUM_SCHEDULE`, default `*-*-* 00:30`)
+reads a slice of the library back against it — sized so the whole library is
+read once every `CHECKSUM_CYCLE_DAYS` (30), for at most `CHECKSUM_MAX_HOURS`
+(3) a night. New and changed files are read first; a first cycle reads the
+whole library that way.
+
+* **A file found changed** — its contents differ, its size and time do not:
+  ops gets a failure naming it, `doctor` FAILs on it each run, and nothing is
+  touched. Replace it from a backup or a fresh download (its new time takes
+  it off the list). If the change was yours (a tool that rewrites in place
+  and keeps the time): `./mediastack.sh manifest checksums accept <text>`.
+* **Renames are free:** a file is known by its device and inode, so an arr's
+  rename keeps its sum. A file moved to another drive is read again as new.
+* **Network shares are read too** — a NAS can rot as well — over the network,
+  once a cycle. A share whose reads cost too much: leave it out with
+  `CHECKSUM_SKIP` (`:`-separated folders).
+* **`doctor`** says how far reading has got: how many files are read once in
+  a first cycle, then how long ago the file read longest ago was — a warning
+  when that is twice the cycle (the nights end before their share, or the
+  timer does not run).
+
+Beside SMART's long self-test (docs/design-host-health.md, section 4, not built
+yet): the disk reads every sector, the checksums prove the files are what they
+were — the two are kept out of the same disk's night when that lands.

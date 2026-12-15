@@ -282,6 +282,13 @@ cmd_manifest() {
         diff) shift; args_max 2 "$@"; manifest_diff "$@" ;;
         find) shift; [[ $# -eq 1 && -n "$1" ]] || die "usage: manifest find <text>   (one argument; quote it if it has spaces)"
               manifest_find "$1" ;;
-        *) die "Unknown manifest argument '$1' (usage: manifest [--accept] | diff [A [B]] | find <text>)" ;;
+        checksums) shift   # read-only, hours long: no maintenance lock — an update or backup may run beside it (lib/checksum.sh)
+              case "${1:-}" in
+                  "") sums_run ;;
+                  accept) [[ $# -eq 2 && -n "$2" ]] || die "usage: manifest checksums accept <text>   (the files found changed whose path holds it)"
+                          sums_accept "$2" ;;
+                  *) die "Unknown manifest checksums argument '$1' (usage: manifest checksums [accept <text>])" ;;
+              esac ;;
+        *) die "Unknown manifest argument '$1' (usage: manifest [--accept] | diff [A [B]] | find <text> | checksums [accept <text>])" ;;
     esac
 }

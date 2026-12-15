@@ -37,7 +37,7 @@ CGROUP_FILE=/proc/self/cgroup                     # scheduled_run reads it (a te
 STATE_DIR="$LOCAL_DIR/state"                      # pending work: one file per marker (state_get/state_set)
 ENV_BACKUP_DIR="$LOCAL_DIR/env-backups"           # .env before each schema migration
 ENV_BACKUP_KEEP=10                                # the oldest (your original) + the newest 9
-SCRIPT_SCHEMA=64
+SCRIPT_SCHEMA=65
 
 # Libraries — sourced, never executed (mode 644); every source line lives
 # here so the load order is visible in one place. Each lib says at its top
@@ -94,6 +94,8 @@ source "$SCRIPT_DIR/lib/env.sh"
 source "$SCRIPT_DIR/lib/backup.sh"
 # shellcheck source=lib/manifest.sh
 source "$SCRIPT_DIR/lib/manifest.sh"
+# shellcheck source=lib/checksum.sh
+source "$SCRIPT_DIR/lib/checksum.sh"
 # shellcheck source=lib/doctor.sh
 source "$SCRIPT_DIR/lib/doctor.sh"
 # shellcheck source=lib/audit.sh
@@ -1607,7 +1609,7 @@ VERBS=(
     "system-updates~system-updates [off|docker|os-tool|full] [--reboot on|off]~free~Maintain~Who updates the host itself, in the update window — off by default; past docker it warns and asks (no args: what is set and what waits).~own"
     "apply-timer~apply-timer~none~Maintain~Install/refresh the systemd timers from UPDATE_SCHEDULE, BACKUP_SCHEDULE, MANIFEST_SCHEDULE and DOCTOR_SCHEDULE.~lock"
     "backup~backup [--note TEXT] | verify [TS] | list [svc]~free~Maintain~Take a restore point now (cold); 'verify' checks checksums and archives; 'list' shows every point (kind, note, a service's version). The timer runs 'backup --auto'.~own"
-    "manifest~manifest [--accept|diff [A [B]]|find <text>]~free~Maintain~Snapshot the media library now; 'diff' shows what was lost between snapshots; 'find' says when a path was last seen.~own"
+    "manifest~manifest [--accept|diff [A [B]]|find <text>|checksums [accept <text>]]~free~Maintain~Snapshot the media library now; 'diff' shows what was lost between snapshots; 'find' says when a path was last seen; 'checksums' reads tonight's slice of the library back against its sums.~own"
     "restore~restore --service <svc>|--all [--from TS]~free~Maintain~Restore configs + image from a restore point.~lock"
     "rollback~rollback <svc> [--from TS] [--yes]~free~Maintain~Return one service to the image it ran before (its config with it) and pin it there; --from picks a point. Asks first.~lock"
     "unpin~unpin <svc>~max=1~Maintain~Release a pinned service back to normal updates.~lock"

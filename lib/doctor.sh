@@ -335,6 +335,7 @@ _doctor_vpn_backups() {
     fi
     _doctor_backup_disk
     _doctor_manifest
+    sums_doctor   # what the nightly read-back found (lib/checksum.sh)
     _doctor_schedule
     [[ -z "$(state_get WIRE_REPOINT)" ]] \
         || warn "re-pointing pending for $(state_get WIRE_REPOINT) (a VPN toggle moved it) — apply: ./mediastack.sh up"

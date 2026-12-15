@@ -303,6 +303,14 @@ migrate_env_58_to_59() {
 }
 migrate_env_59_to_60() { :; } # UPDATE_DEFER_SKIP_MAX and JELLYFIN_PLUGIN_UPDATES added: their defaults (2; mediastack) stand for existing installs
 migrate_env_60_to_61() { :; } # SYSTEM_UPDATES, SYSTEM_UPDATES_ORIGINS and SYSTEM_REBOOT added: off, security, off — nothing changes on an existing host
+migrate_env_64_to_65() {
+    # checksums (lib/checksum.sh): a slice of the library read back each night,
+    # at 00:30 — before the 03:30 manifest; the first cycle reads it all in
+    grep -qE '^CHECKSUM_SCHEDULE=' "$ENV_FILE" && return 0
+    env_set CHECKSUM_SCHEDULE "*-*-* 00:30"
+    info "New: each media file's checksum, a slice of the library read back nightly at 00:30 (CHECKSUM_SCHEDULE): doctor names a file whose contents changed on the disk."
+    info "  Install its timer: ./mediastack.sh apply-timer   —   change or empty it in .env; leave a share out with CHECKSUM_SKIP"
+}
 migrate_env_63_to_64() {
     # set-user-facing's override (<STEM>_USER_FACING=true|false) only ever chose
     # which stream an app's update notices reach, while the label grew other

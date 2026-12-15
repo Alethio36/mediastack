@@ -48,7 +48,8 @@ fp_timers() {
     local u
     for u in mediastack-update.timer mediastack-update.service mediastack-backup.timer \
              mediastack-backup.service mediastack-manifest.timer \
-             mediastack-manifest.service mediastack-vpnguard.service \
+             mediastack-manifest.service mediastack-checksums.timer \
+             mediastack-checksums.service mediastack-vpnguard.service \
              mediastack-leakcheck.timer mediastack-leakcheck.service \
              mediastack-leaktest.timer mediastack-leaktest.service \
              mediastack-hostid.timer mediastack-hostid.service \

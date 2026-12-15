@@ -2651,7 +2651,12 @@ uploads; the declarations' format (one with "Wire from each folder" below).
 Answering "what happened to X?" after the fact: the nightly media manifest
 (docs/disaster-recovery.md), the arr recycle bin and deletion attribution are
 all built; what each still leaves open is noted below.
-- *Checksums — agreed (6 Dec 2026), before the MVP rollout (step 13).* The
+- *Checksums — built (14 Dec 2026): `manifest checksums`, its own timer
+  (`CHECKSUM_SCHEDULE`, 00:30), sha256 kept by device and inode in
+  `BACKUP_ROOT/manifest/sums.tsv`, a 30-day cycle (`CHECKSUM_CYCLE_DAYS`) of at
+  most 3 h a night (`CHECKSUM_MAX_HOURS`), network shares read unless left out
+  (`CHECKSUM_SKIP`); docs/disaster-recovery.md. Still open: kept off SMART's
+  long test's disk-night, with host health.* Agreed (6 Dec 2026), before the MVP rollout (step 13). The
   manifest records size, time and inode, so a file whose contents change
   while those stay the same (bitrot, a failing disk, a bad copy) is
   invisible until it is played. Hashing a whole library every night is too
