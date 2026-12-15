@@ -30,6 +30,8 @@
 #     connects for others; a halted setup, session or connect stops what
 #     needs it; a section signs the others in; a section not enabled undoes;
 #     --verify skips a blind family; every hook called bare
+#   a household's own provider: its template from its folder, checked before
+#     use; refused: said once, left out, never a failure; joined: said once ever
 #   * the relations table in the docs is the registry's (relations-doc.sh)
 #   * the stack's own pairs: whose side connects (Apprise for the arrs'
 #     entries, each other app its own — Prowlarr too); Apprise off: authentik's
@@ -270,6 +272,34 @@ out=$( WIRE_VERIFY=1; wire_is_blind() { [[ $1 == beta ]]; }; loop all )
     || fail_ "the loop calls setups, sessions and connects bare, never in a condition"; pass
 unset -f alpha_wire beta_wire gamma_wire delta_wire beta_wire_done beta_session beta_live_tv_connect gamma_indexer_connect gamma_indexer_disconnect hr log
 unset -f role_pick role_pick_set role_pick_note role_file svc_enabled
+
+# ---- a household's own provider (12b stage 4c): its template from its own
+#      folder, checked before it is used; refused: said once, left out ----
+# shellcheck source=lib/roles.sh
+source "$repo/lib/roles.sh"   # the real role_file and role_pick_set again (stubbed, then unset, above)
+rm -rf "$R/services/delta"; mkdir -p "$R/services/alpha/provides" "$R/custom/services/mine/provides"
+printf 'format\t1\noffer\tlive-tv\n' > "$R/services/alpha/wire.tsv"
+printf 'format\t1\nwant\tlive-tv\n' > "$R/services/beta/wire.tsv"
+printf 'format\t1\n' > "$R/services/gamma/wire.tsv"
+printf 'format\t1\noffer\tlive-tv\n' > "$R/custom/services/mine/wire.tsv"
+echo '{"name":"alpha"}' > "$R/services/alpha/provides/live-tv.beta.json"
+svc_enabled() { [[ " beta mine " == *" $1 "* ]]; }; role_pick() { echo mine; }; role_pick_note() { :; }
+state_get() { cat "$T/own-state" 2>/dev/null || true; }; state_set() { echo "$2" > "$T/own-state"; }
+beta_live_tv_connect() { echo "CONNECTED $1 $2 $(role_file "$1" live-tv beta)"; }
+out=$(connect_eval 'relation_connect beta live-tv; relation_connect beta live-tv; echo "fails=$WIRE_FAILS"')
+[[ "$out" == *"your own service mine offers live-tv, but mine ships no live-tv template for beta"*"left without it"* && "$(grep -c 'your own service mine offers' <<<"$out")" == 1 \
+   && "$out" != *CONNECTED* && "$out" == *"fails=0" ]] || fail_ "your own provider without the template the stack's ship: said once, left out, no failure: $out"; pass
+echo '{"name":"mine","port":"{self.nope}"}' > "$R/custom/services/mine/provides/live-tv.beta.json"
+out=$(connect_eval 'relation_connect beta live-tv; echo "fails=$WIRE_FAILS"')
+[[ "$out" == *"uses placeholders that do not exist: {self.nope}"* && "$out" != *CONNECTED* && "$out" == *"fails=0" ]] || fail_ "your own provider's template with an unknown placeholder: said, left out: $out"; pass
+echo '{"name":"mine","port":"{self.port}"}' > "$R/custom/services/mine/provides/live-tv.beta.json"
+rm -f "$T/own-state"
+out=$(connect_eval 'relation_connect beta live-tv; relation_connect beta live-tv')
+[[ "$out" == *"CONNECTED mine beta $R/custom/services/mine/provides/live-tv.beta.json"* && "$(grep -c "your own service 'mine' joins live-tv — best effort" <<<"$out")" == 1 ]] \
+    || fail_ "your own provider with its template: connected, from its own folder, said once: $out"; pass
+[[ "$(cat "$T/own-state")" == "mine:live-tv" ]] || fail_ "said once ever: remembered"; pass
+rm -rf "$R/custom/services/mine" "$R/services/alpha/provides"; rm -f "$T/own-state"
+unset -f role_pick role_pick_note svc_enabled state_get state_set beta_live_tv_connect
 
 # ---- the stack's own pairs (12b stage 3b): whose code connects, and the undo ----
 own() { ( fresh; REL_NOTED=" "; "$@" ) 2>&1; }

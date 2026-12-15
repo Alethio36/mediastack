@@ -249,11 +249,20 @@ ak_api() { # ak_api METHOD PATH [json] -> body on stdout; rc from HTTP (authenti
 # the worker's environment, so an app joins by its folder alone: {{self.url}} is
 # its address, {{env.NAME}} a setting its own env.tsv or authentik's declares
 # (its client secret: authentik makes and rotates them). Only the stack's own
-# fragments are gathered, so authentik's settings are in reach of reviewed
-# code alone; a household's own will be held to its own env.tsv (stage 4). A placeholder it cannot fill stops, named with its file
-# and line; a value that would break the YAML string it sits in, too. A
-# household's own service is left out, said (its fragments are checked
-# before they are applied once wire drives from the files: MVP 12b stage 4).
+# fragments are gathered into the portal's setup, so authentik's settings are
+# in reach of reviewed code alone. A placeholder it cannot fill stops, named
+# with its file and line; a value that would break the YAML string it sits
+# in, too.
+#
+# A household's own service (custom/services/<name>/, MVP 12b stage 4c) gets
+# a blueprint of its own, own-<name>.yaml, never a share of the portal's:
+# authentik applies each file alone, so one that breaks fails by itself and
+# the portal's sign-in stays up for everyone else. Checked before it is
+# written (authentik_own_fragment_problem): none of !Env, !File (they read the
+# worker's environment and files: its secrets), and every name it would make
+# or take over carries the service's own name — never a core app's provider.
+# Best effort: a refusal or a failed apply is said and left out, never the
+# run's failure (docs/your-own-app.md).
 AUTHENTIK_PORTAL_FILE=mediastack-portal.yaml
 authentik_sign_in_consumers() { # the enabled services of the stack's own that want sign-in through the portal, in name order
     rel_load
@@ -261,12 +270,45 @@ authentik_sign_in_consumers() { # the enabled services of the stack's own that w
     for s in "${WF_SERVICES[@]}"; do
         [[ " ${WF_NEED[$s]} ${WF_WANT[$s]} " == *" sign-in "* ]] || continue
         svc_enabled "$s" || continue
-        if (( ${WF_OWN[$s]:-0} )); then
-            warn >&2 "your own service '$s' wants sign-in through the portal — not yet: its fragment joins once wire drives from the files (MVP 12b stage 4; docs/your-own-app.md); left out"   # stderr: this list is read by $(...)
-            continue
-        fi
+        (( ${WF_OWN[$s]:-0} )) && continue   # a household's own: a blueprint of its own (authentik_own_sign_in)
         echo "$s"
     done
+}
+AUTHENTIK_OWN_PREFIX=own-   # a household's own service's blueprint file: own-<name>.yaml
+authentik_own_sign_in() { # the enabled services of a household's own that want sign-in through the portal, in name order
+    rel_load
+    local s
+    for s in "${WF_SERVICES[@]}"; do
+        (( ${WF_OWN[$s]:-0} )) || continue
+        [[ " ${WF_NEED[$s]} ${WF_WANT[$s]} " == *" sign-in "* ]] || continue
+        if svc_enabled "$s"; then echo "$s"; fi
+    done
+}
+authentik_own_name() { echo "Mediastack - yours: $1"; }   # authentik_own_name SVC -> its blueprint's name (metadata.name)
+authentik_own_fragment_problem() { # authentik_own_fragment_problem SVC FRAGMENT -> why it is refused (nothing when it may be applied)
+    local svc=$1 f=$2 bad
+    [[ -f "$f" ]] || { echo "it wants sign-in, but ships no ${f#"$SCRIPT_DIR/"} (authentik's side of it)"; return 0; }
+    grep -qE '^[[:space:]]*-[[:space:]]+model:' "$f" || { echo "${f#"$SCRIPT_DIR/"} has no blueprint entry (a line '- model: …')"; return 0; }
+    bad=$(grep -nE '![[:space:]]*(Env|File)\b' "$f" | cut -d: -f1 | paste -sd, -)
+    [[ -z "$bad" ]] || { echo "${f#"$SCRIPT_DIR/"} line $bad: !Env and !File read authentik's own environment and files (its secrets) — {{env.NAME}} from your env.tsv instead"; return 0; }
+    # what it makes or takes over is named by its identifiers, its client_id and
+    # its slug: each must carry the service's name (one of a core app's never does)
+    bad=$(awk -v s="$svc" '
+        { ind = match($0, /[^ ]/) - 1 }
+        /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+        inid && ind <= idind { inid = 0 }
+        /^[[:space:]]*identifiers:[[:space:]]*$/ { inid = 1; idind = ind; next }
+        inid || /^[[:space:]]*(client_id|slug):/ {
+            v = $0; sub(/^[^:]*:[[:space:]]*/, "", v); gsub(/["\047]/, "", v)
+            if (v ~ /^!/ || v ~ /^[0-9]+$/) next   # a reference (!KeyOf, !Find) or an order: no name of its own
+            if (index(v, s) == 0) printf "%s%d", (n++ ? "," : ""), NR }' "$f")
+    [[ -z "$bad" ]] || { echo "${f#"$SCRIPT_DIR/"} line $bad: a name it makes or takes over (identifiers, client_id, slug) must carry '$svc' — so it can never be a core app's"; return 0; }
+    return 0
+}
+authentik_own_blueprint() { # authentik_own_blueprint SVC -> its blueprint as authentik gets it: a header, then its fragment filled in; rc 1 (said) when it cannot be filled
+    local svc=$1
+    printf 'version: 1\nmetadata:\n  name: %s\n  labels:\n    blueprints.goauthentik.io/description: "a service of yours: its sign-in through the portal (custom/services/%s)"\nentries:\n' "$(authentik_own_name "$svc")" "$svc"
+    authentik_fill "$svc" "$(wf_dir "$svc")/wire/sign-in.authentik.yaml"
 }
 authentik_fill() { # authentik_fill SVC FRAGMENT -> its lines, placeholders filled; rc 1 (said) on one it cannot fill
     local svc=$1 frag=$2 line out n=0 tok val name
@@ -282,8 +324,15 @@ authentik_fill() { # authentik_fill SVC FRAGMENT -> its lines, placeholders fill
                     [[ "$val" == https://* ]] || { fail "$frag line $n: $svc has no https address ($val) — the portal needs STACK_DOMAIN"; return 1; } ;;
                 env.*)
                     name=${tok#env.}
-                    awk -F'\t' -v k="$name" '$1 == k {f=1} END {exit !f}' "${frag%/wire/*}/env.tsv" "$SCRIPT_DIR/services/authentik/env.tsv" 2>/dev/null \
-                        || { fail "$frag line $n: {{$tok}} — $name is declared neither in $svc's env.tsv nor in authentik's"; return 1; }
+                    # a household's own: its own env.tsv alone — authentik's settings (its API token, the
+                    # other apps' client secrets) stay in reach of the stack's own, reviewed fragments only
+                    if (( ${WF_OWN[$svc]:-0} )); then
+                        awk -F'\t' -v k="$name" '$1 == k {f=1} END {exit !f}' "${frag%/wire/*}/env.tsv" 2>/dev/null \
+                            || { fail "$frag line $n: {{$tok}} — $name is not declared in $svc's env.tsv (a service of yours reads its own settings only)"; return 1; }
+                    else
+                        awk -F'\t' -v k="$name" '$1 == k {f=1} END {exit !f}' "${frag%/wire/*}/env.tsv" "$SCRIPT_DIR/services/authentik/env.tsv" 2>/dev/null \
+                            || { fail "$frag line $n: {{$tok}} — $name is declared neither in $svc's env.tsv nor in authentik's"; return 1; }
+                    fi
                     val=$(env_get "$name")
                     [[ -n "$val" ]] || { fail "$frag line $n: $name is empty in .env — ./mediastack.sh up makes the portal's secrets"; return 1; } ;;
                 *) fail "$frag line $n: {{$tok}} — not a placeholder ({{self.url}} or {{env.NAME}}, as provides/ templates' {self.addr} and {env.NAME}: doubled, since YAML gives single braces a meaning)"; return 1 ;;
@@ -323,9 +372,28 @@ authentik_blueprints_sync() { # the worker applies what is in CONFIG_ROOT/authen
         fi
         sudo cmp -s "$f" "$dst/${f##*/}" || { sudo install -o "$uid" -g mediacenter -m 644 "$f" "$dst/${f##*/}"; n=1; }
     done
-    # a blueprint mediastack no longer ships leaves with it (the folder is ours alone)
+    # a household's own service: a blueprint of its own, checked first
+    local s why keep=" "
+    for s in $(authentik_own_sign_in); do
+        why=$(authentik_own_fragment_problem "$s" "$(wf_dir "$s")/wire/sign-in.authentik.yaml")
+        if [[ -n "$why" ]]; then
+            warn "your own service '$s' wants sign-in through the portal, but $why — left out; everything else signs in as before (docs/your-own-app.md)"
+            continue
+        fi
+        tmp=$(mktemp); chmod 600 "$tmp"
+        if ! authentik_own_blueprint "$s" > "$tmp"; then
+            rm -f "$tmp"
+            warn "your own service '$s': its sign-in could not be filled in (above) — left out; everything else signs in as before (docs/your-own-app.md)"
+            continue
+        fi
+        f="$AUTHENTIK_OWN_PREFIX$s.yaml"; keep+="$f "
+        sudo cmp -s "$tmp" "$dst/$f" && [[ "$(sudo stat -c %a "$dst/$f")" == 600 ]] \
+            || { sudo install -o "$uid" -g mediacenter -m 600 "$tmp" "$dst/$f"; n=1; }
+        rm -f "$tmp"
+    done
+    # a blueprint mediastack no longer ships leaves with it (the folder is ours alone), and a service of yours no longer joining, its own
     for f in $(sudo find "$dst" -maxdepth 1 -name '*.yaml' -printf '%f\n'); do
-        [[ -e "$SCRIPT_DIR/services/authentik/blueprints/$f" ]] || { sudo rm -f "$dst/$f"; n=1; }
+        [[ -e "$SCRIPT_DIR/services/authentik/blueprints/$f" || "$keep" == *" $f "* ]] || { sudo rm -f "$dst/$f"; n=1; }
     done
     [[ -n "${n:-}" ]] && info "authentik: portal setup files updated — its worker applies them on change (check: ./mediastack.sh wire authentik)"
     return 0
@@ -975,6 +1043,26 @@ authentik_wire() { # wire's setup (lib/wire.sh): the portal's setup applied and 
     wire_authentik_app_password_lifetime
     wire_authentik_gate   # the panel's config follows the portal's groups in olivetin_wire (after authentik: its wire.tsv)
     authentik_brand_apply   # the household's kit on the portal (services/authentik/kit.sh)
+    authentik_own_signin_check
+}
+authentik_own_signin_check() { # each household's own service's sign-in: what authentik made of its blueprint — said, never the run's failure (best effort)
+    local s inst all want got st
+    [[ -n "$(authentik_own_sign_in)" ]] || return 0
+    all=$(ak_api_all "/managed/blueprints/") || { warn "authentik: the blueprints of your own services are unreadable — their sign-in unchecked"; return 0; }
+    for s in $(authentik_own_sign_in); do
+        [[ -z "$(authentik_own_fragment_problem "$s" "$(wf_dir "$s")/wire/sign-in.authentik.yaml")" ]] || continue   # refused: said by the sync
+        want=$(authentik_own_blueprint "$s" 2>/dev/null | sha512sum | cut -d' ' -f1)
+        inst=$(jq -c --arg n "$(authentik_own_name "$s")" '[.results[] | select(.name == $n)][0] // {}' <<<"$all")
+        got=$(jq -r '.last_applied_hash // ""' <<<"$inst"); st=$(jq -r '.status // ""' <<<"$inst")
+        if [[ "$got" != "$want" && "$st" != error ]]; then
+            info "your own service '$s': authentik applies its sign-in within a minute or two (its worker watches the folder) — check: ./mediastack.sh wire authentik"
+        elif [[ "$st" == successful ]]; then
+            wire_own_said "$s" sign-in
+            ok "your own service '$s' signs in through the portal"
+        else
+            warn "your own service '$s': authentik refused its sign-in ($st) — everything else signs in as before. Its validator: ./mediastack.sh logs authentik-worker --no-follow | grep -i '$(authentik_own_name "$s")'"
+        fi
+    done
 }
 
 wire_authentik_identity() { # people cannot change their own email or username: apps find their account by them

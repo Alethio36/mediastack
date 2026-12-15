@@ -93,7 +93,7 @@ jf_livetv_guide() { # TOKEN PROVIDER ENTRY CONFIG
 # ---- what it holds for a live TV source, taken out at disable (lib/unwire.sh) ----
 jellyfin_links() { # PROVIDER -> its tuner and guide from that source, known by its port and path (as jellyfin_live_tv_connect finds them)
     local p="$1" f tok cfg ttail gtail
-    f="services/$p/provides/live-tv.jellyfin.json"; [[ -f "$f" ]] || return 0
+    f=$(role_file "$p" live-tv jellyfin); [[ -f "$f" ]] || return 0
     tok=$(env_get JELLYFIN_API_KEY); [[ -n "$tok" ]] || { echo "no JELLYFIN_API_KEY in .env yet"; return 1; }
     cfg=$(jf_api GET /System/Configuration/livetv "$tok") || { echo "its live TV settings: HTTP $(jf_code)"; return 1; }
     ttail=":$(svc_cport "$p")$(jf_livetv_path "$(jq -r '.tuner.Url' "$f")")"

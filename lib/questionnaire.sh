@@ -286,7 +286,7 @@ _configure_pick_download_clients() { # "everything": keep one download client, o
     local -a dls menu; local c i=0 keep
     # in priority order, as the active-client question lists them: the first is the default
     mapfile -t dls < <(for c in $(role_all_providers download-client arr); do
-        printf '%s\t%s\n' "$(jq -r '.priority // 50' "services/$c/provides/download-client.arr.json")" "$c"
+        printf '%s\t%s\n' "$(jq -r '.priority // 50' "$(role_file "$c" download-client arr)")" "$c"
     done | sort -n -k1,1 -k2,2 | cut -f2 | while read -r c; do [[ " $sel " == *" $c "* ]] && echo "$c"; done)
     (( ${#dls[@]} > 1 )) || return 0
     if q_quick; then

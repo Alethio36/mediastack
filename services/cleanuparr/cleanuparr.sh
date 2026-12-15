@@ -442,7 +442,7 @@ cleanuparr_links() { # PROVIDER -> its connection to that arr (or LazyLibrarian)
     if [[ "$ty" == lazylibrarian ]] || { [[ -n "$ty" ]] && arr_known "$ty"; }; then
         out=$(cup_api GET "/configuration/$ty" "$(cup_khdr)") || { echo "its $ty connections: HTTP $(cup_code)"; return 1; }
         jq -c --arg n "$p" --arg t "$ty" '.instances[]? | select(.name == $n) | {kind: $t, entry: .}' <<<"$out"
-    elif [[ "${UNWIRE_MODE:-}" == purge && -f "services/$p/provides/download-client.cleanuparr.json" ]]; then
+    elif [[ "${UNWIRE_MODE:-}" == purge && -f "$(role_file "$p" download-client cleanuparr)" ]]; then
         name=$(role_entry_name "$p" download-client cleanuparr)
         out=$(cup_api GET /configuration/download_client "$(cup_khdr)") || { echo "its download clients: HTTP $(cup_code)"; return 1; }
         jq -c --arg n "$name" '.clients[]? | select(.name == $n) | {kind: "download_client", entry: .}' <<<"$out"

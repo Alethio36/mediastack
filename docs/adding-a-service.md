@@ -11,6 +11,10 @@ custom/services/<name>/
   compose.yml   the service on the label contract below — plain compose, yours to edit
   env.tsv       its settings, rows of the .env schema (lib/env.schema.tsv's columns), each starting <NAME>_
   README.md     what was decided, replaced or refused, what to set in the app by hand
+  wire.tsv      the stack's connections it joins — none until you add a line (best effort:
+                docs/your-own-app.md, "Joining the stack's connections")
+  wire/sign-in.authentik.yaml        optional: its sign-in through the portal (OIDC)
+  provides/download-client.<app>.json  optional: it is a download client the arrs use
   icon.png      optional: its portal card (else a letter)
 ```
 

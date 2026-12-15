@@ -22,7 +22,7 @@
 role_consumers() { rel_consumers_of "$1" | paste -sd' ' -; }                    # role_consumers ROLE -> its consumers' families, space-separated
 role_setting() { rel_load; echo "${REL_SETTING[$1]:-}"; }                       # role_setting ROLE -> the .env setting that picks its provider ("" when none)
 
-role_file() { echo "services/$1/provides/$2.$3.json"; }   # role_file PROVIDER ROLE CONSUMER
+role_file() { echo "$(wf_dir "$1")/provides/$2.$3.json"; }   # role_file PROVIDER ROLE CONSUMER — in its folder: the stack's own, or a household's (custom/services/)
 
 role_providers() { # role_providers ROLE -> its enabled providers (the services whose wire.tsv offers it), by priority (a provides/ROLE.*.json's .priority, 50 without one), then name
     # every offerer, template or not: media-server and captcha-solver have none,
@@ -31,18 +31,17 @@ role_providers() { # role_providers ROLE -> its enabled providers (the services 
     for p in $(rel_offered_by "$1"); do
         svc_enabled "$p" || continue
         pr=50
-        for f in "services/$p/provides/$1".*.json; do
+        for f in "$(wf_dir "$p")/provides/$1".*.json; do
             if [[ -e "$f" ]]; then pr=$(jq -r '.priority // 50' "$f"); break; fi
         done
         printf '%s\t%s\n' "$pr" "$p"
     done | sort -n -k1,1 -k2,2 | cut -f2
 }
 
-role_all_providers() { # role_all_providers ROLE CONSUMER -> every provider shipping a template for it, enabled or not
-    local f p
-    for f in services/*/provides/"$1.$2".json; do
-        [[ -e "$f" ]] || continue
-        p=${f#services/}; echo "${p%%/*}"
+role_all_providers() { # role_all_providers ROLE CONSUMER -> every provider shipping a template for it, enabled or not, in name order
+    local p
+    for p in $(rel_offered_by "$1"); do
+        if [[ -e "$(role_file "$p" "$1" "$2")" ]]; then echo "$p"; fi
     done
 }
 
@@ -121,18 +120,24 @@ role_env_missing() { # role_env_missing PROVIDER ROLE CONSUMER -> the settings i
     local v; for v in $(role_env_names "$@"); do [[ -n "$(env_get "$v")" ]] || echo "$v"; done
 }
 
+role_template_problem() { # role_template_problem PROVIDER ROLE CONSUMER -> why its template cannot be used (nothing when it can)
+    local f bad
+    f=$(role_file "$@")
+    [[ -r "$f" ]] || { echo "$1 ships no $2 template for $3 ($f)"; return 0; }
+    jq -e . "$f" >/dev/null 2>&1 || { echo "$f is not valid JSON"; return 0; }
+    # the template's own placeholders, checked before anything is filled in (a
+    # value from .env is never read as one)
+    bad=$({ grep -oE '\{[^{}" ]+\}' "$f" || true; } | { grep -vxE '\{self\.(host|port|addr)\}|\{env\.[A-Z0-9_]+\}' || true; } | sort -u | paste -sd' ' -)   # none is no error
+    [[ -z "$bad" ]] || echo "$f uses placeholders that do not exist: $bad"
+}
 role_entry() { # role_entry PROVIDER ROLE CONSUMER -> the template, resolved (JSON); dies on an unknown placeholder
     local p="$1" f v bad
     rel_load
     [[ -n "${REL_SHAPE[$2]:-}" ]] || die "role: unknown role '$2' (lib/relations.tsv: ${REL_NAMES[*]})"
     [[ " $(role_consumers "$2") " == *" $3 "* ]] || die "role: $3 is no consumer of $2 (its consumers: $(role_consumers "$2"))"
     f=$(role_file "$@")
-    [[ -r "$f" ]] || die "role: $p ships no $2 template for $3 ($f)"
-    jq -e . "$f" >/dev/null 2>&1 || die "role: $f is not valid JSON"
-    # the template's own placeholders, checked before anything is filled in (a
-    # value from .env is never read as one)
-    bad=$({ grep -oE '\{[^{}" ]+\}' "$f" || true; } | { grep -vxE '\{self\.(host|port|addr)\}|\{env\.[A-Z0-9_]+\}' || true; } | sort -u | paste -sd' ' -)   # none is no error
-    [[ -z "$bad" ]] || die "role: $f uses placeholders that do not exist: $bad"
+    bad=$(role_template_problem "$@")
+    [[ -z "$bad" ]] || die "role: $bad"
     # the settings reach jq on its stdin, one "NAME<TAB>value" a line, never on
     # its command line: they hold passwords (printf is a builtin)
     for v in $(role_env_names "$@"); do printf '%s\t%s\n' "$v" "$(env_get "$v")"; done \
@@ -215,8 +220,21 @@ relation_connect() { # relation_connect CONSUMER REL — each provider it gets c
 }
 
 rel_connect_one() { # CONSUMER REL PROVIDER — one pair: a provider still without its credentials said once, else the connect of the app whose API is called
-    local c=$1 r=$2 p=$3 fam miss fn
+    local c=$1 r=$2 p=$3 fam miss fn why
     fam=$(wf_family "$c")
+    # a household's own provider (docs/your-own-app.md): its template checked
+    # before it is used — one the stack's providers ship for this consumer, it
+    # must ship too, and usable; else said once, left out, the run goes on
+    if [[ "${WF_OWN[$p]:-0}" == 1 ]] && { [[ -e "$(role_file "$p" "$r" "$fam")" ]] || rel_core_templates "$r" "$fam"; }; then
+        why=$(role_template_problem "$p" "$r" "$fam")
+        if [[ -n "$why" ]]; then
+            if [[ "$REL_NOTED" != *" $r:$p:$fam:refused "* ]]; then
+                REL_NOTED+="$r:$p:$fam:refused "
+                warn "your own service $p offers $r, but $why — $c is left without it (best effort: docs/your-own-app.md)"
+            fi
+            return 0
+        fi
+    fi
     if [[ -e "$(role_file "$p" "$r" "$fam")" ]]; then
         miss=$(role_env_missing "$p" "$r" "$fam" | paste -sd' ' -)
         if [[ -n "$miss" ]]; then
@@ -238,7 +256,23 @@ rel_connect_one() { # CONSUMER REL PROVIDER — one pair: a provider still witho
     fi
     fam=$(rel_code_family "$fn" "$c" "$p"); wire_session "$fam"
     [[ "${WIRE_SESSION[$fam]}" == ok ]] || return 0   # its app has no session this run (said)
+    if [[ "${WF_OWN[$p]:-0}" == 1 ]]; then wire_own_said "$p" "$r"; fi
     "$fn" "$p" "$c"
+}
+rel_core_templates() { # rel_core_templates REL CONSUMER-FAMILY -> rc 0 when a provider of the stack's own ships a template of REL for it
+    local p
+    for p in $(rel_offered_by "$1"); do
+        [[ "${WF_OWN[$p]:-0}" == 1 ]] && continue
+        [[ -e "$(role_file "$p" "$1" "$2")" ]] && return 0
+    done
+    return 1
+}
+WIRE_OWN_STATE=wire-own-joined   # local/state: "SVC:REL" each a household's own service was said to join
+wire_own_said() { # wire_own_said SVC REL — a household's own service joins REL: said once ever (a real run remembers it), never every run
+    local have; have=" $(state_get "$WIRE_OWN_STATE") "
+    [[ "$have" == *" $1:$2 "* ]] && return 0
+    info "your own service '$1' joins $2 — best effort: checked before it is applied; when it breaks, the stack's own services are kept working (docs/your-own-app.md)"
+    (( WIRE_DRY )) || state_set "$WIRE_OWN_STATE" "$(xargs <<<"$have $1:$2")"
 }
 rel_code_family() { # rel_code_family FUNCTION CONSUMER PROVIDER -> the family whose code it is (rel_code's pick)
     local f; f=$(wf_family "$2")

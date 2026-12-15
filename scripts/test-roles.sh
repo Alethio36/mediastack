@@ -60,9 +60,9 @@ e=$(role_entry qbittorrent download-client arr)
 [[ "$(jq -r '.host' <<<"$(role_entry qbittorrent download-client cleanuparr)")" == http://gluetun:8085 ]] || fail_ "{self.addr} inside a string"; pass
 mkdir -p "$T/services/x/provides"
 printf '{"fields":{"host":"{self.hots}"}}\n' > "$T/services/x/provides/download-client.arr.json"
-(cd "$T" && role_entry x download-client arr >/dev/null 2>&1) && fail_ "an unknown placeholder must fail"; pass
+(cd "$T" && SCRIPT_DIR=$T role_entry x download-client arr >/dev/null 2>&1) && fail_ "an unknown placeholder must fail"; pass
 printf '{"fields":{"empty":{}, "host":"{self.host}"}}\n' > "$T/services/x/provides/download-client.arr.json"
-(cd "$T" && role_entry x download-client arr >/dev/null 2>&1) || fail_ "an empty JSON object is not a placeholder"; pass
+(cd "$T" && SCRIPT_DIR=$T role_entry x download-client arr >/dev/null 2>&1) || fail_ "an empty JSON object is not a placeholder"; pass
 
 # ---- providers and their credentials ----
 offers() { # DIR REL SVC... — each SVC's wire.tsv in DIR offers REL, the registry beside them (a stack of its own: SCRIPT_DIR=DIR)

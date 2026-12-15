@@ -1552,8 +1552,11 @@ agreed first:
        itself (`<family>_session`), `WIRE_CALLERS` gone, not derived (a VPN
        toggle runs `wire <moved>`: every pair it is in, either side), and
        LazyLibrarian's one write carrying both its relations (its client
-       from each client's template). **4c** — a household's own services
-       joining, with `new-service` writing a `wire.tsv` and its docs. And a check
+       from each client's template). **4c, built 14 Dec 2026** — a
+       household's own services joining: its download-client templates from
+       its folder, its sign-in a blueprint of its own, both checked before
+       applied and said, never the run's failure; `new-service` writing a
+       `wire.tsv`; docs/your-own-app.md's part on joining. And a check
        that a relation offered by an enabled service is connected:
        `wire --verify` and doctor fail on "offered, enabled, not
        connected". Found 13 Dec 2026: the pick of one provider read the

@@ -280,6 +280,20 @@ by side until the last.
    write carrying both relations (`ll_settings_once`); a template's settings
    reach jq on its stdin, never its command line (they hold passwords).
    Household services joining is **4c**.
+   *4c built (14 Dec 2026):* a household's own provider's templates are read
+   from its folder (`role_file` by the `wire.tsv`'s folder), checked before
+   use — one the stack's providers ship for a consumer it must ship too,
+   valid, its placeholders known — else said once and left out, never a
+   failure. Its sign-in is a blueprint of its own (`own-<name>.yaml`, mode
+   600), never gathered into the portal's: refused before it is written for
+   `!Env`/`!File`, for no entry, or for a name it makes or takes over
+   (`identifiers`, `client_id`, `slug`) that does not carry its service's;
+   filled from its own `env.tsv` only; its apply read back by its own name
+   and said — a failure is a warning, the portal untouched. Joining is said
+   once ever (local/state `wire-own-joined`) and listed by doctor;
+   `new-service` writes a `wire.tsv` joining nothing, what it can join as
+   comments; `docs/your-own-app.md` has the joining part, with a worked
+   OIDC example.
 
 An install the old wire set up needs nothing: every connect finds its entry
 by name and leaves it as it is (the matrix's upgrade passes prove it in step

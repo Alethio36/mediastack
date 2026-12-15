@@ -2,7 +2,7 @@
 # lib/newservice.sh — `new-service`: a service of yours, made from questions,
 # from the compose example in an app's docs (--from), or unattended
 # (--answers) — written as a folder, custom/services/<name>/ (compose.yml,
-# env.tsv, README.md, icon.png), on the stack's contract, then enabled and
+# env.tsv, README.md, wire.tsv, icon.png), on the stack's contract, then enabled and
 # started. The design: docs/design-new-service.md. The translation of a
 # compose example: lib/composeimport.sh. Sourced by the entrypoint.
 #
@@ -307,7 +307,7 @@ ns_icon() { [[ -z "$1" ]] || { [[ -f "$1" ]] && file -b "$1" 2>/dev/null | grep 
 ns_regex_or_none() { [[ -z "$1" ]] || label_value_ok regex "$1"; }
 
 # ---- the folder ----
-ns_write() { # the folder: compose.yml, env.tsv, README.md, icon.png
+ns_write() { # the folder: compose.yml, env.tsv, README.md, wire.tsv, icon.png
     local name=$1 stem=$2 dir=$3 tmp
     tmp=$(mktemp -d)
     ns_compose "$name" "$stem" > "$tmp/compose.yml"
@@ -319,9 +319,23 @@ ns_write() { # the folder: compose.yml, env.tsv, README.md, icon.png
       done
     } > "$tmp/env.tsv"
     ns_readme "$name" > "$tmp/README.md"
+    ns_wirefile "$name" > "$tmp/wire.tsv"
     [[ -z "${NS[icon]:-}" ]] || cp "${NS[icon]}" "$tmp/icon.png"
     mkdir -p "$USER_SERVICES_DIR"; repo_owned "$CUSTOM_DIR" "$USER_SERVICES_DIR"
     mv "$tmp" "$dir"; chmod 755 "$dir"; repo_owned "$dir" "$dir"/*
+}
+
+ns_wirefile() { # -> its wire.tsv: the stack's connections it joins — none yet, the ones it can join as comments (docs/your-own-app.md)
+    printf '%s\n' \
+        "# custom/services/$1/wire.tsv — the stack's connections $1 joins (docs/your-own-app.md," \
+        "# \"Joining the stack's connections\"). Tab-separated: a word, a tab, its value." \
+        "# Best effort: checked before it is applied — a line that is wrong is said and" \
+        "# left out, and the stack's own services are kept working." \
+        "format	1" \
+        "# To sign in through the portal (OIDC) — with wire/sign-in.authentik.yaml beside this:" \
+        "#want	sign-in" \
+        "# To be a download client the arrs use — with provides/download-client.<app>.json beside this:" \
+        "#offer	download-client"
 }
 
 ns_compose() { # the service on the stack's contract -> compose YAML

@@ -23,7 +23,7 @@ ENV_FILE="$SCRIPT_DIR/.env"
 CUSTOM_DIR="$SCRIPT_DIR/custom"
 OVERRIDE_FILE="$CUSTOM_DIR/override.yml"          # your patches to shipped services
 DROPIN_DIR="$CUSTOM_DIR/compose.d"                # your own services, one file each (the old way: still read)
-USER_SERVICES_DIR="$CUSTOM_DIR/services"          # your own services, a folder each: compose.yml, env.tsv, README.md, icon.png — no code
+USER_SERVICES_DIR="$CUSTOM_DIR/services"          # your own services, a folder each: compose.yml, env.tsv, README.md, wire.tsv, icon.png — no code
 PROXY_DIR="$CUSTOM_DIR/proxy.d"                   # your own Traefik routes
 TRASH_OVERRIDES="$CUSTOM_DIR/trash-overrides.yml" # your TRaSH score overrides
 LOCAL_DIR="$SCRIPT_DIR/local"
@@ -1197,7 +1197,7 @@ disable_purge_confirm() { # SVC YES — what --purge deletes, said; the service'
 
 disable_purge_rest() { # SVC — the rest --purge deletes: its download-client entries in the arrs, its portal group, its hold on folders of yours, its config folder(s)
     local s="$1" a name base key list id m d
-    if [[ -f "services/$s/provides/download-client.arr.json" ]]; then
+    if [[ -f "$(role_file "$s" download-client arr)" ]]; then
         name=$(role_entry_name "$s" download-client arr)
         for a in $(arr_instances); do
             [[ "$(c_state "$(svc_cname "$a")")" == running ]] || { warn "$a is not running: its '$name' entry stays"; continue; }

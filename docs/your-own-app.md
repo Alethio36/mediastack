@@ -185,6 +185,123 @@ The keys: `image`, `desc`, `audience`, `port`, `signin`, `header`,
 With `--from`: `primary`, `web_port`, `VOLUME.<target>=config|cache|transcode|kind <kind>|media|data|downloads <folder>|folder <host path>|sub|skip`,
 `KEEP.<container>.<field>=yes|no`, `IMAGE.<container>`.
 
+## Joining the stack's connections
+
+The stack connects its own apps to each other: the arrs to the download
+client, apps to the portal's sign-in, alerts to the notification hub. A
+service of yours can join some of those connections too, by a file in its
+folder: `custom/services/<name>/wire.tsv` (`new-service` writes one, with
+nothing joined yet). Tab-separated, a word and its value on each line:
+
+```
+format	1
+want	sign-in
+```
+
+- `format 1` — always the first line.
+- `want <connection>` / `need <connection>` — it uses one; `need` means it
+  cannot work without it.
+- `offer <connection>` — it provides one to the stack's apps.
+- `after <service>` — its turn in `wire` comes after that service's.
+
+The connections are listed in [adding-a-service.md](adding-a-service.md#what-it-relates-to-wiretsv).
+A service of yours can join only where the code that connects lives on the
+stack's side — mediastack has no code for your app's own API:
+
+- **Sign-in through the portal (`want sign-in`)**, for an app that speaks
+  OIDC (its docs say "OpenID Connect", "OIDC" or "SSO"). Beside `wire.tsv`,
+  `wire/sign-in.authentik.yaml`: the portal's side of it, as entries of an
+  authentik blueprint. The stack's own apps ship the same file (Kavita's,
+  `services/kavita/wire/sign-in.authentik.yaml`, is a good model).
+- **A download client of yours (`offer download-client`)**: beside
+  `wire.tsv`, one `provides/download-client.<app>.json` for each app that
+  uses one (`arr`, `prowlarr`, `cleanuparr`, `lazylibrarian`), shaped like
+  qBittorrent's (`services/qbittorrent/provides/`). The stack uses yours
+  when `DOWNLOAD_CLIENT` names it.
+
+A line asking for anything else — a connection made by calling your app's
+API — is said and left out.
+
+### A worked example: an app behind the portal by OIDC
+
+Say the app is `recipes`, and its docs ask for an issuer URL, a client id,
+a client secret and a redirect URL `https://<its address>/oauth/callback`.
+
+1. Its client secret, as a setting of its own — a line in
+   `custom/services/recipes/env.tsv`:
+   ```
+   RECIPES_OIDC_SECRET	secret	ok	script	-	-	its client secret at the portal
+   ```
+   and its value in `.env` — a long random one:
+   `echo "RECIPES_OIDC_SECRET=$(openssl rand -hex 24)" >> .env`.
+2. `custom/services/recipes/wire.tsv`: `format 1`, then `want sign-in`.
+3. `custom/services/recipes/wire/sign-in.authentik.yaml` — a provider and
+   an application, every name carrying `recipes`:
+   ```yaml
+     - model: authentik_providers_oauth2.oauth2provider
+       id: provider-recipes
+       identifiers:
+         name: recipes-oidc
+       attrs:
+         client_type: confidential
+         client_id: recipes
+         client_secret: "{{env.RECIPES_OIDC_SECRET}}"
+         authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+         invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+         signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+         redirect_uris:
+           - matching_mode: strict
+             url: "{{self.url}}/oauth/callback"
+         property_mappings:
+           - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+           - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-email]]
+           - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+     - model: authentik_core.application
+       id: app-recipes
+       identifiers:
+         slug: recipes-signin
+       attrs:
+         name: Recipes (sign-in)
+         provider: !KeyOf provider-recipes
+         meta_launch_url: blank://blank
+         policy_engine_mode: any
+     - model: authentik_policies.policybinding
+       identifiers:
+         target: !KeyOf app-recipes
+         group: !Find [authentik_core.group, [name, frontend]]
+         order: 0
+   ```
+   `blank://blank` keeps it off the portal's shelf: the app's own card is
+   already there. The binding lets the household in (`admin` instead: the
+   admins only). A reference to something of the portal's is `!Find`, by
+   its name — `!KeyOf` reaches only entries of this same file.
+   `{{self.url}}` becomes the app's own address, `{{env.NAME}}` a setting
+   of its `env.tsv`.
+4. `./mediastack.sh wire authentik` — it checks the file, writes it as a
+   blueprint of its own and says when the portal has applied it.
+5. In the app: issuer `https://portal.<your domain>/application/o/recipes-signin/`,
+   client id `recipes`, the secret from step 1
+   (`./mediastack.sh credentials recipes` shows it).
+
+### Best effort, and what that means
+
+- **Checked before it is applied.** A sign-in file is refused, named, when
+  it has no entries, reads authentik's own environment or files (`!Env`,
+  `!File` — use `{{env.NAME}}` from your `env.tsv`), or makes or takes over
+  anything whose name (`identifiers`, `client_id`, `slug`) does not carry
+  your service's name. A download-client file is refused when it is not
+  JSON, or uses a placeholder that does not exist (`{self.host}`,
+  `{self.port}`, `{self.addr}`, `{env.NAME}` are the ones).
+- **It breaks alone.** Your app's sign-in is a blueprint of its own
+  (`own-<name>.yaml`): if authentik refuses it, everyone still signs in to
+  everything else. A file refused or failed is said by `wire`; it is never
+  `wire`'s failure.
+- **Said once.** The first time it joins, `wire` says so; `doctor` lists
+  what each service of yours joins.
+- **Not tested by the stack.** The stack's own connections are run through
+  every configuration before a release; yours are not — check it by hand
+  after an update.
+
 ## Afterwards
 
 - **Change it:** edit `custom/services/<name>/compose.yml` (or its

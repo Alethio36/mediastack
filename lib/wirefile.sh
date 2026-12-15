@@ -119,7 +119,8 @@ rel_load() { # the registry and every wire.tsv, once per run
     REL_LOADED=1
 }
 
-wf_family() { rel_load; echo "${WF_FAMILY[$1]:-$1}"; }   # wf_family SVC -> the name its relation code and templates go by
+wf_family() { rel_load; echo "${WF_FAMILY[$1]:-$1}"; }
+wf_dir() { rel_load; if [[ -n "${WF_FILE[$1]:-}" ]]; then dirname "${WF_FILE[$1]}"; else echo "$SCRIPT_DIR/services/$1"; fi; }   # wf_dir SVC -> its folder: the stack's own (services/) or a household's (custom/services/)   # wf_family SVC -> the name its relation code and templates go by
 
 rel_consumers_of() { # rel_consumers_of REL -> the families that need or want it, once each, in name order
     rel_load

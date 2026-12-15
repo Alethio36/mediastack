@@ -602,15 +602,36 @@ fill() { printf '%s\n' "$1" > "$T/myapp/wire/sign-in.authentik.yaml"
            authentik_fill myapp "$T/myapp/wire/sign-in.authentik.yaml" 2>&1 ) }
 [[ "$(fill '      client_secret: "{{env.MYAPP_KEY}}" # {{self.url}}')" == '      client_secret: "k1" # https://myapp.media.example.com' ]] || fail_ "two placeholders on a line, its own setting: filled"; pass
 # the stack's own fragments may name authentik's settings (their client secrets live there); a household's
-# own are not gathered yet — stage 4 holds them to their own env.tsv
+# own is held to its own env.tsv (12b stage 4c)
 [[ "$(fill '      x: "{{env.AUTHENTIK_API_TOKEN}}"')" == '      x: "TOP"' ]] || fail_ "a setting authentik declares: filled, for the stack's own fragments"; pass
+[[ "$( WF_OWN["myapp"]=1; fill '      x: "{{env.AUTHENTIK_API_TOKEN}}"')" == *"AUTHENTIK_API_TOKEN is not declared in myapp's env.tsv (a service of yours reads its own settings only)"* ]] \
+    && [[ "$( WF_OWN["myapp"]=1; fill '      client_secret: "{{env.MYAPP_KEY}}"')" == '      client_secret: "k1"' ]] \
+    || fail_ "a service of yours: its own settings filled, authentik's refused"; pass
 [[ "$(fill '      x: "{{env.NOPE_KEY}}"')" == *"line 1: {{env.NOPE_KEY}} — NOPE_KEY is declared neither"* ]] || fail_ "an undeclared setting: refused, named"; pass
 [[ "$(fill '      x: "{{secret}}"')" == *"line 1: {{secret}} — not a placeholder"* ]] || fail_ "an unknown placeholder: refused, named"; pass
 [[ "$(fill '      x: "{{env.MYAPP_KEY}}"' 'a"b')" == *"has a quote, backslash or line break — refused"* ]] || fail_ "a value that would end its YAML string: refused"; pass
-# a household's own service wanting sign-in: left out, said (its fragment is checked once wire drives: stage 4)
-out=$( (rel_load; WF_SERVICES+=(myapp); WF_NEED["myapp"]=""; WF_WANT["myapp"]="sign-in"; WF_OWN["myapp"]=1; svc_enabled() { [[ $1 == myapp ]]; }
-        authentik_sign_in_consumers) 2>&1 )
-[[ "$out" == *"your own service 'myapp' wants sign-in through the portal — not yet"* && "$out" != *$'\nmyapp'* ]] || fail_ "a household's own: left out, said: $out"; pass
+# ---- a household's own service's sign-in: a blueprint of its own, checked first (12b stage 4c) ----
+own() { ( rel_load; WF_SERVICES+=(myapp); WF_NEED["myapp"]=""; WF_WANT["myapp"]="sign-in"; WF_OWN["myapp"]=1; WF_FILE["myapp"]="$T/myapp/wire.tsv"
+          svc_enabled() { [[ $1 == myapp || $1 == kavita ]]; }; "$@" ) 2>&1; }
+[[ "$(own authentik_sign_in_consumers)" == kavita && "$(own authentik_own_sign_in)" == myapp ]] || fail_ "a service of yours: never gathered into the portal's setup, a blueprint of its own"; pass
+prob() { printf '%s\n' "$@" > "$T/myapp/wire/sign-in.authentik.yaml"; authentik_own_fragment_problem myapp "$T/myapp/wire/sign-in.authentik.yaml"; }
+[[ -z "$(prob '  - model: authentik_providers_oauth2.oauth2provider' '    id: p' '    identifiers:' '      name: myapp-oidc' '    attrs:' '      client_id: myapp' '      name: Anything at all'
+         '  - model: authentik_policies.policybinding' '    identifiers:' '      target: !KeyOf app-myapp' '      group: !Find [authentik_core.group, [name, frontend]]' '      order: 0' '    attrs: {}')" ]] \
+    || fail_ "a fragment whose names carry its service's, references and orders aside: taken"; pass
+[[ "$(prob '  - model: x' '    identifiers:' '      name: mediastack-oidc-kavita' '    attrs:' '      client_id: myapp')" == *"line 3: a name it makes or takes over"*"must carry 'myapp'"* ]] || fail_ "an identifier of a core app's: refused, its line named"; pass
+[[ "$(prob '  - model: x' '    identifiers:' '      name: myapp-x' '    attrs:' '      client_id: mediastack-kavita')" == *"line 5:"* ]] || fail_ "a client_id of a core app's: refused"; pass
+[[ "$(prob '  - model: x' '    identifiers:' '      name: myapp-x' '    attrs:' '      secret: !Env [AUTHENTIK_SECRET_KEY, ""]')" == *"line 5: !Env and !File read authentik's own environment"* ]] || fail_ "!Env: refused"; pass
+[[ "$(prob '  - model: x' '    attrs:' '      icon: !File /etc/passwd')" == *"!Env and !File"* ]] || fail_ "!File: refused"; pass
+[[ "$(prob '# nothing here')" == *"has no blueprint entry"* ]] || fail_ "no entry: refused"; pass
+rm -f "$T/myapp/wire/sign-in.authentik.yaml"
+[[ "$(authentik_own_fragment_problem myapp "$T/myapp/wire/sign-in.authentik.yaml")" == *"ships no"* ]] || fail_ "no file: refused, said"; pass
+printf '%s\n' '  - model: x' '    identifiers:' '      name: myapp-x' '    attrs:' '      client_secret: "{{env.MYAPP_KEY}}"' '      url: "{{self.url}}/cb"' > "$T/myapp/wire/sign-in.authentik.yaml"
+out=$( printf 'MYAPP_KEY=k2\n' > "$T/g4.env"; ENV_FILE=$T/g4.env; svc_url() { echo "https://$1.media.example.com"; }; WF_OWN["myapp"]=1; WF_FILE["myapp"]="$T/myapp/wire.tsv"; authentik_own_blueprint myapp 2>&1 )
+[[ "$out" == $'version: 1\nmetadata:\n  name: Mediastack - yours: myapp\n'*$'entries:\n  - model: x'*'client_secret: "k2"'*'url: "https://myapp.media.example.com/cb"' ]] \
+    || fail_ "its blueprint: a header naming it, then its entries filled in: $out"; pass
+sync_src=$(awk '/^authentik_blueprints_sync\(\)/,/^}/' services/authentik/authentik.sh)   # the source: a stub stands in for it above
+grep -q 'AUTHENTIK_OWN_PREFIX' <<<"$sync_src" && grep -qF '"$keep" == *" $f "*' <<<"$sync_src" \
+    || fail_ "the sync writes each one's own file, and keeps it from the clean-up"; pass
 # the status compares with the file as gathered, which is what the worker hashes
 grep -q 'mine=$(authentik_portal_blueprint 2> /dev/null | sha512sum' <(declare -f authentik_blueprint_status) || fail_ "the status hashes the gathered setup"; pass
 grep -q 'install -o "$uid" -g mediacenter -m 600 "$tmp"' <(awk '/^authentik_blueprints_sync\(\)/,/^}/' services/authentik/authentik.sh) || fail_ "the gathered setup holds client secrets: written readable by authentik alone"; pass

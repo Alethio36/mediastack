@@ -262,7 +262,7 @@ prowlarr_links() { # PROVIDER -> its app (an arr, LazyLibrarian) or its proxy (F
         flaresolverr)  kind=indexerproxy; name="FlareSolverr (mediastack)" ;;
         lazylibrarian) kind=applications; name="LazyLibrarian (mediastack)" ;;
         *)  if [[ -n "$(svc_label "$p" mediastack.arrtype)" ]]; then kind=applications; name="$p (mediastack)"
-            elif [[ "${UNWIRE_MODE:-}" == purge && -f "services/$p/provides/download-client.prowlarr.json" ]]; then
+            elif [[ "${UNWIRE_MODE:-}" == purge && -f "$(role_file "$p" download-client prowlarr)" ]]; then
                 kind=downloadclient; name=$(role_entry_name "$p" download-client prowlarr)
             else return 0; fi ;;
     esac

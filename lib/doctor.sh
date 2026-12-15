@@ -435,6 +435,17 @@ _doctor_own() {
         info "custom/compose.d/$b.yml still works; a folder of its own keeps its settings and README beside it — mkdir custom/services/$b && mv custom/compose.d/$b.yml custom/services/$b/compose.yml, then ./mediastack.sh up"
     done
     (( n )) || ok "services of yours: $(wc -l <<<"$files") file(s) on the label contract"
+    own_joins_doctor
+}
+own_joins_doctor() { # what each service of yours joins (its wire.tsv), as info: best effort, said so
+    local s j
+    rel_load
+    for s in "${WF_SERVICES[@]}"; do
+        (( ${WF_OWN[$s]:-0} )) && svc_enabled "$s" || continue
+        j=$(xargs <<<"${WF_NEED[$s]} ${WF_WANT[$s]} ${WF_OFFER[$s]}")
+        [[ -n "$j" ]] || continue
+        info "$s joins: ${j// /, } — best effort: checked before it is applied; when it breaks, the stack's own services are kept working (docs/your-own-app.md)"
+    done
 }
 own_service_problems() { # what breaks the label contract in your services, one line each: an unknown or ill-valued label, a combination the edge cannot honour
     render

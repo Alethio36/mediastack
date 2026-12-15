@@ -137,6 +137,10 @@ has '      API_TOKEN: "${MYAPP_API_TOKEN}"' && has '      BASE_URL: "${MYAPP_BAS
 [[ "$(calls)" == "env_set MYAPP_API_TOKEN|env_set MYAPP_BASE_URL|render|vpn_gen|selfheal|enable myapp|verdict myapp" ]] && grep -q 'URL: https://myapp.example.com   who opens it: household, signed in: own' "$T/out" \
     && grep -q '^- who opens it: household, signed in: own' "$D/README.md" \
     || fail_ "new-service: its settings stored, rendered, the overlay made, its UID allocated, enabled, waited for, said: $(calls)"; pass
+# its wire.tsv (12b stage 4c): a file the reader takes, joining nothing yet, what it can join shown
+out=$( fresh_rel() { REL_LOADED=0; WF_SERVICES=(); }; fresh_rel; wf_read myapp "$D/wire.tsv" 1 && echo "read need=${WF_NEED[myapp]} want=${WF_WANT[myapp]} offer=${WF_OFFER[myapp]}" ) 2>&1
+[[ "$out" == "read need= want= offer=" ]] && grep -qx '#want	sign-in' "$D/wire.tsv" && grep -qx '#offer	download-client' "$D/wire.tsv" \
+    || fail_ "new-service: its wire.tsv reads, joins nothing yet, shows what it can join: $out"; pass
 
 # ---- --answers ----
 na "$BASE" myapp
