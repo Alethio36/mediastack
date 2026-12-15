@@ -1794,7 +1794,11 @@ wire_authentik_cards_() {
     for s in $(authentik_gate_apps); do ak_signin_rule "$all" "$s" "$adm" "$mu"; done
     local r
     for s in $(authentik_household); do
-        [[ -n "$(svc_label "$s" mediastack.auth.group)" ]] && continue   # behind the gate: above
+        # behind the gate (a household gate, or a gate with no group: a service of
+        # yours for the household — new-service writes that): its card made above.
+        # Made here too, it was POSTed again from the list read before the first:
+        # "slug already exists" (found live, 15 Dec 2026, new-service whoami)
+        [[ "$(svc_label "$s" mediastack.auth)" == gate ]] && continue
         # an app that logs in through OIDC: its card is the provider's application
         local op; op=$(ak_api GET "/providers/oauth2/?client_id=mediastack-$s") || { wfail "authentik: providers unreadable"; continue; }
         prov=$(jq -r '.results[0].pk // empty' <<<"$op")

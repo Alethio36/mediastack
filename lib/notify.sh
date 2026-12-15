@@ -303,9 +303,17 @@ notify_status() {
 
 notify_test() {
     notify_need_hub
-    local s streams=("${NOTIFY_STREAMS[@]}") ans why rc=0
+    local s streams=("${NOTIFY_STREAMS[@]}") ans why rc=0 cfg
     [[ -n "${1:-}" ]] && { notify_stream_ok "$1"; streams=("$1"); }
+    cfg=$(hub_cfg_get) || { fail "$cfg"; return 1; }
     for s in "${streams[@]}"; do
+        # a stream with no URL has nowhere to send: said as that, not as the hub's
+        # 404/424 (found live, 15 Dec 2026: "users: the hub answered HTTP 424")
+        if [[ -z "$(notify_cfg_urls "$s" <<<"$cfg")" ]]; then
+            warn "$s: no URL — nothing to test; set one: ./mediastack.sh notify set $s"
+            [[ -z "${1:-}" ]] || rc=1   # asked for this stream alone: it cannot pass
+            continue
+        fi
         ans=$(hub_send "$s" "Test on the $s stream" "If you can read this, the **$s** stream works." success) || true   # judged below
         why=$(hub_outcome "${ans%%$'\t'*}" "${ans#*$'\t'}")
         notify_record "$s" "$why"

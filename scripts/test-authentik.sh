@@ -912,6 +912,16 @@ gates_run() { # gates_run [DRY] [REFUSE-BINDINGS] — wire_authentik_cards again
       wire_authentik_cards >/dev/null 2>&1; echo "fails=$WIRE_FAILS" )
 }
 binds() { awk -v t="$1" '$1==t{print $2}' "$T/bind" | sort | paste -sd, -; }
+# a service of yours for the household (new-service: gate, user_facing, no household group):
+# one card, the gate's — never a second from the household loop (found live, 15 Dec 2026)
+own_cards=$( ( svc_enabled_managed() { echo myown; }
+               svc_label() { case "$1:$2" in myown:mediastack.auth) echo gate ;; myown:mediastack.user_facing) echo true ;; esac; }
+               ak_group_pk() { echo g; }; svc_tier() { echo frontend; }; svc_access_of() { :; }
+               ak_app_gate() { echo "CARD $2 (gate)"; }; ak_card() { echo "CARD $3"; }; ak_card_unbind() { :; }; ak_signin_rule() { :; }
+               ak_ldap_rule() { :; }; authentik_gates_attach() { :; }; ak_card_prune() { :; }; authentik_kit_icons() { :; }; authentik_guide() { :; }
+               ak_api() { echo '{"results":[]}'; }
+               wire_authentik_cards_ ) 2>&1 )
+[[ "$own_cards" == "CARD myown (gate)" ]] || fail_ "a household service of yours behind the gate: one card, the gate's: $own_cards"; pass
 [[ "$(gates_run)" == fails=0 ]] || fail_ "every gated app wired without a failure: $(gates_run)"; pass
 # each list read once, not each app's own one at a time (the audit, 26 Nov 2026: ~80 s of an idle 2-minute wire);
 # what this run wrote is read from authentik again — a card's rule is read back before its gate reaches the outpost

@@ -572,6 +572,17 @@ grep -q 'apply_timer mediastack-doctor "Mediastack scheduled doctor" "doctor --s
 # ---- notify test all: every stream, as no stream does (the panel's choice can't be empty) ----
 [[ "$( notify_test() { echo "ARGS[$*]"; }; cmd_notify test all )" == "ARGS[]" && "$( notify_test() { echo "ARGS[$*]"; }; cmd_notify test users )" == "ARGS[users]" ]] \
     || fail_ "notify test all tests every stream; a named one stays itself"; pass
+# ---- notify test: a stream with no URL is said as that, never as the hub's answer (found live, 15 Dec 2026) ----
+nt=$( ( notify_need_hub() { :; }; notify_test_apps() { :; }; notify_record() { :; }
+        NOTIFY_CFG_OPS=$(NOTIFY_MODEL=$'ops\tdiscord://1/x' NOTIFY_YOURS=""; notify_cfg_render)   # ops set, users not
+        hub_cfg_get() { printf '%s\n' "$NOTIFY_CFG_OPS"; }
+        hub_send() { echo "SENT $1" >&2; printf '200\t{}\n'; }
+        notify_test; echo "rc=$?" ) 2>&1 )
+[[ "$nt" == *"SENT ops"* && "$nt" != *"SENT users"* && "$nt" == *"users: no URL — nothing to test; set one: ./mediastack.sh notify set users"* && "$nt" == *"rc=0"* ]] \
+    || fail_ "notify test: ops sent, users (no URL) said and not sent, no failure: $nt"; pass
+nt=$( ( notify_need_hub() { :; }; notify_stream_ok() { :; }; notify_record() { :; }; hub_cfg_get() { :; }; hub_send() { echo SENT; }
+        notify_test users; echo "rc=$?" ) 2>&1 )
+[[ "$nt" == *"users: no URL"* && "$nt" != *SENT* && "$nt" == *"rc=1"* ]] || fail_ "notify test users with no URL: said, cannot pass: $nt"; pass
 # ---- notify test: every app that sends to the hub itself is asked for its own test, found by its name ----
 ( svc_enabled_managed() { printf '%s\n' sonarr seerr; }
   seerr_notify_test() { echo SEERR >> "$T/apptests"; }
