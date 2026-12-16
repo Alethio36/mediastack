@@ -1,0 +1,39 @@
+# matrix pass 13-upstream — Traefik with no portal, CrowdSec at the edge, reached through an upstream that passes TLS through (a Traefik stand-in for the VPS, the PROXY protocol)
+# (scripts/matrix.sh adds the VPN lines from your secrets file, and the domain and certificate from --edge; every other answer takes its recommendation)
+# needs: edge
+# churn: seerr
+# upstream: traefik passthrough
+CONFIGURE_MODE=quick
+START=yes
+SIGNIN=none
+DOWNLOAD_CLIENT=qbittorrent
+ENABLE_APPRISE=yes
+ENABLE_AUDIOBOOKSHELF=no
+ENABLE_BAZARR=no
+ENABLE_CLEANUPARR=no
+ENABLE_CLOUDFLARED=no
+ENABLE_CROWDSEC=yes
+ENABLE_DELUGE=no
+ENABLE_DISPATCHARR=no
+ENABLE_ERSATZTV=no
+ENABLE_FLARESOLVERR=no
+ENABLE_GLUETUN=yes
+ENABLE_JELLYFIN=yes
+ENABLE_JELLYSEARCH=no
+ENABLE_KAVITA=no
+ENABLE_LAZYLIBRARIAN=no
+ENABLE_LIDARR=no
+ENABLE_MEILISEARCH=no
+ENABLE_NAVIDROME=no
+ENABLE_NPM=no
+ENABLE_PIHOLE=no
+ENABLE_PROWLARR=yes
+ENABLE_QBITTORRENT=yes
+ENABLE_RADARR=yes
+ENABLE_RADARR_4K=no
+ENABLE_SEERR=yes
+ENABLE_SONARR=yes
+ENABLE_SONARR_ANIME=no
+ENABLE_TRAEFIK=yes
+ENABLE_TRANSMISSION=no
+ENABLE_WATCHSTATE=no

@@ -140,6 +140,8 @@ jobs:
         run: scripts/test-smart.sh
       - name: the report — its sections and schema, nothing secret, metrics, sends, events and the heartbeat, its budget (scripts/test-report.sh)
         run: scripts/test-report.sh
+      - name: upstream mode — its settings, the edge's trust by mode, the kits (no appended X-Forwarded-For, the cache's key and token) (scripts/test-upstream.sh)
+        run: scripts/test-upstream.sh
       - name: UID ownership handover contract (scripts/test-handover.sh)
         run: scripts/test-handover.sh
       - name: the health-verdict wait outlasts every healthcheck window (scripts/check-start-wait.sh)

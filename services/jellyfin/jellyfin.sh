@@ -441,6 +441,33 @@ jf_known_proxies() {
     JF_RESTART_FOR+=("its proxies"); JF_PROXIES_CHANGED=1   # restarted once with the rest, then read back (jf_restart_pending)
 }
 
+JF_UPSTREAM_STATE=jf-upstream-proxies   # local/state: the upstream addresses wire added to Jellyfin's known proxies (only those are ever taken out)
+jf_upstream_proxies() { # an upstream that ends TLS (lib/upstream.sh) names the visitor before Traefik does: Jellyfin trusts it too
+    local tok="$1" cfg want had new add del
+    want=$(upstream_jellyfin_proxies | paste -sd, -)
+    had=$(state_get "$JF_UPSTREAM_STATE")
+    [[ -n "$want$had" ]] || return 0
+    cfg=$(jf_api GET /System/Configuration/network "$tok") \
+        || { wfail "could not read jellyfin's network settings [HTTP $(jf_code)]: $(head -c200 <<<"$cfg")"; return 0; }
+    jq -e 'has("KnownProxies")' <<<"$cfg" >/dev/null 2>&1 \
+        || { wfail "jellyfin's network settings have no KnownProxies — set Dashboard -> Networking -> Known proxies by hand (the upstream: ${want:-none})"; return 0; }
+    new=$(jq -c --arg want "$want" --arg had "$had" '
+        ($want | split(",") | map(select(. != ""))) as $w | ($had | split(",") | map(select(. != ""))) as $h
+        | .KnownProxies = (((.KnownProxies // []) - ($h - $w)) + ($w - (.KnownProxies // [])))' <<<"$cfg")
+    add=$(jq -r --argjson o "$cfg" '.KnownProxies - $o.KnownProxies | join(", ")' <<<"$new")
+    del=$(jq -r --argjson o "$cfg" '$o.KnownProxies - .KnownProxies | join(", ")' <<<"$new")
+    if [[ -z "$add$del" ]]; then
+        [[ -z "$want" ]] || ok "jellyfin trusts the upstream ($want) to name each visitor's own address"
+        state_set "$JF_UPSTREAM_STATE" "$want"; [[ -n "$want" ]] || state_del "$JF_UPSTREAM_STATE"
+        return 0
+    fi
+    w_would "jellyfin: known proxies${add:+ + $add (the upstream)}${del:+ − $del (no longer the upstream)} (one jellyfin restart)" || return 0
+    jf_api POST /System/Configuration/network "$tok" "$new" >/dev/null \
+        || { wfail "jellyfin rejected its network settings [HTTP $(jf_code)] — set Dashboard -> Networking -> Known proxies by hand"; return 0; }
+    if [[ -n "$want" ]]; then state_set "$JF_UPSTREAM_STATE" "$want"; else state_del "$JF_UPSTREAM_STATE"; fi
+    JF_RESTART_FOR+=("the upstream's address")
+}
+
 # ---- jellyfin (wave 4) ----
 # Wire's jellyfin surface is deliberately tiny: complete the first-run wizard
 # (once, ever — the API gate closes itself), create libraries whose PATH is
@@ -593,6 +620,7 @@ jellyfin_wire() { # wire's setup (lib/wire.sh): claimed, signed in (jellyfin_ses
     jf_server_name "$tok"
     jf_transcode_path "$tok"
     jf_known_proxies "$tok"
+    jf_upstream_proxies "$tok"
     jf_plugins_wanted "$tok"
     jf_restart_pending "$tok" || true   # a failure is reported by it
     jf_plugin_task "$tok"   # its own plugin updater, as JELLYFIN_PLUGIN_UPDATES says (services/jellyfin/plugins.sh)

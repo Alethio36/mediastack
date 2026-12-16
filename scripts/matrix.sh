@@ -416,6 +416,101 @@ churn() { # EV SVC... — each disabled, then enabled again
     fi
 }
 
+# ---- upstream mode (a fixture's "# upstream: KIT TLS"): a stand-in for the VPS on this box ----
+# Its own network stands in for the tunnel: Traefik joins it at .2, the kit's
+# proxy runs at .3 (the address the stack trusts), a whoami echo at .4 shows
+# what reached the app. A visitor is curl on this host, through the stand-in's
+# loopback port: it arrives from the network's gateway (.1).
+UP_NET=msmatrix-upstream UP_SUBNET=172.31.240 UP_PORT=18443
+upstream_clean() { # whatever the stand-in left, gone (the nuke after judges Docker's objects)
+    local t; t=$(sudo docker ps --format '{{.Names}}' | grep -E '(^|-)traefik$' | sed -n 1p) || true
+    sudo docker rm -f msmatrix-upstream msmatrix-whoami >/dev/null 2>&1 || true
+    [[ -z "$t" ]] || sudo docker network disconnect -f "$UP_NET" "$t" >/dev/null 2>&1 || true
+    sudo docker network rm "$UP_NET" >/dev/null 2>&1 || true
+    sudo rm -f "$(env_value CONFIG_ROOT)/traefik/dynamic/zz-matrix-whoami.yml"
+}
+env_value() { sed -n "s/^$1=//p" .env | sed -n 1p | sed 's/^"//; s/"$//'; }   # a plain value of the pass's .env
+upstream_check() { # EV KIT TLS
+    local ev=$1 kit=$2 tls=$3 dom croot traefik out rc hdr k
+    k=$ev/kit
+    dom=$(env_value STACK_DOMAIN); croot=$(env_value CONFIG_ROOT)
+    say "  upstream: $kit ($tls) — a stand-in for the VPS"
+    rc=0; ms "$LIMIT_STEP" "$ev/upstream-set.log" upstream set --address "$UP_SUBNET.3" --tls "$tls" --url "https://jellyfin.$dom" || rc=$?
+    (( rc == 0 )) || { problem "upstream set: exit $rc (upstream-set.log)"; return 0; }
+    rc=0; ms "$LIMIT_STEP" "$ev/upstream-kit.log" upstream kit "$kit" --home "$UP_SUBNET.2" --out "$k" --fresh 5 --host "whoami.$dom" || rc=$?
+    (( rc == 0 )) || { problem "upstream kit: exit $rc (upstream-kit.log)"; return 0; }
+    traefik=$(sudo docker ps --format '{{.Names}}' | grep -E '(^|-)traefik$' | sed -n 1p)
+    sudo docker network create --subnet "$UP_SUBNET.0/24" "$UP_NET" >/dev/null
+    sudo docker network connect --ip "$UP_SUBNET.2" "$UP_NET" "$traefik"
+    sudo docker run -d --name msmatrix-whoami --network "$UP_NET" --ip "$UP_SUBNET.4" traefik/whoami >/dev/null
+    printf 'http:\n  routers:\n    matrix-whoami: {rule: "Host(`whoami.%s`)", entryPoints: [websecure], tls: {}, service: matrix-whoami}\n  services:\n    matrix-whoami: {loadBalancer: {servers: [{url: "http://%s.4:80"}]}}\n' \
+        "$dom" "$UP_SUBNET" | sudo tee "$croot/traefik/dynamic/zz-matrix-whoami.yml" >/dev/null
+    if [[ "$kit" == traefik ]]; then
+        sudo docker run -d --name msmatrix-upstream --network "$UP_NET" --ip "$UP_SUBNET.3" -p "127.0.0.1:$UP_PORT:443" \
+            -v "$k/traefik.yml:/etc/traefik/traefik.yml:ro" -v "$k/dynamic.yml:/etc/traefik/dynamic.yml:ro" traefik:v3 >/dev/null
+    else
+        if [[ "$tls" == terminate ]]; then   # the edge's own certificate: real, for the domain and its wildcard
+            sudo install -m 644 "$(env_value TLS_CERT_FILE)" "$k/certs/fullchain.pem"; sudo install -m 600 "$(env_value TLS_KEY_FILE)" "$k/certs/privkey.pem"
+        fi
+        local -a vols=(-v "$k/nginx.conf:/etc/nginx/nginx.conf:ro")
+        [[ "$tls" == terminate ]] && vols+=(-v "$k/certs:/etc/nginx/certs:ro")
+        [[ -e "$k/kit-cache.conf" ]] && vols+=(-v "$k/kit-cache.conf:/etc/nginx/kit-cache.conf:ro" -v "$k/cache:/var/cache/nginx/media")
+        sudo docker run -d --name msmatrix-upstream --network "$UP_NET" --ip "$UP_SUBNET.3" -p "127.0.0.1:$UP_PORT:443" "${vols[@]}" nginx:stable-alpine >/dev/null
+    fi
+    R() { local h=$1; shift; curl -sS --max-time 30 --resolve "$h:$UP_PORT:127.0.0.1" "$@" 2>&1; }   # curl-ok: through the stand-in, no secret
+    for _ in $(seq 1 30); do R "whoami.$dom" -o /dev/null "https://whoami.$dom:$UP_PORT/" && break; sleep 2; done
+    # 1. through the upstream: the visitor is the gateway; a forged X-Forwarded-For never reaches the app
+    out=$(R "whoami.$dom" -H 'X-Forwarded-For: 6.6.6.6' "https://whoami.$dom:$UP_PORT/"); printf '%s\n' "$out" > "$ev/upstream-whoami.txt"
+    [[ "$out" == *"$UP_SUBNET.1"* ]] || problem "upstream: the visitor's address did not reach the app (upstream-whoami.txt)"
+    [[ "$out" != *6.6.6.6* ]] || problem "upstream: a forged X-Forwarded-For reached the app through the upstream (upstream-whoami.txt)"
+    # 2. straight to home's edge, not through the upstream: forged, still dropped
+    out=$(curl -sS --max-time 30 --resolve "whoami.$dom:443:127.0.0.1" -H 'X-Forwarded-For: 6.6.6.6' "https://whoami.$dom/" 2>&1)   # curl-ok: no secret
+    printf '%s\n' "$out" > "$ev/upstream-whoami-direct.txt"
+    [[ -n "$out" && "$out" != *6.6.6.6* ]] || problem "upstream: home's edge believed a forged X-Forwarded-For from a stranger (upstream-whoami-direct.txt)"
+    # 3. Jellyfin through it, with the kit's header
+    hdr=$(R "jellyfin.$dom" -o /dev/null -D - "https://jellyfin.$dom:$UP_PORT/System/Info/Public" | tr -d '\r')
+    [[ "$hdr" == "HTTP/"*" 200"* ]] || problem "upstream: Jellyfin did not answer through it: $(sed -n 1p <<<"$hdr")"
+    [[ "$kit" == traefik && "$tls" == passthrough ]] || grep -qi '^x-mediastack-kit:' <<<"$hdr" || problem "upstream: no X-Mediastack-Kit header from the kit"
+    [[ "$kit" == nginx-cache ]] && upstream_cache_check "$ev" "$dom"
+    rc=0; ms "$LIMIT_STEP" "$ev/upstream-doctor.log" doctor || rc=$?
+    grep -A8 'doctor: ingress' "$ev/upstream-doctor.log" | grep '^\(..:..:.. \)\?FAIL' >/dev/null && problem "upstream: doctor's ingress section failed (upstream-doctor.log)"
+    sudo docker logs msmatrix-upstream 2>&1 | cat > "$ev/upstream-standin.log" || true
+    upstream_clean
+    rc=0; ms "$LIMIT_STEP" "$ev/upstream-off.log" upstream off || rc=$?
+    (( rc == 0 )) || problem "upstream off: exit $rc (upstream-off.log)"
+}
+upstream_cache_check() { # EV DOMAIN — the cache: a token required, one fetch then hits, a replaced file never served old
+    local ev=$1 dom=$2 jfc dr cr key id s st1 st2 a b c
+    jfc=$(sudo docker ps --format '{{.Names}}' | grep -E '(^|-)jellyfin$' | sed -n 1p)
+    dr=$(env_value DATA_ROOT); cr=$(env_value CACHE_ROOT); key=$(env_value JELLYFIN_API_KEY)
+    mb() { printf 'Authorization: MediaBrowser Client="matrix", Device="matrix", DeviceId="matrix", Version="1", Token="%s"\n' "$key"; }
+    jf() { mb | sudo docker exec -i "$jfc" curl -sS -H @- "$@"; }   # the key on stdin, never a command line
+    probe() { sudo docker exec "$jfc" /usr/lib/jellyfin-ffmpeg/ffmpeg -v error -y -f lavfi -i "$1=duration=20:size=640x360:rate=25" \
+                  -c:v libx264 /cache/matrix-probe.mkv && sudo mkdir -p "$dr/media/movies/Matrixprobe (2026)" \
+              && sudo mv "$cr/jellyfin/matrix-probe.mkv" "$dr/media/movies/Matrixprobe (2026)/Matrixprobe (2026).mkv"; }
+    probe testsrc || { problem "upstream cache: the probe video could not be made"; return 0; }
+    jf -X POST http://localhost:8096/Library/Refresh >/dev/null
+    id=""; for _ in $(seq 1 30); do id=$(jf 'http://localhost:8096/Items?Recursive=true&searchTerm=Matrixprobe&IncludeItemTypes=Movie' | jq -r '.Items[0].Id // empty'); [[ -n "$id" ]] && break; sleep 4; done
+    [[ -n "$id" ]] || { problem "upstream cache: the probe never showed in the library"; return 0; }
+    s="https://jellyfin.$dom:$UP_PORT/Videos/$id/stream?static=true"
+    # the token through curl's config on stdin: never a command line
+    cfg() { printf 'url = "%s&ApiKey=%s"\nresolve = "jellyfin.%s:%s:127.0.0.1"\nrange = "0-1048575"\nsilent\nshow-error\nmax-time = 30\n' "$s" "$key" "$dom" "$UP_PORT"; }
+    get() { cfg | curl -K - -D "$ev/upstream-cache-$1.hdr" -o "$ev/upstream-cache-$1.bin" 2>/dev/null; tr -d '\r' < "$ev/upstream-cache-$1.hdr" | sed -n 's/^[Xx]-[Cc]ache-[Ss]tatus: //p'; }   # curl-ok: the key in its config on stdin
+    a=$(R "jellyfin.$dom" -o /dev/null -w '%{http_code}' -r 0-1023 "$s")
+    [[ "$a" == 401 ]] || problem "upstream cache: a stream with no token was not refused (HTTP $a) — Jellyfin's own hole, open through the cache too"
+    st1=$(get 1); st2=$(get 2)
+    [[ "$st1" == MISS && "$st2" == HIT ]] || problem "upstream cache: the first fetch MISS then HIT expected, got '$st1' then '$st2'"
+    cmp -s "$ev/upstream-cache-1.bin" "$ev/upstream-cache-2.bin" || problem "upstream cache: a hit's bytes are not the fetch's"
+    probe testsrc2 || { problem "upstream cache: the probe could not be replaced"; return 0; }
+    sleep 8   # the kit was made with --fresh 5: the slice is due to be asked about at home
+    st1=$(get 3)
+    if cmp -s "$ev/upstream-cache-1.bin" "$ev/upstream-cache-3.bin"; then problem "upstream cache: the replaced file was served from the old bytes ($st1)"; fi
+    b=$(md5sum < "$ev/upstream-cache-3.bin"); c=$(jf -r 0-1048575 "http://localhost:8096/Videos/$id/stream?static=true" | md5sum)
+    [[ "$b" == "$c" ]] || problem "upstream cache: after the replace, its bytes are not home's ($st1)"
+    sudo rm -rf "$dr/media/movies/Matrixprobe (2026)"; jf -X POST http://localhost:8096/Library/Refresh >/dev/null || true
+    rm -f "$ev"/upstream-cache-*.bin
+}
+
 echo $$ > "$OUT/pid"
 declare -A PASS_MINS=()
 DEADLINE=0 MAXROUNDS=$ROUNDS
@@ -451,6 +546,8 @@ for p in "${PASSES[@]}"; do
     if [[ -e .env ]]; then
         judge_stack "$ev" install
         ms "$LIMIT_STEP" "$ev/status.log" status || true
+        read -r -a up_spec <<<"$(sed -n 's/^# upstream: //p' "$FIX/$p.answers")"
+        (( ${#up_spec[@]} == 0 )) || upstream_check "$ev" "${up_spec[@]}"
         read -r -a churn_svcs <<<"$(sed -n 's/^# churn: //p' "$FIX/$p.answers")"
         (( ${#churn_svcs[@]} == 0 )) || churn "$ev" "${churn_svcs[@]}"
     fi

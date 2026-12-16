@@ -2,6 +2,7 @@
 # (scripts/matrix.sh adds the VPN lines from your secrets file, and the domain and certificate from --edge; every other answer takes its recommendation)
 # needs: edge
 # churn: kavita audiobookshelf
+# upstream: nginx-cache terminate
 CONFIGURE_MODE=quick
 START=yes
 SIGNIN=authentik

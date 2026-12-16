@@ -900,7 +900,7 @@ what would reopen it, in [docs/watchlist.md](docs/watchlist.md).
   [wire from each folder](docs/design-wire.md) (MVP step 12b; agreed, not built),
   [host health, disks, and doctor's record](docs/design-host-health.md) (step 13; built),
   [the report: a machine-readable status](docs/design-report.md) (step 13; built as a draft),
-  [upstream mode: reached through a proxy elsewhere](docs/design-upstream.md) (step 13; agreed, not built)
+  [upstream mode: reached through a proxy elsewhere](docs/design-upstream.md) (step 13; built)
 
 ### License
 

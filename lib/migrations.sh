@@ -303,6 +303,13 @@ migrate_env_58_to_59() {
 }
 migrate_env_59_to_60() { :; } # UPDATE_DEFER_SKIP_MAX and JELLYFIN_PLUGIN_UPDATES added: their defaults (2; mediastack) stand for existing installs
 migrate_env_60_to_61() { :; } # SYSTEM_UPDATES, SYSTEM_UPDATES_ORIGINS and SYSTEM_REBOOT added: off, security, off — nothing changes on an existing host
+migrate_env_67_to_68() {
+    # upstream mode (lib/upstream.sh): off until UPSTREAM_PROXIES is set
+    grep -qE '^UPSTREAM_PROXIES=' "$ENV_FILE" || env_set UPSTREAM_PROXIES ""
+    grep -qE '^UPSTREAM_TLS=' "$ENV_FILE" || env_set UPSTREAM_TLS terminate
+    grep -qE '^UPSTREAM_URL=' "$ENV_FILE" || env_set UPSTREAM_URL ""
+    info "New: upstream mode — reached through a proxy elsewhere (a VPS) over WireGuard, NetBird or Tailscale, for a home behind CGNAT. Off until you set it: ./mediastack.sh upstream set"
+}
 migrate_env_66_to_67() {
     # the report (lib/report.sh): off until REPORT_URL is set — its schedules ready for then
     grep -qE '^REPORT_URL=' "$ENV_FILE" || env_set REPORT_URL ""

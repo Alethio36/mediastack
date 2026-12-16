@@ -189,6 +189,18 @@ scripts/matrix.sh --stop                 # end it after the current pass
   sudo — a power cut leaves it: remove `/etc/sudoers.d/zz-mediastack-matrix`
   by hand. Every other fixture's answers can be checked the same way before
   a night: `questionnaire --fresh --answers` on each, in a scratch copy.
+* **Upstream passes** (a fixture's `# upstream: KIT TLS`): after the install,
+  `upstream set` trusts a stand-in for the VPS on the box — its own Docker
+  network for the tunnel (Traefik joins it at .2, the kit's proxy runs at .3, a
+  whoami echo at .4), curl on the host for a visitor. Judged: the visitor's
+  address reaches the app, a forged X-Forwarded-For never does (through the
+  upstream, or straight to home's edge), Jellyfin answers through it with the
+  kit's header, doctor's ingress section; with `nginx-cache`, a stream without
+  a token refused, the first fetch a MISS then a HIT, and a file replaced at
+  home never served from its old bytes. Then everything of the stand-in's
+  removed and `upstream off`. `12-portal` goes through nginx-cache
+  (terminate), `13-upstream` through a Traefik passthrough (the PROXY
+  protocol), with CrowdSec at the edge; both `# needs: edge`.
 * **The portal pass** (`12-portal`: authentik, Traefik, every sign-in by
   LDAP and OIDC) says `# needs: edge`: it runs only with `--edge FILE`, mode
   600 — `STACK_DOMAIN`, `TLS_SOURCE=own`, `TLS_CERT_FILE`, `TLS_KEY_FILE`. A

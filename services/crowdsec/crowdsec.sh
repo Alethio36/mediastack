@@ -248,6 +248,8 @@ YML
           forwardedHeadersCustomName: CF-Connecting-IP
           forwardedHeadersTrustedIps: ["$(env_get CLOUDFLARED_EDGE_ADDRESS)/32"]
 YML
+    else
+        upstream_crowdsec_yaml   # an upstream elsewhere: its addresses (lib/upstream.sh)
     fi
     cap=$(env_get CROWDSEC_CAPTCHA)
     [[ "$cap" == off ]] && return 0

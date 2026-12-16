@@ -1,7 +1,16 @@
 # Design: upstream mode — the stack reached through a proxy elsewhere
 
 *Status: **agreed** (15 Dec 2026, the owner's), to build before the MVP
-rollout (step 13). Off unless `UPSTREAM_PROXIES` is set.*
+rollout (step 13). Off unless `UPSTREAM_PROXIES` is set. **Built (16 Dec
+2026):** lib/upstream.sh — the settings and `upstream set|off|show|kit`, the
+trust in Traefik, CrowdSec and Jellyfin, the three kits, doctor's ingress
+section; scripts/test-upstream.sh; two matrix passes (12-portal through
+nginx-cache, 13-upstream through a Traefik passthrough). Decided while
+building: one way in at a time (the Cloudflare tunnel or an upstream: the
+bouncer reads one forwarded header, and each names the visitor in its own);
+`UPSTREAM_PROXIES` takes addresses, never ranges (Jellyfin's known proxies
+take addresses). Not yet: configure's question (set by `upstream set` until
+then).*
 
 A household behind CGNAT, or one that wants its public front somewhere else,
 is reached through a proxy on another machine — a VPS, a LAN proxy — over any
@@ -106,9 +115,17 @@ sends one copy, the upstream serves the rest.
 - Transcodes and HLS remuxes are not cached: the hit rate rests on viewers'
   apps playing files directly. The docs say so plainly.
 
-To prove on Jellyfin before the kit is written: its direct-play URL patterns,
-the token forms it takes (`X-Emby-Token`, the `Authorization` header,
-`api_key` / `ApiKey`), ETag and 304 on static streams.
+Read from Jellyfin 12.4 on the test box (15 Dec 2026): range requests answer
+206; **no ETag**, Last-Modified with 304 to If-Modified-Since — the cache
+revalidates by Last-Modified (a replacement carrying an *older* modification
+time than the cached file would look unchanged: an arr's import gives a new
+one, and the matrix pass replaces a file and checks it); `/Users/Me` answers
+400 to an API key, `/System/Info` 200 — the check asks `/System/Info`, in the
+MediaBrowser header (Jellyfin 12 turns the legacy carriers off elsewhere);
+`/Items/<id>/Download` answers 206. And the stream answers **without any
+token** — Jellyfin's own known issue (#1501): through the cache a token is
+required, so the upstream is stricter than Jellyfin itself (the same guard at
+home's edge is on the roadmap: Security & access).
 
 ## 8. Encrypting the cache (documented)
 

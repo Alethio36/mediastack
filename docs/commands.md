@@ -850,6 +850,37 @@ numbers the next run compares against (docs/design-host-health.md).
 ./mediastack.sh doctor
 ```
 
+### upstream
+`upstream [show | set [--address A[,B]] [--tls terminate|passthrough] [--url URL] | off | kit traefik|nginx|nginx-cache --home ADDRESS [--out DIR] [--cache-size SIZE] [--fresh SECONDS] [--host NAME]...]`
+
+Upstream mode: the stack reached through a proxy elsewhere — a VPS, a LAN
+proxy — over your own private path (WireGuard, NetBird, Tailscale), for a home
+behind CGNAT (docs/design-upstream.md). mediastack never sets up the tunnel; it
+trusts the upstream's address on it and writes the upstream's configuration.
+Never together with the Cloudflare tunnel: one way in at a time.
+
+**Sub-commands**
+- `upstream` / `upstream show` — what is set, and who trusts it.
+- `upstream set` — the upstream's address on the private path (never its
+  public IP), whether it ends TLS (`terminate`: the visitor in
+  X-Forwarded-For, a cache possible) or passes it through (`passthrough`: the
+  PROXY protocol), and a public URL doctor checks the whole path with. Then
+  applies it: Traefik, CrowdSec and Jellyfin trust that address alone.
+- `upstream off` — stop trusting it.
+- `upstream kit traefik|nginx|nginx-cache --home ADDRESS` — the upstream's own
+  configuration in `local/upstream-kit/<kit>/` (`--out` elsewhere), filled with
+  every public name of this install and this host's address on the private
+  path: a compose file, the proxy's configuration, and a README of what to fill
+  in. `nginx-cache` keeps Jellyfin's direct-play bytes on the upstream
+  (`--cache-size`, 200g by default; `--fresh`, seconds before a cached slice is
+  checked with home again, 3600); `--host` adds a name of your own.
+
+**Examples**
+```
+./mediastack.sh upstream set --address 100.64.0.7 --tls terminate --url https://jellyfin.example.com
+./mediastack.sh upstream kit nginx-cache --home 100.64.0.2 --cache-size 500g
+```
+
 ### report
 `report [show|send|test|set|off]`
 

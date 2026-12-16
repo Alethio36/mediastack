@@ -1682,6 +1682,9 @@ agreed first:
       every upstream (cloudflared's address joins it), kits for the remote
       side (Traefik, nginx, nginx with a media cache), doctor's checks of the
       whole path, two new matrix passes. The tunnel stays the user's.
+      *Built 16 Dec 2026* (lib/upstream.sh; passes 12-portal through
+      nginx-cache and 13-upstream through a Traefik passthrough, with a
+      stand-in for the VPS on the test box); configure's question to follow.
     About 18 passes, one round a night (~7 h); the short soak inside each
     pass waits until a round has room.
     *Batch 1 built 10 Dec 2026:* the matrix runs from its own copy
@@ -2871,6 +2874,19 @@ all built; what each still leaves open is noted below.
   session. Spike first: whether authentik's events tell `wire`'s token
   calls (akadmin's token) from someone using the screens; if not, `wire`
   records its own run windows and the warning skips them.
+- **Jellyfin's media bytes need a token at the edge** *(found 15 Dec 2026, on
+  the test box; to discuss after the upstream batch)*. Jellyfin serves
+  `/Videos/<id>/stream`, `/Audio/<id>/…` and `/Items/<id>/Download` to anyone
+  with an item's ID, no sign-in (Jellyfin's own known issue, #1501 and #5415;
+  an ID is derived from the file's path, so it can be guessed). Every install
+  whose Jellyfin is reachable through its edge has the hole today; a small one,
+  known upstream. The idea: a ForwardAuth middleware on those paths alone at
+  home's Traefik, asking a small guard (nginx, the same token rules as the
+  upstream cache kit: api_key/ApiKey, X-Emby-Token, the MediaBrowser header,
+  checked against `/System/Info`, kept per token a minute); doctor proves a
+  stream without a token refused and with the stack's key served; a setting
+  to turn it off for an app that streams without one. Open: which apps send no
+  token on their stream URLs (a live check with each household's apps first).
 - **Traefik without the Docker socket** *(recommended, Oct 2026; built 7 Dec
   2026, step 12a.2: routes from files — the socket proxy, its network and the
   Docker provider gone)*. *Status before it:* the socket left Traefik on 28 Nov 2026 (step 11,

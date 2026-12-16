@@ -259,8 +259,17 @@ edge_forwarded_yaml() { # the tunnel on: Traefik believes the visitor's address 
     # address of an ip-range, and loopback and IPv6 visitors arrive from the
     # gateway through its proxy — a forged header from the host was believed
     # (the test box, 8 Dec 2026). Its own address is outside the pool (lib/networks.tsv)
-    svc_enabled cloudflared || return 0
-    printf '    forwardedHeaders:\n      trustedIPs: ["%s/32"]\n' "$(env_get CLOUDFLARED_EDGE_ADDRESS)"
+    # or an upstream elsewhere (lib/upstream.sh) — never both: one way in at a time
+    if svc_enabled cloudflared; then
+        upstream_require
+        printf '    forwardedHeaders:\n      trustedIPs: ["%s/32"]\n' "$(env_get CLOUDFLARED_EDGE_ADDRESS)"
+        return 0
+    fi
+    upstream_traefik_yaml
+}
+
+traefik_static_trusts() { # traefik_static_trusts ADDRESS -> rc 0 when Traefik's static config trusts it (an upstream's, lib/upstream.sh)
+    sudo grep -qF "\"$1/32\"" "$(env_get CONFIG_ROOT)/traefik/traefik.yml" 2>/dev/null
 }
 
 TRAEFIK_STATIC_AT=traefik-static-at       # local/state: when traefik.yml last changed (epoch, nanoseconds: a restart in the same second still counts as after)
