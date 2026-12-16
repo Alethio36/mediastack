@@ -10,7 +10,7 @@
     "kind": { "type": "string", "enum": ["heartbeat", "report", "event"] },
     "install_id": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
     "label": { "type": ["string", "null"] },
-    "seq": { "type": "integer", "minimum": 1, "description": "counted per kind, kept across reboots: a gap is a missed payload" },
+    "seq": { "type": ["integer", "null"], "minimum": 1, "description": "counted per kind, kept across reboots: a gap is a missed payload. Every payload sent has one; null only in a report never sent (report show, the local copy while the report is off)" },
     "boot_id": { "type": ["string", "null"] },
     "sent_at": { "$ref": "#/$defs/time" },
     "status": { "$ref": "#/$defs/level" },

@@ -64,10 +64,10 @@ j=$(report_build)
 for s in mediastack host storage smart containers applications doctor updates maintenance; do
     jq -e --arg s "$s" 'has($s) and (.[$s] | has("observed_at") and has("source") and has("status"))' <<<"$j" >/dev/null || fail_ "section $s with its observed_at, source, status: $j"
 done; pass
-jq -e '.schema == "mediastack.report/1-draft" and .kind == "report" and .seq == 1 and .label == "test-box"
+jq -e '.schema == "mediastack.report/1-draft" and .kind == "report" and .seq == null and .label == "test-box"
        and (.install_id | test("^[0-9a-f-]{36}$")) and (.sent_at | test("Z$")) and (.assembly_ms | type == "number")' <<<"$j" >/dev/null \
     || fail_ "the envelope: $(jq -c '{schema, kind, seq, label, install_id, sent_at, assembly_ms}' <<<"$j")"; pass
-[[ "$(report_build | jq .seq)" == 2 && "$(report_envelope event | jq .seq)" == 1 ]] || fail_ "seq counts on, per kind"; pass
+[[ "$(report_build | jq .seq)" == null && "$(report_envelope event | jq .seq)" == 1 ]] || fail_ "a report only built takes no number; each kind counts its own"; pass
 printf '%s' "$j" > "$T/report.json"
 python3 - docs/report.schema.json "$T/report.json" <<'PY' || fail_ "the report does not validate against docs/report.schema.json"
 import json, re, sys
@@ -160,6 +160,10 @@ report_send_now >/dev/null || fail_ "a report is sent"
 jq -se '.[-1] | .auth == "Bearer TOKENplanted42" and .type == "application/json" and .body.kind == "report"
         and (.body.seq | type == "number") and (.body.host.memory.total_bytes | type == "number")' "$T/got" >/dev/null \
     || fail_ "the report arrives as JSON with its types and the token: $(tail -1 "$T/got" | cut -c1-400)"; pass
+# reports only shown took no number: the first sent is 1, the next 2 — a receiver sees no gap
+report_send_now >/dev/null
+[[ "$(jq -s 'map(select(.body.kind == "report") | .body.seq) | join(",")' "$T/got")" == '"1,2"' ]] \
+    || fail_ "sent reports count 1, 2 with no gap: $(jq -sc 'map(.body.seq)' "$T/got")"; pass
 [[ "$(state_get report-last-report)" == *" 204" && -z "$(state_get report-fails-report)" ]] || fail_ "the outcome is kept for doctor"; pass
 hub_enabled() { false; }
 notify ops "Backup failed" "the disk is full" failure

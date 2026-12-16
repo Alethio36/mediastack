@@ -66,11 +66,12 @@ report_url_problem() { # report_url_problem URL -> why it is refused ("" when fi
 }
 
 # ---- the envelope ----
-report_envelope() { # report_envelope KIND -> the envelope every payload carries
+report_envelope() { # report_envelope KIND [unsent] -> the envelope every payload carries; unsent: no number taken (seq null)
+    local seq=""; [[ "${2:-}" == unsent ]] || seq=$(report_seq_next "$1")
     jq -cn --arg schema "$REPORT_SCHEMA_ID" --arg kind "$1" --arg id "$(report_id)" --arg label "$(env_get REPORT_LABEL)" \
-        --arg seq "$(report_seq_next "$1")" --arg boot "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" --arg at "$(report_now)" \
+        --arg seq "$seq" --arg boot "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" --arg at "$(report_now)" \
         '{schema: $schema, kind: $kind, install_id: $id, label: (if $label == "" then null else $label end),
-          seq: ($seq | tonumber), boot_id: (if $boot == "" then null else $boot end), sent_at: $at}'
+          seq: (if $seq == "" then null else ($seq | tonumber) end), boot_id: (if $boot == "" then null else $boot end), sent_at: $at}'
 }
 
 # ---- sections: each one JSON object with observed_at, source and status ----
@@ -318,7 +319,7 @@ report_build() { # -> the whole report on stdout
     # in this shell, before the sections' $( ): one render and one docker inspect for them all
     # (each section's subshell would otherwise fill and lose them — 20 s on a test box, not 1)
     render; c_inspect_all
-    env=$(report_envelope report)
+    env=$(report_envelope report unsent)   # numbered when sent (report_send_now): a report only shown takes no number
     for s in "${REPORT_SECTIONS[@]}"; do
         out=$("report_sec_$s" 2>/dev/null) && jq -e 'type == "object"' >/dev/null 2>&1 <<<"$out" \
             || out=$(report_unavailable live "this section could not be read")
@@ -418,6 +419,7 @@ report_send_now() { # build, keep locally, send; said
     local json f code why
     why=$(report_url_problem "$(env_get REPORT_URL)"); [[ -z "$why" ]] || die "$why"
     json=$(report_build) || die "report: it could not be assembled"
+    json=$(jq -c --arg n "$(report_seq_next report)" '.seq = ($n | tonumber)' <<<"$json")
     report_write_local "$json"
     (( ${#json} <= REPORT_MAX_BYTES )) || warn "report: ${#json} bytes, over its $REPORT_MAX_BYTES-byte cap"
     (( $(jq -r '.assembly_ms' <<<"$json") <= REPORT_BUDGET_MS )) || warn "report: $(jq -r '.assembly_ms' <<<"$json") ms to assemble, over its ${REPORT_BUDGET_MS} ms budget — a slow disk or Docker?"
