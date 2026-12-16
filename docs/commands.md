@@ -824,7 +824,11 @@ VPN, sign-in, every app's own health — and every failure states its fix.
 It includes each arr's and Prowlarr's own health list (on a fresh install,
 "no indexers" until you add some in Prowlarr), room on every disk the stack
 writes to, runs that never finished, and — on a host with a public address —
-every app port open to the internet (a FAIL, each named). Run it whenever something seems
+every app port open to the internet (a FAIL, each named), and the host
+itself: memory pressure and swap, the kernel's OOM kills, a filesystem gone
+read-only, the clock, failed systemd units, a pending reboot, CPU steal on a
+VM, containers that restarted since the last run or sit near their memory
+limit, and the temperature sensors (throttling included). Run it whenever something seems
 off. The timer runs it daily (`DOCTOR_SCHEDULE`): ops hears its problems when
 they change, and once a week while they stand.
 

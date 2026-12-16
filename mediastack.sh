@@ -96,6 +96,8 @@ source "$SCRIPT_DIR/lib/backup.sh"
 source "$SCRIPT_DIR/lib/manifest.sh"
 # shellcheck source=lib/checksum.sh
 source "$SCRIPT_DIR/lib/checksum.sh"
+# shellcheck source=lib/hosthealth.sh
+source "$SCRIPT_DIR/lib/hosthealth.sh"
 # shellcheck source=lib/doctor.sh
 source "$SCRIPT_DIR/lib/doctor.sh"
 # shellcheck source=lib/audit.sh

@@ -132,6 +132,10 @@ jobs:
         run: scripts/test-manifest.sh
       - name: checksums — each file's sum, the nightly slice, a change on the disk found and told (scripts/test-checksum.sh)
         run: scripts/test-checksum.sh
+      - name: doctor's record — every line it prints kept as data, metrics for the next run, the event history, support's history (scripts/test-doctor-record.sh)
+        run: scripts/test-doctor-record.sh
+      - name: host health — memory, OOM kills, read-only roots, the clock, units, reboots, steal, restarts, memory limits, temperature (scripts/test-hosthealth.sh)
+        run: scripts/test-hosthealth.sh
       - name: UID ownership handover contract (scripts/test-handover.sh)
         run: scripts/test-handover.sh
       - name: the health-verdict wait outlasts every healthcheck window (scripts/check-start-wait.sh)

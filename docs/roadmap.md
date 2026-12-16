@@ -1658,6 +1658,9 @@ agreed first:
       `local/doctor-latest.json`, metrics for the next run, notifications as
       JSON lines, `support`'s doctor history, the matrix and the soak judging
       doctor from the record (and checking it against the screen).
+      *Batch 2, the same day:* the host checks and temperature
+      (lib/hosthealth.sh) — what moves judged against the previous run,
+      within one boot.
     About 18 passes, one round a night (~7 h); the short soak inside each
     pass waits until a round has room.
     *Batch 1 built 10 Dec 2026:* the matrix runs from its own copy
