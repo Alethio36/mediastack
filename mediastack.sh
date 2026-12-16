@@ -1289,8 +1289,8 @@ c_inspect_all() { # fill the cache for every managed container and its shard's m
     # shellcheck disable=SC2086  # one name per word
     INSPECT_JSON=$(c_inspect $names | jq -c '[ .[] | {Name, Id, Image, RestartCount,
         State: {Status: .State.Status, StartedAt: .State.StartedAt, Health: .State.Health, Pid: .State.Pid},
-        HostConfig: {NetworkMode: .HostConfig.NetworkMode},
-        Config: {User: .Config.User, Labels: {"org.opencontainers.image.version": .Config.Labels["org.opencontainers.image.version"],
+        HostConfig: {NetworkMode: .HostConfig.NetworkMode, Memory: .HostConfig.Memory},
+        Config: {User: .Config.User, Image: .Config.Image, Labels: {"org.opencontainers.image.version": .Config.Labels["org.opencontainers.image.version"],
                                               "com.docker.compose.image": .Config.Labels["com.docker.compose.image"]}},
         Mounts: [ .Mounts[] | {Source, Destination, RW} ] } ]')
     c_tab_build
@@ -1302,7 +1302,7 @@ c_inspect_all() { # fill the cache for every managed container and its shard's m
 # by INSPECT_JSON's length (one set by hand: status_one, a test), and only for
 # these paths — any other asks jq
 C_TAB_PATHS=('.State.Status' '.State.Health.Status' '.State.StartedAt' '.State.Pid' '.RestartCount'
-             '.HostConfig.NetworkMode' '.Id' '.Image' '.Config.User'
+             '.HostConfig.NetworkMode' '.HostConfig.Memory' '.Id' '.Image' '.Config.User' '.Config.Image'
              '.Config.Labels["org.opencontainers.image.version"]' '.Config.Labels["com.docker.compose.image"]')
 declare -gA C_TAB=(); C_TAB_LEN=-1
 c_tab_build() {

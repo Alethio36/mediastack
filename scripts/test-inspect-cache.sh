@@ -48,4 +48,22 @@ stopped_run backup prowlarr true; rc=$?
 stopped_run backup prowlarr false; rc=$?
 (( rc != 0 )) || fail_ "stopped_run still returns its command's status"; pass
 
+# every field c_get is asked for is in the cache: the projected cache answers
+# "" for one it lacks, where docker would have answered — doctor's memory-limit
+# check read "" for every container until 16 Dec 2026 (.HostConfig.Memory)
+while IFS= read -r p; do
+    [[ "$p" == "(.Mounts"* ]] && continue   # Mounts are projected whole
+    [[ " ${C_TAB_PATHS[*]} " == *" $p "* ]] || fail_ "c_get is asked for $p, which the cache does not hold (add it to c_inspect_all's projection and C_TAB_PATHS)"
+done < <(grep -rhoE "c_get \"[^\"]*\" '[^']+'" lib services mediastack.sh | sed -E "s/.*'([^']+)'/\1/" | sort -u)
+pass
+# and the projection holds each: a path cached as "" for every container is the same silence
+fake='[{"Name":"/x","Id":"i","Image":"sha","RestartCount":1,"State":{"Status":"running","StartedAt":"t","Pid":2,"Health":{"Status":"healthy"}},
+        "HostConfig":{"NetworkMode":"bridge","Memory":5},"Config":{"User":"u","Image":"img:1","Labels":{}},"Mounts":[]}]'
+c_inspect() { printf '%s' "$fake"; }
+render() { RENDERED_JSON='{"services":{"x":{"container_name":"x","labels":{"mediastack.managed":"true"}}}}'; }
+c_inspect_all
+for p in .HostConfig.Memory .Config.Image .RestartCount; do
+    [[ -n "$(c_get x "$p")" ]] || fail_ "the cache answers $p"
+done; pass
+
 echo "test-inspect-cache: $checks checks passed"

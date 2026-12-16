@@ -46,6 +46,8 @@ host_mem_stats() { printf 'jellyfin\t1.5%%\t512MiB / 7.6GiB\n'; }
 host_failed_units() { :; }
 disk_targets() { printf 'DATA_ROOT\t%s\nBACKUP_ROOT\t%s\nthis folder\t%s\n' "$T/data" "$T/bk" "$T"; }
 smart_on() { false; }
+render() { :; }
+c_inspect_all() { echo x >> "$T/inspects"; }   # counted: once per report, in its own shell
 MAINT_LOCK=$T/maint.lock; : > "$MAINT_LOCK"
 
 # doctor's last record: a warning naming this host (redacted in the report)
@@ -58,6 +60,7 @@ EOF
 
 # ---- a report: every section, the envelope, the schema ----
 j=$(report_build)
+[[ "$(wc -l < "$T/inspects")" == 1 ]] || fail_ "one docker inspect for the whole report, before its sections (each section's subshell would lose it: 20 s on a test box)"; pass
 for s in mediastack host storage smart containers applications doctor updates maintenance; do
     jq -e --arg s "$s" 'has($s) and (.[$s] | has("observed_at") and has("source") and has("status"))' <<<"$j" >/dev/null || fail_ "section $s with its observed_at, source, status: $j"
 done; pass

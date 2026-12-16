@@ -315,6 +315,9 @@ REPORT_SECTIONS=(mediastack host storage smart containers applications doctor up
 report_build() { # -> the whole report on stdout
     local t0 s out env secs=""
     t0=$(date +%s%3N)
+    # in this shell, before the sections' $( ): one render and one docker inspect for them all
+    # (each section's subshell would otherwise fill and lose them — 20 s on a test box, not 1)
+    render; c_inspect_all
     env=$(report_envelope report)
     for s in "${REPORT_SECTIONS[@]}"; do
         out=$("report_sec_$s" 2>/dev/null) && jq -e 'type == "object"' >/dev/null 2>&1 <<<"$out" \
