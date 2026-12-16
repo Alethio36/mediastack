@@ -43,7 +43,11 @@ Each part is proven live before the next.*
 ### What is recorded — **agreed**
 One file per run: `local/runs/<YYYYmmdd-HHMMSS>-<verb>-<pid>.log`, mode
 0600, owned by the repo's owner (`repo_owned`, as for everything in
-`local/`), git-ignored with `local/`.
+`local/`), git-ignored with `local/`. Beside it, under the same name, a run's
+data where it has some, pruned with it: `<record>.json`, doctor's findings
+(docs/design-host-health.md, section 6), and `<record>.events.jsonl`, one
+line per notification the run sent — stream, type, title, body, and whether
+it arrived.
 
 ```
 # mediastack run

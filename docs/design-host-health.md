@@ -1,7 +1,9 @@
 # Design: host health, disks, and doctor's record
 
 *Status: **agreed** (12 Dec 2026, the owner's calls), to build in MVP step 13
-(validation), after 12b. Nothing here is built yet.*
+(validation), after 12b. **Built:** sections 6 and 7 — doctor's record, the
+event history, `support`'s doctor history, the matrix and the soak judging
+doctor from its record (15 Dec 2026).*
 
 What doctor learns about the box the stack runs on, how it watches the
 disks, and how every result is kept as data so trends, `support`, the

@@ -4,7 +4,9 @@
 # nuked, and the folder reset for the next (docs/roadmap.md: finding hidden
 # service dependencies, layer 3). Each pass is judged on:
 #   * install: exit 0, all its steps done, no FAIL line beyond the known ones
-#   * doctor: no FAIL line beyond the known ones
+#   * doctor: no failure beyond the known ones, read from its record
+#     (local/doctor-latest.json): written by that run, complete, and holding
+#     exactly the FAIL lines its screen showed
 #   * wire --verify: nothing it would change, exit 0
 #   * leak-test: every check proven
 #   * containers: every one running, none unhealthy, none restarted
@@ -165,6 +167,19 @@ evidence_logs() { # EV — on a problem: every stack container's whole log, time
     for c in $(sudo docker ps -a --filter label=com.docker.compose.project=mediastack --format '{{.Names}}'); do
         { sudo docker logs --timestamps "$c" 2>&1 || true; } | gzip > "$1/logs/$c.log.gz"
     done
+}
+
+doctor_record_fails() { # EV TAG T0 -> doctor's failures beyond the known, read from its record; a record that is missing, stale, incomplete or disagrees with the screen is one too
+    local ev=$1 tag=$2 t0=$3 j=local/doctor-latest.json shown recorded
+    [[ -r "$j" ]] || { echo "doctor wrote no record ($j)"; return 0; }
+    (( $(stat -c %Y "$j") >= t0 )) || { echo "doctor's record is not this run's ($j is older)"; return 0; }
+    cp "$j" "$ev/doctor-$tag.json"
+    jq -e '.schema == 1 and .complete == true and (.checks | length) > 0' "$j" >/dev/null 2>&1 \
+        || { echo "doctor's record is not a complete schema-1 record (doctor-$tag.json)"; return 0; }
+    shown=$(grep -E '^([0-9:]+ )?FAIL ' "$ev/doctor-$tag.log" | grep -vcE 'FAIL doctor: [0-9]+ problem' || true)
+    recorded=$(jq '[.checks[] | select(.status == "fail")] | length' "$j")
+    (( shown == recorded )) || echo "doctor's record holds $recorded failure(s), its screen showed $shown"
+    jq -r '.checks[] | select(.status == "fail") | "FAIL \(.message)"' "$j" | grep -vE "$KNOWN" || true
 }
 
 [[ -z "${MATRIX_SOURCED:-}" ]] || return 0
@@ -359,9 +374,10 @@ nuke_judge() { # EV ETC-BEFORE — nothing of the stack's left: Docker's and sys
 judge_stack() { # EV TAG — doctor, wire --verify (and after the install: leak-test, containers)
     local ev=$1 tag=$2 rc f
     say "  doctor ($tag)"
+    local t0=$EPOCHSECONDS
     rc=0; ms "$LIMIT_STEP" "$ev/doctor-$tag.log" doctor || rc=$?
     ! timed_out "$rc" || problem "doctor ($tag): out of time"
-    f=$(unknown_fails "$ev/doctor-$tag.log"); [[ -z "$f" ]] || problem "doctor ($tag): $(wc -l <<<"$f") FAIL line(s): $(head -3 <<<"$f" | tr '\n' '|')"
+    f=$(doctor_record_fails "$ev" "$tag" "$t0"); [[ -z "$f" ]] || problem "doctor ($tag): $(wc -l <<<"$f") problem(s): $(head -3 <<<"$f" | tr '\n' '|')"
     say "  wire --verify ($tag)"
     rc=0; ms "$LIMIT_STEP" "$ev/verify-$tag.log" wire --verify || rc=$?
     # the would: lines themselves (its closing FAIL line says "the would: lines above" too)

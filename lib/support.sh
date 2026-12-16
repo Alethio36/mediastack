@@ -217,6 +217,34 @@ sp_running() { [[ "$(c_state "$(svc_cname "$1")")" == running ]] || { echo "not 
 support_doctor() { timeout "$SUPPORT_WAIT" "$SCRIPT_DIR/mediastack.sh" doctor 2>&1; }
 support_verify() { timeout "$SUPPORT_WAIT" "$SCRIPT_DIR/mediastack.sh" wire --verify 2>&1; }
 
+# doctor's history (docs/design-host-health.md section 7): from its records of
+# the last SUPPORT_HISTORY_DAYS days, every check that was not OK at some point
+# — first and last seen, in how many runs, its state now — then each metric
+# that moved, a line each. The same redaction as the rest of the bundle.
+SUPPORT_HISTORY_DAYS=7
+# shellcheck disable=SC2016  # jq, not shell
+SUPPORT_HISTORY_JQ='def when: .[5:16] | sub("T"; " ");
+    def key: "\(.section)|\(.message | gsub("[0-9]+"; "#"))";
+    sort_by(.started) as $runs | ($runs | length) as $n | ($runs[-1]) as $now
+    | ($now.checks | map(select(.status == "warn" or .status == "fail") | key)) as $standing
+    | "\($n) doctor runs, \($runs[0].started | when) to \($now.started | when)",
+      ( [ $runs[] as $r | $r.checks[] | select(.status == "warn" or .status == "fail") | . + {at: $r.started} ]
+        | group_by(key) | sort_by(.[-1].at) | reverse[]
+        | "\(.[-1].status | ascii_upcase) \(.[-1].section): \(.[-1].message)\n    \(length) of \($n) runs, first \(.[0].at | when), last \(.[-1].at | when) — \(if ((.[-1] | key) as $k | $standing | index($k)) then "still so" else "OK now" end)" ),
+      ( [ $runs[] | .metrics // {} | to_entries[] ] | group_by(.key)[]
+        | select(map(.value) | unique | length > 1)
+        | "moved: \(.[0].key): \(.[0].value) -> \(.[-1].value) (\(map(.value) | unique | length) values)" )'
+support_doctor_history() {
+    local d f since; d=$(run_records_dir)
+    printf -v since '%(%Y%m%d-%H%M%S)T' $(( EPOCHSECONDS - SUPPORT_HISTORY_DAYS * 86400 ))
+    local -a recs=()
+    for f in "$d"/*-doctor*.json; do
+        [[ -e "$f" && ! "${f##*/}" < "$since" ]] && recs+=("$f")
+    done
+    (( ${#recs[@]} )) || { echo "(no doctor records in the last $SUPPORT_HISTORY_DAYS days)"; return 0; }
+    jq -rs "$SUPPORT_HISTORY_JQ" "${recs[@]}" 2>&1 || echo "(doctor's records could not be read)"
+}
+
 support_record_verb() { local n=${1##*/}; n=${n:16}; n=${n%-*.log}; echo "${n%%--*}"; }   # 20261113-011537-vpn-watch--full-1.log -> vpn-watch
 support_records() { # the newest of yours and the occasional timers, the latest of each routine one, every failed or unfinished one of the last 7 days
     local d f v i since=$(( EPOCHSECONDS - 7 * 86400 )) n=0
@@ -374,6 +402,7 @@ cmd_support() { # the bundle to send to whoever helps (docs/design-runs.md)
     support_part "reachability" support_reach
     support_part "each service" support_services
     support_part "doctor" support_doctor
+    support_part "doctor's history ($SUPPORT_HISTORY_DAYS days)" support_doctor_history
     support_part "wire --verify" support_verify
     support_part "run records" support_records
     (( ${#svcs[@]} )) && support_part "container logs (--logs)" support_logs_asked

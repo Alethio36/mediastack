@@ -1653,6 +1653,11 @@ agreed first:
       lines; `support` gains a doctor history of the last 7 days. The
       matrix and the soak judge doctor from its JSON. Real disks first at
       step 15 (the test boxes are VMs: no SMART, no sensors).
+      *Batch 1 built 15 Dec 2026:* the record (sections 6 and 7) — every
+      line doctor prints also in `local/runs/<record>.json` and
+      `local/doctor-latest.json`, metrics for the next run, notifications as
+      JSON lines, `support`'s doctor history, the matrix and the soak judging
+      doctor from the record (and checking it against the screen).
     About 18 passes, one round a night (~7 h); the short soak inside each
     pass waits until a round has room.
     *Batch 1 built 10 Dec 2026:* the matrix runs from its own copy

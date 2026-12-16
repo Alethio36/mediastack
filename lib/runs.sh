@@ -113,11 +113,18 @@ run_prune() { # run_prune [KEY] — per verb and its options, the newest RUNS_KE
         seen[$key]=$(( ${seen[$key]:-0} + 1 ))
         (( seen[$key] > RUNS_KEEP )) || continue
         # its age from its name (the time it started), never a stat
-        if [[ "${n:0:15}" < "$old" ]] || run_succeeded "$f"; then rm -f "$f"; fi
+        if [[ "${n:0:15}" < "$old" ]] || run_succeeded "$f"; then rm -f "$f" "${f%.log}.json" "${f%.log}.events.jsonl"; fi   # its data with it
     done
     [[ -z "$only" ]] || return 0
     # what a run killed between its two last steps left behind
     find "$RUNS_DIR" -maxdepth 1 \( -name '*.end' -o -name '*.done' -o -name '*.lock' \) -mmin +1440 -delete 2>/dev/null || true
+    # a run's data whose record is gone (doctor's without one: its age alone, RUNS_KEEP_FAILED_DAYS)
+    for f in "$RUNS_DIR"/*.json "$RUNS_DIR"/*.events.jsonl; do
+        [[ -e "$f" ]] || continue
+        n=${f%.json}; n=${n%.events.jsonl}
+        [[ -e "$n.log" ]] && continue
+        [[ "${f##*/}" < "$old" ]] && rm -f "$f"
+    done
 }
 
 run_secret_pairs() { # KEY<TAB>VALUE for every secret .env holds (the schema's type, family rows included)

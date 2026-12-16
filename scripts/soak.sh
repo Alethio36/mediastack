@@ -176,14 +176,21 @@ SOAK_FAKETIME_SKIP=curl
 # Every judge says what it found, a pass included: silence would read the
 # same as a check that never ran (the Nov 2026 soak could not show that
 # safety-live and wire --verify had run at all).
-judge_doctor() { # judge_doctor FAKE-TIME
-    local out line n=0 known=0 before=${#DAY_PROBLEMS[@]}
+judge_doctor() { # judge_doctor FAKE-TIME — its failures read from its record (local/doctor-latest.json), checked against its screen
+    local out line n=0 known=0 before=${#DAY_PROBLEMS[@]} j=local/doctor-latest.json shown t0=$EPOCHSECONDS
     out=$(FAKETIME_DONT_RESET=1 FAKETIME_SKIP_CMDS=$SOAK_FAKETIME_SKIP faketime -f "@$1" ./mediastack.sh doctor 2>&1 | strip || true)
+    # its file's time is the real clock's (the kernel's), whatever doctor's clock said
+    if [[ ! -r "$j" ]] || (( $(stat -c %Y "$j") < t0 )) || ! jq -e '.schema == 1 and .complete == true' "$j" >/dev/null 2>&1; then
+        problem "doctor: no complete record of this run ($j)"
+    else
+        shown=$(grep '^FAIL ' <<<"$out" | grep -vc '^FAIL doctor: [0-9]* problem' || true)
+        [[ "$shown" == "$(jq '[.checks[] | select(.status == "fail")] | length' "$j")" ]] \
+            || problem "doctor: its record and its screen disagree ($shown FAIL line(s) shown)"
+    fi
     while IFS= read -r line; do
-        [[ "$line" == "FAIL doctor:"* ]] && continue
         n=$((n + 1))
         if is_known "$line"; then known=$((known + 1)); else problem "doctor: ${line#FAIL }"; fi
-    done < <(grep '^FAIL ' <<<"$out" || true)
+    done < <(jq -r '.checks[]? | select(.status == "fail") | "FAIL \(.message)"' "$j" 2>/dev/null || true)
     grep -q 'the last notification failed' <<<"$out" \
         && problem "doctor: a notification stream's last send failed ($(grep -m1 'the last notification failed' <<<"$out"))"
     (( ${#DAY_PROBLEMS[@]} > before )) || echo "  doctor: ok ($n FAIL line(s), $known of them known)"

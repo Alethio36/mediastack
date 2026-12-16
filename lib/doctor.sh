@@ -8,7 +8,95 @@
 # ------------------------------------------------------------------ doctor --
 D_FAILS=0
 D_FAIL_LINES=()
-d_fail() { fail "$1"; printf '     why : %s\n     fix : %s\n' "$2" "$3"; D_FAILS=$((D_FAILS+1)); D_FAIL_LINES+=("$1"); }
+d_fail() { D_WHY=$2 D_FIX=$3 fail "$1"; printf '     why : %s\n     fix : %s\n' "$2" "$3"; D_FAILS=$((D_FAILS+1)); D_FAIL_LINES+=("$1"); }
+
+# ---- doctor's record (docs/design-host-health.md, section 6) ----
+# Every run, by hand or scheduled, also keeps what it found as data: one JSON
+# file beside its run record (local/runs/<record>.json, pruned with it), and
+# local/doctor-latest.json, a copy of the newest. One entry per line doctor
+# printed — section, status, message; a failure's why and fix; `untrusted`,
+# text that came from outside the stack (an app's own words, a file name),
+# so a reader tells the stack's words from a stranger's; `evidence` — and the
+# run's metrics (doctor_metric), the numbers the next run compares against
+# (doctor_prev). ok/warn/info/fail write the lines (lib/common.sh), so no
+# check reaches the screen without reaching the record; the screen is as it
+# was. A line from outside: UNTRUSTED=TEXT warn "…TEXT…". A record that
+# cannot be written is said once; doctor's verdict never depends on it.
+DOCTOR_REC=""              # while doctor runs: the file its lines are collected in
+DOCTOR_SECTION=doctor      # the section a line belongs to (hr "doctor: …" sets it)
+DOCTOR_REC_SCHEMA=1
+DOCTOR_REC_T0=""
+DOCTOR_REC_VERB=""
+declare -A DOCTOR_PREV=()  # the previous run's metrics
+doctor_latest() { echo "$LOCAL_DIR/doctor-latest.json"; }
+doctor_esc() { # doctor_esc VAR TEXT — TEXT on one line: backslash, tab and newline escaped
+    local -n _dv=$1; local _de_v=$2   # its own names start with _d: a caller's VAR is never shadowed
+    _de_v=${_de_v//\\/\\\\}; _de_v=${_de_v//$'\t'/\\t}; _dv=${_de_v//$'\n'/\\n}
+}
+doctor_rec_lost() { # once: the record stops, the run goes on (warn would write into it again)
+    [[ -n "$DOCTOR_REC" ]] || return 0
+    rm -f "$DOCTOR_REC"; DOCTOR_REC=""
+    echo "WARN doctor's record stopped: its lines cannot be kept — the checks go on, their verdict stands" >&2
+}
+doctor_rec() { # doctor_rec STATUS MESSAGE — one line into the record (ok/warn/info/fail, while doctor runs)
+    local sec m w f u e
+    doctor_esc sec "$DOCTOR_SECTION"; doctor_esc m "$2"; doctor_esc w "${D_WHY:-}"; doctor_esc f "${D_FIX:-}"
+    doctor_esc u "${UNTRUSTED:-}"; doctor_esc e "${EVIDENCE:-}"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$sec" "$m" "$w" "$f" "$u" "$e" >> "$DOCTOR_REC" 2>/dev/null || doctor_rec_lost
+}
+doctor_metric() { # doctor_metric KEY VALUE — a value the next run compares against (doctor_prev)
+    [[ -n "$DOCTOR_REC" ]] || return 0
+    local k v; doctor_esc k "$1"; doctor_esc v "$2"
+    printf 'M\t%s\t%s\n' "$k" "$v" >> "$DOCTOR_REC" 2>/dev/null || doctor_rec_lost
+}
+doctor_prev() { echo "${DOCTOR_PREV[$1]:-}"; }   # doctor_prev KEY -> the previous run's value ("" when it had none)
+doctor_record_begin() { # doctor_record_begin VERB... — collect this run's lines; the previous run's metrics read
+    local k v latest; latest=$(doctor_latest)
+    DOCTOR_PREV=()
+    if [[ -r "$latest" ]]; then
+        while IFS=$'\t' read -r k v; do [[ -n "$k" ]] && DOCTOR_PREV[$k]=$v; done \
+            < <(jq -r '.metrics // {} | to_entries[] | "\(.key)\t\(.value)"' "$latest" 2>/dev/null || true)
+    fi
+    DOCTOR_REC_T0=$(date --iso-8601=seconds); DOCTOR_REC_VERB=$*; DOCTOR_SECTION=doctor
+    DOCTOR_REC=$(mktemp) || { DOCTOR_REC=""; echo "WARN doctor's record cannot be kept this run (no temporary file) — the checks go on" >&2; return 0; }
+    on_exit doctor_record_abandoned
+}
+doctor_record_abandoned() { [[ -z "$DOCTOR_REC" ]] || doctor_record_write false; }   # on exit: a run that ended early keeps what it had, marked incomplete
+# shellcheck disable=SC2016  # jq, not shell
+DOCTOR_REC_JQ='def un: gsub("\\\\(?<c>[nt\\\\])"; if .c == "n" then "\n" elif .c == "t" then "\t" else "\\" end)
+               | gsub("\u001b\\[[0-9;?]*[A-Za-z]"; "");
+    def opt($k; $v): if ($v // "") == "" then {} else {($k): ($v | un)} end;
+    [inputs | select(length > 0) | split("\t")] as $rows
+    | [$rows[] | select(.[0] != "M")] as $c
+    | {schema: ($schema | tonumber), verb: $verb, scheduled: ($sched == "1"), commit: $commit,
+       started: $t0, finished: $t1, complete: ($complete == "true"), run_record: $rec,
+       fails: ($fails | tonumber),
+       counts: (reduce ($c[] | .[0]) as $s ({ok: 0, warn: 0, fail: 0, info: 0}; .[$s] += 1)),
+       checks: [$c[] | {section: (.[1] | un), status: .[0], message: (.[2] | un)}
+                + opt("why"; .[3]) + opt("fix"; .[4]) + opt("untrusted"; .[5]) + opt("evidence"; .[6])],
+       metrics: (reduce ($rows[] | select(.[0] == "M")) as $m ({}; .[$m[1] | un] = ($m[2] | un | (tonumber? // .))))}'
+doctor_record_write() { # doctor_record_write COMPLETE(true|false) — the record beside the run's, and doctor-latest.json
+    local src=$DOCTOR_REC out tmp latest sched=0
+    DOCTOR_REC=""   # what is printed from here on is not a check
+    [[ -n "$src" && -e "$src" ]] || return 0
+    latest=$(doctor_latest)
+    [[ " $DOCTOR_REC_VERB " == *" --scheduled "* ]] && sched=1
+    if [[ -n "${MS_RUN_RECORD:-}" ]]; then out=${MS_RUN_RECORD%.log}.json
+    else out="$LOCAL_DIR/runs/$(date +%Y%m%d-%H%M%S)-doctor-$BASHPID.json"; fi
+    if mkdir -p "${out%/*}" 2>/dev/null && tmp=$(mktemp "$out.XXXXXX" 2>/dev/null) \
+        && jq -Rn --arg schema "$DOCTOR_REC_SCHEMA" --arg verb "$DOCTOR_REC_VERB" --arg sched "$sched" \
+              --arg commit "$(run_commit)" --arg t0 "$DOCTOR_REC_T0" --arg t1 "$(date --iso-8601=seconds)" \
+              --arg complete "$1" --arg rec "${MS_RUN_RECORD##*/}" --arg fails "$D_FAILS" \
+              "$DOCTOR_REC_JQ" < "$src" > "$tmp" \
+        && chmod 600 "$tmp" && mv -f "$tmp" "$out" \
+        && cp -f "$out" "$latest.tmp" && mv -f "$latest.tmp" "$latest"; then
+        repo_owned "$out" "$latest" 2>/dev/null || true
+    else
+        rm -f "${tmp:-}" "$latest.tmp"
+        echo "WARN doctor's record was not written ($out) — its verdict stands" >&2
+    fi
+    rm -f "$src"
+}
 
 # ops hears doctor when its problems change — a new one, one gone, all clear —
 # and once a week while they stand: a fresh install's "no indexers" would
@@ -648,6 +736,7 @@ cmd_doctor() { # doctor [--scheduled] — the timer's run tells ops and succeeds
     # a bare call, so the loop invokes every section non-fatally — in one
     # place, so a new section cannot forget it.
     local sec
+    doctor_record_begin doctor "$@"
     c_inspect_all   # in the parent scope: a daemon failure dies here, not inside a section's $( )
     if [[ -n "$(stack_down_since)" ]]; then
         warn "the stack was stopped with 'down' ($(stack_down_since)): its containers are absent on purpose and scheduled jobs are paused — ./mediastack.sh up resumes both"
@@ -659,7 +748,9 @@ cmd_doctor() { # doctor [--scheduled] — the timer's run tells ops and succeeds
     fi
     for sec in "${DOCTOR_SECTIONS[@]}"; do "_doctor_$sec" || true; done
     echo
+    DOCTOR_SECTION=ops
     doctor_tell_ops
+    doctor_record_write true
     if (( D_FAILS )); then
         fail "doctor: $D_FAILS problem(s) — fixes listed above."
         (( scheduled )) || exit 1

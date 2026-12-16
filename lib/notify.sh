@@ -54,6 +54,21 @@ notify_record() { # notify_record STREAM WHY — keep the latest outcome for sta
     else state_set "notify-$1-fail" "$(date +%s) $2"; fi
 }
 
+# every message sent is also one JSON line beside its run's record
+# (<record>.events.jsonl, docs/design-host-health.md section 6): the event
+# history, pruned with the record. A line that cannot be written is let go.
+notify_event() { # notify_event STREAM TITLE BODY TYPE WHY
+    [[ -n "${MS_RUN_RECORD:-}" ]] || return 0
+    local f=${MS_RUN_RECORD%.log}.events.jsonl new=0
+    [[ -e "$f" ]] || new=1
+    ( umask 077
+      jq -cn --arg at "$(date --iso-8601=seconds)" --arg stream "$1" --arg title "$2" --arg body "$3" --arg type "$4" --arg why "$5" \
+          '{at: $at, stream: $stream, type: $type, title: $title, body: $body, delivered: ($why == "")} + (if $why == "" then {} else {why: $why} end)' >> "$f"
+    ) 2>/dev/null || return 0
+    (( new )) && { repo_owned "$f" 2>/dev/null || true; }
+    return 0
+}
+
 NOTIFY_WARNED=0
 NOTIFY_TITLE_MAX=240    # characters: Discord's card title takes 256
 NOTIFY_BODY_MAX=3800    # characters: its card's text takes 4096 — a longer one would be refused whole
@@ -66,6 +81,7 @@ notify() { # notify TAG TITLE BODY [TYPE] — never blocks, never fails the call
     ans=$(hub_send "$tag" "$title" "$body" "$type") || true   # unreachable: judged just below
     why=$(hub_outcome "${ans%%$'\t'*}" "${ans#*$'\t'}")
     notify_record "$tag" "$why"
+    notify_event "$tag" "$title" "$body" "$type" "$why"
     [[ -z "$why" ]] && return 0
     if (( ! NOTIFY_WARNED )); then
         warn "notification to '$tag' not delivered: $why (the stack keeps going; ./mediastack.sh notify status)"

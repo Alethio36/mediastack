@@ -132,7 +132,13 @@ hook without it — `mediastack.auth.inject`, `mediastack.people: follow`,
   ([Providing a role](adding-a-service.md#providing-a-role-wiring-by-role)).
   A new role only when a second provider of it exists.
 - Its own checks for `doctor`: `<name>_doctor` in its folder — found by its
-  name, run when it is enabled and up (no list to add it to).
+  name, run when it is enabled and up (no list to add it to). It reports
+  with `ok`, `warn`, `info` and `d_fail MESSAGE WHY FIX`, which also write
+  doctor's record; text that came from outside the stack (the app's own
+  words, a file name) is passed as `UNTRUSTED=TEXT warn "…TEXT…"`, so a
+  reader of the record tells it from the stack's own; a number worth
+  comparing next run is `doctor_metric KEY VALUE`, read back with
+  `doctor_prev KEY`.
 
 ## 6. Under the portal
 

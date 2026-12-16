@@ -828,6 +828,12 @@ every app port open to the internet (a FAIL, each named). Run it whenever someth
 off. The timer runs it daily (`DOCTOR_SCHEDULE`): ops hears its problems when
 they change, and once a week while they stand.
 
+Every run also keeps what it found as data: `local/runs/<record>.json`
+beside its run record, and `local/doctor-latest.json`, a copy of the
+newest — each check's section, status, message, why and fix, and the
+numbers the next run compares against (docs/design-host-health.md).
+`support` reads a week of them for its doctor history.
+
 **Options**
 - `--scheduled` — the timer's run: problems go to the ops stream, and the run
   itself counts as a success.

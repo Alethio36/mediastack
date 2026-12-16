@@ -11,12 +11,14 @@ if [[ -t 1 ]]; then
 else
     C_RED=""; C_GRN=""; C_YLW=""; C_BLU=""; C_BLD=""; C_RST=""
 fi
-info()  { echo "${C_BLU}::${C_RST} $*"; }
-ok()    { echo "${C_GRN}OK${C_RST} $*"; }
-warn()  { echo "${C_YLW}WARN${C_RST} $*"; }
-fail()  { echo "${C_RED}FAIL${C_RST} $*"; }
+# while doctor runs, each line also goes into its record (doctor_rec, lib/doctor.sh):
+# no check reaches the screen without reaching the record
+info()  { echo "${C_BLU}::${C_RST} $*"; [[ -z "${DOCTOR_REC:-}" ]] || doctor_rec info "$*"; }
+ok()    { echo "${C_GRN}OK${C_RST} $*"; [[ -z "${DOCTOR_REC:-}" ]] || doctor_rec ok "$*"; }
+warn()  { echo "${C_YLW}WARN${C_RST} $*"; [[ -z "${DOCTOR_REC:-}" ]] || doctor_rec warn "$*"; }
+fail()  { echo "${C_RED}FAIL${C_RST} $*"; [[ -z "${DOCTOR_REC:-}" ]] || doctor_rec fail "$*"; }
 die()   { echo "${C_RED}ERROR${C_RST} $*" >&2; exit 1; }
-hr()    { echo "── $* ────────────────────────────────────────────"; }
+hr()    { echo "── $* ────────────────────────────────────────────"; [[ -z "${DOCTOR_REC:-}" || "$*" != "doctor: "* ]] || DOCTOR_SECTION=${*#doctor: }; }
 
 # The entrypoint's ERR trap (set -E carries it into functions). An unguarded
 # command that fails ends the run under set -e; this names it in one line.

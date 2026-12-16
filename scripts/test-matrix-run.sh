@@ -119,4 +119,21 @@ T2=$(mktemp -d); mkdir -p "$T2/ev"
     || fail_ "the evidence keeps each container's whole log, timestamped"; pass
 rm -rf "$T2"
 
+# doctor judged from its record (Dec 2026): its failures beyond the known; a record missing, older
+# than the run, incomplete, or holding other failures than its screen showed is a problem itself
+T3=$(mktemp -d); mkdir -p "$T3/local" "$T3/ev"
+dr() { ( cd "$T3" && doctor_record_fails "$T3/ev" t "$1" ); }
+rec() { jq -n --argjson c "$1" --argjson complete "${2:-true}" '{schema: 1, complete: $complete, checks: $c}' > "$T3/local/doctor-latest.json"; }
+printf '10:00:01 OK fine\n10:00:02 FAIL radarr: No indexers available with RSS sync enabled\n10:00:03 FAIL vpn: broke\n10:00:04 FAIL doctor: 2 problem(s) — fixes listed above.\n' > "$T3/ev/doctor-t.log"
+t0=$(( $(date +%s) - 5 ))
+[[ "$(dr "$t0")" == "doctor wrote no record (local/doctor-latest.json)" ]] || fail_ "no record: $(dr "$t0")"; pass
+rec '[{"status":"ok","message":"fine"},{"status":"fail","message":"radarr: No indexers available with RSS sync enabled"},{"status":"fail","message":"vpn: broke"}]'
+[[ "$(dr "$t0")" == "FAIL vpn: broke" && -f "$T3/ev/doctor-t.json" ]] || fail_ "the unknown failure, the known left out, the record kept as evidence: $(dr "$t0")"; pass
+[[ "$(dr $(( t0 + 3600 )))" == *"not this run's"* ]] || fail_ "a record older than the run: $(dr $(( t0 + 3600 )))"; pass
+rec '[{"status":"fail","message":"vpn: broke"}]' false
+[[ "$(dr "$t0")" == *"not a complete schema-1 record"* ]] || fail_ "an incomplete record"; pass
+rec '[{"status":"fail","message":"vpn: broke"}]'
+[[ "$(dr "$t0")" == *"holds 1 failure(s), its screen showed 2"* ]] || fail_ "a record and a screen that disagree: $(dr "$t0")"; pass
+rm -rf "$T3"
+
 echo "test-matrix-run: $checks checks passed"

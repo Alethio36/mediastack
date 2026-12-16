@@ -220,9 +220,9 @@ arr_doctor() { # doctor: apps — each arr's and Prowlarr's own health list (ind
         while IFS=$'\t' read -r type msg wiki; do
             n=$((n+1))
             case "$type" in
-                error)   d_fail "$s: $msg" "$s's own health check reports it (System -> Status)" "${wiki:-open $s -> System -> Status}" ;;
-                warning) warn "$s: $msg" ;;
-                *)       info "$s: $msg" ;;
+                error)   UNTRUSTED=$msg d_fail "$s: $msg" "$s's own health check reports it (System -> Status)" "${wiki:-open $s -> System -> Status}" ;;
+                warning) UNTRUSTED=$msg warn "$s: $msg" ;;
+                *)       UNTRUSTED=$msg info "$s: $msg" ;;
             esac
         done < <(jq -r '.[] | [.type, .message, (.wikiUrl // "" | tostring)] | @tsv' <<<"$out")
         (( n )) || ok "$s: its health list is clear"
