@@ -31,6 +31,8 @@ SMART_INTERRUPTS_WARN=3      # interruptions of the long test in one cycle: doct
 SMART_WEAR_WARN_PCT=90       # an NVMe's own "percentage used"
 SMART_WAIT_SHORT_MAX=600     # seconds the night waits for short tests to end before the long ones start
 
+SMART_BIN_DIRS="/usr/sbin /usr/bin /sbin"   # where the package puts smartctl: /usr/sbin, outside a user's PATH on Debian (found live 15 Dec 2026)
+smart_installed() { local d; for d in $SMART_BIN_DIRS; do [[ -x "$d/smartctl" ]] && return 0; done; return 1; }
 smart_ctl() { sudo smartctl "$@" 2>/dev/null; }   # smartctl's own exit bits are read from its JSON (.smartctl.exit_status)
 smart_cycle_days() { case "$(env_get SMART_LONG)" in quarterly) echo 91 ;; off) echo 0 ;; *) echo 30 ;; esac; }
 smart_short_days() { case "$(env_get SMART_SHORT)" in weekly) echo 7 ;; off) echo 0 ;; *) echo 1 ;; esac; }
@@ -126,7 +128,7 @@ smart_power_hours() { jq -r '.power_on_time.hours // empty' <<<"$1" 2>/dev/null;
 _doctor_smart() {
     hr "doctor: disks (SMART)"
     if ! smart_on; then info "SMART is off (SMART_DISKS=off) — the disks' own health is not read; choose disks: ./mediastack.sh configure"; return 0; fi
-    if ! command -v smartctl >/dev/null 2>&1; then
+    if ! smart_installed; then
         d_fail "SMART_DISKS is $(env_get SMART_DISKS), but smartmontools is not installed" "the disks' own health cannot be read" "./mediastack.sh apply-timer"
         return 0
     fi
@@ -266,7 +268,7 @@ smart_interrupts() { # smart_interrupts JSON LABEL KEY — long tests interrupte
 cmd_smart() { # the night's self-tests (mediastack-smart.timer)
     load_env
     smart_on || return 0
-    command -v smartctl >/dev/null 2>&1 || die "SMART_DISKS is $(env_get SMART_DISKS), but smartmontools is not installed — ./mediastack.sh apply-timer"
+    smart_installed || die "SMART_DISKS is $(env_get SMART_DISKS), but smartmontools is not installed — ./mediastack.sh apply-timer"
     if maint_held; then info "another run holds the stack (an update, a backup, the checksums) — no self-test starts tonight"; return 0; fi
     local who
     # shellcheck disable=SC2046  # a word list of services
@@ -392,7 +394,7 @@ smart_apply() { # SMART_DISKS not off: smartmontools and the timer; off: neither
 
 # ---- the checksums' night (lib/checksum.sh) ----
 smart_testing_under() { # smart_testing_under PATH -> rc 0 when a self-test runs now on a disk under PATH (the checksums read elsewhere that night)
-    smart_on && command -v smartctl >/dev/null 2>&1 || return 1
+    smart_on && smart_installed || return 1
     local src d
     src=$(findmnt -no SOURCE --target "$(smart_existing "$1")" 2>/dev/null | sed -n 1p) || return 1
     src=${src%%\[*}

@@ -24,7 +24,7 @@ command -v strace >/dev/null || { echo "FAIL: strace is not installed (apt-get i
 
 declare -A BUDGET=(   # the fewest of three runs, Dec 2026, plus ~5-10%: a $( ) more per env_get is ~140 more in answers
     [help]=86        # 78
-    [answers]=1905   # 1814
+    [answers]=1990   # 1814; 1902 (Dec 2026, after CI's other tests): configure's SMART question writes its recommended answer (one env_set)
 )
 dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
 rc=0

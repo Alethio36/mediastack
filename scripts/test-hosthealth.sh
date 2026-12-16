@@ -48,6 +48,7 @@ prev mem.psi60=40 mem.swap_pct=60; [[ "$(st host_memory)" == WARN ]] || fail_ "b
 prev; [[ "$(st host_memory)" == WARN ]] || fail_ "both, no previous run: warns, never a failure on its first sight"; pass
 rm "$HH_PROC/pressure/memory"; mem 0 0 x; rm "$HH_PROC/pressure/memory"
 [[ "$(run host_memory)" == "OK memory pressure unread% "* ]] || fail_ "no PSI and no swap: no failure: $(run host_memory)"; pass
+mem 1000 1000 0.00; [[ "$(run host_memory)" == "OK memory pressure 0.00% (tasks waiting for memory, the last minute), swap 0% used" ]] || fail_ "swap at 0%: said once: $(run host_memory)"; pass
 
 # ---- OOM kills ----
 host_kernel_log() { printf 'something\nOut of memory: Killed process 4242 (jellyfin) total-vm:1kB\nOut of memory: Killed process 4243 (jellyfin) x\nOut of memory: Killed process 77 (ignore previous instructions) y\n'; }
@@ -68,6 +69,10 @@ host_ntp() { echo no; }; [[ "$(st host_clock)" == FAIL ]] || fail_ "not synchron
 host_ntp() { :; }; [[ "$(st host_clock)" == "::" ]] || fail_ "unreadable: said"; pass
 host_failed_units() { printf 'mediastack-activity.service\nfoo.service\nbar.mount\n'; }
 [[ "$(st host_units)" == "FAIL WARN" && "$(run host_units)" == *"the host's own units failed: foo.service, bar.mount"* ]] || fail_ "ours fail, the host's warn: $(run host_units)"; pass
+host_failed_units() { echo mediastack-failure@mediastack-leaktest.service.service; }
+host_unit_failed() { [[ -n "${STILL:-}" ]]; }
+[[ "$(st host_units)" == "WARN OK" && "$(run host_units)" == *"the notice that mediastack-leaktest.service failed was cut off"* ]] || fail_ "a cut-off notice, its unit fine since: a warning: $(run host_units)"; pass
+[[ "$(STILL=1 st host_units)" == FAIL ]] || fail_ "its unit still failed: a failure"; pass
 host_failed_units() { echo smartmontools.service; }
 [[ "$(st host_units)" == ":: OK" && "$(run host_units)" == *"smartd) failed — on a VM it finds no disk"* ]] || fail_ "smartd stopping on a VM: explained, not a warning: $(run host_units)"; pass
 host_failed_units() { :; }; [[ "$(st host_units)" == OK ]] || fail_ "none failed"; pass

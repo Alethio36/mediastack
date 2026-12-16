@@ -127,7 +127,11 @@ printf 'SMART_DISKS=roots\nCONFIG_ROOT=/opt/ms\nDATA_ROOT=/srv/data\nBACKUP_ROOT
 [[ "$(smart_disks | cut -f1 | paste -sd' ')" == "share /dev/sda $B/ata-WDC_WD80EFAX-68KNBN0_VAJ12345 /dev/sdc" ]] || fail_ "roots: by stable ID: $(smart_disks | cut -f1 | paste -sd' ')"; pass
 env_set SMART_DISKS "ata-WDC_WD80EFAX-68KNBN0_VAJ12345,ata-GONE_123"
 [[ "$(smart_disks | tr '\t' '|' | paste -sd' ')" == "$B/ata-WDC_WD80EFAX-68KNBN0_VAJ12345|data gone|ata-GONE_123" ]] || fail_ "a list: a chosen disk gone: $(smart_disks)"; pass
-command() { [[ "$*" == "-v smartctl" ]] && return 0; builtin command "$@"; }
+SMART_BIN_DIRS=$T/nobin
+[[ "$(run _doctor_smart)" == *"FAIL SMART_DISKS is "*"but smartmontools is not installed"* ]] || fail_ "no smartctl: a failure with its fix"; pass
+mkdir -p "$T/sbin"; printf '#!/bin/sh\n' > "$T/sbin/smartctl"; chmod +x "$T/sbin/smartctl"
+SMART_BIN_DIRS="$T/nobin $T/sbin"   # outside PATH, as /usr/sbin is for a user on Debian: still found
+! command -v smartctl >/dev/null 2>&1 || fail_ "this test needs smartctl outside PATH"; pass
 out=$(run _doctor_smart)
 [[ "$out" == *"WARN a disk chosen for SMART is not here: ata-GONE_123"* && "$out" == *":: SMART: /dev/sda is not checked"* ]] || fail_ "doctor: the gone disk warns, one not chosen is said: $out"; pass
 [[ -z "$(smart_disks_problem roots)$(smart_disks_problem "ata-X_1,nvme-Y_2")" && -n "$(smart_disks_problem 'sd b')" && -n "$(smart_disks_problem '')" ]] || fail_ "the setting's check"; pass
@@ -168,7 +172,7 @@ ata ata-WDC_WD80EFAX-68KNBN0_VAJ12345 'del(.ata_smart_selective_self_test_log) |
 [[ "$(night)" == "" ]] || fail_ "whole, completed this cycle: not again: $(cat "$T/started")"; pass
 read -r _ _ _ _ done_at <<<"$(state_get "smart-$k")"; [[ "$done_at" =~ ^[0-9]+$ ]] || fail_ "its completion kept: $(state_get "smart-$k")"; pass
 printf 'SMART_DISKS=off\n' > "$ENV_FILE"; [[ "$(night)" == "" ]] || fail_ "off: nothing"; pass
-unset -f sleep command
+unset -f sleep
 
 # ---- apply-timer: the package and the timer ----
 host_pkg_installed() { [[ -n "${INST:-}" ]]; }; host_pkg_mark() { echo "mark $1" >> "$T/pkg"; }; host_pkg_unmark() { echo "unmark $1" >> "$T/pkg"; }
@@ -187,14 +191,12 @@ printf 'SMART_DISKS=off\n' > "$ENV_FILE"
 
 # ---- the checksums' night ----
 printf 'SMART_DISKS=roots\nDATA_ROOT=/srv/data\n' > "$ENV_FILE"
-command() { [[ "$*" == "-v smartctl" ]] && return 0; builtin command "$@"; }
 sudo() { [[ "$1" == smartctl ]] && { cat "$FX/$(basename "${*: -1}").json"; return 0; }; "$@"; }
 ata sdb; ata sdc
 smart_testing_under /srv/data/media && fail_ "no test running: the checksums read"; pass
 ata sdc '.ata_smart_data.self_test.status = {value: 249, remaining_percent: 40}'
 smart_testing_under /srv/data/media || fail_ "a test on one of its disks: they wait"; pass
 grep -qF 'smart_testing_under "$(manifest_root)"' lib/checksum.sh || fail_ "the checksums' night asks"; pass
-unset -f command
 
 # ---- support: the disks' IDs and serials redacted ----
 rules=$(support_redaction_rules 2>/dev/null | awk -F'\t' '$3 == "disks" { print $1 "=" $2 }' | paste -sd' ')

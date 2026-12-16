@@ -31,6 +31,7 @@ host_kernel_log() { sudo journalctl -k -b -q --no-pager -o cat 2>/dev/null; }   
 host_mount_opts() { findmnt -no OPTIONS --target "$1" 2>/dev/null; }            # host_mount_opts PATH -> its filesystem's mount options
 host_ntp() { timedatectl show -p NTPSynchronized --value 2>/dev/null; }          # -> yes | no | "" (unreadable)
 host_failed_units() { systemctl --failed --no-legend --plain 2>/dev/null | awk '{ print $1 }'; }
+host_unit_failed() { systemctl is-failed --quiet "$1" 2>/dev/null; }   # host_unit_failed UNIT -> rc 0 when it is failed now
 host_mem_stats() { # -> NAME<TAB>MEMPERC<TAB>USAGE for each running container of the stack
     # shellcheck disable=SC2046  # the container ids, one word each
     sudo docker stats --no-stream --format '{{.Name}}	{{.MemPerc}}	{{.MemUsage}}' \
@@ -56,7 +57,8 @@ host_memory() { # pressure sustained or swap filling: warn; both, and both risin
     pp=$(doctor_prev mem.psi60); ps=$(doctor_prev mem.swap_pct)
     [[ -n "$psi" ]] && { doctor_metric mem.psi60 "$psi"; hh_ge "$psi" "$HOST_PSI_WARN" && hp=1; }
     [[ -n "$pct" ]] && { doctor_metric mem.swap_pct "$pct"; (( pct >= HOST_SWAP_WARN_PCT )) && hs=1; }
-    local words="memory pressure ${psi:-unread}% (tasks waiting for memory, the last minute), swap ${pct:+$pct% used}${pct:-none}"
+    local sw="none"; [[ -n "$pct" ]] && sw="$pct% used"
+    local words="memory pressure ${psi:-unread}% (tasks waiting for memory, the last minute), swap $sw"
     if (( hp && hs )) && [[ -n "$pp" && -n "$ps" ]] && hh_gt "$psi" "$pp" && (( pct > ps )); then
         d_fail "$words — both rising since the last doctor run ($pp%, $ps%)" \
             "the host is short of memory and getting shorter: the kernel kills processes next (OOM), and a container killed and restarted looks healthy afterwards" \
@@ -111,6 +113,15 @@ host_units() { # the stack's own units failed: fail; anything else of the host's
         if [[ "$u" == smartmontools.service || "$u" == smartd.service ]]; then   # the package SMART_DISKS installed (lib/smart.sh)
             info "systemd: $u (smartd) failed — on a VM it finds no disk with SMART to watch, and stops; nothing is lost, doctor reads the disks itself (on real disks, why: sudo journalctl -u $u -n 20)"
             said=" other"; continue
+        fi
+        if [[ "$u" == mediastack-failure@*.service ]]; then
+            # the hook that tells ops a unit failed: stopped mid-send (a stop, a shutdown) it stays failed
+            # until that unit fails again, whatever runs fine since (found live, 15 Dec 2026)
+            local w=${u#mediastack-failure@}; w=${w%.service}
+            if ! host_unit_failed "$w"; then
+                warn "systemd: the notice that $w failed was cut off ($u was stopped mid-send — a stop or a shutdown): ops may not have heard of it; $w has run fine since — clear it: sudo systemctl reset-failed $u"
+                said=" other"; continue
+            fi
         fi
         if [[ "$u" == mediastack-* ]]; then ours+="${ours:+ }$u"; else others+="${others:+, }$u"; fi
     done < <(host_failed_units)
