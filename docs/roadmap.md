@@ -1660,7 +1660,12 @@ agreed first:
       doctor from the record (and checking it against the screen).
       *Batch 2, the same day:* the host checks and temperature
       (lib/hosthealth.sh) — what moves judged against the previous run,
-      within one boot.
+      within one boot. *Batch 3, the same day:* SMART (lib/smart.sh) —
+      `SMART_DISKS` asked at configure (roots recommended; an upgrade leaves
+      it off), smartmontools through apply-timer and the footprint, doctor's
+      reading, the nightly short test and the long one in slices (whole where
+      the drive cannot), the checksums off a disk under test. Proven against
+      recorded smartctl answers; real disks at step 15.
     About 18 passes, one round a night (~7 h); the short soak inside each
     pass waits until a round has room.
     *Batch 1 built 10 Dec 2026:* the matrix runs from its own copy

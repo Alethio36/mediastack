@@ -303,6 +303,13 @@ migrate_env_58_to_59() {
 }
 migrate_env_59_to_60() { :; } # UPDATE_DEFER_SKIP_MAX and JELLYFIN_PLUGIN_UPDATES added: their defaults (2; mediastack) stand for existing installs
 migrate_env_60_to_61() { :; } # SYSTEM_UPDATES, SYSTEM_UPDATES_ORIGINS and SYSTEM_REBOOT added: off, security, off — nothing changes on an existing host
+migrate_env_65_to_66() {
+    # SMART (lib/smart.sh): off on an existing install until the household
+    # chooses its disks — nothing is installed by an upgrade unasked
+    grep -qE '^SMART_DISKS=' "$ENV_FILE" || env_set SMART_DISKS off
+    grep -qE '^SMART_SCHEDULE=' "$ENV_FILE" || env_set SMART_SCHEDULE "*-*-* 03:45"
+    info "New: the disks' own health (SMART) — doctor reads each disk, and the long self-test reads every sector once a month, a slice a night. Off until you choose the disks: ./mediastack.sh configure (or SMART_DISKS=roots in .env, then ./mediastack.sh apply-timer)."
+}
 migrate_env_64_to_65() {
     # checksums (lib/checksum.sh): a slice of the library read back each night,
     # at 00:30 — before the 03:30 manifest; the first cycle reads it all in

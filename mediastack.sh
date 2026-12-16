@@ -37,7 +37,7 @@ CGROUP_FILE=/proc/self/cgroup                     # scheduled_run reads it (a te
 STATE_DIR="$LOCAL_DIR/state"                      # pending work: one file per marker (state_get/state_set)
 ENV_BACKUP_DIR="$LOCAL_DIR/env-backups"           # .env before each schema migration
 ENV_BACKUP_KEEP=10                                # the oldest (your original) + the newest 9
-SCRIPT_SCHEMA=65
+SCRIPT_SCHEMA=66
 
 # Libraries — sourced, never executed (mode 644); every source line lives
 # here so the load order is visible in one place. Each lib says at its top
@@ -98,6 +98,8 @@ source "$SCRIPT_DIR/lib/manifest.sh"
 source "$SCRIPT_DIR/lib/checksum.sh"
 # shellcheck source=lib/hosthealth.sh
 source "$SCRIPT_DIR/lib/hosthealth.sh"
+# shellcheck source=lib/smart.sh
+source "$SCRIPT_DIR/lib/smart.sh"
 # shellcheck source=lib/doctor.sh
 source "$SCRIPT_DIR/lib/doctor.sh"
 # shellcheck source=lib/audit.sh
@@ -1651,6 +1653,7 @@ VERBS=(
     "host-identity~host-identity~none~Internal~Refresh the record of this host's own address that leak-test compares against (daily timer).~read"
     "unit-failed~unit-failed <unit>~max=1~Internal~Tell ops a scheduled or boot run failed (systemd's OnFailure hook).~read"
     "activity~activity~none~Internal~Read Traefik's counters of who is using which app (every 5 minutes): what the interruption gate asks besides Jellyfin.~read"
+    "smart~smart~none~Internal~The night's disk self-tests (SMART_SCHEDULE): a short one when due, the long one's next slice, when nobody streams and nothing else holds the stack.~read"
     "frontdoor-refresh~frontdoor-refresh~none~Internal~Regenerate the panel's config and entity files.~read"
     "audit-extract~audit-extract~none~Internal~Copy new deletion events from auditd's rotating log into the durable log (hourly timer).~read"
     "people-sync~people-sync [--release]~allow=--release~Internal~With the portal: the apps' own accounts follow it (every 15 minutes) — Navidrome's music apps stop for anyone it no longer lets open Navidrome; Jellyfin, Kavita and Audiobookshelf admin rights follow its admin group.~own"

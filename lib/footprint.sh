@@ -32,7 +32,7 @@ FOOTPRINT_PREFIXES=(
     /etc/apt/apt.conf.d/52mediastack- /etc/apt/apt.conf.d/20auto-upgrades
     /etc/logrotate.d/mediastack-
 )
-FOOTPRINT_FEATURES=(timers panel audit mounts mountpkgs users deps leakcheck system edgelog)
+FOOTPRINT_FEATURES=(timers panel audit mounts mountpkgs users deps leakcheck system edgelog smart)
 
 # the packages `install` added because they were missing — only these are
 # purged on uninstall; one you already had stays yours. Inside the repo, so
@@ -56,6 +56,7 @@ fp_timers() {
              mediastack-people.timer mediastack-people.service \
              mediastack-activity.timer mediastack-activity.service \
              mediastack-doctor.timer mediastack-doctor.service \
+             mediastack-smart.timer mediastack-smart.service \
              mediastack-failure@.service; do
         printf 'timers\tunit\t%s/%s\tremove\n' "$SYSTEMD_DIR" "$u"
     done
@@ -115,6 +116,12 @@ fp_system() { # system-updates (lib/system.sh): only its own glue goes — upgra
 fp_edgelog() { # CrowdSec (services/crowdsec): the trimming of Traefik's access log — logrotate itself is the host's
     printf 'edgelog\tfile\t%s\tremove\n' "$CROWDSEC_LOGROTATE"
     printf 'edgelog\tpkg\tlogrotate\tkeep\n'
+}
+
+fp_smart() { # SMART (lib/smart.sh): smartmontools, when this install put it there (its smartd goes with it)
+    if host_pkg_ours "$SMART_PKG"; then printf 'smart\tpkg\t%s\tremove\n' "$SMART_PKG"
+    elif host_pkg_installed "$SMART_PKG"; then printf 'smart\tpkg\t%s\tkeep\n' "$SMART_PKG"; fi
+    return 0
 }
 
 fp_leakcheck() { # the host tools leak-test reads the traffic with (services/gluetun/leak.sh: LEAK_TOOLS)

@@ -828,7 +828,9 @@ every app port open to the internet (a FAIL, each named), and the host
 itself: memory pressure and swap, the kernel's OOM kills, a filesystem gone
 read-only, the clock, failed systemd units, a pending reboot, CPU steal on a
 VM, containers that restarted since the last run or sit near their memory
-limit, and the temperature sensors (throttling included). Run it whenever something seems
+limit, the temperature sensors (throttling included), and each disk's own
+health (SMART: its verdict, worn sectors rising, its self-tests, how much of
+its surface the long test read this cycle). Run it whenever something seems
 off. The timer runs it daily (`DOCTOR_SCHEDULE`): ops hears its problems when
 they change, and once a week while they stand.
 
@@ -1072,6 +1074,15 @@ Tells ops that a scheduled or boot run failed (systemd's failure hook).
 
 Reads Traefik's counters of who is using which app (every 5 minutes, its
 timer): what the interruption gate asks besides Jellyfin.
+
+### smart
+`smart`
+
+The night's disk self-tests (its timer, `SMART_SCHEDULE`): a short one when
+due (`SMART_SHORT`), the long one's next slice — or, on a drive that cannot
+test in slices, the whole test once a cycle (`SMART_LONG`). Nothing starts
+while someone streams or another run holds the stack; a running test is never
+aborted. Doctor reads what they found (docs/design-host-health.md).
 
 ### frontdoor-refresh
 `frontdoor-refresh`

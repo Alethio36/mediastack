@@ -68,6 +68,8 @@ host_ntp() { echo no; }; [[ "$(st host_clock)" == FAIL ]] || fail_ "not synchron
 host_ntp() { :; }; [[ "$(st host_clock)" == "::" ]] || fail_ "unreadable: said"; pass
 host_failed_units() { printf 'mediastack-activity.service\nfoo.service\nbar.mount\n'; }
 [[ "$(st host_units)" == "FAIL WARN" && "$(run host_units)" == *"the host's own units failed: foo.service, bar.mount"* ]] || fail_ "ours fail, the host's warn: $(run host_units)"; pass
+host_failed_units() { echo smartmontools.service; }
+[[ "$(st host_units)" == ":: OK" && "$(run host_units)" == *"smartd) failed — on a VM it finds no disk"* ]] || fail_ "smartd stopping on a VM: explained, not a warning: $(run host_units)"; pass
 host_failed_units() { :; }; [[ "$(st host_units)" == OK ]] || fail_ "none failed"; pass
 
 # ---- a pending reboot ----

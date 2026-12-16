@@ -213,6 +213,18 @@ UPDATE_SCHEDULE=
 #   a systemd OnCalendar expression, e.g. *-*-* 03:30 (check: systemd-analyze calendar '...') (or never) — recommended: daily, an hour after the update
 BACKUP_SCHEDULE=
 
+# the disks whose own health (SMART) is read and self-tested: roots (those under the stack's folders), all, disks by ID (/dev/disk/by-id names, comma-separated), or off — not off installs smartmontools
+#   any single-line text — recommended: roots
+SMART_DISKS=
+
+# how often a disk's short self-test runs (weekly for disks that spin down: a test wakes them)
+#   daily | weekly | off — recommended: daily
+SMART_SHORT=
+
+# the long self-test reads a disk's whole surface once in this cycle, a slice a night where the drive can
+#   monthly | quarterly | off — recommended: monthly
+SMART_LONG=
+
 # the one password of the stack's own logins, with STACK_LOGINS=unified
 #   a secret on one line, with no control characters (a newline or a tab) — no recommendation — asked when it applies; with no terminal it must be written — a secret: keep this file yours alone (chmod 600)
 STACK_PASSWORD=

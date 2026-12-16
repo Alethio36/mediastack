@@ -1257,6 +1257,7 @@ cmd_apply_timer() {
     apply_timer mediastack-manifest "Mediastack media manifest" "manifest" MANIFEST_SCHEDULE "Media manifest"
     apply_timer mediastack-checksums "Mediastack media checksums" "manifest checksums" CHECKSUM_SCHEDULE "Media checksums"
     apply_timer mediastack-doctor "Mediastack scheduled doctor" "doctor --scheduled" DOCTOR_SCHEDULE "Scheduled doctor"
+    smart_apply   # smartmontools too, when SMART_DISKS is not off (lib/smart.sh)
 }
 
 # apply_timer UNIT DESCRIPTION VERB SCHEDULE_VAR LABEL — install/refresh one

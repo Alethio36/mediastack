@@ -424,6 +424,7 @@ cmd_nuke() {
     ok "systemd units removed"
     audit_teardown yes
     footprint_remove leakcheck
+    footprint_remove smart    # smartmontools, when this install put it there
     footprint_remove system   # system-updates: its glue only — nothing upgraded is rolled back, the OS keeps its own security updates
     footprint_remove edgelog  # CrowdSec's trimming of Traefik's access log
     footprint_mounts_list
@@ -486,6 +487,7 @@ cmd_uninstall() {
     frontdoor_teardown
     audit_off
     footprint_remove leakcheck
+    footprint_remove smart    # smartmontools, when this install put it there
     footprint_remove system   # system-updates: its glue only — nothing upgraded is rolled back, the OS keeps its own security updates
     footprint_remove edgelog  # CrowdSec's trimming of Traefik's access log
     echo; echo "Mounts added by add-mount (each kept unless you say otherwise):"

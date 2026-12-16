@@ -60,6 +60,7 @@ questionnaire_run() { # the questions, in order; each section records its own an
     _configure_mode
     _configure_timezone
     _configure_roots
+    _configure_smart
     _configure_selfheal
     _configure_services
     _configure_download_client
@@ -273,6 +274,71 @@ aren't backups.
     fi
     for r in "${ROOTS[@]}"; do rows+="$r"$'\t'"${Q_ROOT[$r]-}"$'\t'"${Q_ROOT_MOVE[$r]-}"$'\n'; done
     state_set "$ROOTS_STATE" "${rows%$'\n'}"
+}
+
+# ------------------------------------------------------------------ disks --
+_configure_smart() { # SMART_DISKS, then (full, not off) SMART_SHORT and SMART_LONG — lib/smart.sh
+    local cur rec why
+    rec=$(env_recommended SMART_DISKS) || die "SMART_DISKS has no recommended value in the schema (lib/env.schema.tsv)"
+    if answer SMART_DISKS; then
+        why=$(smart_disks_problem "$REPLY_VAL")
+        [[ -z "$why" ]] || { answer_refused "SMART_DISKS: $why"; return 0; }
+        env_set SMART_DISKS "$REPLY_VAL"; q_answered "Disks' health (SMART)" "$REPLY_VAL"; return 0
+    fi
+    cur=$(env_get SMART_DISKS)
+    if q_quick; then
+        # a first run takes the recommended answer; a re-run keeps what was chosen (an upgrade's off included)
+        (( ${CONFIGURE_FRESH:-0} )) && { env_set SMART_DISKS "$rec"; cur=$rec; }
+        q_took "Disks' health (SMART)" "$cur"; return 0
+    fi
+    if answers_checking; then q_unasked "Disks' health (SMART)" SMART_DISKS; return 0; fi
+    local -a names=() rows=()
+    local d model size held i=0
+    for d in $(smart_all_disks); do
+        i=$((i + 1)); names+=("$d")
+        read -r size model < <(lsblk -dno SIZE,MODEL "/dev/$d" 2>/dev/null) || true
+        held=$(smart_held_by "$d")
+        rows+=("  $i) $d  ${model:-unknown model}, ${size:-?}${held:+ — holds: $held}")
+    done
+    explain "Disks' health (SMART)" \
+"Each disk reports its own health: worn sectors, errors, temperature. Doctor
+reads it every run, and a long self-test reads every sector once a month, a
+slice a night (two hours or so), only when nobody streams — the one way to
+find a bad patch before a restore or a re-watch needs it. It installs
+smartmontools. A disk behind a USB bridge or a RAID controller may not answer;
+a NAS's disks are the NAS's to watch. This box's disks:" \
+        "${rows[@]:-  (none found)}" "" \
+"  1) roots — the disks under the stack's folders (recommended)
+  2) all — every disk listed
+  3) choose — some of them, by number
+  4) off — no SMART: nothing installed, nothing read"
+    local def=1   # a first run: the recommended answer; a re-run: what was chosen
+    (( ${CONFIGURE_FRESH:-0} )) || case "$cur" in all) def=2 ;; off) def=4 ;; roots) def=1 ;; *) def=3 ;; esac
+    while true; do
+        ask SMART_PICK "Choice" "$def"
+        case "$REPLY_VAL" in
+            1) env_set SMART_DISKS roots; break ;;
+            2) env_set SMART_DISKS all; break ;;
+            4) env_set SMART_DISKS off; ok "SMART off: the disks' own health is not read"; return 0 ;;
+            3) (( ${#names[@]} )) || { fail "no disk found to choose from"; continue; }
+               ask SMART_LIST "Disks (numbers, comma-separated)" ""
+               local ids="" n bad=0
+               for n in ${REPLY_VAL//,/ }; do
+                   [[ "$n" =~ ^[0-9]+$ ]] && (( n >= 1 && n <= ${#names[@]} )) || { fail "'$n' is not one of 1-${#names[@]}"; bad=1; break; }
+                   d=$(smart_by_id "${names[n-1]}")
+                   [[ "$d" == /dev/disk/by-id/* || "$d" == "${SMART_BYID_DIR:-}"/* ]] || { fail "${names[n-1]} has no stable ID (/dev/disk/by-id): choose roots or all instead"; bad=1; break; }
+                   ids+="${ids:+,}${d##*/}"
+               done
+               (( bad )) || [[ -z "$ids" ]] || { env_set SMART_DISKS "$ids"; break; }
+               ;;
+            *) fail "1, 2, 3 or 4" ;;
+        esac
+    done
+    ok "SMART_DISKS=$(env_get SMART_DISKS)"
+    ask_valid "enum:daily|weekly|off" SMART_SHORT "Short self-test (daily, weekly for disks that spin down, off)" "$(env_get SMART_SHORT)" "daily, weekly or off"
+    env_set SMART_SHORT "$REPLY_VAL"
+    ask_valid "enum:monthly|quarterly|off" SMART_LONG "Whole surface read (monthly, quarterly for very large busy disks, off)" "$(env_get SMART_LONG)" "monthly, quarterly or off"
+    env_set SMART_LONG "$REPLY_VAL"
 }
 
 # --------------------------------------------------------------- services --

@@ -132,6 +132,11 @@ sums_run() { # the nightly slice: list, plan, read, compare; ops told of each fi
     sudo mkdir -p "$dir"
     db=$(sums_db); bad=$(sums_bad)
     cycle=$(env_get CHECKSUM_CYCLE_DAYS); hours=$(env_get CHECKSUM_MAX_HOURS); now=$(date +%s)
+    # a SMART self-test reading the media disk tonight: the two never read the same disk in one night (lib/smart.sh)
+    if smart_testing_under "$(manifest_root)"; then
+        info "checksums: a SMART self-test is reading the media's disk — tonight's slice waits for the next night"
+        return 0
+    fi
     scan=$(mktemp); newdb=$(mktemp); pick=$(mktemp); res=$(mktemp); outdb=$(mktemp); outbad=$(mktemp)
     info "checksums: listing $(sums_roots | paste -sd' ' -)"
     sums_scan "$scan"

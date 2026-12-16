@@ -308,6 +308,7 @@ whole library that way.
   when that is twice the cycle (the nights end before their share, or the
   timer does not run).
 
-Beside SMART's long self-test (docs/design-host-health.md, section 4, not built
-yet): the disk reads every sector, the checksums prove the files are what they
-were — the two are kept out of the same disk's night when that lands.
+Beside SMART's long self-test (docs/design-host-health.md, section 4): the
+disk reads every sector, the checksums prove the files are what they were. The
+two never read the same disk in one night: a night a self-test reads the media
+disk, the checksums' slice waits for the next one.

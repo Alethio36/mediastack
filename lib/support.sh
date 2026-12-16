@@ -291,6 +291,19 @@ support_redaction_rules() { # literal<TAB>replacement<TAB>kind — the exact val
     [[ ${#u} -ge 4 && "$SUPPORT_COMMON_NAMES" != *" $u "* ]] && printf '%s\t<user>\tnames\n' "$u"
     n=$(hostname)
     [[ ${#n} -ge 3 && "$SUPPORT_COMMON_NAMES" != *" $n "* ]] && printf '%s\t<host>\tnames\n' "$n"
+    # the disks' stable IDs carry their serial numbers (SMART_DISKS, doctor's record): the ID, then the serial alone
+    local id ser i=0
+    for id in "${SMART_BYID_DIR:-/dev/disk/by-id}"/*; do
+        [[ ( -L "$id" || -e "$id" ) && "$id" != *-part* ]] || continue
+        id=${id##*/}; i=$((i + 1))
+        printf '%s\t<disk-%s>\tdisks\n' "$id" "$i"
+        [[ "${id,,}" == "$id" ]] || printf '%s\t<disk-%s>\tdisks\n' "${id,,}" "$i"   # doctor's metrics name it in lower case
+        ser=${id##*_}
+        if [[ "$id" == *_* && ${#ser} -ge 6 ]]; then
+            printf '%s\t<serial-%s>\tdisks\n' "$ser" "$i"
+            [[ "${ser,,}" == "$ser" ]] || printf '%s\t<serial-%s>\tdisks\n' "${ser,,}" "$i"
+        fi
+    done
     if [[ -r "$HOSTID_FILE" ]]; then
         holder=$(sed -n 's/^holder //p' "$HOSTID_FILE"); asn=$(sed -n 's/^asn //p' "$HOSTID_FILE")
         [[ -n "$holder" ]] && printf '%s\t<isp>\tisp\n' "$holder"

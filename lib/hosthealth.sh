@@ -105,9 +105,13 @@ host_clock() {
 }
 
 host_units() { # the stack's own units failed: fail; anything else of the host's: warn
-    local u ours="" others=""
+    local u ours="" others="" said=""
     while IFS= read -r u; do
         [[ -n "$u" ]] || continue
+        if [[ "$u" == smartmontools.service || "$u" == smartd.service ]]; then   # the package SMART_DISKS installed (lib/smart.sh)
+            info "systemd: $u (smartd) failed — on a VM it finds no disk with SMART to watch, and stops; nothing is lost, doctor reads the disks itself (on real disks, why: sudo journalctl -u $u -n 20)"
+            said=" other"; continue
+        fi
         if [[ "$u" == mediastack-* ]]; then ours+="${ours:+ }$u"; else others+="${others:+, }$u"; fi
     done < <(host_failed_units)
     for u in $ours; do
@@ -115,7 +119,7 @@ host_units() { # the stack's own units failed: fail; anything else of the host's
             "why: sudo journalctl -u $u -n 50 --no-pager; once fixed: sudo systemctl reset-failed $u"
     done
     [[ -n "$others" ]] && warn "systemd: the host's own units failed: $others (not the stack's — systemctl --failed)"
-    [[ -z "$ours$others" ]] && ok "no failed systemd units"
+    [[ -z "$ours$others" ]] && ok "no$said failed systemd units"
     return 0
 }
 

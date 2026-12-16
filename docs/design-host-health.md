@@ -4,7 +4,13 @@
 (validation), after 12b. **Built (15 Dec 2026):** sections 6 and 7 —
 doctor's record, the event history, `support`'s doctor history, the matrix
 and the soak judging doctor from its record; sections 2 and 3 — the host
-checks and temperature (lib/hosthealth.sh; inodes were already lib/disk.sh's).*
+checks and temperature (lib/hosthealth.sh; inodes were already lib/disk.sh's);
+section 4 and 5 — SMART (lib/smart.sh): the setting and its question, the
+package, doctor's reading, the nightly self-tests (`smart`, its timer at
+`SMART_SCHEDULE`, 03:45 by default — after the checksums and the manifest);
+the slices' positions are the stack's own state (`select,START-END`), not the
+drive's memory, so a slice moves on only once the drive's log shows it read.
+Real disks still meet it first at step 15.*
 
 What doctor learns about the box the stack runs on, how it watches the
 disks, and how every result is kept as data so trends, `support`, the
