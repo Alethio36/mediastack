@@ -1,7 +1,8 @@
 # The HTTPS edge (Traefik)
 
 Every web UI gets `https://<sub>.<your-domain>` through one wildcard
-certificate. Nothing is exposed to the internet: certificates are issued by
+certificate. Nothing is exposed to the internet until you choose a way in
+(below, "Reaching the stack from outside"): certificates are issued by
 DNS-01 challenge (Let's Encrypt proves ownership via a TXT record Traefik
 creates through the Cloudflare API), so the wildcard A record can point at
 a LAN IP and no ports need forwarding.
@@ -80,6 +81,70 @@ portal's gate changes the file, never gluetun — no tunnel bounce. A stopped
 app keeps its route and Traefik answers 502 for it. Proxy config is
 therefore code: reproduced by `up`, versioned in git, nothing to re-click
 after a reinstall.
+
+## Reaching the stack from outside
+
+The edge answers on your own network from the start. For people outside it,
+pick one way in — never two at once:
+
+| Way in | When | How |
+|---|---|---|
+| Ports forwarded | your router has a public address of its own | forward 80 and 443 to this host; public DNS names point at your address |
+| The Cloudflare tunnel | you would rather open no port, and Cloudflare may see the traffic | `enable cloudflared` ([its page](../services/cloudflared/README.md)) |
+| An upstream | your home is behind CGNAT (no public address of its own), or you want the front door elsewhere | a proxy on a VPS (or any machine people can reach), joined to this host by your own tunnel — upstream mode, below |
+
+### Upstream mode
+
+mediastack never sets up the tunnel: WireGuard, NetBird or Tailscale is
+yours. It trusts the upstream's address on that tunnel and writes the
+upstream's configuration (design: [design-upstream.md](design-upstream.md)).
+
+1. Join the upstream and this host by your tunnel. Let the upstream reach
+   this host's port 443 and nothing else on your network (your tunnel tool's
+   access policy).
+2. Choose where TLS ends:
+   * `terminate` — the upstream holds the certificates and sees the traffic
+     in the clear; it names each visitor in `X-Forwarded-For`; a media cache
+     is possible.
+   * `passthrough` — the upstream sees only encrypted bytes and the names
+     asked for; it hands each visitor over by the PROXY protocol; no cache.
+3. Trust it here, by its tunnel address — never its public one, which can
+   change:
+
+       ./mediastack.sh upstream set --address 100.64.0.7 --tls terminate --url https://jellyfin.example.com
+
+   Traefik, CrowdSec and Jellyfin then believe a visitor's address from that
+   address alone: a visitor who forges `X-Forwarded-For` is never believed,
+   and the upstream sets it rather than adds to it.
+4. Write the upstream's configuration, filled with this install's names and
+   this host's tunnel address:
+
+       ./mediastack.sh upstream kit nginx-cache --home 100.64.0.2 --cache-size 500g
+
+   `traefik`, `nginx` or `nginx-cache`; the folder (`local/upstream-kit/…`)
+   holds a compose file, the proxy's config and a README of what to fill in
+   (the certificates, a DNS token). Copy it to the upstream and
+   `docker compose up -d` there.
+5. Public DNS: every name points at the upstream's public address — with a
+   DNS updater there if that address can change.
+6. `./mediastack.sh doctor` — its ingress section checks the settings, that
+   Traefik trusts the upstream, and with `--url` that the public name answers
+   through it with this version's kit.
+
+**The media cache** (`nginx-cache`, terminate only) keeps the bytes of
+Jellyfin's direct-play files and downloads on the upstream, in 8 MB slices:
+viewers of a new release share one fetch from home instead of each pulling
+it over your upload. It helps apps that play the file as it is — a
+transcode or a remux still comes from home. A token is required on those
+paths (Jellyfin itself serves them to anyone with an item's ID); a slice is
+checked with home after an hour (`--fresh`), so a replaced file is never
+served from its old bytes. Put `cache/` on an encrypted disk of its own —
+the kit's README says how (LUKS, unlocked at boot by a Tang server at home
+over the tunnel).
+
+Turn it off with `./mediastack.sh upstream off`. Regenerate the kit after
+adding an app with a web name; doctor says when the upstream's kit is older
+than the stack.
 
 ## Proxying something that isn't in the stack
 

@@ -216,8 +216,8 @@ scripts/matrix.sh --stop                 # end it after the current pass
 * **It runs from its own copy** (`~/matrix-<time>/tool`): a pass that checks
   out another version of the repo cannot replace the script mid-run. Still,
   **leave the folder alone while it runs** — no `git pull` there.
-* **About 20 minutes a pass** on the test box (Dec 2026); a round of the twelve is
-  about 3½ hours. **`--until HH:MM`** runs rounds until then (a time earlier
+* **About 20 minutes a pass** on the test box (Dec 2026); a round of the
+  thirteen is about 4 hours. **`--until HH:MM`** runs rounds until then (a time earlier
   than now is tomorrow's), never starting a pass it does not expect to
   finish — its own last time this run, else the longest so far, else 45
   minutes — so the box is clean when you come back; the summary ends with

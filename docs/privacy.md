@@ -99,6 +99,8 @@ by your VPN provider.
 |---|---|---|
 | Metadata and artwork sites (TMDB, TheTVDB, MusicBrainz, ...) | Jellyfin, Seerr and the other household apps that look titles up | the titles in your library and the ones your household browses or requests |
 | Your notification service (e.g. Discord) | Apprise | every message's text: titles and quality of what was grabbed and imported, health problems, updates, invitations |
+| The address you give the report (`report set`; off until then) | the report, its heartbeat, and every ops alert as an event | this install's health every hour by default: the host's load, memory, temperatures and failed units, each disk's space and SMART verdict, every container's state, doctor's findings (redacted as `support` is), waiting updates, the stack's schedules — under a random install ID, never the host's name, an address, a serial or a secret ([design](design-report.md)) |
+| Your upstream (upstream mode; off until `upstream set`) | every visitor through it | ending TLS (`terminate`): everything those visitors fetch, in the clear on that machine, and with the cache kit copies of the media they play; passing it through: the names they ask for (SNI) and their addresses — the upstream is yours, so is its provider's view of it ([the edge guide](edge.md)) |
 | Your email provider | authentik (invitations, password resets) | your users' email addresses and your portal's name |
 | Let's Encrypt and Cloudflare (DNS API) | Traefik | your domain; your public DNS records name the stack's hostnames and their address |
 | Container registries (Docker Hub, GitHub, linuxserver.io) | `install`, `update` | which images you run |

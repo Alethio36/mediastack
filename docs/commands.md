@@ -35,13 +35,13 @@ A few things hold for all of them:
 Each section below starts with the command's usage line, as `help` prints it:
 `[ ]` is optional, `|` separates choices, `<name>` is a value you give.
 
-- **Setup:** [install](#install) · [configure](#configure) · [add-mount](#add-mount)
+- **Setup:** [install](#install) · [configure](#configure) · [add-mount](#add-mount) · [upstream](#upstream)
 - **Run:** [up](#up) · [down](#down) · [enable](#enable) · [disable](#disable) · [status](#status) · [logs](#logs)
 - **Maintain:** [update](#update) · [system-updates](#system-updates) · [apply-timer](#apply-timer) · [backup](#backup) · [manifest](#manifest) · [restore](#restore) · [rollback](#rollback) · [unpin](#unpin) · [upgrade](#upgrade)
 - **Connect:** [wire](#wire) · [invite](#invite) · [credentials](#credentials) · [set-credentials](#set-credentials) · [rotate-secrets](#rotate-secrets) · [reset-password](#reset-password) · [signout](#signout) · [access](#access) · [set-email](#set-email) · [users](#users) · [email](#email) · [link-account](#link-account) · [notify](#notify) · [brand](#brand) · [traefik-setup](#traefik-setup) · [trash-sync](#trash-sync)
-- **Check:** [support](#support) · [doctor](#doctor) · [audit](#audit) · [leak-test](#leak-test) · [vpn](#vpn) · [fix-perms](#fix-perms)
+- **Check:** [support](#support) · [doctor](#doctor) · [report](#report) · [audit](#audit) · [crowdsec](#crowdsec) · [leak-test](#leak-test) · [vpn](#vpn) · [fix-perms](#fix-perms)
 - **Other:** [help](#help) · [new-service](#new-service) · [frontdoor-install](#frontdoor-install) · [uninstall](#uninstall) · [menu](#menu)
-- **Internal** (run by timers, the panel and system units — not by hand): [list](#list) · [vpn-apply](#vpn-apply) · [vpn-guard](#vpn-guard) · [vpn-watch](#vpn-watch) · [questionnaire](#questionnaire) · [host-identity](#host-identity) · [unit-failed](#unit-failed) · [activity](#activity) · [frontdoor-refresh](#frontdoor-refresh) · [audit-extract](#audit-extract) · [people-sync](#people-sync)
+- **Internal** (run by timers, the panel and system units — not by hand): [list](#list) · [vpn-apply](#vpn-apply) · [vpn-guard](#vpn-guard) · [vpn-watch](#vpn-watch) · [questionnaire](#questionnaire) · [host-identity](#host-identity) · [unit-failed](#unit-failed) · [activity](#activity) · [smart](#smart) · [frontdoor-refresh](#frontdoor-refresh) · [audit-extract](#audit-extract) · [people-sync](#people-sync)
 
 ## Setup
 
@@ -831,7 +831,8 @@ read-only, the clock, failed systemd units, a pending reboot, CPU steal on a
 VM, containers that restarted since the last run or sit near their memory
 limit, the temperature sensors (throttling included), and each disk's own
 health (SMART: its verdict, worn sectors rising, its self-tests, how much of
-its surface the long test read this cycle). Run it whenever something seems
+its surface the long test read this cycle); the report's deliveries, and an
+upstream's trust and path (upstream mode). Run it whenever something seems
 off. The timer runs it daily (`DOCTOR_SCHEDULE`): ops hears its problems when
 they change, and once a week while they stand.
 

@@ -34,22 +34,28 @@ viewer --internet--> upstream (Traefik | nginx | nginx + cache) --private path--
 
 | Setting | Meaning |
 |---|---|
-| `UPSTREAM_PROXIES` | The upstream's addresses on the private path (addresses or ranges). Empty: off. Never its public IP — a tunnel address stays when the public IP moves. |
+| `UPSTREAM_PROXIES` | The upstream's addresses on the private path, comma-separated — single IPv4 addresses, never ranges (Jellyfin's known proxies take addresses). Empty: off. Never its public IP — a tunnel address stays when the public IP moves. |
 | `UPSTREAM_TLS` | `terminate`: the upstream ends TLS and sends the client in `X-Forwarded-For`. `passthrough`: raw TCP, the client in the PROXY protocol. |
-| `UPSTREAM_URL` | Optional: a public URL for doctor's round trip. |
+| `UPSTREAM_URL` | Optional: a public URL doctor checks the whole path with. |
 
-Configure asks how the internet reaches the stack — directly, through a
-Cloudflare tunnel, or through a proxy elsewhere over a private network — and
-with the last refuses HTTP-01 certificates at home (they cannot work behind
-CGNAT).
+`upstream set` writes them and applies them (`up`, then `wire jellyfin`);
+`upstream off` empties them. To come: configure asking how the internet
+reaches the stack — directly, through the Cloudflare tunnel, or through a
+proxy elsewhere. (Home's certificates come by DNS-01 or from your own files,
+never by HTTP-01, so CGNAT does not touch them.)
 
-## 3. One trust list
+## 3. One way in, one trust
 
-`UPSTREAM_PROXIES`, plus cloudflared's address when it is enabled, is one
-list, and it goes where cloudflared's address is written by hand today:
-Traefik's entrypoint (`forwardedHeaders.trustedIPs` for terminate,
-`proxyProtocol.trustedIPs` for passthrough), CrowdSec's trusted addresses,
-Jellyfin's known proxies.
+One way in at a time: the Cloudflare tunnel or an upstream, never both —
+CrowdSec's bouncer reads one forwarded header, and each names the visitor in
+its own (`CF-Connecting-IP`, `X-Forwarded-For`). `upstream set` refuses while
+cloudflared is on, and Traefik's config is never written with both. The way
+in that is on decides whom Traefik's entrypoint believes
+(`forwardedHeaders.trustedIPs` for the tunnel and a terminating upstream,
+`proxyProtocol.trustedIPs` for a passthrough one), whom CrowdSec's bouncer
+believes (a terminating upstream's addresses; a passthrough one's visitor is
+the connection itself), and what Jellyfin trusts besides Traefik (a
+terminating upstream's addresses — it names the visitor before Traefik does).
 
 ## 4. Client addresses and forged headers
 
@@ -147,17 +153,22 @@ external IP too.
 
 ## 10. Doctor and tests
 
-Doctor: the trust list the same in all three places; a forged
-`X-Forwarded-For` from an address off the list recorded as its real address;
-with `UPSTREAM_URL`, a probe out through the public name and back, arriving
-from a listed address with the right client and a forged header overwritten
-(this catches a kit hand-edited to append); nginx-cache — a second request a
-HIT, the kit's version the stack's.
+Doctor (its ingress section): the settings hold together (addresses, Traefik
+on, not with the tunnel); Traefik's loaded config trusts each upstream
+address; with `UPSTREAM_URL`, the public name answers through the upstream,
+and its kit header says whether the kit is this version's (a kit older than
+the stack is a warning; a passthrough kit sends no header — it sees no HTTP).
 
-Tests: the trust list's renders and the kit generator; two matrix passes with
-an nginx container for the upstream and a Docker network for the tunnel —
-nginx-cache with terminate (routing, client address, a HIT, a bad token
-refused, a replaced file not served stale) and traefik with passthrough.
+Tests: scripts/test-upstream.sh — the settings' refusals, Traefik's and
+CrowdSec's trust by mode, every kit (no appended `X-Forwarded-For`, the
+cache's key and token, the YAML parsed); the nginx kits pass `nginx -t`, and
+the cache kit was run against a stand-in Jellyfin (a token required, MISS then
+HIT, REVALIDATED on a 304, a replaced file fetched fresh). Two matrix passes
+with a stand-in for the VPS on the test box (docs/testing.md): 12-portal
+through nginx-cache with terminate, 13-upstream through a Traefik passthrough
+with CrowdSec — where the forged-header proofs live: a forged
+`X-Forwarded-For` never reaches the app, through the upstream or straight to
+home's edge.
 
 ## 11. Later (after the MVP)
 

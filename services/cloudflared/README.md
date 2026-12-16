@@ -71,6 +71,9 @@ Nothing: its token is in `.env`; the tunnel's settings live at Cloudflare.
   tested path.
 - **It exposes what you route** to the internet: put the portal in front
   (authentik) or a Cloudflare Access policy, and expose only what must be.
+- **One way in at a time**: not with upstream mode (a proxy of your own
+  elsewhere — [the edge guide](../../docs/edge.md)). `upstream set` refuses
+  while the tunnel is on; turn one off before the other.
 - **Cloudflare sees the traffic**: a tunnel's TLS ends at Cloudflare, which
   then opens its own connection to Traefik.
 

@@ -39,6 +39,8 @@ nothing is exposed to the internet — the hostnames resolve to your LAN.
   * [Updates and release channels](#updates-and-release-channels)
   * [Backups and restore points](#backups-and-restore-points)
   * [Notifications (Apprise)](#notifications-apprise)
+  * [The report: a status for a dashboard or a watchdog](#the-report-a-status-for-a-dashboard-or-a-watchdog)
+  * [Reaching it from outside](#reaching-it-from-outside)
   * [Web front door](#web-front-door)
   * [Arr recycle bin](#arr-recycle-bin)
   * [Media folders, extra library folders and pools](#media-folders-extra-library-folders-and-pools)
@@ -143,7 +145,11 @@ paste.
   `services/gluetun/providers/` — every provider gluetun knows, over WireGuard
   where it has it, OpenVPN otherwise (only NordVPN is tested live so far) — or
   your own WireGuard or OpenVPN config (`custom`)
-* Optional, for HTTPS hostnames: a domain with DNS on Cloudflare
+* Optional, for HTTPS hostnames: a domain with DNS on Cloudflare, or a
+  certificate of your own for it
+* Optional, for people outside your home: a router you can forward ports
+  on, the Cloudflare tunnel, or — behind CGNAT — a small VPS joined by your
+  own tunnel ([Reaching it from outside](#reaching-it-from-outside))
 * A home network behind a router, or a firewall you control. Without a
   domain, the apps people sign in to (and, without the portal, the admin
   tools) listen on every interface: on the LAN that is the way in, but on a
@@ -213,23 +219,34 @@ end it offers to carry straight on into `configure` (Enter).
 ./mediastack.sh configure
 ```
 
-In order: your timezone; where configs, media, cache, transcodes and
-backups live; which services run — **standard**, **everything** or
-**custom**; how people sign in — **none**, **Wizarr** or **authentik**;
-the download client, when you picked more than one; your VPN; with
-Traefik, your domain and Cloudflare token (checked with Cloudflare as you
-paste it) and the certificates; with authentik, the portal's name and
-email; Jellyfin's server name; **the stack's own logins** — one username
-for the download clients, the arrs, Jellyfin's admin, Audiobookshelf's and
-Kavita's roots and the dashboard, their passwords **generated** (default),
-**unified** (one for all) or typed for **each**; with Apprise, your
-notification URLs (kept privately until wire hands them to the hub, then
-changed with `notify`); each arr's TRaSH profile; when updates and backups
-run; and, with Traefik, whether to install the web panel now (default yes).
+What it asks, in order:
+
+1. **quick** or **full** (below);
+2. your timezone;
+3. where configs, media, cache, transcodes and backups live;
+4. which disks' own health to watch (SMART — the ones under those folders,
+   recommended);
+5. which services run — **standard**, **everything** or **custom** — and how
+   people sign in: **none**, **Wizarr** or **authentik**;
+6. the download client, when you picked more than one;
+7. your VPN;
+8. each chosen service's own questions: with Traefik, your domain, its
+   Cloudflare token (checked with Cloudflare as you paste it) and where
+   certificates come from; with authentik, the portal's name and email;
+   Jellyfin's server name; with Apprise, your notification URLs (kept
+   privately until `wire` hands them to the hub; changed later with
+   `notify`); each arr's TRaSH profile;
+9. with Traefik, whether to install the web panel now (default yes);
+10. **the stack's own logins** — one username for the download clients, the
+    arrs, Jellyfin's admin, Audiobookshelf's and Kavita's roots, the
+    dashboard and the panel, their passwords **generated** (default),
+    **unified** (one for all) or typed for **each**;
+11. when updates and backups run;
+12. whether to start it now.
+
 **Quick** (the default) asks only what has no recommended answer; **full**
-asks everything. Every question
-explains itself, and Enter takes the default. Re-run it any time: your
-answers become the new defaults.
+asks everything. Every question explains itself, and Enter takes the
+default. Re-run it any time: your answers become the new defaults.
 
 **standard** has no proxy — services answer on `http://<host>:<port>`. The
 authentik portal needs Traefik and a domain: pick **everything**, or
@@ -431,6 +448,40 @@ does — and `notify` manages them after:
 How messages look, your own colours, Seerr's events, what each app sends,
 getting a URL: [services/apprise/README.md](services/apprise/README.md).
 
+### The report: a status for a dashboard or a watchdog
+
+Notifications are for people. The report is the same health as data: one
+JSON document an hour (the host, its disks and their SMART verdicts, every
+container the stack expects, each app's healthcheck, doctor's findings,
+waiting updates, the stack's schedules), a heartbeat every minute from a
+script of its own, and every ops alert as an event — pushed to an address you
+choose, for a dashboard or a watchdog that watches one install or many. Off
+until you give it one:
+
+```
+./mediastack.sh report set     # the address (https://…, or http:// over your own tunnel) and its token
+./mediastack.sh report show    # what it would send, now
+./mediastack.sh report test    # send one now
+./mediastack.sh report off
+```
+
+It sends no secret, host name, address or serial — a random install ID names
+it. The newest is also in `local/report.json`, and its numbers in
+Prometheus's format in `local/metrics.prom`. The format, and how stable it
+is: [docs/design-report.md](docs/design-report.md) (a draft until the next
+promote; then additions only).
+
+### Reaching it from outside
+
+Nothing is reachable from the internet until you choose one way in: ports
+forwarded to this host, the Cloudflare tunnel (`enable cloudflared`), or —
+for a home behind CGNAT — an upstream: a proxy on a VPS joined to this host
+by your own WireGuard, NetBird or Tailscale. `upstream set` trusts its tunnel
+address; `upstream kit` writes its configuration (Traefik, nginx, or nginx
+that caches Jellyfin's files, so viewers of a new release share one fetch
+over your upload). How to choose, and the steps:
+[docs/edge.md](docs/edge.md), "Reaching the stack from outside".
+
 ### Web front door
 
 An optional OliveTin web panel exposes the stack's safe verbs as buttons, so
@@ -464,7 +515,10 @@ Anything else is refused with the reason. Turn it off: `RECYCLE_ENABLED=false`
 in `.env`, then `./mediastack.sh wire arr` (it clears only what it set).
 
 It covers arr deletes only — a delete by Jellyfin, a person or another tool is
-gone at once (deletion attribution, `audit`, still says who made it).
+gone at once (deletion attribution, `audit`, still says who made it). When the
+nightly manifest reports a lost file that is still in the bin, its report and
+the ops alert say so, and where: move it back into its folder, and the arr
+finds it on its next rescan.
 
 ### Media folders, extra library folders and pools
 
@@ -856,9 +910,16 @@ tunnel's own resolver (Unbound), both opt-in · Traefik's routes from a file
 edge, opt-in · interruptions that wait for people in an app · Jellyfin's
 plugins watched and updated · the host's own updates, your choice ·
 extra library folders per kind of media, each drive marked and watched ·
-`upgrade` from any version, with a restore point and the way back printed.
+`upgrade` from any version, with a restore point and the way back printed ·
+the media's checksums, read back a slice a night against bitrot · the host's
+health in `doctor` — memory, OOM kills, a disk gone read-only, the clock,
+failed units, a pending reboot, temperatures — and each disk's SMART verdict
+and self-tests, opt-in · doctor's findings kept as data · the report: this
+install's health as JSON for a dashboard or a watchdog (a draft) · upstream
+mode: reached through a proxy elsewhere over your own tunnel, with its
+configuration written for it — a media cache among them.
 
-**Pre-alpha.** Validation comes next — the install matrix and the soak on a
+**Pre-alpha.** Validation is under way — the install matrix and the soak on a
 test box (docs/testing.md) — then versions pinned in the repo with a canary,
 then the first household (see the roadmap); changes from here are fixes,
 polish and those steps. Project goals and forward direction live

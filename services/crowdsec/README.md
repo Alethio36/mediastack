@@ -57,8 +57,11 @@ hCaptcha (dashboard.hcaptcha.com) or Cloudflare Turnstile, with your domain;
   judged. Straight from the Internet, Traefik sees the visitor's address.
   Through Cloudflare's tunnel, Traefik believes the address the tunnel
   forwards, from the tunnel's own fixed address only (`CLOUDFLARED_EDGE_ADDRESS`,
-  outside the edge's pool). Reached only on your own network, it does
-  little. doctor reads the log and says which.
+  outside the edge's pool). Through an upstream of yours (upstream mode), it
+  judges the visitor the upstream names — from the upstream's addresses only
+  (`UPSTREAM_PROXIES`); one that passes TLS through hands Traefik the visitor
+  itself. Reached only on your own network, it does little. doctor reads the
+  log and says which.
 - **When CrowdSec is down**, Traefik lets everyone through, except the
   addresses it had already stopped (proven, the test box 8 Dec 2026). doctor says
   it is down. Closed instead, every app would be down for everyone during

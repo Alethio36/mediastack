@@ -1678,10 +1678,11 @@ agreed first:
     - **Upstream mode** (*agreed 15 Dec 2026, before the MVP —
       [design-upstream.md](design-upstream.md)*): the stack reached through a
       proxy elsewhere (a VPS, a LAN proxy) over any private path — WireGuard,
-      NetBird, Tailscale — for households behind CGNAT. One trust list for
-      every upstream (cloudflared's address joins it), kits for the remote
-      side (Traefik, nginx, nginx with a media cache), doctor's checks of the
-      whole path, two new matrix passes. The tunnel stays the user's.
+      NetBird, Tailscale — for households behind CGNAT. The upstream's
+      addresses trusted by Traefik, CrowdSec and Jellyfin (one way in at a
+      time: never with the Cloudflare tunnel), kits for the remote side
+      (Traefik, nginx, nginx with a media cache), doctor's checks of the
+      path, two new matrix passes. The tunnel stays the user's.
       *Built 16 Dec 2026* (lib/upstream.sh; passes 12-portal through
       nginx-cache and 13-upstream through a Traefik passthrough, with a
       stand-in for the VPS on the test box); configure's question to follow.

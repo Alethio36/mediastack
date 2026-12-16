@@ -123,7 +123,9 @@ Its look:
 - **Its trusted proxy**: with Traefik or NPM in front, the edge's fixed address
   (`TRAEFIK_FRONTEND_ADDRESS`) in Known proxies, so sessions and logs show each
   client's own address, not the edge's; taken out again when neither runs.
-  Your other entries stay.
+  In upstream mode with an upstream that ends TLS, its addresses too (it
+  names the visitor before Traefik does); taken out when it goes. Your other
+  entries stay.
 - **Plugins it installs**, only what the stack needs: LDAP Authentication with
   the portal, Webhook with WatchState.
 - **Every plugin watched and updated, yours too** (`JELLYFIN_PLUGIN_UPDATES`,
@@ -214,6 +216,12 @@ the artwork downloads again.
 - **Messages inside Jellyfin** were tried and dropped: its web client shows one
   for about five seconds, too brief to read; notices go through the hub
   instead ([watchlist](../../docs/watchlist.md), "Jellyfin in-app toast").
+- **Its media bytes need no sign-in**: `/Videos/<id>/stream` and
+  `/Items/<id>/Download` serve a file to anyone who has its item's ID —
+  Jellyfin's own known issue (#1501). An ID is derived from the file's path,
+  so it can be guessed. Through the edge, that is a small exposure today; a
+  guard requiring a token on those paths is on the roadmap (Security &
+  access). The upstream cache kit already requires one.
 - **A plugin is not proven to load before an update, only after**: a build
   that claims the new version but crashes is caught after the restart (LDAP
   and Webhook put back, yours told), not in a rehearsal first

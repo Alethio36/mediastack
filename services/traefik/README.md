@@ -89,6 +89,12 @@ The ones that touch Traefik; every option is in
   Traefik believes the address it forwards — from Cloudflared's fixed address
   on the edge alone (`CLOUDFLARED_EDGE_ADDRESS`), never the edge's pool, whose
   first address Docker gives the gateway its proxy speaks from.
+- **An upstream's visitors by their own address**: in upstream mode (a proxy
+  elsewhere, over your own tunnel: [the edge guide](../../docs/edge.md)),
+  Traefik believes the visitor the upstream names — in `X-Forwarded-For` when
+  it ends TLS, by the PROXY protocol when it passes TLS through — from the
+  upstream's addresses alone (`UPSTREAM_PROXIES`). Never with the Cloudflare
+  tunnel: one way in at a time.
 - **CrowdSec**, when you turn it on ([its page](../crowdsec/README.md)): the
   refused requests (4xx) written to `config/traefik/access-log/`, a week kept;
   its plugin loaded from `config/traefik/plugins-local/` (fetched by `up`,
