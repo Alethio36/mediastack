@@ -67,8 +67,8 @@ eq "outside text in untrusted, its newline kept" "$(j '.checks[2].untrusted')" $
 eq "a failure's why and fix" "$(j '.checks[3] | [.message, .why, .fix] | @tsv')" "something broke${TAB}because of a reason${TAB}./mediastack.sh fix-it"; pass
 eq "no why, fix or untrusted where there is none" "$(j '.checks[0] | keys | join(",")')" "message,section,status"; pass
 eq "fails and counts match the lines" "$(j '[.fails, .counts.ok, .counts.warn, .counts.fail, .counts.info] | @tsv')" "1${TAB}2${TAB}1${TAB}1${TAB}1"; pass
-[[ "$out" == *"FAIL doctor: 1 problem(s)"* ]] && ! j '.checks[].message' | grep -q 'problem(s)' || fail_ "the closing verdict is on the screen, not a check"; pass
-! j '.checks[].message' | grep -q 'plain line' || fail_ "a line not from ok/warn/info/fail is no check"; pass
+[[ "$out" == *"FAIL doctor: 1 problem(s)"* ]] && ! j '.checks[].message' | grep 'problem(s)' >/dev/null || fail_ "the closing verdict is on the screen, not a check"; pass
+! j '.checks[].message' | grep 'plain line' >/dev/null || fail_ "a line not from ok/warn/info/fail is no check"; pass
 eq "the screen as it was: each line once" "$(grep -c 'first fine' <<<"$out")" 1; pass
 eq "metrics: numbers as numbers, words as words" "$(j '.metrics | [."restarts.radarr", ."disk.state"] | map(type) | join(",")')" "number,string"; pass
 

@@ -86,7 +86,7 @@ doctor_record_write() { # doctor_record_write COMPLETE(true|false) — the recor
     if mkdir -p "${out%/*}" 2>/dev/null && tmp=$(mktemp "$out.XXXXXX" 2>/dev/null) \
         && jq -Rn --arg schema "$DOCTOR_REC_SCHEMA" --arg verb "$DOCTOR_REC_VERB" --arg sched "$sched" \
               --arg commit "$(run_commit)" --arg t0 "$DOCTOR_REC_T0" --arg t1 "$(date --iso-8601=seconds)" \
-              --arg complete "$1" --arg rec "${MS_RUN_RECORD##*/}" --arg fails "$D_FAILS" \
+              --arg complete "$1" --arg rec "$(basename "${MS_RUN_RECORD:-none}")" --arg fails "$D_FAILS" \
               "$DOCTOR_REC_JQ" < "$src" > "$tmp" \
         && chmod 600 "$tmp" && mv -f "$tmp" "$out" \
         && cp -f "$out" "$latest.tmp" && mv -f "$latest.tmp" "$latest"; then
