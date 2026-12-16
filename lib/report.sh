@@ -455,7 +455,7 @@ report_off() {
     env_set REPORT_URL ""
     rm -f "$(report_token_file)"
     report_apply
-    ok "the report is off (local/report.json and metrics.prom keep being written on its schedule while the timer runs)"
+    ok "the report is off — nothing is sent, and its timers are stopped (local/report.json keeps the last one)"
 }
 
 report_apply() { # the report's timer and the heartbeat's: on with REPORT_URL, off without (from apply-timer, set and off)

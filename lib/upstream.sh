@@ -126,7 +126,6 @@ upstream_apply_change() { # upstream_apply_change ADDRESSES TLS URL — written,
 # ---- the kits: the upstream's own configuration, filled with this install's values ----
 upstream_hosts() { # every public name home's edge serves (the portal's LDAP name is TCP and internal: left out)
     local v def h dom; dom=$(env_get STACK_DOMAIN)
-    [[ -n "$dom" ]] || die "STACK_DOMAIN is empty — the kit names the stack's public names: ./mediastack.sh configure"
     while read -r v def; do
         [[ "$v" == AUTHENTIK_LDAP_HOST ]] && continue
         h=$(env_get "$v"); echo "${h:-$def}.$dom"
@@ -149,6 +148,9 @@ upstream_kit() {
     upstream_addr_ok "$home" || die "--home '$home' is not one IPv4 address"
     [[ "$size" =~ ^[0-9]+[kmg]$ ]] || die "--cache-size '$size' is a size like 200g, 500m"
     [[ "$fresh" =~ ^[1-9][0-9]*$ ]] || die "--fresh is whole seconds"
+    # here, not in upstream_hosts' $( ): a refusal there is lost to the subshell
+    svc_enabled traefik || die "upstream kit: Traefik is off — the kit sends home's public names to home's Traefik: ./mediastack.sh enable traefik"
+    [[ -n "$(env_get STACK_DOMAIN)" ]] || die "upstream kit: STACK_DOMAIN is empty — the kit names the stack's public names: ./mediastack.sh configure"
     tls=$(upstream_tls)
     if [[ "$kind" == nginx-cache && "$tls" == passthrough ]]; then die "nginx-cache needs UPSTREAM_TLS=terminate: a passthrough upstream sees only encrypted bytes, nothing it could cache"; fi
     hosts=$( { upstream_hosts; printf '%s\n' "${extra[@]}"; } | grep . | sort -u)

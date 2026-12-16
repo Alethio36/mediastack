@@ -109,4 +109,12 @@ pass
 [[ "$(stat -c %a "$out/.env")" == 600 ]] || fail_ "the kit's .env (a DNS token goes there) is its owner's alone"; pass
 out=$( (upstream_kit nginx --out "$T/k-y") 2>&1 ) && fail_ "a kit without --home is refused"; [[ "$out" == *"--home ADDRESS"* ]] || fail_ "and says what to give: $out"; pass
 
+# a refusal is one line of its own, never the error trap's "unhandled failure" (found live, 16 Dec 2026)
+setv STACK_DOMAIN ""
+out=$( (upstream_kit nginx --home 10.8.0.1 --out "$T/k-z") 2>&1 ) && fail_ "a kit without a domain is refused"
+[[ "$out" == *"STACK_DOMAIN is empty"* && "$out" != *unhandled* ]] || fail_ "said plainly: $out"; pass
+setv STACK_DOMAIN media.example.test; setv COMPOSE_PROFILES jellyfin
+out=$( (upstream_kit nginx --home 10.8.0.1 --out "$T/k-z") 2>&1 ) && fail_ "a kit without Traefik is refused"
+[[ "$out" == *"Traefik is off"* && "$out" != *unhandled* ]] || fail_ "said plainly: $out"; pass
+
 echo "OK upstream: $checks checks"
