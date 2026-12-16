@@ -87,7 +87,12 @@ activity_recent() { # activity_recent SVC -> seconds since its last counted use,
 cmd_activity() { # the 5-minute sample (mediastack-activity.timer)
     load_env
     svc_enabled traefik || return 0
-    local why; why=$(activity_sample) || die "activity: $why"
+    local why; why=$(activity_sample) && return 0
+    # a run changing the stack (up, upgrade, an update, a backup) restarts Traefik under it:
+    # not a failure, the next sample reads it (found live 15 Dec 2026: an upgrade's
+    # recreate alerted ops). Traefik down with nothing changing it still fails, said.
+    if maint_held; then info "activity: $why — another run is changing the stack; the next sample reads it"; return 0; fi
+    die "activity: $why"
 }
 
 activity_timer_ensure() { # with Traefik and an activity route: sampled every 5 minutes; otherwise no timer

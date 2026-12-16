@@ -100,6 +100,13 @@ maint_lock() { # maint_lock WHAT WAIT-SECONDS — 0: refuse at once when held; r
     export MAINT_LOCKED=1
 }
 
+maint_held() { # -> rc 0 when another run holds the stack now (never keeps it: a quick try, let go at once)
+    (( MAINT_LOCKED )) && return 1
+    [[ -e "$MAINT_LOCK" ]] || return 1
+    flock -n "$MAINT_LOCK" true 2>/dev/null && return 1
+    return 0
+}
+
 maint_try_lock() { # take the maintenance lock if it is free -> 1 when someone holds it (never waits)
     (( MAINT_LOCKED )) && return 0
     [[ -e "$MAINT_LOCK" ]] || : > "$MAINT_LOCK"

@@ -182,6 +182,16 @@ COUNT=4; activity_sample
 read -r c chg _ < "$STATE_DIR/activity-activity-navidrome-api"; [[ "$c" == 4 && $(( now - chg )) -lt 5 ]] || fail_ "counting again after the restart: use"; pass
 activity_read() { echo "Traefik's counters are unreadable: no such container"; return 1; }
 why=$(activity_sample) && fail_ "unreadable counters: said, not a sample"; [[ "$why" == *unreadable* ]] || fail_ "unreadable: why [$why]"; pass
+# the timer's sample: Traefik restarted by a run changing the stack is not a failure; with nothing changing it, it is
+( load_env() { :; }; MAINT_LOCK=$T/maint.lock; : > "$MAINT_LOCK"; MAINT_LOCKED=0
+  ( exec 9<"$MAINT_LOCK"; flock 9; while sleep 0.2; do :; done ) & holder=$!
+  for _ in $(seq 1 50); do flock -n "$MAINT_LOCK" true || break; sleep 0.1; done
+  rc=0; out=$( (cmd_activity) 2>&1 ) || rc=$?
+  kill "$holder"; wait "$holder" 2>/dev/null || true   # let go before any verdict: a failing check must not leave it running
+  (( rc == 0 )) || fail_ "counters unreadable while another run holds the stack: no failure [$out]"
+  [[ "$out" == *"another run is changing the stack"* ]] || fail_ "…and it says why it skipped [$out]"
+  out=$( (cmd_activity) 2>&1 ) && fail_ "counters unreadable, nothing changing the stack: a failure [$out]"
+  [[ "$out" == *"unreadable"* ]] || fail_ "…naming why [$out]" ); pass
 
 # who is named
 activity_read() { echo "activity-navidrome-api 30"; }
