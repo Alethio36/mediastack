@@ -138,6 +138,8 @@ jobs:
         run: scripts/test-hosthealth.sh
       - name: SMART — each drive's method and verdict, rising counts, coverage, the nightly slices, the package (scripts/test-smart.sh)
         run: scripts/test-smart.sh
+      - name: the report — its sections and schema, nothing secret, metrics, sends, events and the heartbeat, its budget (scripts/test-report.sh)
+        run: scripts/test-report.sh
       - name: UID ownership handover contract (scripts/test-handover.sh)
         run: scripts/test-handover.sh
       - name: the health-verdict wait outlasts every healthcheck window (scripts/check-start-wait.sh)

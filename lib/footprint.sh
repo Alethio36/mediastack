@@ -57,6 +57,8 @@ fp_timers() {
              mediastack-activity.timer mediastack-activity.service \
              mediastack-doctor.timer mediastack-doctor.service \
              mediastack-smart.timer mediastack-smart.service \
+             mediastack-report.timer mediastack-report.service \
+             mediastack-heartbeat.timer mediastack-heartbeat.service \
              mediastack-failure@.service; do
         printf 'timers\tunit\t%s/%s\tremove\n' "$SYSTEMD_DIR" "$u"
     done

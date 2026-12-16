@@ -1,8 +1,11 @@
 # Design: the report — a machine-readable status of one install
 
 *Status: **agreed** (15 Dec 2026, the owner's), reviewed the same day by its
-first consumer (an external watchdog that watches several installs). To build
-before the MVP rollout (step 13). Read-only and off by default. Its schema
+first consumer (an external watchdog that watches several installs). **Built
+(15 Dec 2026, as `1-draft`):** lib/report.sh, lib/report-heartbeat.sh, the
+schema in docs/report.schema.json. Not yet: the probe through the edge
+(`applications[].edge` is null), doctor's stable check IDs, `REPORT_SCHEMA`
+(until there is a v2). Read-only and off by default. Its schema
 lands on unstable as `mediastack.report/1-draft` and is frozen as
 `mediastack.report/1` at promote, once its consumer has built against it.*
 
@@ -54,9 +57,9 @@ apt …) and its own `status`. A section that cannot be read is
 | Section | Holds |
 |---|---|
 | `mediastack` | channel, commit, env schema, whether an update is waiting |
-| `host` | os, kernel, uptime, `boot_id`; cpu (cores, load, `usage_pct` averaged since the last report from `/proc/stat` counters, steal, throttle events and `throttle_time_ms` — Intel only, `null` elsewhere); memory (total, available, pressure, swap); temperatures; failed units; OOM kills |
+| `host` | os, kernel, uptime; cpu (cores, load, `usage_pct` averaged since the last report from `/proc/stat` counters, steal, throttle events and `throttle_time_ms` — Intel only, `null` elsewhere); memory (total, available, pressure, swap); the hottest sensor; failed units; OOM kills this boot |
 | `storage` | per root (config, data, backup, each extra library): `expected`, `mounted`, read-only, total, used, `available_bytes` (not total − used: reserved blocks) |
-| `smart` | per disk (named `disk1` …, never by serial or path): verdict, counts, NVMe wear, last tests, long-test coverage — from the last reading, never a new one |
+| `smart` | per disk (named `disk1` …, in a stable order of doctor's keys, never by serial or path): verdict, temperature, counts, NVMe wear, the last short test, long-test coverage — from doctor's last reading, never a new one |
 | `containers` | every container the stack expects, found or not (`"state": "missing"`), state, health, restarts in 24 h, image, memory and its limit |
 | `applications` | per enabled app: its own healthcheck, and an HTTP probe through the edge on the internal network — a running container is not an answering app |
 | `doctor` | its last run: complete or not, counts, its fails and warnings (section, status, message; `id` once a check has one) |

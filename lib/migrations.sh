@@ -303,6 +303,13 @@ migrate_env_58_to_59() {
 }
 migrate_env_59_to_60() { :; } # UPDATE_DEFER_SKIP_MAX and JELLYFIN_PLUGIN_UPDATES added: their defaults (2; mediastack) stand for existing installs
 migrate_env_60_to_61() { :; } # SYSTEM_UPDATES, SYSTEM_UPDATES_ORIGINS and SYSTEM_REBOOT added: off, security, off — nothing changes on an existing host
+migrate_env_66_to_67() {
+    # the report (lib/report.sh): off until REPORT_URL is set — its schedules ready for then
+    grep -qE '^REPORT_URL=' "$ENV_FILE" || env_set REPORT_URL ""
+    grep -qE '^REPORT_SCHEDULE=' "$ENV_FILE" || env_set REPORT_SCHEDULE "*-*-* *:00:00"
+    grep -qE '^REPORT_HEARTBEAT=' "$ENV_FILE" || env_set REPORT_HEARTBEAT "*-*-* *:*:00"
+    info "New: the report — this install's status as JSON for a dashboard or a watchdog. Off until you give it an address: ./mediastack.sh report set"
+}
 migrate_env_65_to_66() {
     # SMART (lib/smart.sh): off on an existing install until the household
     # chooses its disks — nothing is installed by an upgrade unasked

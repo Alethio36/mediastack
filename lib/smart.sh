@@ -171,6 +171,11 @@ smart_judge() { # smart_judge JSON LABEL KEY — the verdict and the counts; ris
     local j=$1 label=$2 key=$3 passed temp fails=0 c v prev
     passed=$(jq -r '.smart_status.passed | tostring' <<<"$j")   # not // : false is a value
     temp=$(jq -r '.temperature.current // .nvme_smart_health_information_log.temperature // empty' <<<"$j")
+    # for the report (lib/report.sh): the verdict, the temperature, and NVMe's wear, as data
+    doctor_metric "smart.$key.passed" "$passed"
+    [[ -z "$temp" ]] || doctor_metric "smart.$key.temp" "$temp"
+    jq -e '.device.protocol == "NVMe"' <<<"$j" >/dev/null 2>&1 \
+        && doctor_metric "smart.$key.wear" "$(jq -r '.nvme_smart_health_information_log.percentage_used // empty' <<<"$j")"
     if [[ "$passed" == false ]]; then
         d_fail "SMART: $label says it is FAILING (its own overall verdict)" "the drive itself predicts its failure" \
             "copy what is on it now; replace it — then: ./mediastack.sh configure (choose the new disk)"

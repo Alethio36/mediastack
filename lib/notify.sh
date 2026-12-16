@@ -76,6 +76,7 @@ notify() { # notify TAG TITLE BODY [TYPE] — never blocks, never fails the call
     local tag="$1" title="$2" body="$3" type="${4:-info}" ans why
     (( ${#title} <= NOTIFY_TITLE_MAX )) || title="${title:0:NOTIFY_TITLE_MAX}…"
     (( ${#body} <= NOTIFY_BODY_MAX )) || body="${body:0:NOTIFY_BODY_MAX}"$'\n'"… (cut: the rest is on the host)"
+    report_event "$tag" "$title" "$body" "$type"   # ops alerts as data too, hub or none (lib/report.sh)
     hub_enabled 2>/dev/null || return 0
     hub_running 2>/dev/null || return 0
     ans=$(hub_send "$tag" "$title" "$body" "$type") || true   # unreachable: judged just below

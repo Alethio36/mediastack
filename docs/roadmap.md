@@ -1672,6 +1672,9 @@ agreed first:
       heartbeats, reports and the ops stream's alerts as events — with the
       same numbers in Prometheus's text format beside it. Read-only, off by
       default. Its schema lands as `1-draft` and freezes at promote.
+      *Built 15 Dec 2026 as `1-draft`* (lib/report.sh, the heartbeat its own
+      script, scripts/test-report.sh); the probe through the edge and
+      doctor's stable IDs to follow.
     - **Upstream mode** (*agreed 15 Dec 2026, before the MVP —
       [design-upstream.md](design-upstream.md)*): the stack reached through a
       proxy elsewhere (a VPS, a LAN proxy) over any private path — WireGuard,

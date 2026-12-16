@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Alethio36/mediastack/blob/unstable/docs/report.schema.json",
+  "title": "mediastack report",
+  "description": "A machine-readable status of one mediastack install (docs/design-report.md). A draft until promote: mediastack.report/1-draft may still change; mediastack.report/1 will not, except by additions. Consumers ignore fields they do not know.",
+  "type": "object",
+  "required": ["schema", "kind", "install_id", "label", "seq", "boot_id", "sent_at"],
+  "properties": {
+    "schema": { "type": "string", "enum": ["mediastack.report/1-draft"] },
+    "kind": { "type": "string", "enum": ["heartbeat", "report", "event"] },
+    "install_id": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
+    "label": { "type": ["string", "null"] },
+    "seq": { "type": "integer", "minimum": 1, "description": "counted per kind, kept across reboots: a gap is a missed payload" },
+    "boot_id": { "type": ["string", "null"] },
+    "sent_at": { "$ref": "#/$defs/time" },
+    "status": { "$ref": "#/$defs/level" },
+    "unavailable": { "type": "array", "items": { "type": "string" } },
+    "assembly_ms": { "type": "integer", "minimum": 0 },
+    "event": {
+      "type": "object",
+      "required": ["severity", "source", "title", "body", "at"],
+      "properties": {
+        "severity": { "type": "string" },
+        "source": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "at": { "$ref": "#/$defs/time" }
+      }
+    },
+    "mediastack": { "allOf": [{ "$ref": "#/$defs/section" }], "properties": {
+      "channel": { "type": ["string", "null"] },
+      "commit": { "type": ["string", "null"] },
+      "env_schema": { "type": ["integer", "null"] },
+      "update_available": { "type": ["boolean", "null"] }
+    } },
+    "host": { "allOf": [{ "$ref": "#/$defs/section" }], "properties": {
+      "os": { "type": ["string", "null"] },
+      "kernel": { "type": "string" },
+      "uptime_s": { "type": ["integer", "null"] },
+      "cpu": { "type": "object", "properties": {
+        "cores": { "type": ["integer", "null"] },
+        "usage_pct": { "type": ["number", "null"] },
+        "steal_pct": { "type": ["number", "null"] },
+        "load_1m": { "type": ["number", "null"] },
+        "load_5m": { "type": ["number", "null"] },
+        "load_15m": { "type": ["number", "null"] },
+        "throttle_events": { "type": ["integer", "null"] },
+        "throttle_time_ms": { "type": ["integer", "null"], "description": "Intel only; null elsewhere, never 0" }
+      } },
+      "memory": { "type": "object", "properties": {
+        "total_bytes": { "type": ["integer", "null"] },
+        "available_bytes": { "type": ["integer", "null"] },
+        "pressure_avg10": { "type": ["number", "null"] },
+        "swap_used_pct": { "type": ["number", "null"] }
+      } },
+      "temperature_c": { "type": "object", "properties": { "max": { "type": ["number", "null"] } } },
+      "failed_units": { "type": ["integer", "null"] },
+      "oom_kills_boot": { "type": ["integer", "null"] }
+    } },
+    "storage": { "allOf": [{ "$ref": "#/$defs/section" }], "properties": {
+      "roots": { "type": "array", "items": { "type": "object",
+        "required": ["root", "expected", "mounted", "read_only", "total_bytes", "used_bytes", "available_bytes", "used_pct"],
+        "properties": {
+          "root": { "type": "string" },
+          "expected": { "type": "boolean" },
+          "mounted": { "type": "boolean" },
+          "read_only": { "type": ["boolean", "null"] },
+          "total_bytes": { "type": ["integer", "null"] },
+          "used_bytes": { "type": ["integer", "null"] },
+          "available_bytes": { "type": ["integer", "null"] },
+          "used_pct": { "type": ["number", "null"] }
+        } } }
+    } },
+    "smart": { "allOf": [{ "$ref": "#/$defs/section" }], "properties": {
+      "enabled": { "type": "boolean" },
+      "disks": { "type": "array", "items": { "type": "object", "required": ["disk", "verdict"], "properties": {
+        "disk": { "type": "string", "pattern": "^disk[0-9]+$" },
+        "verdict": { "type": ["string", "null"], "enum": ["passed", "failing", null] },
+        "temperature_c": { "type": ["number", "null"] },
+        "reallocated": { "type": ["integer", "null"] },
+        "pending": { "type": ["integer", "null"] },
+        "offline_uncorrectable": { "type": ["integer", "null"] },
+        "crc_errors": { "type": ["integer", "null"] },
+        "media_errors": { "type": ["integer", "null"] },
+        "grown_defects": { "type": ["integer", "null"] },
+        "wear_pct": { "type": ["number", "null"] },
+        "last_short_test_at": { "oneOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+        "long_test_coverage_pct": { "type": ["integer", "null"] }
+      } } }
+    } },
+    "containers": { "allOf": [{ "$ref": "#/$defs/section" }], "properties": {
+      "total": { "type": "integer" },
+      "running": { "type": "integer" },
+      "unhealthy": { "type": "integer" },
+      "missing": { "type": "integer" },
+      "items": { "type": "array", "items": { "type": "object", "required": ["name", "state", "health"], "properties": {
+        "name": { "type": "string" },
+        "state": { "type": "string" },
+        "health": { "type": ["string", "null"] },
+        "restarts": { "type": ["integer", "null"] },
+        "image": { "type": ["string", "null"] },
+        "memory_bytes": { "type": ["integer", "null"] },
+        "memory_limit_bytes": { "type": ["integer", "null"] }
+      } } }
+    } },
+    "applications": { "allOf": [{ "$ref": "#/$defs/section" }], "properties": {
+      "items": { "type": "array", "items": { "type": "object", "required": ["name", "healthcheck", "answering"], "properties": {
+        "name": { "type": "string" },
+        "healthcheck": { "type": ["string", "null"] },
+        "answering": { "type": ["boolean", "null"] },
+        "edge": { "type": ["object", "null"], "description": "the probe through the edge: null in the draft" }
+      } } }
+    } },
+    "doctor": { "allOf": [{ "$ref": "#/$defs/section" }], "properties": {
+      "complete": { "type": "boolean" },
+      "counts": { "type": "object", "properties": {
+        "ok": { "type": "integer" }, "warn": { "type": "integer" }, "fail": { "type": "integer" }, "info": { "type": "integer" }
+      } },
+      "findings": { "type": "array", "items": { "type": "object", "required": ["status", "section", "message"], "properties": {
+        "status": { "type": "string", "enum": ["warn", "fail"] },
+        "section": { "type": "string" },
+        "message": { "type": "string", "description": "for people, reworded often: never a key" },
+        "id": { "type": "string", "description": "a check's stable id, once it has one" }
+      } } }
+    } },
+    "updates": { "allOf": [{ "$ref": "#/$defs/section" }], "properties": {
+      "system": { "type": "object", "properties": {
+        "mode": { "type": ["string", "null"] },
+        "pending": { "type": "integer" },
+        "security": { "type": "integer" }
+      } },
+      "reboot_required": { "type": "boolean" }
+    } },
+    "maintenance": { "allOf": [{ "$ref": "#/$defs/section" }], "properties": {
+      "lock": { "type": "object", "required": ["held", "by", "since"], "properties": {
+        "held": { "type": "boolean" },
+        "by": { "type": ["string", "null"] },
+        "since": { "oneOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] }
+      } },
+      "limits": { "type": "object" },
+      "windows": { "type": "array", "items": { "type": "object", "required": ["job", "next_at"] } },
+      "last": { "type": "object" },
+      "failed_timers": { "type": "integer" }
+    } }
+  },
+  "$defs": {
+    "time": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
+    "level": { "type": "string", "enum": ["ok", "warn", "fail", "unavailable"] },
+    "section": {
+      "type": "object",
+      "required": ["observed_at", "source", "status"],
+      "properties": {
+        "observed_at": { "oneOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+        "source": { "type": "string" },
+        "status": { "$ref": "#/$defs/level" },
+        "reason": { "type": "string" }
+      }
+    }
+  }
+}

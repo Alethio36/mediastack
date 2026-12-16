@@ -850,6 +850,38 @@ numbers the next run compares against (docs/design-host-health.md).
 ./mediastack.sh doctor
 ```
 
+### report
+`report [show|send|test|set|off]`
+
+This install's status as JSON, for a dashboard or a watchdog that watches one
+install or many (docs/design-report.md; the schema: docs/report.schema.json,
+`mediastack.report/1-draft` until it is frozen). Off until it has an address.
+Read-only: it never takes the stack's lock and never wakes a sleeping disk.
+
+What goes out, each with the install's random ID and a counter (a gap is a
+missed one): a report at `REPORT_SCHEDULE` (hourly) — the host, its storage
+and disks, every container the stack expects, each app's own healthcheck,
+doctor's last findings, waiting updates, the stack's lock and its schedules;
+a heartbeat at `REPORT_HEARTBEAT` (every minute), from a script of its own so
+a broken report still beats; and every ops alert as an event. A POST of JSON,
+with a bearer token kept in `local/` — https, or http to an address on your
+private network or tunnel. No secret of `.env`, no host name, address, serial
+or disk path. The newest report is also in `local/report.json`, and its
+numbers in Prometheus's text format in `local/metrics.prom`.
+
+**Sub-commands**
+- `report` / `report show` — print a report now (nothing is sent).
+- `report test` — assemble and send one now, and say what came back.
+- `report set` — ask for the address and its token, start the timers, send the first.
+- `report off` — stop sending; the token is removed.
+- `report send` — the timer's run.
+
+**Examples**
+```
+./mediastack.sh report set
+./mediastack.sh report show | jq .storage
+```
+
 ### audit
 `audit [status|on|off|report [--since DATE] [--path TEXT]]`
 
