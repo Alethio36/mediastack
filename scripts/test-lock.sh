@@ -55,6 +55,7 @@ cmd_down() { echo DOWN-RAN; }; cmd_status() { echo STATUS-RAN; }
 for _ in $(seq 1 50); do flock -n "$MAINT_LOCK" true || break; sleep 0.1; done   # the holder has it
 out=$( (main down) 2>&1 ) && fail_ "down ran while another run held the lock: $out"
 [[ "$out" == *"refused"* && "$out" != *DOWN-RAN* ]] || fail_ "down is refused, and says so: $out"; pass
+[[ "$out" == *"Held by:"*"pid $holder "*"has it open"* ]] || fail_ "the refusal names the run holding the lock: $out"; pass
 [[ "$( (main status) 2>&1)" == *STATUS-RAN* ]] || fail_ "a read verb runs while the lock is held"; pass
 # the people commands (Dec 2026): access, manifest and audit lock only what writes — people-sync and wire
 # change the same accounts and people state, and two at once lost a record or made one account twice

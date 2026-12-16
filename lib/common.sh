@@ -293,6 +293,58 @@ env_del() { # env_del VAR — remove a variable entirely (no .env: nothing to re
     env_locked sed -i "/^$1=/d" "$ENV_FILE"
 }
 
+# Who holds a lock file — said in a lock's refusal, so nobody needs fuser
+# (psmisc, not on a minimal Debian). /proc/locks names the process that took
+# the lock (world-readable, no root); a descriptor a child inherited keeps the
+# lock after that process exits (a sudo keepalive's sleep did, Dec 2026), so
+# every process with the file open is listed too — another user's only with
+# root or a sudo that asks nothing.
+lock_holders() { # lock_holders FILE -> lines naming who holds, waits on or has FILE open ('' when nobody)
+    local f="$1" dev ino key pid state seen=" $BASHPID " pat fds="" note=""
+    [[ -e "$f" ]] || return 0
+    read -r dev ino < <(stat -L -c '%d %i' "$f") || return 0
+    # /proc/locks writes the device as MAJOR:MINOR in hex (the kernel's new_encode_dev split)
+    key=$(printf '%02x:%02x:%s' $(( ((dev >> 8) & 0xfff) | ((dev >> 32) & ~0xfff) )) $(( (dev & 0xff) | ((dev >> 12) & ~0xff) )) "$ino")
+    while read -r pid state; do
+        if [[ -d /proc/$pid ]]; then
+            [[ "$seen" == *" $pid "* ]] && continue
+            echo "  pid $pid $(lock_proc "$pid") — $state"
+        else
+            echo "  pid $pid took the lock and has exited: a process that inherited it holds it now (below)"
+        fi
+        seen+="$pid "
+    done < <(awk -v k="$key" '{ w = ($2 == "->"); if ($(6 + w) == k) print $(5 + w), (w ? "waiting for it" : "holds it") }' /proc/locks 2>/dev/null)
+    pat=$(printf '%s' "$f" | sed 's/[][*?\\]/\\&/g')   # find -lname takes a pattern; the path, literally
+    # find's rc is no answer here: a process that ends mid-walk is an error to it
+    if (( EUID == 0 )); then fds=$(find /proc/[0-9]*/fd -maxdepth 1 -lname "$pat" 2>/dev/null || true)
+    elif sudo -n true 2>/dev/null; then fds=$(sudo -n find /proc/[0-9]*/fd -maxdepth 1 -lname "$pat" 2>/dev/null || true)
+    else
+        fds=$(find /proc/[0-9]*/fd -maxdepth 1 -lname "$pat" 2>/dev/null || true)
+        note="  (other users' processes are not readable without sudo: sudo ls -l /proc/*/fd | grep -F $f)"
+    fi
+    while read -r pid; do
+        [[ -n "$pid" ]] || continue
+        [[ "$seen" == *" $pid "* ]] && continue
+        seen+="$pid "
+        [[ -n "$(tr -d '\0' < "/proc/$pid/cmdline" 2>/dev/null)" ]] || continue   # gone since, or a kernel thread (/proc sizes read 0: no -s)
+        echo "  pid $pid $(lock_proc "$pid") — has it open (holds it by inheritance, or waits)"
+    done < <(sed -E 's#^/proc/([0-9]+)/fd/.*#\1#' <<<"$fds" | sort -un)
+    [[ -z "$note" ]] || echo "$note"
+}
+
+lock_proc() { # lock_proc PID -> "(user, running H:MM:SS): command line"
+    local who age cmd
+    who=$(stat -c %U "/proc/$1" 2>/dev/null) || who="?"
+    age=$(ps -o etime= -p "$1" 2>/dev/null) || age="?"
+    cmd=$(tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null | cut -c1-160) || cmd="?"
+    echo "($who, running ${age// /}): ${cmd% }"
+}
+
+lock_holders_said() { # lock_holders_said FILE -> lock_holders, or a line saying nobody was found
+    local h; h=$(lock_holders "$1")
+    [[ -n "$h" ]] && echo "$h" || echo "  (no process has it now — it was let go a moment ago: try again)"
+}
+
 # .env's write lock: every read-modify-write of .env (env_set, env_del, a whole
 # migration) one at a time, across processes. The stack's lock (maint_lock)
 # does not cover them all: access tier writes .env without it, and every
@@ -306,7 +358,8 @@ env_locked() { # env_locked CMD ARG... — CMD with .env's write lock held
     local f="$LOCAL_DIR/env.lock" fd rc
     [[ -e "$f" ]] || { mkdir -p "$LOCAL_DIR"; : >> "$f"; }
     exec {fd}<"$f"   # read-only: a lock file root made stays usable by the repo's owner
-    flock -w "$ENV_LOCK_WAIT" "$fd" || { exec {fd}<&-; die "another run has held .env's lock ($f) for ${ENV_LOCK_WAIT}s — what holds it: sudo fuser -v $f"; }
+    flock -w "$ENV_LOCK_WAIT" "$fd" || { exec {fd}<&-; die "another run has held .env's lock ($f) for ${ENV_LOCK_WAIT}s — held by:
+$(lock_holders_said "$f")"; }
     ENV_LOCK_HELD=1
     "$@"; rc=$?   # plainly, so set -e still stops a failed step (and the lock goes with the process)
     ENV_LOCK_HELD=0; exec {fd}<&-

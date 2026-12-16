@@ -53,6 +53,9 @@ exec {hold}<"$LOCAL_DIR/env.lock"; flock "$hold"
 out=$( ( ENV_LOCK_WAIT=1; env_set BLOCKED yes ) 2>&1 ) && fail_ "a lock held elsewhere: the writer stops"
 exec {hold}<&-
 [[ "$out" == *"held .env's lock ($LOCAL_DIR/env.lock) for 1s"* && -z "$(env_get BLOCKED)" ]] || fail_ "it names the lock, and writes nothing: $out"; pass
+# who holds it, with no fuser: flock (the locker) has exited, this shell keeps it by its descriptor
+[[ "$out" == *"took the lock and has exited"* && "$out" == *"pid $$ "*"test-env-lock"*"has it open"* && "$out" != *fuser* ]] \
+    || fail_ "it names who holds the lock: $out"; pass
 
 # ---- names ----
 out=$( ( env_set 'BAD NAME' x ) 2>&1 ) && fail_ "env_set refuses a name with a space"

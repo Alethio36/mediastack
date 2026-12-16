@@ -127,7 +127,7 @@ support_markers() { # what the stack is in the middle of: names and dates, value
     else echo "services a backup stopped: none"; fi
     v=$(state_get "$LEAK_GATE"); echo "leak gate: ${v:-open}"
     for k in WIRE_REPOINT UID_HANDOVER; do v=$(state_get "$k"); echo "pending $k: ${v:-none}"; done
-    echo "maintenance lock: $(flock -n "$MAINT_LOCK" true 2>/dev/null && echo free || echo held)"
+    if flock -n "$MAINT_LOCK" true 2>/dev/null; then echo "maintenance lock: free"; else echo "maintenance lock: held, by:"; lock_holders_said "$MAINT_LOCK"; fi
     echo "mediastack runs going now:"
     # one run's $( ) subshells share its command line: each command once, with how many processes
     sp_list "$(pgrep -af 'mediastack\.sh' 2>/dev/null | cut -d' ' -f2- | grep -v ' support' | sort | uniq -c | awk '{ n = $1; $1 = ""; print substr($0, 2) (n > 1 ? " (" n " processes)" : "") }' || true)"

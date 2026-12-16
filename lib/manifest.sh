@@ -140,38 +140,84 @@ manifest_who() { # manifest_who COMPARE-OUTPUT FROM TO [titles] -> file of folde
     echo "$out"
 }
 
+manifest_recycled() { # manifest_recycled COMPARE-OUTPUT [titles] -> file of folder (or title) <TAB> found <TAB> lost <TAB> a bin path
+    # which lost files still sit in the arrs' recycle bin (lib/recycle.sh): an
+    # arr moves what it deletes there, under its own folder layout, so a lost
+    # file is matched by name; of several, the one under a folder named like
+    # the lost folder wins. Empty when there is no bin
+    local out idx bin n p
+    out=$(mktemp); idx=$(mktemp)
+    bin=$(recycle_root)
+    if sudo test -d "$bin"; then
+        # escaped as the manifest escapes a path (\\, \n), then a tab as compare does (\t)
+        while IFS= read -r -d '' n && IFS= read -r -d '' p; do
+            n=${n//\\/\\\\}; n=${n//$'\n'/\\n}; n=${n//$'\t'/\\t}
+            p=${p//\\/\\\\}; p=${p//$'\n'/\\n}; p=${p//$'\t'/\\t}
+            printf '%s\t%s\n' "$n" "$p"
+        done < <(sudo find "$bin" -type f -printf '%f\0%P\0') > "$idx"
+    fi
+    # shellcheck disable=SC2016  # awk program, not shell
+    grep '^LOSS' <<<"$1" | awk -F '\t' -v idxf="$idx" -v bin="$bin" -v mode="${2:-}" '
+        BEGIN { while ((getline l < idxf) > 0) { t = index(l, "\t"); nm = substr(l, 1, t - 1); rel = substr(l, t + 1)
+                    paths[nm] = (nm in paths) ? paths[nm] SUBSEP rel : rel } }
+        { key = $2
+          if (mode == "titles") { c = split($2, part, "/"); key = (c > 1) ? part[1] "/" part[2] : part[1] }
+          c = split($2, part, "/"); leaf = part[c]
+          m = split($4, names, " \\| ")
+          for (i = 1; i <= m; i++) {
+              lost[key]++
+              if (!(names[i] in paths)) continue
+              found[key]++
+              k = split(paths[names[i]], cand, SUBSEP); pick = cand[1]
+              for (j = 1; j <= k; j++) if (index(cand[j], leaf "/")) { pick = cand[j]; break }
+              if (!(key in where)) where[key] = bin "/" pick
+          }
+          if (!(key in order)) { order[key] = ++nk; keys[nk] = key } }
+        END { for (i = 1; i <= nk; i++) if (found[keys[i]] > 0) printf "%s\t%d\t%d\t%s\n", keys[i], found[keys[i]], lost[keys[i]], where[keys[i]] }' > "$out"
+    rm -f "$idx"
+    echo "$out"
+}
+
 manifest_report() { # manifest_report COMPARE-OUTPUT [MAX-FOLDERS [FROM TO]] — human-readable, to stdout
-    local s max="${2:-0}" n who=/dev/null; s=$(head -1 <<<"$1")
+    local s max="${2:-0}" n who=/dev/null bin; s=$(head -1 <<<"$1")
     [[ -n "${3:-}" ]] && who=$(manifest_who "$1" "$3" "$4")
+    bin=$(manifest_recycled "$1")
     local -a f; IFS=$'\t' read -r -a f <<<"$s"
     echo "media files: ${f[1]} -> ${f[2]}   (removed ${f[3]}, added ${f[4]}, renamed/moved ${f[5]})"
     if grep -q '^LOSS' <<<"$1"; then
         n=$(grep -c '^LOSS' <<<"$1")
         echo "Folders with a net loss of media files ($n):"
         # shellcheck disable=SC2016  # awk program, not shell
-        grep '^LOSS' <<<"$1" | awk -F '\t' -v max="$max" -v whof="$who" '
-            BEGIN { while ((getline l < whof) > 0) { split(l, a, "\t"); w[a[1]] = a[2] } }
+        grep '^LOSS' <<<"$1" | awk -F '\t' -v max="$max" -v whof="$who" -v binf="$bin" '
+            BEGIN { while ((getline l < whof) > 0) { split(l, a, "\t"); w[a[1]] = a[2] }
+                    while ((getline l < binf) > 0) { split(l, a, "\t"); r[a[1]] = "still in the arr recycle bin: " a[2] " of " a[3] " — " a[4] } }
             max == 0 || NR <= max { printf "  -%d  %s\n        %s\n", $3, $2, $4
-                                    if ($2 in w) printf "        %s\n", w[$2] }'
+                                    if ($2 in w) printf "        %s\n", w[$2]
+                                    if ($2 in r) printf "        %s\n", r[$2] }'
         if (( max > 0 && n > max )); then echo "  …and $((n - max)) more"; fi
     else
         echo "No folder lost media files (upgrades and renames are not losses)."
     fi
     [[ "$who" == /dev/null ]] || rm -f "$who"
+    rm -f "$bin"
 }
 
 manifest_notify_loss() { # manifest_notify_loss COMPARE-OUTPUT PREV-TS [FROM TO]
-    local titles n list more="" nl=$'\n' who=/dev/null
+    local titles n list more="" nl=$'\n' who=/dev/null bin back=""
     titles=$(grep '^LOSS' <<<"$1" | manifest_titles)
     n=$(wc -l <<<"$titles")
     [[ -n "${3:-}" ]] && who=$(manifest_who "$1" "$3" "$4" titles)
+    bin=$(manifest_recycled "$1" titles)
     # shellcheck disable=SC2016  # awk program, not shell
-    list=$(head -20 <<<"$titles" | awk -F '\t' -v whof="$who" '
-        BEGIN { while ((getline l < whof) > 0) { split(l, a, "\t"); w[a[1]] = a[2] } }
-        { print "• " $0 (($0 in w) ? " — " w[$0] : "") }')
+    list=$(head -20 <<<"$titles" | awk -F '\t' -v whof="$who" -v binf="$bin" '
+        BEGIN { while ((getline l < whof) > 0) { split(l, a, "\t"); w[a[1]] = a[2] }
+                while ((getline l < binf) > 0) { split(l, a, "\t"); r[a[1]] = a[2] " of " a[3] " still in the arr recycle bin" } }
+        { print "• " $0 (($0 in w) ? " — " w[$0] : "") (($0 in r) ? " — " r[$0] : "") }')
+    [[ -s "$bin" ]] && back="${nl}A file still in the recycle bin can be moved back into its folder; the arr finds it on its next rescan."
     [[ "$who" == /dev/null ]] || rm -f "$who"
+    rm -f "$bin"
     (( n > 20 )) && more="$nl…and $((n - 20)) more"
-    notify ops "Media removed" "$n title folder(s) lost media files since the manifest of $2:$nl$list$more${nl}Detail: \`./mediastack.sh manifest diff\`" warning
+    notify ops "Media removed" "$n title folder(s) lost media files since the manifest of $2:$nl$list$more$back${nl}Detail: \`./mediastack.sh manifest diff\`" warning
 }
 
 manifest_take() { # manifest_take [--accept]

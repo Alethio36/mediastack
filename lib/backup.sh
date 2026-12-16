@@ -91,7 +91,8 @@ maint_lock() { # maint_lock WHAT WAIT-SECONDS — 0: refuse at once when held; r
         if (( $2 == 0 )); then   # yours: a short hold (the leak check) is waited out, a long one refused
             info "Another run holds the stack — $1 waits up to $(( MAINT_SHORT_WAIT / 60 )) min for it..."
             flock -w "$MAINT_SHORT_WAIT" 8 \
-                || die "Another run holds the stack (an update, a backup, the boot guard, or a change such as up, configure or set-credentials) — $1 refused. Try again once it has finished."
+                || { exec 8<&-; die "Another run holds the stack (an update, a backup, the boot guard, or a change such as up, configure or set-credentials) — $1 refused. Try again once it has finished. Held by:
+$(lock_holders_said "$MAINT_LOCK")"; }
         else
             info "Another run holds the stack (an update, a backup, or a change such as up or configure) — $1 waits for it (up to $(( $2 / 3600 )) hours)..."
             flock -w "$2" 8 || return 1

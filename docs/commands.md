@@ -340,7 +340,8 @@ to X". The timer takes one nightly, and ops hears when a folder loses media
 files (an arr's renames and upgrades are not losses). A snapshot whose file
 count fell more than `MANIFEST_ALERT_PCT` (usually a share not mounted) is
 not kept as the new baseline. With `audit` on, the alert names who removed
-each folder.
+each folder; a lost file still in the arrs' recycle bin is named with where
+it sits.
 
 **Sub-commands**
 - `manifest` — take one now.

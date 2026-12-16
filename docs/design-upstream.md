@@ -1,0 +1,150 @@
+# Design: upstream mode — the stack reached through a proxy elsewhere
+
+*Status: **agreed** (15 Dec 2026, the owner's), to build before the MVP
+rollout (step 13). Off unless `UPSTREAM_PROXIES` is set.*
+
+A household behind CGNAT, or one that wants its public front somewhere else,
+is reached through a proxy on another machine — a VPS, a LAN proxy — over any
+private path: WireGuard, NetBird, Tailscale. mediastack never configures the
+tunnel. It trusts the upstream's addresses, writes the upstream's
+configuration, and checks the whole path.
+
+```
+viewer --internet--> upstream (Traefik | nginx | nginx + cache) --private path--> home: Traefik -> apps
+```
+
+## 1. What is whose
+
+| Part | Owner |
+|---|---|
+| Settings at home, the trust list, the kits, doctor's checks, docs | mediastack |
+| The tunnel; its access policy (the upstream reaches home's port 443 only); running the kit on the upstream | the user |
+| Public DNS following the upstream's public IP (it may change); the upstream's certificates | the user, guided by the docs |
+
+## 2. Settings at home
+
+| Setting | Meaning |
+|---|---|
+| `UPSTREAM_PROXIES` | The upstream's addresses on the private path (addresses or ranges). Empty: off. Never its public IP — a tunnel address stays when the public IP moves. |
+| `UPSTREAM_TLS` | `terminate`: the upstream ends TLS and sends the client in `X-Forwarded-For`. `passthrough`: raw TCP, the client in the PROXY protocol. |
+| `UPSTREAM_URL` | Optional: a public URL for doctor's round trip. |
+
+Configure asks how the internet reaches the stack — directly, through a
+Cloudflare tunnel, or through a proxy elsewhere over a private network — and
+with the last refuses HTTP-01 certificates at home (they cannot work behind
+CGNAT).
+
+## 3. One trust list
+
+`UPSTREAM_PROXIES`, plus cloudflared's address when it is enabled, is one
+list, and it goes where cloudflared's address is written by hand today:
+Traefik's entrypoint (`forwardedHeaders.trustedIPs` for terminate,
+`proxyProtocol.trustedIPs` for passthrough), CrowdSec's trusted addresses,
+Jellyfin's known proxies.
+
+## 4. Client addresses and forged headers
+
+`X-Forwarded-For` is only a header: anyone can send one. Believed from anyone,
+it lets an attacker dodge CrowdSec or get someone else banned, slip past or
+trip Jellyfin's lockout throttle, and write any address into the logs. (The
+edge's IP allow-lists match the connection, not the header.) Two rules:
+
+1. Home believes the header only from the trust list; from anywhere else
+   Traefik drops it and uses the connection's address.
+2. The upstream overwrites, never appends. nginx's usual
+   `$proxy_add_x_forwarded_for` turns a forged `1.2.3.4` into
+   `1.2.3.4, <real>`, and an app reading the leftmost takes the forgery. The
+   kits set `X-Forwarded-For $remote_addr` (nginx) and trust no incoming
+   header on the public entrypoint (Traefik).
+
+## 5. Where TLS ends
+
+| | terminate | passthrough |
+|---|---|---|
+| A media cache | possible | impossible: the upstream sees only encrypted bytes |
+| The upstream sees plaintext | yes | no |
+| The client's address by | `X-Forwarded-For` | PROXY protocol |
+| Certificates | both sides, the same names (home's CA shipped in the kit with `TLS_SOURCE=own`) | home only |
+
+## 6. The kits
+
+`upstream kit --proxy traefik|nginx|nginx-cache` writes the upstream's files
+filled with this install's values: every public host name (`traefik-setup
+--hosts`) and home's private address. Each carries a compose file, a README
+and a version header doctor reads, so a kit older than the stack is said.
+
+| Kit | Holds |
+|---|---|
+| `traefik` | A dynamic file: every host name to home on 443, TLS ended with DNS-01, or TCP passthrough with the PROXY protocol |
+| `nginx` | The same; terminate passes websockets and long timeouts; passthrough uses the stream module with `proxy_protocol on` |
+| `nginx-cache` | `nginx` plus the media cache (section 7); terminate only |
+
+Traefik's plugins were checked for the cache (15 Dec 2026) and cannot be it:
+Simple Cache and its forks hold a whole response in memory and key on the
+path alone (no Range, no query), so a 4 GB file would sit in memory and a
+seek could be answered with the wrong bytes; Souin and the memory caches are
+for short-lived web responses.
+
+## 7. The media cache (nginx-cache)
+
+For a home upload that cannot carry many viewers of one new release: home
+sends one copy, the upstream serves the rest.
+
+- Only Jellyfin's direct-play and download requests (`/Videos/<id>/stream`
+  with `static=true`, `/Items/<id>/Download`), in 8 MB slices; everything else
+  passes through.
+- Viewers missing the same slice at once: one fetch home, the rest wait
+  (`proxy_cache_lock`).
+- The key is the item, its version and the slice — never the user's token.
+  Each request's token is checked at home (`/Users/Me`), the answer kept per
+  token for 60 s: only that small check crosses the home connection.
+- Each slice revalidated with home after about an hour (`If-None-Match`,
+  304): a file an upgrade replaced is never served from old bytes.
+- `max_size` from `--cache-size`; the slice index sized to match (about
+  64 MB of memory indexes 4 TB). A status header (HIT, MISS, EXPIRED) and the
+  kit's version on every response.
+- Transcodes and HLS remuxes are not cached: the hit rate rests on viewers'
+  apps playing files directly. The docs say so plainly.
+
+To prove on Jellyfin before the kit is written: its direct-play URL patterns,
+the token forms it takes (`X-Emby-Token`, the `Authorization` header,
+`api_key` / `ApiKey`), ETag and 304 on static streams.
+
+## 8. Encrypting the cache (documented)
+
+The cache in a LUKS volume of fixed size on the upstream. Clevis on the
+upstream binds it to a Tang server at home: at boot it reaches Tang over the
+tunnel and rebuilds the key; Tang never sees or stores it. The key is nowhere
+on the upstream at rest; a copied disk booted elsewhere stays locked; reboots
+need no one. Tang must be reachable only through the tunnel. A passphrase
+kept offline may be a second way in. Home or the tunnel down at boot: the
+cache stays locked, nginx down, doctor FAILs. No software protects against a
+provider with root on the running machine.
+
+## 9. A public IP that moves
+
+Home sees only the upstream's tunnel address, so nothing at home changes. The
+public names (and a self-hosted NetBird's own domain) must follow the IP — a
+DNS updater on the upstream with its DNS-01 token; for NetBird its relay's
+external IP too.
+
+## 10. Doctor and tests
+
+Doctor: the trust list the same in all three places; a forged
+`X-Forwarded-For` from an address off the list recorded as its real address;
+with `UPSTREAM_URL`, a probe out through the public name and back, arriving
+from a listed address with the right client and a forged header overwritten
+(this catches a kit hand-edited to append); nginx-cache — a second request a
+HIT, the kit's version the stack's.
+
+Tests: the trust list's renders and the kit generator; two matrix passes with
+an nginx container for the upstream and a Docker network for the tunnel —
+nginx-cache with terminate (routing, client address, a HIT, a bad token
+refused, a replaced file not served stale) and traefik with passthrough.
+
+## 11. Later (after the MVP)
+
+- Warming the cache ahead of viewers: new releases read through it at a
+  capped rate. Needs a Jellyfin token of a user with no rights beyond its
+  libraries kept on the upstream; simultaneous viewers are already one fetch.
+- A Tang service in the stack (documented only until then).

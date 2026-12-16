@@ -483,7 +483,8 @@ audit_extract() { # copy new events into the durable log; prune it; flag a gap
     sudo mkdir -p "$dir"; sudo chmod 700 "$dir"
     [[ -e "$AUDIT_LOCK" ]] || : > "$AUDIT_LOCK"
     exec 9<"$AUDIT_LOCK"
-    flock -w 300 9 || die "another copy of the deletion log has held $AUDIT_LOCK for 5 minutes — check: systemctl status $AUDIT_UNIT.service"
+    flock -w 300 9 || { exec 9<&-; die "another copy of the deletion log has held $AUDIT_LOCK for 5 minutes — check: systemctl status $AUDIT_UNIT.service. Held by:
+$(lock_holders_said "$AUDIT_LOCK")"; }
     now=$(date +%s)
     last=$(sudo cat "$dir/.last" 2>/dev/null || echo "0 0")   # no .last yet: the first copy takes everything
     ran=$(sudo cat "$dir/.ran" 2>/dev/null || true)

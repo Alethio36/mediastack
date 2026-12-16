@@ -278,6 +278,12 @@ host (the NAS itself, another machine) or happened while attribution was off.
 Without attribution, the manifest says *what* went and *when* (to within a
 day), not *who*.
 
+**Still in the recycle bin.** An arr moves what it deletes into its recycle
+bin (`RECYCLE_ROOT`, on by default) and empties it after `RECYCLE_DAYS`. The
+loss report, `manifest diff` and the ops alert say when a lost file is still
+there, and where (matched by its name). Move it back into its folder; the arr
+finds it on its next rescan.
+
 Existing installs get the schedule on `upgrade`; install its timer with
 `./mediastack.sh apply-timer`.
 

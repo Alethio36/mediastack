@@ -80,6 +80,23 @@ grep -q 'no deletion recorded here' <<<"$(grep -A2 -- '-1  movies/Movie 18 (2000
 grep -q '• movies/Movie 19 (2000) — removed by: radarr ×1' "$T/bodies" || fail_ "alert must name who: $(cat "$T/bodies")"; pass
 rm -r "$T/bk/audit"
 
+# ---- still in the recycle bin: an arr moved Movie 17 there (its own layout),
+# Movie 16 is gone for good; a same-named file under another folder loses to
+# the one under the lost folder's name
+bin=$T/data/recycle/radarr
+mkdir -p "$bin/Movie 17 (2000)" "$bin/Other (1999)"
+mv "$M/movies/Movie 17 (2000)/Movie 17 (2000) Bluray-1080p.mkv" "$bin/Movie 17 (2000)/"
+cp "$bin/Movie 17 (2000)/Movie 17 (2000) Bluray-1080p.mkv" "$bin/Other (1999)/"
+rm -r "$M/movies/Movie 16 (2000)"; : > "$T/bodies"
+snap
+grep -qF "still in the arr recycle bin: 1 of 1 — $bin/Movie 17 (2000)/Movie 17 (2000) Bluray-1080p.mkv" \
+    <<<"$(grep -A2 -- '-1  movies/Movie 17 (2000)' <<<"$OUT")" || fail_ "report must point at Movie 17 in the bin: $OUT"; pass
+grep -q 'recycle bin' <<<"$(grep -A2 -- '-1  movies/Movie 16 (2000)' <<<"$OUT")" && fail_ "Movie 16 is not in the bin: $OUT"; pass
+grep -qF '• movies/Movie 17 (2000) — 1 of 1 still in the arr recycle bin' "$T/bodies" \
+    || fail_ "alert must say Movie 17 is in the bin: $(cat "$T/bodies")"; pass
+grep -q 'moved back into its folder' "$T/bodies" || fail_ "alert must say how to bring it back: $(cat "$T/bodies")"; pass
+rm -r "$T/data/recycle"
+
 # ---- unmounted share: empty media root -> refused, nothing recorded
 n=$(count); mv "$M" "$T/offline"; mkdir -p "$M"
 snap

@@ -1666,6 +1666,19 @@ agreed first:
       reading, the nightly short test and the long one in slices (whole where
       the drive cannot), the checksums off a disk under test. Proven against
       recorded smartctl answers; real disks at step 15.
+    - **The report** (*agreed 15 Dec 2026, reviewed by its first consumer the
+      same day — [design-report.md](design-report.md)*): a machine-readable
+      JSON status of one install, pushed to an address its owner chooses —
+      heartbeats, reports and the ops stream's alerts as events — with the
+      same numbers in Prometheus's text format beside it. Read-only, off by
+      default. Its schema lands as `1-draft` and freezes at promote.
+    - **Upstream mode** (*agreed 15 Dec 2026, before the MVP —
+      [design-upstream.md](design-upstream.md)*): the stack reached through a
+      proxy elsewhere (a VPS, a LAN proxy) over any private path — WireGuard,
+      NetBird, Tailscale — for households behind CGNAT. One trust list for
+      every upstream (cloudflared's address joins it), kits for the remote
+      side (Traefik, nginx, nginx with a media cache), doctor's checks of the
+      whole path, two new matrix passes. The tunnel stays the user's.
     About 18 passes, one round a night (~7 h); the short soak inside each
     pass waits until a round has room.
     *Batch 1 built 10 Dec 2026:* the matrix runs from its own copy
@@ -2245,6 +2258,14 @@ household decides what runs.
   pinned versions (a fast lane, said); YouTube blocks many VPN exits, so it
   may run outside the tunnel (a house-rule exception, decided in the open);
   its own kind or folder. A design document after the spike.
+- **Monitoring: Prometheus and Grafana** (*agreed 15 Dec 2026, after the MVP;
+  optional*) — a shard: Prometheus, Grafana and node_exporter, no cAdvisor
+  (the report's containers cover it). Prometheus reads the report's
+  `metrics.prom` through node_exporter's textfile collector — one set of
+  numbers, no exporter of mediastack's own; Grafana signs in through the
+  portal (OIDC), its dashboards provisioned; `remote_write` offered for a
+  central Prometheus. Backend network only: none of them has a login of its
+  own. About 0.5 GB of memory, which is why it is optional.
 
 ### Wire from each folder — agreed (11 Dec 2026), MVP step 12b; tiers of services after the MVP
 **Each service folder says what it needs and offers; `wire` connects the
@@ -2678,8 +2699,8 @@ all built; what each still leaves open is noted below.
   (`CHECKSUM_SCHEDULE`, 00:30), sha256 kept by device and inode in
   `BACKUP_ROOT/manifest/sums.tsv`, a 30-day cycle (`CHECKSUM_CYCLE_DAYS`) of at
   most 3 h a night (`CHECKSUM_MAX_HOURS`), network shares read unless left out
-  (`CHECKSUM_SKIP`); docs/disaster-recovery.md. Still open: kept off SMART's
-  long test's disk-night, with host health.* Agreed (6 Dec 2026), before the MVP rollout (step 13). The
+  (`CHECKSUM_SKIP`); docs/disaster-recovery.md. Kept off a disk under
+  SMART's long test (`smart_testing_under`, 15 Dec 2026).* Agreed (6 Dec 2026), before the MVP rollout (step 13). The
   manifest records size, time and inode, so a file whose contents change
   while those stay the same (bitrot, a failing disk, a bad copy) is
   invisible until it is played. Hashing a whole library every night is too
@@ -2697,9 +2718,9 @@ all built; what each still leaves open is noted below.
 - *Arr recycle bin — built (Sept 2026).* On by default (existing installs too,
   with the warning), `RECYCLE_ENABLED` / `RECYCLE_ROOT` / `RECYCLE_DAYS`; set by
   `wire arr`, checked by doctor, its space watched nightly with the manifest
-  (ops notified); mediastack never empties it. Follow-up, not built: the
-  manifest's loss report could say a lost file is still in the recycle bin,
-  and where.
+  (ops notified); mediastack never empties it. The manifest's loss report
+  and its ops alert say when a lost file is still in the recycle bin, and
+  where — matched by name, so the operator can move it back (15 Dec 2026).
 - *Deletion attribution via auditd (opt-in) — built (phases 1–3).* The
   `audit` verb: `on` installs auditd (or joins one the host already runs,
   touching nothing of it) and loads the watch for the media root; `off`
@@ -2818,8 +2839,10 @@ all built; what each still leaves open is noted below.
 - *Both items below merged (7 Dec 2026) into step 12a's "ops told of changes
   made in the apps" — every app mediastack manages, its admin settings
   above all; informational, never undone.*
-- **A permission changed in Seerr tells ops** *(found live 24 Nov 2026,
-  after step 9)*. Seerr has no event for it — its notifications are
+- **A permission changed in Seerr tells ops** *(found live 24 Nov 2026;
+  done 7 Dec 2026, step 12a.1 — lib/inapp.sh: every app's account rights,
+  Seerr, Jellyfin, Kavita, Audiobookshelf and Navidrome, each people-sync run
+  and nightly)*. The design, as built: Seerr has no event for it — its notifications are
   requests and issues only (`Notification` in Seerr's
   `server/lib/notifications/index.ts`) — so turning on *Manage Requests* for
   someone in its screens reaches nobody. people-sync (every 15 minutes) does
@@ -2830,8 +2853,10 @@ all built; what each still leaves open is noted below.
   `access` changes mediastack makes itself are said by `access` already.
   Jellyfin, Kavita, Audiobookshelf and Navidrome likewise, each where its
   own events do not tell (check each first).
-- **A hand edit in authentik's screens tells ops** *(agreed 18 Nov 2026,
-  after the MVP)*. authentik re-applies the portal's blueprint only when its
+- **A hand edit in authentik's screens tells ops** *(agreed 18 Nov 2026;
+  done 7 Dec 2026, step 12a.1 — the portal blueprint's rule
+  `mediastack-inapp-change`; mediastack's own calls are told apart by their
+  `mediastack/` agent, which answered the spike below)*. The design, as built: authentik re-applies the portal's blueprint only when its
   file changes (2026.8: `check_blueprint_v1_file` compares
   `last_applied_hash`), and `wire authentik` only when mediastack's version
   is newer — so a change made by hand to anything the blueprint owns stays,
