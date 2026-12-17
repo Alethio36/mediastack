@@ -16,24 +16,34 @@ rules. A Radarr instance holds one copy of a film, so 3D needs its own.
 - `wire.tsv` — Radarr (4K)'s relations: a media manager wanting a download
   client, indexers, the virus scan and notifications.
 
-## Not done — to decide before it ships
+## Decided (17 Dec 2026) — not built yet
 
-1. **Its quality rules.** TRaSH has no 3D profile: its guides treat 3D as
-   unwanted (a custom format that scores it down), so trash-sync's profiles
-   would score against what this instance exists for. It needs its own: a
-   custom format matching 3D releases (`3D`, `HSBS`, `HOU`, `SBS`, `OU`,
-   `MVC` in the name), required and scored up, on a profile of its own —
-   and recyclarr told to leave this instance alone, or given that profile.
-   (Its `mediastack.trashprofile` label is left out until then.)
-2. **Seerr.** `wire seerr` registers each Radarr as a regular or a 4K
-   server by its name (`*-4k`); Seerr has no 3D. Leave this instance out of
-   Seerr (3D added in Radarr itself), or register it as a second regular
-   server, not the default — people would then pick it per request.
-3. **Jellyfin.** It shows 3D by the file's name (`.3d.hsbs`, `.3d.htab`,
-   `.3d.mvc` before the extension); Radarr's renaming must keep that tag, or
-   players see a side-by-side picture as a flat one.
-4. **What a household's players can do.** 3D plays on few clients (some
-   TVs, VR headsets, a few desktop players); the README should say so.
+1. **Its quality: 1080p, half side-by-side or half over-under.** 3D
+   Blu-ray is a 1080p format (there is no 4K 3D disc), so 1080p is the
+   ceiling, not a compromise. Half SBS / half OU (`HSBS`, `HOU`,
+   `Half-SBS`, `Half-OU` in the release name) plays on the most 3D TVs and
+   VR headsets, and Jellyfin knows it by the file's name; full Blu-ray 3D
+   (MVC) is better but few players show its second eye. TRaSH has no 3D
+   profile — its guides block 3D as unwanted (-10000 in its 1080p
+   streaming profile) — so this instance gets its own: 1080p qualities, a
+   custom format for those layouts required and scored up, other 3D
+   layouts scored down; recyclarr leaves this instance alone (no
+   `mediastack.trashprofile` label).
+2. **Seerr: a second regular Radarr, never the default.** Seerr keeps one
+   default regular server and one default 4K server, any number of others
+   (its source: settings are a list; marking a default clears only its own
+   kind's). Ordinary requests go to the default; people with Seerr's
+   *Advanced Requests* permission get a server picker in the request
+   window (it appears once two servers of one kind exist) and choose
+   *Radarr (3D)*. Its profile takes only 3D releases, so what lands there
+   comes in 3D. Whoever should ask for 3D is given that permission.
+3. **Jellyfin: the layout in the file's name.** Jellyfin shows 3D by the
+   name (`.3d.hsbs`, `.3d.hou`/`.3d.htab`, before the extension); Radarr's
+   `{MediaInfo 3D}` token writes only "3D", so the naming pattern carries
+   the layout (from the matching custom format's name, or the release's
+   tag) through to the file.
+4. **Players**: the README, when shipped, says 3D plays on few clients
+   (some TVs, VR headsets, a few desktop players).
 
 ## Shipping it — what changes outside this folder
 
@@ -49,6 +59,5 @@ named):
 - an icon (`icon.png`, Radarr's, as Radarr (4K) uses — with its licence
   entry)
 
-Whether each of these could come from the folder itself instead — the
-design goal that adding a service is dropping a folder in — is worth
-deciding before this ships: a third Radarr would meet the same list.
+Each of these could come from the folder itself — the roadmap's "a service
+is one folder" (after the MVP); this draft is its first test case.

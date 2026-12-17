@@ -2308,6 +2308,19 @@ household decides what runs.
   central Prometheus. Backend network only: none of them has a login of its
   own. About 0.5 GB of memory, which is why it is optional.
 
+- **A service is one folder** *(agreed 17 Dec 2026, after the MVP)* —
+  adding a service should be dropping its folder in. Today a second Radarr
+  also needs `docker-compose.yml`'s include list, `lib/kinds.tsv`, the
+  `.env` schema and `.env.example` (its library folder and user id) and a
+  licence entry for its icon (found drafting `drafts/radarr-3d/`). None of
+  it is the framework's limit: Compose's `include:` needs explicit paths,
+  but `custom/compose.d/` already reaches compose from a folder, passed by
+  the script — the same for `services/*/compose.yml`; a service's library
+  kinds and settings can live in its folder and be merged (most settings
+  already do: `services/<svc>/env.tsv`); its user id can be allocated
+  (`uid_free` exists) instead of listed. The 3D Radarr is the first to ship
+  that way.
+
 ### Wire from each folder — agreed (11 Dec 2026), MVP step 12b; tiers of services after the MVP
 **Each service folder says what it needs and offers; `wire` connects the
 enabled ones.** Today what joins apps together lives in the core: the order
