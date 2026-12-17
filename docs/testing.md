@@ -205,7 +205,10 @@ scripts/matrix.sh --stop                 # end it after the current pass
   protocol), with CrowdSec at the edge; both `# needs: edge`.
 * **The upgrade pass** (a fixture's `# from: REF`; `14-upgrade` from
   `origin/stable`, with the portal's answers): the stack installed at REF —
-  judged only on finishing — then `./mediastack.sh upgrade`. Its pull comes
+  judged only on finishing (exit 0, every step done); its FAIL lines are a
+  `note:` under the pass in `summary.txt` and kept in
+  `old-install-fails.txt`, never its verdict: stable's own flaws stay red
+  until a promote ships their fix — then `./mediastack.sh upgrade`. Its pull comes
   from the run's own branch (the old version is checked out on a branch of
   its own that follows it), never the network: the version under test
   exactly. Judged: exit 0, applied to the running stack, no FAIL beyond the

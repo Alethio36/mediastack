@@ -13,6 +13,13 @@ find yourself changing outside the folder is a finding: say so in the pull
 request — it usually means a list that should be derived, or a hook that
 should exist.
 
+**Half built? `drafts/<name>/`.** A service not ready to be shipped waits
+in `drafts/`, in its final shape (the files `services/<name>/` will hold).
+Nothing in the stack reads `drafts/` — no install, configure, test or lint
+sees it — so it can sit there unfinished and untested. Moving it in is a
+`git mv drafts/<name> services/<name>`, and from then on every step below
+and every check applies ([drafts/README.md](../drafts/README.md)).
+
 ## 0. Before any code: is it a fit?
 
 Read the app's source and its image, not its README, and write down:

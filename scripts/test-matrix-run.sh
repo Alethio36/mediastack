@@ -14,6 +14,8 @@
 #   * a pass's answers: its fixture and the secrets, the edge's domain and
 #     certificate lines only for a pass that says "# needs: edge", mode 600;
 #     every fixture with Traefik on says it
+#   * the install's FAIL lines a problem; an upgrade pass's old version's a
+#     note (old-install-fails.txt), never its verdict
 #   * an upgrade pass: its "# from:" ref, refused when unknown, not behind,
 #     or the clone is on no branch, rc 2 when it is this very version; the
 #     old version on its own branch following the run's, so upgrade's own
@@ -185,5 +187,20 @@ for f in "$repo"/scripts/fixtures/matrix/*.answers; do
     [[ -z "$r" ]] || [[ "$r" == origin/stable ]] || fail_ "$(basename "$f"): an upgrade pass starts from stable, what its users run (got $r)"
 done; pass
 grep -q '^# from: ' "$repo"/scripts/fixtures/matrix/*.answers || fail_ "a pass upgrades from stable"; pass
+
+# the install's FAIL lines: a problem — but an upgrade pass's old version's are a note, never its
+# verdict (stable's own flaw, fixed in the version under test, held back the promote that ships it: 17 Dec 2026)
+T4=$(mktemp -d)
+printf '10:00:01 OK All 4 steps done.\n10:00:02 FAIL authentik: its own sign-in blueprint is on\n10:00:03 FAIL radarr: No indexers available with RSS sync enabled\n' > "$T4/install.log"
+( PROBLEMS=() NOTES=(); install_fails "$T4" install ""
+  [[ ${#PROBLEMS[@]} == 1 && ${#NOTES[@]} == 0 && "${PROBLEMS[0]}" == *"sign-in blueprint"* && "${PROBLEMS[0]}" != *"No indexers"* ]] ) \
+    || fail_ "an ordinary pass: the unknown FAIL line a problem, the known left out"; pass
+( PROBLEMS=() NOTES=(); install_fails "$T4" "install at origin/stable" origin/stable
+  [[ ${#PROBLEMS[@]} == 0 && ${#NOTES[@]} == 1 && "${NOTES[0]}" == *"not judged"* && "$(cat "$T4/old-install-fails.txt")" == *"sign-in blueprint"* ]] ) \
+    || fail_ "an upgrade pass: the old version's FAIL line a note, kept in old-install-fails.txt, no problem"; pass
+printf '10:00:01 OK All 4 steps done.\n' > "$T4/install.log"; rm -f "$T4/old-install-fails.txt"
+( PROBLEMS=() NOTES=(); install_fails "$T4" "install at origin/stable" origin/stable
+  [[ ${#PROBLEMS[@]} == 0 && ${#NOTES[@]} == 0 && ! -e "$T4/old-install-fails.txt" ]] ) || fail_ "a clean old install: no note, no file"; pass
+rm -rf "$T4"
 
 echo "test-matrix-run: $checks checks passed"

@@ -1646,7 +1646,9 @@ agreed first:
       and judged, `upgrade` to the tip, judged again. *The first built
       16 Dec 2026* (`14-upgrade`, `# from: origin/stable`): the portal
       installed at stable — judged only on finishing, it is the start, not
-      the test — then `upgrade` pulled from the run's own branch (never the
+      the test (its FAIL lines a note in the summary: on its first night
+      stable's own install failed a check the version under test fixes, and
+      counting it held back the promote that ships the fix, 17 Dec 2026) — then `upgrade` pulled from the run's own branch (never the
       network: exactly the version under test), judged on applying, every
       migration run and the version recorded, then as an install is.
       Before each promote it proves the jump everyone on stable is about to
@@ -2791,6 +2793,11 @@ all built; what each still leaves open is noted below.
   narrowing below into one "shrink the root surface" goal.
 
 ### Maybe
+- **A beta tier for services** *(17 Dec 2026; if the project grows)* —
+  services offered but not yet proven: a marker in the service's folder,
+  offered only behind an opt-in and labelled, their own matrix pass that does
+  not hold a promote. Until then a service is either shipped or a draft
+  (`drafts/`, which nothing in the stack reads).
 - **Selective media backups** *(6 Dec 2026, from a review; after the MVP)* —
   the media itself is the household's to back up today (README). A library
   at a time to a destination of its own (restic: incremental, checksummed,

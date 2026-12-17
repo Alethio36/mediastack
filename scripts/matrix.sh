@@ -14,8 +14,9 @@
 #     again — every step exit 0, and doctor and wire --verify as above after
 #     it (what disable took out is put back, nothing drifts)
 #   * upgrade (a fixture's "# from: REF" line): the stack installed at REF
-#     (origin/stable: what everyone on stable runs), then `./mediastack.sh
-#     upgrade` to the version under test — exit 0, applied to the running
+#     (origin/stable: what everyone on stable runs; that install judged on
+#     finishing only, its FAIL lines a note in the summary), then
+#     `./mediastack.sh upgrade` to the version under test — exit 0, applied to the running
 #     stack, no FAIL beyond the known, HEAD the version under test, .env at
 #     its schema, the version applied recorded; then judged as an install is
 #     (doctor, wire --verify, leak-test, containers). The pull is from this
@@ -108,9 +109,10 @@ KNOWN_DRIFT='store \+ verify a wizarr API key'
 KNOWN_ETC='^/etc/(ld\.so\.cache|(passwd|group|shadow|gshadow|subuid|subgid)-)$'
 
 # ---- the judges and the reset: functions only up to the guard (scripts/test-matrix-run.sh sources them) ----
-PROBLEMS=()
+PROBLEMS=() NOTES=()
 say() { if [[ -n "${OUT:-}" ]]; then printf '%s %s\n' "$(date +%T)" "$*" | tee -a "$OUT/progress.log"; else printf '%s %s\n' "$(date +%T)" "$*"; fi; }
 problem() { PROBLEMS+=("$*"); say "  PROBLEM: $*"; }
+note() { NOTES+=("$*"); say "  NOTE: $*"; }   # in the summary under its pass, never its verdict
 
 clone_dirt() { # what in this folder is not the repo as cloned: untracked, ignored, changed — git's short lines, none for a clean clone
     git -C "$REPO" status --porcelain --ignored --untracked-files=all
@@ -177,6 +179,21 @@ nuke_judge() { # EV ETC-BEFORE [WHICH] — nothing of the stack's left: Docker's
     f=$(nuke_left "$ev/$which.log"); [[ -z "$f" ]] || { problem "$which left what the footprint registry lists: $(wc -l <<<"$f") entr(ies): $(head -3 <<<"$f" | tr '\n' '|')"; NUKE_DIRTY=1; }
     etc_snapshot "$OUT/.etc-after"
     f=$(etc_changed "$2" "$OUT/.etc-after"); [[ -z "$f" ]] || { printf '%s\n' "$f" > "$ev/etc-changed.txt"; problem "/etc changed by the pass: $(wc -l <<<"$f") path(s): $(head -3 <<<"$f" | tr '\n' '|') (etc-changed.txt)"; }
+}
+
+unknown_fails() { grep -E '^([0-9:]+ )?FAIL ' "$1" | sed -E 's/^[0-9:]+ //' | grep -vE "$KNOWN" || true; }   # FILE -> its FAIL lines beyond the known
+
+install_fails() { # EV INST FROM — the install's FAIL lines beyond the known: a problem; an upgrade pass's old version's (FROM set),
+    # a note and old-install-fails.txt — that install is the pass's start, not its test, and stable's own
+    # flaws stay red until a promote ships their fix: counted, they held back that very promote (17 Dec 2026)
+    local f; f=$(unknown_fails "$1/install.log")
+    [[ -n "$f" ]] || return 0
+    if [[ -n "$3" ]]; then
+        printf '%s\n' "$f" > "$1/old-install-fails.txt"
+        note "$2: $(wc -l <<<"$f") FAIL line(s) of the old version's own, not judged (old-install-fails.txt): $(head -3 <<<"$f" | tr '\n' '|')"
+    else
+        problem "$2: $(wc -l <<<"$f") FAIL line(s): $(head -3 <<<"$f" | tr '\n' '|')"
+    fi
 }
 
 needs_edge() { grep -q '^# needs: edge' "$FIX/$1.answers"; }   # needs_edge PASS — its fixture asks for the portal's domain and certificate
@@ -413,7 +430,6 @@ ms() { # ms MINUTES LOG ARG... — ./mediastack.sh ARG..., no input, its output 
     timeout --kill-after=60 "$((m * 60))" ./mediastack.sh "$@" </dev/null > "$log" 2>&1
 }
 timed_out() { (( $1 == 124 || $1 == 137 )); }
-unknown_fails() { grep -E '^([0-9:]+ )?FAIL ' "$1" | sed -E 's/^[0-9:]+ //' | grep -vE "$KNOWN" || true; }   # FILE -> its FAIL lines beyond the known
 
 
 containers_judge() { # EV — running, healthy (a starting one waited for, up to 4 min), none restarted
@@ -599,7 +615,7 @@ for p in "${PASSES[@]}"; do
     if (( DEADLINE )) && (( $(date +%s) + $(pass_estimate "$p") * 60 > DEADLINE )); then
         ended="$p would not finish by $(date -d "@$DEADLINE" '+%H:%M') (about $(pass_estimate "$p") min) — not started"; break 2
     fi
-    n=$((n + 1)); ev=$OUT/r$round-$p; mkdir -p "$ev"; PROBLEMS=()
+    n=$((n + 1)); ev=$OUT/r$round-$p; mkdir -p "$ev"; PROBLEMS=() NOTES=()
     last=0; (( ! DEADLINE && n == total )) && last=1
     if (( DEADLINE )); then say "── [$n] round $round, $p: $(sed -n '1s/^# matrix pass [^ ]* — //p' "$FIX/$p.answers")"
     else say "── [$n/$total] round $round, $p: $(sed -n '1s/^# matrix pass [^ ]* — //p' "$FIX/$p.answers")"; fi
@@ -621,7 +637,7 @@ for p in "${PASSES[@]}"; do
     stop=0; grep -q 'FAIL the answers file' "$ev/install.log" && { problem "install: the answers file was refused — the run stops: $(grep -A3 'FAIL the answers file' "$ev/install.log" | grep -E '^\s+\*' | sed -n '1,3p' | tr '\n' '|')"; stop=1; }
     if timed_out "$rc"; then problem "$inst: out of time ($LIMIT_INSTALL min)"; elif (( rc )); then problem "$inst: exit $rc (install.log)"; fi
     grep -qE 'OK All [0-9]+ steps done' "$ev/install.log" || problem "$inst: its steps did not all finish (install.log)"
-    f=$(unknown_fails "$ev/install.log"); [[ -z "$f" ]] || problem "$inst: $(wc -l <<<"$f") FAIL line(s): $(head -3 <<<"$f" | tr '\n' '|')"
+    install_fails "$ev" "$inst" "$from"
 
     if [[ -e .env ]]; then
         if [[ -n "$from" ]]; then upgrade_check "$ev" "$from"; judge_stack "$ev" upgrade; else judge_stack "$ev" install; fi
@@ -664,6 +680,7 @@ for p in "${PASSES[@]}"; do
     verdict=PASS; (( ${#PROBLEMS[@]} == 0 )) || { verdict=FAIL; overall=1; }
     printf '%s r%d %-28s %3d min\n' "$verdict" "$round" "$p" "$mins" >> "$SUMMARY"
     (( ${#PROBLEMS[@]} == 0 )) || printf '       %s\n' "${PROBLEMS[@]}" >> "$SUMMARY"
+    (( ${#NOTES[@]} == 0 )) || printf '       note: %s\n' "${NOTES[@]}" >> "$SUMMARY"
     say "── $p: $verdict (${#PROBLEMS[@]} problem(s), $mins min)"
     (( ! stop )) || break 2
 done
