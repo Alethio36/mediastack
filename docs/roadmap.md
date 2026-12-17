@@ -3423,6 +3423,9 @@ all built; what each still leaves open is noted below.
   `CONFIG_ROOT/<service>`, keeps database-stored paths valid (bind-mount
   reshaping over database surgery), hands files to each service's own user,
   and lets `wire` adopt the result. First run: against a fresh install.
+  *The design, agreed 17 Dec 2026: [design-migrate.md](design-migrate.md)*
+  — discover, plan, rehearse, prepare, cutover, finish; copies only, the
+  old side never changed; each service's carry with the service.
   *Jellyfin, decided 17 Dec 2026 after a spike* (16 Dec, Jellyfin 12.4, a
   throwaway Jellyfin with made-up media on the test box, 15 of 15 checks;
   the source read first): **a fresh Jellyfin, a household's data carried
