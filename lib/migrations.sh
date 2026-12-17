@@ -303,6 +303,11 @@ migrate_env_58_to_59() {
 }
 migrate_env_59_to_60() { :; } # UPDATE_DEFER_SKIP_MAX and JELLYFIN_PLUGIN_UPDATES added: their defaults (2; mediastack) stand for existing installs
 migrate_env_60_to_61() { :; } # SYSTEM_UPDATES, SYSTEM_UPDATES_ORIGINS and SYSTEM_REBOOT added: off, security, off — nothing changes on an existing host
+migrate_env_68_to_69() {
+    # Jellyfin's stream guard (services/traefik/guard.sh): on — its media through the edge only for a signed-in app
+    grep -qE '^JELLYFIN_STREAM_GUARD=' "$ENV_FILE" || env_set JELLYFIN_STREAM_GUARD yes
+    info "New: Jellyfin's media through the edge only for a signed-in app (Jellyfin itself serves it to anyone with an item's ID). An app of yours that stops playing remotely: tell the maintainers, and JELLYFIN_STREAM_GUARD=no meanwhile"
+}
 migrate_env_67_to_68() {
     # upstream mode (lib/upstream.sh): off until UPSTREAM_PROXIES is set
     grep -qE '^UPSTREAM_PROXIES=' "$ENV_FILE" || env_set UPSTREAM_PROXIES ""

@@ -239,6 +239,11 @@
         "mediastack.vpn": "false",
         "mediastack.zone": "frontend",
         "traefik.enable": "true",
+        "traefik.http.routers.jellyfin-media.entrypoints": "websecure",
+        "traefik.http.routers.jellyfin-media.middlewares": "jellyfin-guard@file",
+        "traefik.http.routers.jellyfin-media.rule": "Host(`jellyfin.media.example.com`) && PathRegexp(`(?i)^/(videos|audio)/|^/items/[^/]+/download`)",
+        "traefik.http.routers.jellyfin-media.service": "jellyfin",
+        "traefik.http.routers.jellyfin-media.tls": "true",
         "traefik.http.routers.jellyfin.entrypoints": "websecure",
         "traefik.http.routers.jellyfin.rule": "Host(`jellyfin.media.example.com`)",
         "traefik.http.routers.jellyfin.tls": "true",
@@ -293,6 +298,7 @@
       ],
       "container_name": "mediastack-traefik",
       "depends_on": {
+        "traefik-guard": "service_started",
         "traefik-pages": "service_started"
       },
       "dns_search": [
@@ -390,6 +396,40 @@
           "read_only": true,
           "source": "@REPO@/services/traefik/config/traefik/secrets",
           "target": "/secrets",
+          "type": "bind"
+        }
+      ]
+    },
+    "traefik-guard": {
+      "cap_drop": [
+        "ALL"
+      ],
+      "container_name": "mediastack-traefik-guard",
+      "dns_search": [
+        "."
+      ],
+      "image": "nginxinc/nginx-unprivileged:stable-alpine",
+      "labels": {
+        "com.centurylinklabs.watchtower.enable": "false",
+        "mediastack.shard": "traefik",
+        "mediastack.shard.readonly": "true",
+        "mediastack.zone": "frontend"
+      },
+      "networks": {
+        "mediastack-frontend": {}
+      },
+      "profiles": [
+        "traefik"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "user": "101:101",
+      "volumes": [
+        {
+          "read_only": true,
+          "source": "@REPO@/services/traefik/config/traefik/guard/default.conf",
+          "target": "/etc/nginx/conf.d/default.conf",
           "type": "bind"
         }
       ]

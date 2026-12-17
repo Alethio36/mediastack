@@ -639,7 +639,7 @@ scurl() {
                 # curl's config: a quoted value takes \\ \" \t \n \r as escapes
                 v=${1//\\/\\\\}; v=${v//\"/\\\"}; v=${v//$'\t'/\\t}; v=${v//$'\n'/\\n}; v=${v//$'\r'/\\r}
                 cfg+="$a = \"$v\""$'\n'; shift ;;
-            -m|--max-time|--connect-timeout|-X|--request|-o|--output|-w|--write-out|-c|--cookie-jar|-D|--dump-header|-A|--user-agent)
+            -m|--max-time|--connect-timeout|-X|--request|-o|--output|-w|--write-out|-c|--cookie-jar|-D|--dump-header|-A|--user-agent|--resolve)
                 (( $# )) || die "scurl: $a needs a value"
                 keep+=("$a" "$1"); shift ;;
             -*)

@@ -204,6 +204,7 @@ DYNAMIC
     done
     (( n )) && info "$n user proxy file(s) from custom/proxy.d applied"
     edge_pages_gen      # the pages for a down app or an unknown name, and their middleware: before the routes that name it
+    edge_guard_gen      # Jellyfin's stream guard and its middleware (services/traefik/guard.sh): before the route that names it
     edge_routes_apply   # the apps' routes (made by vpn_gen)
     ok "traefik config generated ($(traefik_cert_words), domain $domain)"
     # Restarted only for what it reads at start: its static config, and your
@@ -479,7 +480,7 @@ cmd_traefik_setup() {
 # portal's gate never recreates gluetun (its tunnel bounced for it). A
 # stopped app keeps its route: Traefik answers 502 for it, not 404.
 edge_routes_file() { echo "$LOCAL_DIR/edge-routes.yml"; }   # the generated routes, before up copies them
-EDGE_GENERATED=(10-routes.yml 05-pages.yml)   # what the stack writes into Traefik's watched folder besides 00-mediastack.yml (an undone upgrade removes them)
+EDGE_GENERATED=(10-routes.yml 05-pages.yml 06-guard.yml)   # what the stack writes into Traefik's watched folder besides 00-mediastack.yml (an undone upgrade removes them)
 edge_generated_files() { local f croot; croot=$(env_get CONFIG_ROOT); for f in "${EDGE_GENERATED[@]}"; do printf '%s ' "$croot/traefik/dynamic/$f"; done; }
 EDGE_ROUTES_LIVE=traefik/dynamic/${EDGE_GENERATED[0]}   # under CONFIG_ROOT
 edge_router_name() { echo "$1" | tr -cd 'a-z0-9'; }   # compose svc name -> traefik router name

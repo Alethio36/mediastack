@@ -146,6 +146,23 @@ Turn it off with `./mediastack.sh upstream off`. Regenerate the kit after
 adding an app with a web name; doctor says when the upstream's kit is older
 than the stack.
 
+## Jellyfin's media and the stream guard
+
+Jellyfin hands out its media files (`/Videos/…/stream`, `/Audio/…`,
+`/Items/…/Download`) to anyone who has an item's ID, without asking who they
+are; an ID is a hash of the file's path, so it can be guessed. Through the
+edge, those paths go past a small guard first (`traefik-guard`, in Traefik's
+shard): it takes the app's token from wherever the app put it, asks Jellyfin
+whether it is good, and remembers the answer for a minute, so seeking stays
+fast. The files themselves never pass through it. Signed-in apps notice
+nothing; a stranger with a guessed ID gets 401.
+
+`JELLYFIN_STREAM_GUARD=no` (then `up`) turns it off, for an app that streams
+without a token: doctor fails while it is off, so it is not forgotten. Doctor
+proves it on every run: a made-up item refused without a token, and let
+through to Jellyfin with the stack's own key. The LAN port (8096) is not the
+edge's and is not guarded; with a domain it answers this host only.
+
 ## Proxying something that isn't in the stack
 
 Drop a file in `custom/proxy.d/` (yours); it is applied by the next

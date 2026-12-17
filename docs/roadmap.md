@@ -2892,18 +2892,29 @@ all built; what each still leaves open is noted below.
   calls (akadmin's token) from someone using the screens; if not, `wire`
   records its own run windows and the warning skips them.
 - **Jellyfin's media bytes need a token at the edge** *(found 15 Dec 2026, on
-  the test box; to discuss after the upstream batch)*. Jellyfin serves
-  `/Videos/<id>/stream`, `/Audio/<id>/…` and `/Items/<id>/Download` to anyone
-  with an item's ID, no sign-in (Jellyfin's own known issue, #1501 and #5415;
-  an ID is derived from the file's path, so it can be guessed). Every install
-  whose Jellyfin is reachable through its edge has the hole today; a small one,
-  known upstream. The idea: a ForwardAuth middleware on those paths alone at
-  home's Traefik, asking a small guard (nginx, the same token rules as the
-  upstream cache kit: api_key/ApiKey, X-Emby-Token, the MediaBrowser header,
-  checked against `/System/Info`, kept per token a minute); doctor proves a
-  stream without a token refused and with the stack's key served; a setting
-  to turn it off for an app that streams without one. Open: which apps send no
-  token on their stream URLs (a live check with each household's apps first).
+  the test box; built 16 Dec 2026: the stream guard,
+  `services/traefik/guard.sh`)*. Jellyfin serves `/Videos/<id>/stream`,
+  `/Audio/<id>/…` and `/Items/<id>/Download` to anyone with an item's ID, no
+  sign-in (its own known issue, #1501 and #5415; an ID is a hash of the file's
+  path, so it can be guessed; the same unauthenticated path has carried its
+  ffmpeg injection bugs). Built: Traefik's `jellyfin-media` router takes those
+  paths in any case, and every route under them, past `jellyfin-guard`
+  (forwardAuth) to `traefik-guard`, a read-only nginx in Traefik's shard with
+  the cache kit's token rules (api_key/ApiKey, X-Emby-Token, the MediaBrowser
+  header in Authorization or X-Emby-Authorization), asking `/System/Info`,
+  the answer kept a minute per token; nothing logged; down, it refuses. On by
+  default (`JELLYFIN_STREAM_GUARD`, schema 69); doctor proves an item nobody
+  has refused without a token (401, before Jellyfin), in lower case too, and
+  let through with the stack's key. Considered and set aside: closing the
+  paths (no remote playback at all); a token merely present (`api_key=x`
+  passes — Jellyfin never checks it there); a Jellyfin plugin (none does
+  this; ours would be a C# plugin per Jellyfin major); ForwardAuth straight
+  at Jellyfin (a token in the address never reaches it, nothing cached).
+  Still to do: the live check with each household's apps through the edge
+  (the web player in three browsers, Android, iOS, a TV, Chromecast, Kodi,
+  Finamp, an offline download) — HLS segments in Chrome above all (Jellyfin's
+  own code notes some arrive without their query string); an app that fails
+  decides whether the default stays on.
 - **Traefik without the Docker socket** *(recommended, Oct 2026; built 7 Dec
   2026, step 12a.2: routes from files — the socket proxy, its network and the
   Docker provider gone)*. *Status before it:* the socket left Traefik on 28 Nov 2026 (step 11,

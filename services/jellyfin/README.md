@@ -216,12 +216,16 @@ the artwork downloads again.
 - **Messages inside Jellyfin** were tried and dropped: its web client shows one
   for about five seconds, too brief to read; notices go through the hub
   instead ([watchlist](../../docs/watchlist.md), "Jellyfin in-app toast").
-- **Its media bytes need no sign-in**: `/Videos/<id>/stream` and
-  `/Items/<id>/Download` serve a file to anyone who has its item's ID —
-  Jellyfin's own known issue (#1501). An ID is derived from the file's path,
-  so it can be guessed. Through the edge, that is a small exposure today; a
-  guard requiring a token on those paths is on the roadmap (Security &
-  access). The upstream cache kit already requires one.
+- **Its media bytes need no sign-in — the edge guards them.** Jellyfin
+  serves `/Videos/<id>/stream`, `/Audio/<id>/…` and `/Items/<id>/Download`
+  to anyone with an item's ID, a hash of the file's path (its own known
+  issue, #1501). Through the edge, the stream guard asks Jellyfin whether
+  the app's token is good first (`JELLYFIN_STREAM_GUARD`, on;
+  `services/traefik/guard.sh`); doctor proves it. Not guarded: the LAN port
+  (8096, this host's only once there is a domain). An app that stops
+  playing remotely sends no token with its stream: say which, and
+  `JELLYFIN_STREAM_GUARD=no` then `up` meanwhile (doctor fails while it is
+  off).
 - **A plugin is not proven to load before an update, only after**: a build
   that claims the new version but crashes is caught after the restart (LDAP
   and Webhook put back, yours told), not in a rehearsal first

@@ -27,6 +27,19 @@
         "rule": "Host(`jellyfin.media.example.com`)",
         "service": "jellyfin",
         "tls": {}
+      },
+      "jellyfin-media": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "middlewares": [
+          "crowdsec@file",
+          "mediastack-errors@file",
+          "jellyfin-guard@file"
+        ],
+        "rule": "Host(`jellyfin.media.example.com`) && PathRegexp(`(?i)^/(videos|audio)/|^/items/[^/]+/download`)",
+        "service": "jellyfin",
+        "tls": {}
       }
     },
     "services": {
