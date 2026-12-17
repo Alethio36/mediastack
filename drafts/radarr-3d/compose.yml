@@ -1,0 +1,53 @@
+# radarr-3d: a Radarr instance just for 3D films (DRAFT — drafts/radarr-3d/README.md).
+# Own config, own root folder, own torrent category; NEVER share a root
+# folder between instances.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: ${LOG_MAX_FILE:-3}
+x-armour: &no-foreign-watchtower
+  com.centurylinklabs.watchtower.enable: "false"
+services:
+  radarr-3d:
+    image: lscr.io/linuxserver/radarr:latest
+    container_name: ${RADARR_3D_NAME:-mediastack-radarr-3d}
+    profiles: ["radarr-3d"]
+    environment:
+      - PUID=${RADARR_3D_UID}
+      - PGID=${MEDIA_GROUP_GID:-13000}
+      - UMASK=002
+      - TZ=${TZ:-Etc/UTC}
+      - RADARR__LOG__ANALYTICSENABLED=false   # no telemetry: Sentry, the web UI's Piwik, usage sent with update checks
+    volumes:
+      - ${CONFIG_ROOT}/radarr-3d:/config
+      - ${DATA_ROOT}:/data
+    labels:
+      <<: *no-foreign-watchtower
+      mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
+      mediastack.managed: "true"
+      mediastack.logins: "arr"   # the one login the arrs share (arr_logins, services/_arr/arr.sh)
+      mediastack.jflibrary: "Movies (3D)"
+      mediastack.desc: "a Radarr just for 3D films (own library + rules)"
+      mediastack.vpn: "true"
+      mediastack.vpntoggle: "true"
+      mediastack.config: "true"
+      mediastack.subdomain: "radarr-3d"
+      mediastack.auth: "gate"   # an admin tool: behind the portal (mediastack-gate)
+      mediastack.port: "7880"
+      mediastack.appport: "7880"      # in-app port seeded pre-first-boot: two
+                                      # radarrs share gluetun's namespace
+      mediastack.arrtype: "radarr"
+      mediastack.category: "movies-3d"
+      mediastack.rootfolder: "/data/media/${MEDIA_DIR_MOVIES_3D:-movies-3d}"
+      mediastack.kinds: "movies-3d"   # the kind it files into, through /data (lib/labels.tsv)
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "5", "http://127.0.0.1:7880/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging: *logging
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is
+    cap_drop: [NET_RAW]   # no raw sockets: a root process in it cannot fake another container's address on the bridge (H5)
