@@ -39,11 +39,11 @@ inst() { # inst [ARG...] — install, rc in $rc
 os fedora "Fedora 41"; inst
 [[ $rc != 0 && -z "$(calls)" ]] && grep -q 'supports Debian/Ubuntu' "$T/out" || fail_ "install on Fedora: refused before anything (rc=$rc): $(calls)"; pass
 os ubuntu "Ubuntu 24.04"; inst
-[[ $rc == 0 && "$(calls)" == "sudo apt-get update -qq|sudo apt-get install -y -qq curl git jq ca-certificates argon2 rsync|leak-tools|sudo docker compose version --short" ]] \
+[[ $rc == 0 && "$(calls)" == "sudo apt-get -o DPkg::Lock::Timeout=600 update -qq|sudo apt-get -o DPkg::Lock::Timeout=600 install -y -qq curl git jq ca-certificates argon2 rsync|leak-tools|sudo docker compose version --short" ]] \
     || fail_ "install, Docker there: the base packages, leak-test's tools, the compose check, no Docker repository (rc=$rc): $(calls)"; pass
 grep -q 'Next: ./mediastack.sh configure' "$T/out" && ! grep -q '^exec' "$T/calls" || fail_ "install with no answers and no terminal: says what is next, starts nothing more"; pass
 NO_DOCKER=1 inst
-[[ $rc == 0 && "$(calls)" == *"sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc"*"sudo tee /etc/apt/sources.list.d/docker.list"*"sudo apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-compose-plugin"* ]] \
+[[ $rc == 0 && "$(calls)" == *"sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc"*"sudo tee /etc/apt/sources.list.d/docker.list"*"sudo apt-get -o DPkg::Lock::Timeout=600 install -y -qq docker-ce docker-ce-cli containerd.io docker-compose-plugin"* ]] \
     || fail_ "install, no Docker: Docker's own repository (for this OS), then Docker and compose (rc=$rc): $(calls)"; pass
 JQ_OLD=1 inst; [[ $rc != 0 && "$(calls)" != *leak-tools* ]] && grep -q 'jq 1.5 is older' "$T/out" || fail_ "install, jq too old: stops there, said (rc=$rc)"; pass
 CV=2.17.0 inst; [[ $rc != 0 ]] && grep -q 'upgrade the compose plugin' "$T/out" || fail_ "install, compose too old: stops, how to upgrade said (rc=$rc): $(cat "$T/out")"; pass

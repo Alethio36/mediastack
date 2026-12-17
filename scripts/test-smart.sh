@@ -181,10 +181,10 @@ apply_timer() { echo "timer $1 $3 $4" >> "$T/pkg"; }
 sudo() { echo "sudo $*" >> "$T/pkg"; }
 ap() { : > "$T/pkg"; ( smart_apply ) >/dev/null 2>&1; paste -sd'|' "$T/pkg"; }
 printf 'SMART_DISKS=roots\n' > "$ENV_FILE"
-[[ "$(ap)" == "sudo apt-get install -y -qq --no-install-recommends smartmontools|mark smartmontools|timer mediastack-smart smart SMART_SCHEDULE" ]] || fail_ "on: installed, marked ours, the timer: $(ap)"; pass
+[[ "$(ap)" == "sudo apt-get -o DPkg::Lock::Timeout=600 install -y -qq --no-install-recommends smartmontools|mark smartmontools|timer mediastack-smart smart SMART_SCHEDULE" ]] || fail_ "on: installed, marked ours, the timer: $(ap)"; pass
 [[ "$(INST=1 ap)" == "timer mediastack-smart smart SMART_SCHEDULE" ]] || fail_ "on, already there: the timer only: $(INST=1 ap)"; pass
 printf 'SMART_DISKS=off\n' > "$ENV_FILE"
-[[ "$(INST=1 OURS=1 ap)" == "sudo systemctl disable --now mediastack-smart.timer|sudo apt-get purge -y -qq smartmontools|unmark smartmontools" ]] || fail_ "off: the timer, and the package this install put there: $(INST=1 OURS=1 ap)"; pass
+[[ "$(INST=1 OURS=1 ap)" == "sudo systemctl disable --now mediastack-smart.timer|sudo apt-get -o DPkg::Lock::Timeout=600 purge -y -qq smartmontools|unmark smartmontools" ]] || fail_ "off: the timer, and the package this install put there: $(INST=1 OURS=1 ap)"; pass
 [[ "$(INST=1 ap)" == "sudo systemctl disable --now mediastack-smart.timer" ]] || fail_ "off: a package that was yours stays: $(INST=1 ap)"; pass
 [[ "$(OURS=1 fp_smart)" == $'smart\tpkg\tsmartmontools\tremove' && "$(INST=1 fp_smart)" == $'smart\tpkg\tsmartmontools\tkeep' ]] || fail_ "the footprint: removed when ours, kept when yours"; pass
 [[ " ${FOOTPRINT_FEATURES[*]} " == *" smart "* ]] && fp_timers | grep 'mediastack-smart.timer' >/dev/null || fail_ "the footprint lists the feature and its units"; pass

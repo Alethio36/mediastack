@@ -232,13 +232,30 @@ AUTHENTIK_STAGE_WAIT=90   # seconds: saving a stage took 22s on a first start (N
 # events record the user agent — the spike, 7 Dec 2026: the script's calls and
 # a person's both log in as an admin, the agent tells them apart)
 AK_AGENT="mediastack/script"
+# A web page is never its API's answer: authentik starting (its front answers
+# before the API behind it) or failing a request (a deadlock between two of its
+# own blueprint applies, as Postgres broke it — the matrix, 16 Dec 2026) answers
+# with one. Such an answer, or a gateway's 502-504, is asked again a few times:
+# a request a deadlock aborted changed nothing, one a gateway refused never
+# arrived. Still a page after that: said in one line, never the page.
+AK_API_RETRIES=3
+AK_API_RETRY_WAIT=5
+ak_api_page() { [[ "$1" =~ ^[[:space:]]*\<(\!DOCTYPE|\!doctype|html) ]]; }   # ak_api_page BODY -> 0 when it is a web page, not JSON
 ak_api() { # ak_api METHOD PATH [json] -> body on stdout; rc from HTTP (authentik's API, as the script's token); API_TIMEOUT=N for one slow call
-    local m="$1" p="$2" b="${3:-}" out code
-    out=$(scurl -sS -m "${API_TIMEOUT:-20}" -A "$AK_AGENT" -X "$m" -H "Authorization: Bearer $(env_get AUTHENTIK_API_TOKEN)" \
-          -H "Content-Type: application/json" ${b:+-d "$b"} -w '\n%{http_code}' "$(authentik_url)/api/v3$p" 2>&1) \
-        || { local rc=$?; if api_timed_out "$rc"; then api_unanswered "$m" "${API_TIMEOUT:-20}"; else echo "$out"; fi; return 1; }
-    code=${out##*$'\n'}; echo "${out%$'\n'*}"
-    [[ "$code" =~ ^2 ]]
+    local m="$1" p="$2" b="${3:-}" out code body try
+    for (( try = 0; ; try++ )); do
+        out=$(scurl -sS -m "${API_TIMEOUT:-20}" -A "$AK_AGENT" -X "$m" -H "Authorization: Bearer $(env_get AUTHENTIK_API_TOKEN)" \
+              -H "Content-Type: application/json" ${b:+-d "$b"} -w '\n%{http_code}' "$(authentik_url)/api/v3$p" 2>&1) \
+            || { local rc=$?; if api_timed_out "$rc"; then api_unanswered "$m" "${API_TIMEOUT:-20}"; else echo "$out"; fi; return 1; }
+        code=${out##*$'\n'}; body=${out%$'\n'*}
+        if ak_api_page "$body" || [[ "$code" =~ ^50[234]$ ]]; then
+            (( try < AK_API_RETRIES )) && { sleep "$AK_API_RETRY_WAIT"; continue; }
+            echo "authentik answered HTTP $code with $(ak_api_page "$body" && echo "a web page" || echo "no answer of its API's") $((AK_API_RETRIES + 1)) times ($m $p) — starting, or failing: ./mediastack.sh logs authentik --no-follow | tail -50"
+            return 1
+        fi
+        echo "$body"
+        [[ "$code" =~ ^2 ]]; return
+    done
 }
 
 # -- sign-in: each app's client, gathered from its folder ------------------
@@ -609,12 +626,60 @@ authentik_first_pass_settle() { # before the first wire's restore point: let a f
     info "authentik: a first start — letting its own first pass finish before the restore point (up to $((AUTHENTIK_DISCOVER_WAIT / 60)) minutes)"
     st=$(authentik_first_pass_wait)
     case "$st" in
-        successful) info "authentik: first pass done — taking the restore point" ;;
+        successful) info "authentik: first pass of the portal setup done" ;;
         # its pass and its defaults' meet on a first start (logged without a
         # reason: the install of 1 Dec 2026); wire's own apply follows
-        error) info "authentik: its own first pass of the portal setup failed — wire applies it next; taking the restore point" ;;
-        *) info "authentik: first pass ${st:-not finished} — wire applies the portal setup next; taking the restore point" ;;
+        error) info "authentik: its own first pass of the portal setup failed — wire applies it next" ;;
+        *) info "authentik: first pass ${st:-not finished} — wire applies the portal setup next" ;;
     esac
+    # Ours done is not authentik done: its other defaults were still being
+    # applied when the point stopped it, two of them deadlocked, and one never
+    # came back (the matrix, 16 Dec 2026). No apply of any blueprint in flight.
+    authentik_applies_quiet "the restore point" || true
+    info "authentik: nothing of its own being applied — taking the restore point"
+}
+
+authentik_applies_inflight() { # -> how many blueprint applies authentik has queued or running, of every blueprint; rc 1 when unreadable
+    local q s out
+    q="actor_name=$AUTHENTIK_APPLY_TASK"
+    for s in "${AUTHENTIK_TASK_INFLIGHT[@]}"; do q+="&aggregated_status=$s"; done
+    out=$(ak_api_all "/tasks/tasks/?$q") || return 1
+    jq -er '[.results[]?] | length' <<<"$out" 2>/dev/null || return 1
+}
+authentik_applies_quiet() { # authentik_applies_quiet BEFORE-WHAT — 0 once authentik applies no blueprint; said and rc 1 after AUTHENTIK_DISCOVER_WAIT
+    local waited=0 n
+    while :; do
+        n=$(authentik_applies_inflight) || n=unread
+        [[ "$n" == 0 ]] && return 0
+        if (( waited >= AUTHENTIK_DISCOVER_WAIT )); then
+            warn "authentik: still applying its blueprints ($n in flight) after $((AUTHENTIK_DISCOVER_WAIT / 60)) minutes — going on to $1"
+            return 1
+        fi
+        (( waited )) || info "authentik: applying its blueprints ($n in flight) — waiting before $1 (up to $((AUTHENTIK_DISCOVER_WAIT / 60)) minutes)"
+        sleep 5; waited=$((waited + 5))
+    done
+}
+
+authentik_blueprints_failed() { # -> "PK<TAB>PATH" of each of authentik's own blueprints (not ours) whose last apply failed; rc 1 when unreadable
+    local out
+    out=$(ak_api_all "/managed/blueprints/") || return 1
+    jq -r '.results[]? | select(.status == "error" and .enabled and (.path | startswith("mediastack/") | not)) | "\(.pk)\t\(.path)"' <<<"$out"
+}
+wire_authentik_blueprints_healthy() { # each of authentik's own blueprints whose apply failed applied again; one that fails again is the run's failure
+    # Stopped mid-apply (a restart, a deadlock between two of its own), one of
+    # its defaults stayed failed and authentik never applied it again on its
+    # own: its brand was missing for the rest of the pass (the matrix, 16 Dec 2026)
+    local bad pk path st
+    bad=$(authentik_blueprints_failed) || { wfail "authentik: its blueprints are unreadable — a failed one of its own not checked"; return 0; }
+    [[ -n "$bad" ]] || return 0
+    while IFS=$'\t' read -r pk path; do
+        w_would "authentik: apply its own $path again (its last apply failed)" || continue
+        ak_api POST "/managed/blueprints/$pk/apply/" >/dev/null || { wfail "authentik: its own $path failed, and it refused to apply it again"; continue; }
+        authentik_blueprint_settled "$pk" || true
+        st=$(ak_api GET "/managed/blueprints/$pk/" | jq -r '.status // "unreadable"' 2>/dev/null) || st=unreadable
+        if [[ "$st" == successful ]]; then ok "authentik: its own $path applied again (its last apply had failed)"
+        else wfail "authentik: its own $path fails to apply ($st) — ./mediastack.sh logs authentik-worker --no-follow | grep -i -A5 '$path'"; fi
+    done <<<"$bad"
 }
 
 authentik_blueprint_why() { # authentik's own reasons for rejecting mediastack's blueprint (its validator, dry run — nothing applied)
@@ -929,7 +994,12 @@ authentik_doctor_accounts() { # doctor: accounts — the portal's own checks: it
                     "./mediastack.sh wire authentik"
             else ok "authentik: the portal's website refuses app passwords"; fi
         fi
-        local sbp
+        local sbp bad
+        if bad=$(authentik_blueprints_failed) && [[ -n "$bad" ]]; then
+            d_fail "authentik: its own blueprint(s) failed to apply: $(cut -f2 <<<"$bad" | paste -sd' ' -)" \
+                "what they make (its brand, its default flows) may be missing or half made; authentik does not apply them again by itself" \
+                "./mediastack.sh wire authentik"
+        fi
         if sbp=$(authentik_signin_blueprint) && [[ "${sbp#*$'\t'}" == true ]]; then
             d_fail "authentik: its own sign-in blueprint is on" \
                 "an apply of it (a late one at install, an authentik upgrade's) puts app passwords back on the portal's website (a TV's password opening its owner's whole account)" \
@@ -1036,6 +1106,8 @@ authentik_wire() { # wire's setup (lib/wire.sh): the portal's setup applied and 
            authentik_blueprint_why | sed 's/^/       /'
            wire_halt; return 0 ;;
     esac
+    authentik_applies_quiet "its settings" || true   # a restart (the first wire's restore point) starts its own applies again
+    wire_authentik_blueprints_healthy
     wire_authentik_identity
     wire_authentik_avatars
     wire_authentik_recovery

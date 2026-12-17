@@ -1066,7 +1066,9 @@ did not is named at the end.
 
 **Options**
 - `--nuke` — everything in one go, after typing `nuke mediastack`. `.env`,
-  media, backups and the pulled images are kept.
+  media, backups and the pulled images are kept. A step that fails (say,
+  the host's own updates holding apt's lock past ten minutes) is said, the
+  rest still runs, and it ends naming what did not finish — run it again.
 
 **Examples**
 ```

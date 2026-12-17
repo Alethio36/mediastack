@@ -192,4 +192,24 @@ t0=$SECONDS; j=$(report_build); exec {hold}<&-
 jq -e '.maintenance.lock.held == true' <<<"$j" >/dev/null || fail_ "a held lock is said: $(jq -c .maintenance.lock <<<"$j")"; pass
 (( $(jq .assembly_ms <<<"$j") < REPORT_BUDGET_MS )) || fail_ "assembly over its budget: $(jq .assembly_ms <<<"$j") ms"; pass
 
+# the last checksums cycle is its own: "manifest checksums" shares manifest's key
+mkdir -p "$LOCAL_DIR/runs"
+printf 'verb:     manifest\nstarted:  2026-12-15T03:30:00-08:00\nexit:     0 (done)\n' > "$LOCAL_DIR/runs/20261215-033000-manifest-1.log"
+printf 'verb:     manifest checksums\nstarted:  2026-12-16T00:30:00-08:00\nexit:     1 (failed)\n' > "$LOCAL_DIR/runs/20261216-003000-manifest-2.log"
+[[ "$(report_last_run manifest manifest)" == '{"at":"2026-12-15T11:30:00Z","status":"ok"}' && "$(report_last_run manifest "manifest checksums")" == '{"at":"2026-12-16T08:30:00Z","status":"failed"}' ]] \
+    || fail_ "manifest's last run and the checksums' told apart: $(report_last_run manifest manifest) / $(report_last_run manifest "manifest checksums")"; pass
+rm -rf "$LOCAL_DIR/runs"
+
+# the probe through the edge: each routed app's, at once, by its name's first label (the domain never sent)
+ea=$( svc_enabled() { true; }; edge_router_name() { echo "$1"; }; svc_subdomain() { echo "$1"; }
+      edge_routes_file() { echo "$T/routes.json"; }
+      printf '%s' '{"http":{"routers":{"jellyfin":{"rule":"Host(`jellyfin.media.example.test`)"},"radarr":{"rule":"Host(`radarr.media.example.test`)"}}}}' > "$T/routes.json"
+      curl() { case "${*: -1}" in https://jellyfin.media.example.test/) sleep 1; echo "302 0.120" ;; *) echo "000 0"; return 7 ;; esac; }
+      t=$SECONDS; report_sec_applications; echo "took=$((SECONDS - t))" )
+[[ "$(jq -c '.items[] | select(.name == "jellyfin") | .edge' <<<"${ea%$'\n'*}")" == '{"host":"jellyfin","http":302,"answered":true,"ms":120}' ]] \
+    || fail_ "an app through the edge: its code and time, its label alone: $ea"; pass
+[[ "$(jq -c '.items[] | select(.name == "radarr") | .edge.answered' <<<"${ea%$'\n'*}")" == false && "$(jq -r .status <<<"${ea%$'\n'*}")" == fail ]] || fail_ "no answer through the edge: said: $ea"; pass
+[[ "$(jq -c '.items[] | select(.name == "gone") | .edge' <<<"${ea%$'\n'*}")" == null ]] || fail_ "no route: edge null: $ea"; pass
+! grep -q 'example.test' <<<"${ea%$'\n'*}" || fail_ "the household's domain is never in the report: $ea"; pass
+
 echo "OK report: $checks checks"

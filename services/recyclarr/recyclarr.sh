@@ -353,6 +353,10 @@ trash_cf_race() { # LOG -> rc 0 when its only errors are Radarr's cache race (an
     others=$(grep -E '^\[ERR\]' "$1" | grep -vE "$TRASH_CF_RACE|^\[ERR\] [a-z0-9-]+: Request body:" || true)
     [[ -z "$others" ]]
 }
+TRASH_RACE_TRIES=3   # restarts and syncs again after Radarr's cache race, each one past different formats
+trash_race_cfs() { # LOG -> the custom formats the race hit, by name, comma-separated (recyclarr echoes each request's body after its error)
+    grep -A1 -E "$TRASH_CF_RACE" "$1" | grep -oE 'Request body: \{"id":[0-9]+,"name":"[^"]*"' | sed 's/.*"name":"//; s/"$//' | sort -u | paste -sd, - || true
+}
 trash_race_arrs() { # LOG -> the instances (services) the cache race hit, once each
     grep -oE "^\[ERR\] [a-z0-9-]+: $TRASH_CF_RACE" "$1" | awk '{sub(/:$/, "", $2); print $2}' | sort -u
 }
@@ -461,15 +465,26 @@ cmd_trash_sync() { # trash-sync [--dry-run]
         && info "recyclarr image: pinned tag up to date" \
         || warn "recyclarr image pull failed (registry unreachable?) — syncing with the local image"
     rc=0; trash_recyclarr "$slog" sync || rc=$?
-    if (( rc != 0 )) && trash_cf_race "$slog"; then
-        warn "recyclarr: Radarr answered 500 on a custom format it saved (its cache — docs/trash-sync.md) — restarting it, then syncing once more"
-        local slog2; slog2=$(mktemp)
-        if trash_race_restart "$slog"; then rc=0; trash_recyclarr "$slog2" sync || rc=$?; fi
-        { echo "── the second sync (Radarr's cache race above) ──"; cat "$slog2"; } >> "$slog"
-        summary=$(trash_summarize "$slog2"); rm -f "$slog2"
-    else
-        summary=$(trash_summarize "$slog")
-    fi
+    # Radarr's cache race can hit more than one custom format in one sync: the
+    # second sync once met it on another (the matrix, 16 Dec 2026). Each retry
+    # must move on — a format that fails again is no race that passes.
+    local cur=$slog nlog tries=0 last="" now
+    while (( rc != 0 )) && trash_cf_race "$cur" && (( tries < TRASH_RACE_TRIES )); do
+        now=$(trash_race_cfs "$cur")
+        if [[ "$now" == "$last" ]]; then
+            warn "recyclarr: Radarr answered 500 again on the same custom format(s) ($now) after a restart — not its cache race passing; the sync fails"
+            break
+        fi
+        last=$now; tries=$((tries + 1))
+        warn "recyclarr: Radarr answered 500 on custom format(s) it saved ($now: its cache — docs/trash-sync.md) — restarting it, then syncing again ($tries of $TRASH_RACE_TRIES)"
+        nlog=$(mktemp)
+        if trash_race_restart "$cur"; then rc=0; trash_recyclarr "$nlog" sync || rc=$?; fi
+        { echo "── sync $((tries + 1)) (Radarr's cache race above) ──"; cat "$nlog"; } >> "$slog"
+        [[ "$cur" == "$slog" ]] || rm -f "$cur"
+        cur=$nlog
+    done
+    summary=$(trash_summarize "$cur")
+    [[ "$cur" == "$slog" ]] || rm -f "$cur"
     mkdir -p "$LOCAL_DIR"
     install -m 644 "$slog" "$TRASH_LOG"; rm -f "$slog"
     if (( rc == 0 )); then

@@ -14,7 +14,7 @@ leak_tools_install() { # leak-test reads the host's traffic: conntrack (flows), 
     done
     (( ${#need[@]} )) || return 0
     info "Installing leak-test's tools (${need[*]})..."
-    sudo apt-get install -y -qq "${need[@]}" >/dev/null || die "apt could not install ${need[*]} (its error is above)."
+    host_apt install -y -qq "${need[@]}" >/dev/null || die "apt could not install ${need[*]} (its error is above)."
     for p in "${need[@]}"; do host_pkg_mark "$p"; done
     ok "${need[*]} installed — uninstall removes them again"
 }
@@ -53,9 +53,9 @@ cmd_install() { # install [--answers FILE] [--domain D] [--services a,b] [--sign
     esac
     local base_pkgs="curl git jq ca-certificates argon2 rsync"   # rsync: cross-filesystem root moves (configure)
     info "Installing base packages (${base_pkgs// /, })..."
-    sudo apt-get update -qq
+    host_apt update -qq
     # shellcheck disable=SC2086  # one package per word
-    sudo apt-get install -y -qq $base_pkgs >/dev/null
+    host_apt install -y -qq $base_pkgs >/dev/null
     local jqwhy; jqwhy=$(jq_unsupported)
     [[ -z "$jqwhy" ]] || die "$jqwhy. $JQ_FLOOR_HINT; this is ${PRETTY_NAME:-unknown}."
     leak_tools_install
@@ -67,8 +67,8 @@ cmd_install() { # install [--answers FILE] [--domain D] [--services a,b] [--sign
         echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] \
 https://download.docker.com/linux/${ID} ${VERSION_CODENAME} stable" \
             | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
-        sudo apt-get update -qq
-        sudo apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-compose-plugin >/dev/null
+        host_apt update -qq
+        host_apt install -y -qq docker-ce docker-ce-cli containerd.io docker-compose-plugin >/dev/null
         ok "Docker installed"
     else
         ok "Docker already present: $(docker --version)"
@@ -419,30 +419,33 @@ cmd_nuke() {
     local really; read -r -p "Type 'nuke mediastack' to proceed: " really
     [[ "$really" == "nuke mediastack" ]] || { info "Aborted — nothing touched."; return 1; }
 
-    systemd_units_teardown
-    frontdoor_teardown
-    ok "systemd units removed"
-    audit_teardown yes
-    footprint_remove leakcheck
-    footprint_remove smart    # smartmontools, when this install put it there
-    footprint_remove system   # system-updates: its glue only — nothing upgraded is rolled back, the OS keeps its own security updates
-    footprint_remove edgelog  # CrowdSec's trimming of Traefik's access log
-    footprint_mounts_list
-    footprint_remove mountpkgs   # nuke keeps every mount: a client one needs stays
-    sudo docker ps -aq --filter "label=com.docker.compose.project=mediastack" \
-        | xargs -r sudo docker rm -f -v >/dev/null   # gate-ok: nuke, the end you typed out
+    # Each step on its own: one that fails is said, and the rest still runs —
+    # a host's own apt run holding its lock once stopped nuke after the units,
+    # leaving every container, network, user and folder (the matrix, 16 Dec 2026).
+    # The timers go first (nothing scheduled starts mid-teardown), then what
+    # matters most: the containers and networks.
+    NUKE_FAILED=()
+    nuke_step "the systemd units" systemd_units_teardown
+    nuke_step "the containers" nuke_containers
     # shellcheck disable=SC2034  # the inspect cache lives in the entrypoint (CACHE RULE at c_inspect)
     INSPECT_JSON=""
-    ok "containers removed (with their anonymous volumes)"
+    nuke_step "the networks" nuke_networks
+    nuke_step "the panel's units and user" frontdoor_teardown
+    nuke_step "the deletion-attribution watch" audit_teardown yes
+    nuke_step "leak-test's tools" footprint_remove leakcheck
+    nuke_step "smartmontools" footprint_remove smart    # when this install put it there
+    nuke_step "system-updates' glue" footprint_remove system   # its glue only — nothing upgraded is rolled back, the OS keeps its own security updates
+    nuke_step "CrowdSec's log trimming" footprint_remove edgelog
+    footprint_mounts_list
+    nuke_step "the share clients" footprint_remove mountpkgs   # nuke keeps every mount: a client one needs stays
     rm -f "$PINS_FILE"
-    local net
-    for net in "${NET_LEGACY[@]}" $(net_names | sed "s/^/$NET_PREFIX/"); do   # every network the stack makes (lib/networks.tsv), and the one before the zones
-        sudo docker network rm "$net" >/dev/null 2>&1 && ok "network $net removed" || true
-    done
+    nuke_step "the service users" stack_users_remove
+    nuke_step "the folders" roots_remove "$croot" "$cache" "$tcode"
+    if (( ${#NUKE_FAILED[@]} )); then
+        footprint_leftovers
+        die "nuke did not finish: $(printf '%s, ' "${NUKE_FAILED[@]}" | sed 's/, $//') — each said why above. Run it again once that is fixed: what is gone stays gone, the rest is tried again."
+    fi
 
-    stack_users_remove
-
-    roots_remove "$croot" "$cache" "$tcode"
     local inside=""
     local d repo; repo=$(realpath -m -- "$SCRIPT_DIR")
     d=$(_nuke_root DATA_ROOT data); [[ "$d" == "$repo/"* ]] && inside+="media ($d) "
@@ -456,7 +459,45 @@ cmd_nuke() {
     footprint_leftovers
 }
 
-systemd_units_teardown() { footprint_remove timers; }   # every mediastack timer/unit but the panel's and audit's
+systemd_units_teardown() { # every mediastack timer/unit but the panel's and audit's: none left running, failed or stamped
+    # The timers first, so no run starts while the rest goes; the failure
+    # hook next, so a run this teardown stops (one waiting for the lock it
+    # holds) tells ops nothing; then the units. A stopped run stays recorded
+    # failed until reset, and a Persistent= timer's stamp outlives its unit:
+    # a reinstall inherited both — a failed unit in every doctor, a timer that
+    # fired at once (the matrix, 16 Dec 2026).
+    local t
+    for t in $(systemctl list-units --all --plain --no-legend 'mediastack-*.timer' 2>/dev/null | awk '{ print $1 }'); do
+        sudo systemctl stop "$t" >/dev/null 2>&1 || true   # gone already: nothing to stop
+    done
+    if [[ -e "$SYSTEMD_DIR/$FAILURE_UNIT" ]]; then sudo rm -f "$SYSTEMD_DIR/$FAILURE_UNIT"; sudo systemctl daemon-reload; fi
+    footprint_remove timers
+    sudo systemctl reset-failed 'mediastack-*' >/dev/null 2>&1 || true   # none failed: nothing to reset
+    ok "systemd units removed (none left running, failed or with a timer's stamp)"
+}
+
+nuke_step() { # nuke_step WHAT CMD... — one step of a teardown in its own shell: a failure is said, and the caller goes on
+    local what=$1 rc; shift
+    set +e; ( set -e; "$@" ); rc=$?; set -e   # errexit holds inside; the step's exit is ours to read
+    (( rc == 0 )) && return 0
+    warn "nuke: $what did not finish (exit $rc, its error is above) — going on with the rest"
+    NUKE_FAILED+=("$what")
+}
+
+nuke_containers() {
+    sudo docker ps -aq --filter "label=com.docker.compose.project=mediastack" \
+        | xargs -r sudo docker rm -f -v >/dev/null   # gate-ok: nuke, the end you typed out
+    # shellcheck disable=SC2034  # the inspect cache lives in the entrypoint (CACHE RULE at c_inspect)
+    INSPECT_JSON=""   # here for this step's own shell; nuke clears its own too (each step runs apart)
+    ok "containers removed (with their anonymous volumes)"
+}
+
+nuke_networks() { # every network the stack makes (lib/networks.tsv), and the one before the zones
+    local net
+    for net in "${NET_LEGACY[@]}" $(net_names | sed "s/^/$NET_PREFIX/"); do
+        sudo docker network rm "$net" >/dev/null 2>&1 && ok "network $net removed" || true
+    done
+}
 
 stack_users_remove() { # the users mediastack made (those whose own group is mediacenter), then the group — each said, a refusal too
     # Never by service name: up makes a service's user only when no user of that
@@ -610,7 +651,7 @@ mount_pkg_install() { # mount_pkg_install nfs|cifs — the client a share needs;
     local p; p=$( [[ "$1" == nfs ]] && echo nfs-common || echo cifs-utils )
     if host_pkg_installed "$p"; then return 0; fi
     info "Installing $p..."
-    sudo apt-get install -y -qq "$p" >/dev/null || die "apt could not install $p (its error is above)."
+    host_apt install -y -qq "$p" >/dev/null || die "apt could not install $p (its error is above)."
     host_pkg_mark "$p"
 }
 

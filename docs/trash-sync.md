@@ -72,9 +72,11 @@ installs, Radarr v7.0.3, Dec 2026). When that is the sync's only error,
 trash-sync says so, restarts that instance — its cache still lacks the
 format, and a second sync straight after would create it again and be refused
 (HTTP 409 "constraint failed", seen once in 36 installs) — and syncs once
-more: Recyclarr adopts the saved format by name; both runs are in
-`local/trash-sync.log`. Twice, or beside any other
-error, the sync fails as it always does.
+more: Recyclarr adopts the saved format by name. The race can meet another
+format in that next sync (seen Dec 2026), so it restarts and syncs again,
+up to three times, as long as each time is on formats not met before; every
+run is in `local/trash-sync.log`. On the same format twice, or beside any
+other error, the sync fails as it always does.
 
 The pinned `recyclarr:8` image is refreshed (patch releases) at the start of every trash-sync; a major version bump is a schema migration and stays a deliberate manual tag change in `services/recyclarr/compose.yml`.
 

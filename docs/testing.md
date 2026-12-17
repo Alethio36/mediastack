@@ -164,7 +164,9 @@ another. A pass is judged on:
   unhealthy, none restarted
 * its churn (`# churn: SVC…` in the fixture): each disabled and enabled
   again, then judged again — what disable took out comes back
-* nuke: exit 0; no container, network or unit of the stack's; nothing the
+* nuke: exit 0; no container, network, volume, unit, failed unit, timer
+  stamp or running `mediastack.sh` of the stack's (a host left so gets one
+  nuke more, and the run stops if that does not clean it); nothing the
   footprint registry lists (nuke's own closing check); nothing in `/etc`
   changed by the pass (every path and checksum, before and after — never
   contents; `KNOWN_ETC` names what changes by design); and the folder a

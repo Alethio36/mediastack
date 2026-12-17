@@ -163,6 +163,13 @@ dir_ensure() { # dir_ensure DIR MODE [OWNER] [GROUP] — the folder (parents too
     sudo install -d "${opts[@]}" "$d"
 }
 
+# Every apt run of mediastack's waits for the host's own (unattended-upgrades,
+# daily at a time of its choosing) to let go of the package lock, rather than
+# failing at once: one held it as nuke ran, and nuke stopped half done (the
+# matrix, 16 Dec 2026). CI holds every apt call here (scripts/test-footprint.sh).
+APT_LOCK_WAIT=600
+host_apt() { sudo apt-get -o "DPkg::Lock::Timeout=$APT_LOCK_WAIT" "$@"; }   # host_apt ARGS... — apt-get as root, waiting up to APT_LOCK_WAIT seconds for another apt run
+
 repo_owned() { # repo_owned <path>... — what the script makes in the repo belongs to the repo's owner
     # The panel and every timer run this script as root; the operator's CLI runs
     # it as themselves. A file or folder a root run created would otherwise lock

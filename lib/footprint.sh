@@ -20,6 +20,7 @@
 #                  purged by uninstall; one that was already here is keep
 
 FSTAB=/etc/fstab
+TIMER_STAMP_DIR=/var/lib/systemd/timers   # systemd's record of a Persistent= timer's last run: left behind, a reinstall's timer fires at once (the matrix, 16 Dec 2026)
 FSTAB_MARK="# mediastack add-mount"   # the line add-mount writes above each entry it adds
 CIFS_CRED_PREFIX=/etc/mediastack-cifs-   # an SMB mount's login file: this, then its mountpoint (add-mount)
 # every place a mediastack write outside the repo may land — CI holds every
@@ -31,6 +32,7 @@ FOOTPRINT_PREFIXES=(
     /etc/apt/keyrings /etc/apt/sources.list.d/docker
     /etc/apt/apt.conf.d/52mediastack- /etc/apt/apt.conf.d/20auto-upgrades
     /etc/logrotate.d/mediastack-
+    "$TIMER_STAMP_DIR/stamp-mediastack-"
 )
 FOOTPRINT_FEATURES=(timers panel audit mounts mountpkgs users deps leakcheck system edgelog smart)
 
@@ -61,11 +63,14 @@ fp_timers() {
              mediastack-heartbeat.timer mediastack-heartbeat.service \
              mediastack-failure@.service; do
         printf 'timers\tunit\t%s/%s\tremove\n' "$SYSTEMD_DIR" "$u"
+        [[ "$u" == *.timer ]] && printf 'timers\tfile\t%s/stamp-%s\tremove\n' "$TIMER_STAMP_DIR" "$u"
     done
+    return 0
 }
 fp_panel() {
     printf 'panel\tunit\t%s/mediastack-frontdoor-refresh.timer\tremove\n' "$SYSTEMD_DIR"
     printf 'panel\tunit\t%s/mediastack-frontdoor-refresh.service\tremove\n' "$SYSTEMD_DIR"
+    printf 'panel\tfile\t%s/stamp-mediastack-frontdoor-refresh.timer\tremove\n' "$TIMER_STAMP_DIR"
     printf 'panel\tfile\t%s\tremove\n' "$FRONTDOOR_SUDOERS" "$FRONTDOOR_WRAPPER"
     printf 'panel\tuser\t%s\tremove\n' "$FRONTDOOR_USER"
 }
@@ -174,7 +179,7 @@ footprint_remove() { # footprint_remove feature... — remove every present entr
                   sudo rm -f "$path"; reload=1 ;;
             file) sudo rm -f "$path" ;;
             user) sudo userdel -r "$path" 2>/dev/null || sudo userdel "$path" ;;
-            pkg)  sudo apt-get purge -y -qq "$path" >/dev/null || die "apt could not remove $path (its error is above)."
+            pkg)  host_apt purge -y -qq "$path" >/dev/null || die "apt could not remove $path (its error is above)."
                   host_pkg_unmark "$path"; ok "$path removed (mediastack installed it)" ;;
             *) die "footprint: '$kind' entries are not removed this way ($feat $path)" ;;
         esac
@@ -184,8 +189,11 @@ footprint_remove() { # footprint_remove feature... — remove every present entr
 }
 
 footprint_leftovers() { # after an uninstall: whatever it should have removed and did not
-    local left
+    local left failed
     left=$(footprint_present | awk -F'\t' '$4 == "remove" || $4 == "audit" { print "  " $3 " (" $1 ")" }')
+    # a unit's failed record outlives its file until reset (the matrix, 16 Dec 2026)
+    failed=$(systemctl list-units --all --failed --plain --no-legend 'mediastack-*' 2>/dev/null | awk '{ print "  " $1 " (marked failed: sudo systemctl reset-failed " $1 ")" }')
+    left+=${failed:+${left:+$'\n'}$failed}
     if [[ -n "$left" ]]; then
         warn "still on this host, though uninstall removes it:"$'\n'"$left"
     else

@@ -208,7 +208,7 @@ setup yes; touch "$T/rules.d/10-theirs.rules"; audit_teardown yes
 rm "$T/rules.d/10-theirs.rules"
 
 setup yes; : > "$T/rules.d/audit.rules"; audit_teardown yes   # the package's own file is not 'someone else'
-grep -q '^purge -y -qq auditd$' "$T/apt" 2>/dev/null || fail_ "teardown kept the auditd it installed"; pass
+grep -q '^-o DPkg::Lock::Timeout=600 purge -y -qq auditd$' "$T/apt" 2>/dev/null || fail_ "teardown kept the auditd it installed"; pass
 [[ ! -e "$AUDIT_LOGDIR" ]] || fail_ "teardown kept the logs of the auditd it installed"; pass
 
 setup yes; confirm() { return 1; }; audit_teardown ask

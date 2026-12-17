@@ -40,14 +40,22 @@ moved, so both definitions point at the same configs.
 
 ## Jellyfin: linuxserver → official image
 This stack uses the official `jellyfin/jellyfin` image. It keeps its
-database at `/config/data/jellyfin.db`; the linuxserver image nested it one
-level deeper (`/config/data/data/jellyfin.db`). One-time fix, stack stopped:
+database at `/config/data/jellyfin.db` and its settings files in
+`/config/config/`. The linuxserver image nests the database one level deeper
+(`/config/data/data/jellyfin.db`) and keeps the settings files (`system.xml`,
+`network.xml`, `encoding.xml`, `branding.xml` …) at the top of `/config`.
+One-time fix, stack stopped — both halves move:
 ```
 sudo mv /your/config/jellyfin /your/config/jellyfin-lsio
 sudo mv /your/config/jellyfin-lsio/data /your/config/jellyfin
-# verify /your/config/jellyfin/data/jellyfin.db exists, then clean leftovers
+sudo mkdir -p /your/config/jellyfin/config
+sudo mv /your/config/jellyfin-lsio/*.xml /your/config/jellyfin/config/
+# check: /your/config/jellyfin/data/jellyfin.db and /your/config/jellyfin/config/system.xml exist
 ```
-Then `./mediastack.sh fix-perms jellyfin`. To keep the linuxserver image
+Keep `jellyfin-lsio` until the new Jellyfin has run and its settings look
+right (server name, network, transcoding): what is left in it is the old
+image's logs and cache, nothing the new one reads. Then
+`./mediastack.sh fix-perms jellyfin`. To keep the linuxserver image
 instead, override the jellyfin image and the jellysearch mount in
 `custom/override.yml`.
 

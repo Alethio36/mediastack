@@ -220,8 +220,8 @@ audit_on() {
         command -v apt-get >/dev/null 2>&1 || die "'audit on' installs auditd with apt, and this host has no apt.
   Install auditd with your package manager, then re-run — it is then treated as yours."
         info "Installing auditd..."
-        sudo apt-get update -qq
-        sudo apt-get install -y -qq auditd >/dev/null || die "apt could not install auditd (its error is above)."
+        host_apt update -qq
+        host_apt install -y -qq auditd >/dev/null || die "apt could not install auditd (its error is above)."
         mark=yes
     elif [[ -z "$mark" ]]; then
         mark=no
@@ -303,7 +303,7 @@ $(audit_loaded | sed 's/^/  /')"
         info "auditd kept — from now on it counts as yours."
         return 0
     fi
-    sudo apt-get purge -y -qq auditd >/dev/null || die "apt could not remove auditd (its error is above)."
+    host_apt purge -y -qq auditd >/dev/null || die "apt could not remove auditd (its error is above)."
     sudo rm -rf "$AUDIT_LOGDIR"
     ok "auditd and its logs removed"
 }

@@ -117,4 +117,18 @@ setv STACK_DOMAIN media.example.test; setv COMPOSE_PROFILES jellyfin
 out=$( (upstream_kit nginx --home 10.8.0.1 --out "$T/k-z") 2>&1 ) && fail_ "a kit without Traefik is refused"
 [[ "$out" == *"Traefik is off"* && "$out" != *unhandled* ]] || fail_ "said plainly: $out"; pass
 
+# doctor says "through the upstream" only when the kit's header shows it: a
+# public name still pointing home answers the same (the matrix, 16 Dec 2026)
+ing() { # ing HEADERS -> what doctor's ingress section said
+    ( upstream_on() { :; }; upstream_problem() { :; }; upstream_addrs() { :; }; hr() { :; }
+      env_get() { [[ "$1" == UPSTREAM_URL ]] && echo https://jellyfin.media.example.test; }
+      curl() { printf '%b' "$HDRS"; }; ok() { echo "OK $*"; }; info() { echo "INFO $*"; }; warn() { echo "WARN $*"; }; d_fail() { echo "FAIL $1"; }
+      HDRS=$1; _doctor_ingress )
+}
+r=$(ing "HTTP/2 302\r\nlocation: /web/\r\n\r\n")
+[[ "$r" == *"OK https://jellyfin.media.example.test answers (HTTP 302)"* && "$r" != *"through the upstream (HTTP"* && "$r" == *"INFO whether that was through the upstream is not shown"* ]] \
+    || fail_ "no kit header: it answers, never claimed to be through the upstream: $r"; pass
+r=$(ing "HTTP/2 302\r\nx-mediastack-kit: nginx-cache $UPSTREAM_KIT_VERSION\r\n\r\n")
+[[ "$r" == *"answers through the upstream (HTTP 302)"* && "$r" == *"runs this version's kit"* ]] || fail_ "the kit's header: through the upstream, said: $r"; pass
+
 echo "OK upstream: $checks checks"

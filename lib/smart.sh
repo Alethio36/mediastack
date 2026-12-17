@@ -383,14 +383,14 @@ smart_apply() { # SMART_DISKS not off: smartmontools and the timer; off: neither
         if ! host_pkg_installed "$SMART_PKG"; then
             info "Installing $SMART_PKG (SMART_DISKS=$(env_get SMART_DISKS))..."
             # no recommends: they pull a mailer, and through it a mail server (exim4) a purge leaves behind
-            sudo apt-get install -y -qq --no-install-recommends "$SMART_PKG" >/dev/null || die "apt could not install $SMART_PKG (its error is above)."
+            host_apt install -y -qq --no-install-recommends "$SMART_PKG" >/dev/null || die "apt could not install $SMART_PKG (its error is above)."
             host_pkg_mark "$SMART_PKG"
         fi
         apply_timer "$SMART_UNIT" "Mediastack disk self-tests" "smart" SMART_SCHEDULE "Disk self-tests"
     else
         sudo systemctl disable --now "$SMART_UNIT.timer" 2>/dev/null || true
         if host_pkg_ours "$SMART_PKG" && host_pkg_installed "$SMART_PKG"; then
-            sudo apt-get purge -y -qq "$SMART_PKG" >/dev/null || die "apt could not remove $SMART_PKG (its error is above)."
+            host_apt purge -y -qq "$SMART_PKG" >/dev/null || die "apt could not remove $SMART_PKG (its error is above)."
             host_pkg_unmark "$SMART_PKG"; ok "$SMART_PKG removed (SMART_DISKS=off; this install had put it there)"
         fi
         ok "Disk self-tests off (SMART_DISKS=off)."

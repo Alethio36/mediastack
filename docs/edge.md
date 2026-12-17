@@ -167,6 +167,24 @@ http:
           - url: "http://192.168.1.50:5000"
 ```
 
+**A route here has no sign-in in front of it.** The stack adds its gate,
+CrowdSec and its error pages to its own routes only; the file above puts the
+NAS's page on the internet with nothing but the NAS's own login. Add a
+`middlewares:` line to the router:
+
+- with the portal: `middlewares: [mediastack-gate@file]` — the portal's
+  sign-in first. Sign in as a household member and try it, to see who gets
+  through.
+- without it: `middlewares: [dash-auth@file]` — the stack's own login (the
+  one Traefik's dashboard asks for). `mediastack-gate@file` does nothing
+  without the portal.
+- CrowdSec on: put `crowdsec@file` first, e.g. `[crowdsec@file, dash-auth@file]`.
+
+**Something on this same host:** Traefik runs in a container, so
+`127.0.0.1` is Traefik itself, never the host. Use the host's LAN address,
+and make sure the thing listens on it (one bound to `127.0.0.1` only cannot
+be reached this way).
+
 ## Troubleshooting
 
 No certificate: `logs traefik` — DNS-01 failures name the cause (token

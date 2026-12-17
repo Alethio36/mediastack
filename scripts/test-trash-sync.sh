@@ -12,7 +12,8 @@
 #     the run fails (trash_stop), no record of a sync
 #   * Radarr's cache race (a 500 on a custom format it saved), alone: the
 #     instance restarted (its cache read afresh — else a 409), then one
-#     more sync, said, both runs in the log; twice, or beside any other
+#     more sync, said, every run in the log; again on other formats: again,
+#     up to TRASH_RACE_TRIES; on the same format twice, beside any other
 #     error, or another 500: it fails as before
 #   * --dry-run: refused with no recyclarr yet, no terminal, or a profile
 #     not chosen; the preview runs from a scratch copy of the config, removed
@@ -43,12 +44,13 @@ arr_api_ready() { [[ "$1" != "${DOWN_ARR:-}" ]]; }
 trash_sentinel() { rec "banner $1"; }
 vpn_egress_ready() { rec "egress $1"; [[ -z "${NO_EGRESS:-}" ]]; }
 DC() { rec "DC $*"; }
-trash_recyclarr() { # RR_RC: its exit code; RR_LOG: what it printed (RR_RC2 / RR_LOG2: a second run's)
+trash_recyclarr() { # RR_RC: its exit code; RR_LOG: what it printed (RR_RC2 / RR_LOG2: a second run's; 3, 4: the third's, fourth's)
     local n; n=$(grep -c '^recyclarr ' "$T/calls" 2>/dev/null || true); rec "recyclarr ${*:2}"
     if [[ "$n" == 0 ]]; then printf '%s\n' "${RR_LOG:-recyclarr output}" > "$1"; return "${RR_RC:-0}"; fi
-    printf '%s\n' "${RR_LOG2:-recyclarr output}" > "$1"; return "${RR_RC2:-0}"
+    local l="RR_LOG$((n + 1))" r="RR_RC$((n + 1))"
+    printf '%s\n' "${!l:-recyclarr output}" > "$1"; return "${!r:-0}"
 }
-trash_summarize() { if grep -q 'second sync' "$1"; then echo "wrong log summarized"; else echo "2 profiles updated"; fi; }
+trash_summarize() { if grep -q '^── sync' "$1"; then echo "wrong log summarized"; else echo "2 profiles updated"; fi; }
 trash_preview_summarize() { echo "${PREVIEW:-3|3 changes previewed}"; }
 state_get() { echo "${SEERR_WAITS:-}"; }; svc_enabled() { [[ "$1" == seerr ]]; }; seerr_wire() { rec seerr; }
 STUBS
@@ -82,7 +84,7 @@ RACE="[ERR] radarr: HTTP 500: The given key '23' was not present in the dictiona
 [ERR] radarr: Request body: {\"id\":0,\"name\":\"x265 (HD)\"}"
 RR_RC=1 RR_LOG="$RACE" ts
 [[ $rc == 0 && "$(calls)" == *"recyclarr sync|DC restart radarr|recyclarr sync" && -s "$TRASH_STAMP" && "$(cat "$TRASH_SUMMARY")" == "2 profiles updated" ]] \
-    && grep -q "Radarr answered 500 on a custom format it saved" "$T/out" && grep -q "The given key '23'" "$TRASH_LOG" && grep -q 'the second sync' "$TRASH_LOG" \
+    && grep -q 'Radarr answered 500 on custom format(s) it saved (x265 (HD): its cache' "$T/out" && grep -q "The given key '23'" "$TRASH_LOG" && grep -q '^── sync 2 ' "$TRASH_LOG" \
     || fail_ "the cache race: the instance restarted (its cache read afresh), then a second sync, said; both runs in the log, the second one summarized (rc=$rc): $(calls)"; pass
 # the instance not answering after its restart: no second sync, the sync fails (a 409 would follow otherwise: 02-library, 13 Dec 2026)
 RR_RC=1 RR_LOG="$RACE" DOWN_ARR=radarr ts
@@ -91,8 +93,19 @@ RR_RC=1 RR_LOG="$RACE" DOWN_ARR=radarr ts
 [[ "$(printf '%s\n' "$RACE" "[ERR] radarr-4k: HTTP 500: The given key '7' was not present in the dictionary." "$RACE" > "$T/rl"; trash_race_arrs "$T/rl" | paste -sd' ' -)" == "radarr radarr-4k" ]] \
     || fail_ "trash_race_arrs: each instance the race hit, once"; pass
 RR_RC=1 RR_LOG="$RACE" RR_RC2=1 RR_LOG2="$RACE" ts
-[[ $rc == 1 && ! -e "$TRASH_STAMP" && "$(grep -c '^recyclarr sync' "$T/calls")" == 2 ]] && grep -q 'recyclarr sync failed' "$T/out" \
-    || fail_ "the race twice: no third run, the sync fails (rc=$rc): $(calls)"; pass
+[[ $rc == 1 && ! -e "$TRASH_STAMP" && "$(grep -c '^recyclarr sync' "$T/calls")" == 2 ]] && grep -q 'recyclarr sync failed' "$T/out" && grep -q '500 again on the same custom format(s) (x265 (HD))' "$T/out" \
+    || fail_ "the race twice on the same format: no third run, the sync fails, said (rc=$rc): $(calls)"; pass
+# the race on another format the next time (the matrix, 16 Dec 2026: 'iT' after the first): again, and done
+RACE2="[ERR] radarr: HTTP 500: The given key '34' was not present in the dictionary.
+[ERR] radarr: Request body: {\"id\":0,\"name\":\"iT\",\"specifications\":[]}"
+RR_RC=1 RR_LOG="$RACE" RR_RC2=1 RR_LOG2="$RACE2" ts
+[[ $rc == 0 && "$(grep -c '^recyclarr sync' "$T/calls")" == 3 && -s "$TRASH_STAMP" && "$(cat "$TRASH_SUMMARY")" == "2 profiles updated" ]] \
+    && grep -q '(iT: its cache' "$T/out" && grep -q '^── sync 3 ' "$TRASH_LOG" \
+    || fail_ "the race on another format next time: a third sync, done, the last one summarized (rc=$rc): $(calls)"; pass
+RACE3=${RACE2//iT/AV1}; RACE4=${RACE2//iT/LQ}
+RR_RC=1 RR_LOG="$RACE" RR_RC2=1 RR_LOG2="$RACE2" RR_RC3=1 RR_LOG3="$RACE3" RR_RC4=1 RR_LOG4="$RACE4" ts
+[[ $rc == 1 && "$(grep -c '^recyclarr sync' "$T/calls")" == 4 && ! -e "$TRASH_STAMP" ]] \
+    || fail_ "the race on a new format each time: $TRASH_RACE_TRIES retries at most, then it fails (rc=$rc): $(calls)"; pass
 RR_RC=1 RR_LOG="$RACE
 [ERR] sonarr: HTTP 401: Unauthorized" ts
 [[ $rc == 1 && "$(grep -c '^recyclarr sync' "$T/calls")" == 1 ]] || fail_ "the race beside another error: no second run, it fails at once (rc=$rc): $(calls)"; pass

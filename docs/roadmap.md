@@ -1597,7 +1597,23 @@ agreed first:
     a boot unit); (4) stage 2's synthetic media in the passes with arrs;
     (5) generated passes covering every pair of choices (sign-in, edge,
     client, arr set) once the hand-picked eleven run green. Stage 5 is the
-    matrix: its presets are passes. One round a night (~6 h with the soak);
+    matrix: its presets are passes.
+    *The night of 16 Dec 2026* (thirteen passes, five rounds): every pass
+    reached a running stack; what failed was the ground under the next
+    one, all fixed in one batch — nuke killed the hourly leak test waiting
+    for its lock, so every later install inherited a failed unit (the
+    timers now stop first, the failure hook goes before any run is
+    stopped, failed records and timer stamps go too); the host's own
+    unattended-upgrades held apt's lock as nuke ran, and nuke stopped half
+    done (every apt run now waits for the lock, nuke goes on past a failed
+    step and ends naming it; the matrix nukes once more, then stops, rather
+    than install on a host left dirty); Radarr's cache race met a second
+    custom format (a retry per new format, up to three); the first wire's
+    restore point stopped authentik while it still applied its own
+    defaults, two of them deadlocked and its brand never came back
+    (the point waits for every apply, a web page is never its API's
+    answer, a failed default is applied again, doctor names one); the
+    report's times were hours off (jq ignores an offset it parses). One round a night (~6 h with the soak);
     each night's `summary.txt` kept beside the last, so a pass that turns
     red is a regression with a date.
     *Brought up to date (10 Dec 2026)* — the matrix was built on 30 Nov,

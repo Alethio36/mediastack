@@ -71,7 +71,7 @@ fresh; am type=nfs remote=192.168.1.50:/volume1/media "mountpoint=$T/m/media"
 grep -qE "^sudo timeout 90 mount -t nfs4 -o hard,nfsvers=4.2 192.168.1.50:/volume1/media $T/run/mediastack-mount\.[A-Za-z0-9]+$" "$T/calls" \
     && [[ "$(grep -n 'timeout 90 mount' "$T/calls" | cut -d: -f1)" -lt "$(grep -n 'sudo tee -a' "$T/calls" | cut -d: -f1)" ]] \
     && [[ -z "$(ls -A "$T/run")" ]] || fail_ "nfs: tried on its own first, with mount's own options, before fstab; the scratch folder gone: $(paste -sd'|' "$T/calls")"; pass
-grep -q 'sudo apt-get install -y -qq nfs-common' "$T/calls" && [[ "$(cat "$HOST_PKGS_FILE")" == nfs-common ]] && grep -qF "sudo chattr +i $T/m/media" "$T/calls" \
+grep -q 'sudo apt-get -o DPkg::Lock::Timeout=600 install -y -qq nfs-common' "$T/calls" && [[ "$(cat "$HOST_PKGS_FILE")" == nfs-common ]] && grep -qF "sudo chattr +i $T/m/media" "$T/calls" \
     && grep -qF "sudo mount $T/m/media" "$T/calls" && grep -q 'mounted from 192.168.1.50' "$T/out" \
     || fail_ "nfs: its client installed and recorded as the install's, the poison layer, mounted and said: $(paste -sd'|' "$T/calls")"; pass
 fresh; HAVE_PKGS=nfs-common; am type=nfs remote=nas:/y "mountpoint=$T/m/media"
@@ -111,7 +111,7 @@ cred=$(grep -oE 'credentials=[^,]+' "$FSTAB" | cut -d= -f2)
     || fail_ "cifs: the login in a root-only credentials file the entry names (rc=$rc): $(cat "$FSTAB") $(cat "$T/out")"; pass
 grep -qE "^//nas/media $T/m/a/media cifs _netdev,x-systemd.automount,hard,nofail,credentials=[^,]+,uid=0,gid=13000,file_mode=0664,dir_mode=2775,iocharset=utf8 0 0$" "$FSTAB" \
     && grep -qE "^sudo timeout 90 mount -t cifs -o hard,credentials=$cred,uid=0,gid=13000,file_mode=0664,dir_mode=2775,iocharset=utf8 //nas/media " "$T/calls" \
-    && ! grep -q 's3cret' "$FSTAB" "$T/out" "$T/calls" && grep -q 'sudo apt-get install -y -qq cifs-utils' "$T/calls" \
+    && ! grep -q 's3cret' "$FSTAB" "$T/out" "$T/calls" && grep -q 'sudo apt-get -o DPkg::Lock::Timeout=600 install -y -qq cifs-utils' "$T/calls" \
     || fail_ "cifs: tried with its login file; the media group's files; the password in no entry, no command line and nowhere on screen: $(cat "$FSTAB") $(paste -sd'|' "$T/calls")"; pass
 MOUNTED=""; am type=cifs remote=//nas2/media "mountpoint=$T/m/b/media" smb_user=bob smb_password=other
 [[ $rc == 0 && "$(cat "$cred")" == $'username=ann\npassword=s3cret pw' && "$(grep -c 'credentials=' "$FSTAB")" == 2 && "$(grep -oE 'credentials=[^,]+' "$FSTAB" | sort -u | wc -l)" == 2 ]] \

@@ -8,6 +8,8 @@
 #     the units, the watch, the containers by their compose project, every
 #     network, the users, the pins and the config, cache and transcode roots
 #     whole — never DATA_ROOT or BACKUP_ROOT, never a root that holds them
+#   * nuke: a step that fails is said, the rest still runs, and it ends
+#     non-zero naming what did not finish (never "Nuked.")
 #   * nuke with no .env: the roots configure suggests, inside the repo folder;
 #     media and backups still inside it are said before the folder is deleted
 #   * uninstall: tier 1 declined touches nothing; tier 2 only when asked; the
@@ -76,6 +78,16 @@ grep -q 'Safe to delete this folder now' "$T/out" || fail_ "nuke: says the folde
 world holds; go 'nuke mediastack\n' cmd_nuke; blocked
 [[ $rc == 0 && -e "$T/r/cfg/data/f" && ! -e "$T/r/cache" ]] && grep -qF "(kept: $T/r/cfg" "$T/out" && grep -qF "$T/r/cfg left in place" "$T/out" \
     || fail_ "nuke: a config root holding the media is kept, said before and after; the rest go (rc=$rc)"; pass
+
+# a step that fails is said, and the rest still goes: a host's apt holding
+# its lock once stopped nuke after the units, every container and folder
+# left (the matrix, 16 Dec 2026)
+world; ( footprint_remove() { [[ "$1" == leakcheck ]] && { echo "ERROR apt could not remove conntrack"; exit 1; }; echo "footprint_remove $*" >> "$T/calls"; }
+         go 'nuke mediastack\n' cmd_nuke; echo "$rc" > "$T/rc" ); rc=$(cat "$T/rc"); blocked
+[[ $rc == 1 && ! -e "$T/r/cfg" && ! -e "$T/r/cache" ]] && has "sudo docker rm -f -v c1 c2" && has stack_users_remove && has "footprint_remove smart" \
+    || fail_ "nuke: a failed step leaves the rest done (rc=$rc): $(paste -sd'|' "$T/calls")"; pass
+grep -q "nuke: leak-test's tools did not finish" "$T/out" && grep -q "nuke did not finish: leak-test's tools" "$T/out" && ! grep -q 'Nuked.' "$T/out" \
+    || fail_ "nuke: the failed step is said where it failed and at the end, never 'Nuked.': $(tail -n 4 "$T/out")"; pass
 
 # with no .env: the roots configure suggests, in the repo folder
 world; mkdir -p "$T/repo/config" "$T/repo/cache" "$T/repo/transcodes" "$T/repo/data" "$T/repo/backups"; echo m > "$T/repo/data/f"

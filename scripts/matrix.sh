@@ -13,8 +13,10 @@
 #   * churn (a fixture's "# churn: SVC..." line): each disabled, then enabled
 #     again — every step exit 0, and doctor and wire --verify as above after
 #     it (what disable took out is put back, nothing drifts)
-#   * nuke: exit 0, and nothing of the stack's left — no container, network
-#     or unit of its; nothing the footprint registry lists (nuke's own
+#   * nuke: exit 0, and nothing of the stack's left — no container, network,
+#     volume, unit, failed unit, timer stamp or running mediastack.sh of its
+#     (a host left unclean gets one nuke more, and the run stops if that
+#     does not clean it); nothing the footprint registry lists (nuke's own
 #     closing check, lib/footprint.sh: units, sudoers, users, packages…);
 #     nothing in /etc changed by the pass (every file's checksum and every
 #     path, before the pass and after its nuke — KNOWN_ETC names the
@@ -120,6 +122,29 @@ etc_changed() { # etc_changed BEFORE AFTER -> the /etc paths that differ, one a 
 
 nuke_left() { # nuke_left NUKE-LOG -> what nuke's own closing check found left (lib/footprint.sh footprint_leftovers), one a line
     awk '/still on this host, though uninstall removes it:/ { f = 1; next } f && /^  / { sub(/^  /, ""); print; next } { f = 0 }' "$1"
+}
+
+stack_containers() { sudo docker ps -aq --filter label=com.docker.compose.project=mediastack; }
+
+nuke_judge() { # EV ETC-BEFORE [WHICH] — nothing of the stack's left: Docker's and systemd's, the registry's, /etc's; NUKE_DIRTY=1 when the host is not clean
+    local ev=$1 which=${3:-nuke} left="" f
+    [[ -z "$(stack_containers)" ]] || left+="containers "
+    [[ -z "$(sudo docker network ls --format '{{.Name}}' | grep '^mediastack-' || true)" ]] || left+="networks($(sudo docker network ls --format '{{.Name}}' | grep '^mediastack-' | tr '\n' ' ')) "
+    [[ -z "$(sudo docker volume ls -q --filter label=com.docker.compose.project=mediastack)" ]] || left+="volumes($(sudo docker volume ls -q --filter label=com.docker.compose.project=mediastack | tr '\n' ' ')) "
+    [[ -z "$(systemctl list-unit-files 'mediastack*' --no-legend 2>/dev/null)" ]] || left+="units($(systemctl list-unit-files 'mediastack*' --no-legend | awk '{print $1}' | tr '\n' ' ')) "
+    # a run stopped by the teardown stayed marked failed, a timer's stamp
+    # outlived it: the next install inherited both (16 Dec 2026)
+    f=$(systemctl list-units --all --failed --plain --no-legend 'mediastack-*' 2>/dev/null | awk '{print $1}' | tr '\n' ' ')
+    [[ -z "$f" ]] || left+="failed-units($f) "
+    f=$(sudo find /var/lib/systemd/timers -maxdepth 1 -name 'stamp-mediastack-*' -printf '%f ' 2>/dev/null || true)
+    [[ -z "$f" ]] || left+="timer-stamps($f) "
+    f=$(pgrep -af 'mediastack\.sh' | grep -v -e matrix.sh -e pgrep || true)
+    [[ -z "$f" ]] || left+="processes($(awk '{print $1}' <<<"$f" | tr '\n' ' ')) "
+    NUKE_DIRTY=0
+    [[ -z "$left" ]] || { problem "$which left: $left"; NUKE_DIRTY=1; }
+    f=$(nuke_left "$ev/$which.log"); [[ -z "$f" ]] || { problem "$which left what the footprint registry lists: $(wc -l <<<"$f") entr(ies): $(head -3 <<<"$f" | tr '\n' '|')"; NUKE_DIRTY=1; }
+    etc_snapshot "$OUT/.etc-after"
+    f=$(etc_changed "$2" "$OUT/.etc-after"); [[ -z "$f" ]] || { printf '%s\n' "$f" > "$ev/etc-changed.txt"; problem "/etc changed by the pass: $(wc -l <<<"$f") path(s): $(head -3 <<<"$f" | tr '\n' '|') (etc-changed.txt)"; }
 }
 
 needs_edge() { grep -q '^# needs: edge' "$FIX/$1.answers"; }   # needs_edge PASS — its fixture asks for the portal's domain and certificate
@@ -344,7 +369,6 @@ ms() { # ms MINUTES LOG ARG... — ./mediastack.sh ARG..., no input, its output 
 timed_out() { (( $1 == 124 || $1 == 137 )); }
 unknown_fails() { grep -E '^([0-9:]+ )?FAIL ' "$1" | sed -E 's/^[0-9:]+ //' | grep -vE "$KNOWN" || true; }   # FILE -> its FAIL lines beyond the known
 
-stack_containers() { sudo docker ps -aq --filter label=com.docker.compose.project=mediastack; }
 
 containers_judge() { # EV — running, healthy (a starting one waited for, up to 4 min), none restarted
     local ev=$1 bad=""
@@ -358,17 +382,6 @@ containers_judge() { # EV — running, healthy (a starting one waited for, up to
     done
     bad=$(awk '$2 != "running" || $3 == "unhealthy" || $3 == "starting" || $4 != 0' "$ev/containers.txt")
     [[ -z "$bad" ]] || problem "containers: $(tr '\n' ';' <<<"$bad")"
-}
-
-nuke_judge() { # EV ETC-BEFORE — nothing of the stack's left: Docker's and systemd's, the registry's, /etc's
-    local ev=$1 left="" f
-    [[ -z "$(stack_containers)" ]] || left+="containers "
-    [[ -z "$(sudo docker network ls --format '{{.Name}}' | grep '^mediastack-' || true)" ]] || left+="networks($(sudo docker network ls --format '{{.Name}}' | grep '^mediastack-' | tr '\n' ' ')) "
-    [[ -z "$(systemctl list-unit-files 'mediastack*' --no-legend 2>/dev/null)" ]] || left+="units($(systemctl list-unit-files 'mediastack*' --no-legend | awk '{print $1}' | tr '\n' ' ')) "
-    [[ -z "$left" ]] || problem "nuke left: $left"
-    f=$(nuke_left "$ev/nuke.log"); [[ -z "$f" ]] || problem "nuke left what the footprint registry lists: $(wc -l <<<"$f") entr(ies): $(head -3 <<<"$f" | tr '\n' '|')"
-    etc_snapshot "$OUT/.etc-after"
-    f=$(etc_changed "$2" "$OUT/.etc-after"); [[ -z "$f" ]] || { printf '%s\n' "$f" > "$ev/etc-changed.txt"; problem "/etc changed by the pass: $(wc -l <<<"$f") path(s): $(head -3 <<<"$f" | tr '\n' '|') (etc-changed.txt)"; }
 }
 
 judge_stack() { # EV TAG — doctor, wire --verify (and after the install: leak-test, containers)
@@ -561,6 +574,19 @@ for p in "${PASSES[@]}"; do
         rc=0; printf 'nuke mediastack\n' | timeout --kill-after=60 "$((LIMIT_STEP * 60))" ./mediastack.sh uninstall --nuke > "$ev/nuke.log" 2>&1 || rc=$?
         (( rc == 0 )) || problem "nuke: exit $rc (nuke.log)"
         nuke_judge "$ev" "$OUT/.etc-before"
+        # a host left unclean is never the next pass's start: one nuke more,
+        # then the run stops (a nuke that stopped half done once left a pass's
+        # users and config for the next to fail on — 16 Dec 2026)
+        if (( NUKE_DIRTY )); then
+            say "  nuke again (the host was not clean)"
+            rc=0; printf 'nuke mediastack\n' | timeout --kill-after=60 "$((LIMIT_STEP * 60))" ./mediastack.sh uninstall --nuke > "$ev/nuke-again.log" 2>&1 || rc=$?
+            (( rc == 0 )) || problem "nuke-again: exit $rc (nuke-again.log)"
+            nuke_judge "$ev" "$OUT/.etc-before" nuke-again
+            if (( NUKE_DIRTY )); then
+                problem "the host is not clean after a second nuke — the run stops (the next pass would start from it)"
+                stop=1
+            fi
+        fi
         if ! reset_folder; then
             problem "the folder could not be reset to a clean clone — the run stops (the next pass would start from it): $(clone_dirt | sed -n '1,3p' | tr '\n' '|')"
             stop=1

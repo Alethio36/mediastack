@@ -414,9 +414,13 @@ _doctor_ingress() {
     head=$(curl -sS -o /dev/null -D - --max-time 15 "$url" 2>/dev/null | tr -d '\r') || head=""   # curl-ok: a public URL, no secret
     code=$(sed -n '1s/^HTTP[^ ]* \([0-9]*\).*/\1/p' <<<"$head")
     if [[ -z "$code" ]]; then d_fail "$url does not answer" "the upstream, its tunnel home, or its DNS is down" "check the upstream, then the tunnel: ./mediastack.sh upstream show"; return 0; fi
-    (( code < 500 )) && ok "$url answers through the upstream (HTTP $code)" || warn "$url answers HTTP $code — the upstream reaches nothing behind it?"
     kit=$(sed -n 's/^[Xx]-[Mm]ediastack-[Kk]it: //p' <<<"$head" | sed -n 1p)
-    if [[ -z "$kit" ]]; then info "the upstream sends no kit header — a proxy of your own (not a kit), or one from before kits had it"
+    # "through the upstream" only with the kit's header to show it: a name
+    # still pointing home answers just the same (the matrix, 16 Dec 2026)
+    if (( code >= 500 )); then warn "$url answers HTTP $code — the upstream reaches nothing behind it?"
+    elif [[ -n "$kit" ]]; then ok "$url answers through the upstream (HTTP $code)"
+    else ok "$url answers (HTTP $code)"; fi
+    if [[ -z "$kit" ]]; then info "whether that was through the upstream is not shown: it sends no kit header — TLS passed through (nothing can be added), a proxy of your own, or a kit from before kits had it"
     elif [[ "${kit##* }" != "$UPSTREAM_KIT_VERSION" ]]; then warn "the upstream runs kit ${kit##* }, this version makes kit $UPSTREAM_KIT_VERSION: ./mediastack.sh upstream kit ${kit%% *} … and copy it over"
     else ok "the upstream runs this version's kit ($kit)"; fi
 }

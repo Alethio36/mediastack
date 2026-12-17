@@ -26,6 +26,10 @@ report_json_file()  { echo "$LOCAL_DIR/report.json"; }
 report_prom_file()  { echo "$LOCAL_DIR/metrics.prom"; }
 
 report_now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+# A time with its offset, in UTC: date reads the offset; jq's strptime parses
+# one and then ignores it, every time hours off by the stack's (the matrix's
+# box: 8 — found 16 Dec 2026). ps's start times have no offset: local, as read.
+report_utc() { [[ -n "$1" ]] && date -u -d "$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true; }   # report_utc TIME -> UTC, "" when empty or unreadable
 
 report_id() { # this install's report identity: a random UUID made once (never the host's name or address)
     local f="$LOCAL_DIR/report-id"
@@ -189,8 +193,8 @@ report_sec_smart() { # from doctor's last reading — never a new one (that woul
              last_short_test_at: (if $short == "" then null else ($short | tonumber | todate) end),
              long_test_coverage_pct: (if $cov == "" then null else ($cov | tonumber) end)}' <<<"$rec")$'\n'
     done
-    jq -cs --arg at "$(jq -r '.finished // empty' <<<"$rec")" '
-        {observed_at: (if $at == "" then null else ($at | sub("(?<z>[+-][0-9]{2}):(?<m>[0-9]{2})$"; "\(.z)\(.m)") | strptime("%Y-%m-%dT%H:%M:%S%z") | todate) end),
+    jq -cs --arg at "$(report_utc "$(jq -r '.finished // empty' <<<"$rec")")" '
+        {observed_at: (if $at == "" then null else $at end),
          source: "doctor", enabled: true,
          status: (if any(.[]; .verdict == "failing") then "fail"
                   elif any(.[]; (.reallocated // 0) + (.pending // 0) + (.offline_uncorrectable // 0) + (.media_errors // 0) > 0) then "warn"
@@ -223,18 +227,42 @@ report_sec_containers() { # every container the stack expects, found or not
         items: .}' <<<"$rows"
 }
 
-report_sec_applications() { # each app's own healthcheck — a running container is not an answering app
-    local s c he rows=""
+REPORT_EDGE_WAIT=5   # seconds a probe through the edge may take
+report_edge_hosts() { # -> "SERVICE<TAB>HOST" of each enabled app with a route through Traefik (its generated routes), none without one
+    local f; f=$(edge_routes_file)
+    [[ -r "$f" ]] && svc_enabled traefik || return 0
+    jq -r '.http.routers // {} | to_entries[] | select(.value.rule | test("^Host\\(`[^`]+`\\)")) | "\(.key)\t\(.value.rule | capture("^Host\\(`(?<h>[^`]+)`\\)").h)"' "$f" 2>/dev/null || true
+}
+report_edge_probe() { # report_edge_probe DIR SERVICE HOST — one probe through the edge, its outcome in DIR/SERVICE
+    local r; r=$(curl -sS -o /dev/null -w '%{http_code} %{time_total}' --max-time "$REPORT_EDGE_WAIT" "https://$3/" 2>/dev/null) || r="000 0"   # curl-ok: a public URL, no secret
+    echo "$r" > "$1/$2"
+}
+report_sec_applications() { # each app's own healthcheck — a running container is not an answering app — and the probe through the edge
+    local s c he rows="" d edge r rname host
+    # every app's probe at once: one slow name is REPORT_EDGE_WAIT, never that times each
+    d=$(mktemp -d)
+    while IFS=$'\t' read -r rname host; do
+        [[ -n "$rname" ]] && report_edge_probe "$d" "$rname" "$host" &
+    done < <(report_edge_hosts)
+    wait
     for s in $(svc_all); do
         svc_enabled "$s" || continue
         c=$(svc_cname "$s"); he=$(c_health "$c")
-        rows+=$(jq -cn --arg s "$s" --arg he "$he" --arg st "$(c_state "$c")" '
+        edge=null; rname=$(edge_router_name "$s")
+        if [[ -r "$d/$rname" ]]; then
+            read -r r host < "$d/$rname"
+            # its name's first label only: the household's domain stays at home
+            edge=$(jq -cn --arg sub "$(svc_subdomain "$s")" --arg c "$r" --arg t "$host" \
+                '{host: $sub, http: ($c | tonumber), answered: ($c != "000" and ($c | tonumber) < 500), ms: (($t | tonumber) * 1000 | round)}')
+        fi
+        rows+=$(jq -cn --arg s "$s" --arg he "$he" --arg st "$(c_state "$c")" --argjson edge "$edge" '
             {name: $s, healthcheck: (if $he == "-" or $he == "" then null else $he end),
              answering: (if $st != "running" then false elif $he == "healthy" then true elif $he == "unhealthy" then false else null end),
-             edge: null}')$'\n'
+             edge: $edge}')$'\n'
     done
+    rm -rf "$d"
     jq -cs --arg at "$(report_now)" '{observed_at: $at, source: "live",
-        status: (if any(.[]; .answering == false) then "fail" else "ok" end), items: .}' <<<"$rows"
+        status: (if any(.[]; .answering == false) then "fail" elif any(.[]; .edge != null and .edge.answered == false) then "warn" else "ok" end), items: .}' <<<"$rows"
 }
 
 report_redact_lines() { # stdin -> stdout through support's redaction (this host's names, addresses, serials)
@@ -250,9 +278,8 @@ report_sec_doctor() {
     # messages are for people: redacted as support's are, one per line (a message's own newlines are kept as \n by jq)
     msgs=$(jq -c '[.checks[] | select(.status == "fail" or .status == "warn")] | .[:60][] | .message' <<<"$rec" | report_redact_lines) \
         || { report_unavailable doctor "doctor's messages could not be redacted"; return; }
-    jq -c --slurpfile m <(jq -s . <<<"${msgs:-}") '
-        def iso: sub("(?<z>[+-][0-9]{2}):(?<m>[0-9]{2})$"; "\(.z)\(.m)") | strptime("%Y-%m-%dT%H:%M:%S%z") | todate;
-        {observed_at: (.finished | iso), source: "doctor",
+    jq -c --slurpfile m <(jq -s . <<<"${msgs:-}") --arg at "$(report_utc "$(jq -r '.finished // empty' <<<"$rec")")" '
+        {observed_at: $at, source: "doctor",
          status: (if .fails > 0 then "fail" elif .counts.warn > 0 then "warn" else "ok" end),
          complete: .complete, counts: .counts,
          findings: ([.checks[] | select(.status == "fail" or .status == "warn")] | .[:60]
@@ -273,11 +300,15 @@ report_sec_updates() {
          reboot_required: $rb}'
 }
 
-report_last_run() { # report_last_run KEY -> {at, status} of the newest run record of that verb (run_key), null when none
-    local f; f=$(ls -1 "$LOCAL_DIR/runs/"*"-$1-"*.log 2>/dev/null | sort | tail -1)
-    [[ -n "$f" ]] || { echo null; return; }
-    jq -cn --arg at "$(sed -n 's/^started:  //p' "$f" | sed -n 1p)" --arg ex "$(tail -n 1 "$f")" '
-        {at: ($at | sub("(?<z>[+-][0-9]{2}):(?<m>[0-9]{2})$"; "\(.z)\(.m)") | strptime("%Y-%m-%dT%H:%M:%S%z") | todate),
+report_last_run() { # report_last_run KEY [VERB] -> {at, status} of the newest run record of that verb (run_key; VERB: its whole verb line), null when none
+    # "manifest checksums" shares manifest's key: told apart by the verb line
+    local f g
+    for g in $(ls -1 "$LOCAL_DIR/runs/"*"-$1-"*.log 2>/dev/null | sort -r); do
+        [[ -z "${2:-}" || "$(sed -n 's/^verb: *//p' "$g" | sed -n 1p)" == "$2" ]] && { f=$g; break; }
+    done
+    [[ -n "${f:-}" ]] || { echo null; return; }
+    jq -cn --arg at "$(report_utc "$(sed -n 's/^started:  //p' "$f" | sed -n 1p)")" --arg ex "$(tail -n 1 "$f")" '
+        {at: $at,
          status: (if ($ex | startswith("exit:     0 ")) then "ok" elif ($ex | startswith("exit:")) then "failed" else "running" end)}'
 }
 
@@ -289,7 +320,7 @@ report_sec_maintenance() {
         if [[ "$holder" =~ ^\ \ pid\ ([0-9]+)\ \(.*\):\ (.*)\ — ]]; then
             pid=${BASH_REMATCH[1]}
             by=$(jq -cn --arg c "${BASH_REMATCH[2]}" '$c | capture("mediastack\\.sh (?<v>[a-z][a-z-]*)").v // null')
-            since=$(jq -cn --arg s "$(ps -o lstart= -p "$pid" 2>/dev/null)" 'if $s == "" then null else ($s | strptime("%a %b %d %H:%M:%S %Y") | todate) end' 2>/dev/null) || since=null
+            since=$(jq -cn --arg s "$(report_utc "$(ps -o lstart= -p "$pid" 2>/dev/null)")" 'if $s == "" then null else $s end') || since=null
         fi
     fi
     for u in update backup manifest checksums doctor smart report; do
@@ -300,14 +331,15 @@ report_sec_maintenance() {
     failed=$(host_failed_units | grep -c '^mediastack-' || true)
     jq -cn --arg at "$(report_now)" --argjson held "$held" --argjson by "$by" --argjson since "$since" \
         --argjson windows "$(jq -cs . <<<"$timers")" --arg failed "$failed" \
-        --argjson backup "$(report_last_run backup--auto)" --argjson manifest "$(report_last_run manifest)" \
+        --argjson backup "$(report_last_run backup--auto)" --argjson manifest "$(report_last_run manifest manifest)" \
+        --argjson checksums "$(report_last_run manifest "manifest checksums")" \
         --argjson update "$(report_last_run update--auto)" --arg cmax "$(env_get CHECKSUM_MAX_HOURS)" --arg swin "$(env_get SMART_WINDOW_MIN)" '
         {observed_at: $at, source: "live",
          status: (if ($failed | tonumber) > 0 then "warn" else "ok" end),
          lock: {held: $held, by: $by, since: $since},
          limits: {checksum_max_hours: ($cmax | tonumber? // null), smart_window_min: ($swin | tonumber? // null)},
          windows: $windows,
-         last: {backup: $backup, manifest: $manifest, update: $update},
+         last: {backup: $backup, manifest: $manifest, checksums: $checksums, update: $update},
          failed_timers: ($failed | tonumber)}'
 }
 

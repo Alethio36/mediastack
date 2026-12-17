@@ -24,6 +24,7 @@ source scripts/testhead.sh
 # the units uninstall removes, read before any check stubs the providers
 UNITS_LISTED=$( { fp_timers; fp_panel; } | awk -F'\t' '$2 == "unit" { n = split($3, p, "/"); print p[n] }'; for u in "${AUDIT_FOOTPRINT[@]}"; do basename "$u"; done)
 
+TIMERS_LISTED=$( { fp_timers; fp_panel; } )   # the real providers, before a check stubs them
 ok() { echo "OK $*" >> "$T/out"; }; info() { echo "INFO $*" >> "$T/out"; }; warn() { echo "WARN $*" >> "$T/out"; }
 under_prefix() { local p; for p in "${FOOTPRINT_PREFIXES[@]}"; do [[ "$1" == "$p"* ]] && return 0; done; return 1; }
 
@@ -104,7 +105,7 @@ echo tcpdump > "$HOST_PKGS_FILE"
 host_pkg_installed() { [[ "$1" == conntrack || "$1" == tcpdump ]]; }
 sudo() { echo "SUDO $*" >> "$T/sudo"; }
 : > "$T/sudo"; footprint_remove leakcheck
-grep -qx 'SUDO apt-get purge -y -qq tcpdump' "$T/sudo" && ! grep -q conntrack "$T/sudo" \
+grep -qx 'SUDO apt-get -o DPkg::Lock::Timeout=600 purge -y -qq tcpdump' "$T/sudo" && ! grep -q conntrack "$T/sudo" \
     || fail_ "uninstall purged the wrong packages: $(cat "$T/sudo")"; pass
 ! host_pkg_ours tcpdump || fail_ "a purged package is still marked as installed by mediastack"; pass
 host_pkg_mark conntrack; host_pkg_mark conntrack
@@ -147,5 +148,30 @@ mb=$(awk '/sudo rmdir "\$m"/,/^    fi$/' lib/footprint.sh)
 for u in $(grep -rhoE 'mediastack-[a-z@-]+\.(service|timer)' lib services mediastack.sh | sort -u); do
     grep -qxF "$u" <<<"$UNITS_LISTED" || fail_ "$u is written but uninstall never removes it (lib/footprint.sh)"; pass
 done
+
+# every apt run goes through host_apt, which waits for the host's own apt run
+# to let go of its lock (unattended-upgrades held it as nuke ran — the matrix, 16 Dec 2026)
+bad=$(grep -nE '(^|[;&|{]|\)|then|do)[[:space:]]*sudo apt-get ' mediastack.sh lib/*.sh services/*/*.sh | grep -v '^lib/common.sh:[0-9]*:host_apt()' || true)   # as a command, not in a message
+[[ -z "$bad" ]] || fail_ "apt run directly, not through host_apt (it would fail at once on the host's own apt lock):
+$bad"; pass
+[[ "$(declare -f host_apt)" == *'DPkg::Lock::Timeout=$APT_LOCK_WAIT'* ]] || fail_ "host_apt waits for the lock"; pass
+
+# every timer's Persistent= stamp is the registry's too: left behind, a
+# reinstall's timer fired at once (the matrix, 16 Dec 2026)
+for u in $(awk -F'\t' '$2 == "unit" && $3 ~ /\.timer$/ { n = split($3, p, "/"); print p[n] }' <<<"$TIMERS_LISTED"); do
+    awk -F'\t' -v f="$TIMER_STAMP_DIR/stamp-$u" '$2 == "file" && $3 == f && $4 == "remove" { found = 1 } END { exit !found }' <<<"$TIMERS_LISTED" \
+        || fail_ "$u: its stamp in $TIMER_STAMP_DIR is not removed with it"; pass
+done
+
+# the units go in an order that leaves nothing running, failed or told: the
+# timers stopped, the failure hook gone, the units, then the failed records
+# (a run nuke stopped while it waited for the lock: a failed unit in every
+# doctor after, and ops told — the matrix, 16 Dec 2026)
+td=$( systemctl() { [[ "$1" == list-units ]] && echo 'mediastack-leaktest.timer loaded active waiting x'; return 0; }
+      sudo() { echo "sudo $*" >> "$T/td"; }; footprint_remove() { echo "footprint_remove $*" >> "$T/td"; }; ok() { :; }
+      rm -f "$T/td"; SYSTEMD_DIR=$T/sd; mkdir -p "$SYSTEMD_DIR"; touch "$SYSTEMD_DIR/$FAILURE_UNIT"; systemd_units_teardown; cat "$T/td" )
+order=$(awk '/systemctl stop mediastack-leaktest.timer/ { print "stop" } /rm -f .*mediastack-failure@/ { print "hook" }
+             /^footprint_remove timers/ { print "units" } /reset-failed/ { print "reset" }' <<<"$td" | paste -sd' ')
+[[ "$order" == "stop hook units reset" ]] || fail_ "units teardown: timers stopped, the failure hook gone, the units, the failed records — got '$order': $td"; pass
 
 echo "OK footprint: $checks checks"

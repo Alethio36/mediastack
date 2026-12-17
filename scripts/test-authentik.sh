@@ -86,6 +86,10 @@ source scripts/testlib.sh   # as_run: the code under test as a run runs it
 ok() { :; }
 people_timer_ensure() { :; }   # a wire reaching the portal step starts it (systemd): scripts/test-people.sh
 authentik_kit_icons() { :; }; authentik_brand_apply() { :; }   # the kit on the portal: scripts/test-brand.sh
+# authentik's applies in flight and its own failed blueprints: their own checks below
+AKAPI_FN=$(declare -f ak_api)   # the real one, for its own checks below
+QUIET_FN=$(declare -f authentik_applies_inflight); authentik_applies_inflight() { echo 0; }
+HEAL_FN=$(declare -f wire_authentik_blueprints_healthy); wire_authentik_blueprints_healthy() { :; }
 GUIDE_FN=$(declare -f authentik_guide); authentik_guide() { :; }   # the Getting started page: its own section below
 
 # ---- the upgrade path ----
@@ -566,6 +570,44 @@ settled() { # settled STATE READABLE-AT HASH -> "looks=N waited|nowait" (a clock
 [[ "$(settled running 0 abc)" == "looks=1 nowait" ]] || fail_ "applied before (a hash): not a first start, no wait: $(settled running 0 abc)"; pass
 [[ "$(settled running 3 "")" == "looks=4 waited" ]] || fail_ "a first start: its API first, then its own first pass: $(settled running 3 "")"; pass
 [[ "$(settled running 9999 "")" == "looks=$(( AUTHENTIK_DISCOVER_WAIT / 5 + 1 )) nowait" ]] || fail_ "never readable: bounded, and the restore point goes ahead: $(settled running 9999 "")"; pass
+# the restore point waits for every apply of authentik's own, not ours alone:
+# its defaults were still applying when the point stopped it, two deadlocked,
+# its brand never came back (the matrix, 16 Dec 2026)
+quiet_at() { # quiet_at QUIET-AT-TICK -> rc and the tick it returned at
+    ( echo 0 > "$T/tick"; sleep() { echo $(( $(cat "$T/tick") + 1 )) > "$T/tick"; }; info() { :; }; warn() { echo "WARN $*" >&2; }
+      authentik_applies_inflight() { (( $(cat "$T/tick") >= Q )) && echo 0 || echo 2; }
+      Q=$1; rc=0; authentik_applies_quiet "the restore point" 2>/dev/null || rc=$?; echo "rc=$rc at $(cat "$T/tick")" )
+}
+[[ "$(quiet_at 3)" == "rc=0 at 3" ]] || fail_ "applies in flight: waited for until none: $(quiet_at 3)"; pass
+[[ "$(quiet_at 9999)" == "rc=1 at $(( AUTHENTIK_DISCOVER_WAIT / 5 ))" ]] || fail_ "applies that never end: bounded, said: $(quiet_at 9999)"; pass
+grep -A40 '^authentik_first_pass_settle()' services/authentik/authentik.sh | grep 'authentik_applies_quiet "the restore point"' >/dev/null \
+    || fail_ "the first wire's restore point waits for authentik's own applies too"; pass
+( eval "$QUIET_FN"; ak_api_all() { [[ "$1" == "/tasks/tasks/?actor_name=$AUTHENTIK_APPLY_TASK&aggregated_status=waiting_for_dependencies"* ]] && echo '{"results":[{},{}]}'; }
+  [[ "$(authentik_applies_inflight)" == 2 ]] ) || fail_ "applies in flight: every blueprint's, from its task list"; pass
+# one of authentik's own that failed is applied again; a disabled one, or ours, is not; failing again is the run's failure
+heal() { # heal STATUS-AFTER -> what happened
+    ( eval "$HEAL_FN"; authentik_blueprint_settled() { :; }; WIRE_DRY=0 WIRE_FAILS=0
+      ok() { echo "OK $*"; }; wfail() { echo "FAIL $*"; }
+      ak_api_all() { echo '{"results":[{"pk":"a","path":"default/default-brand.yaml","status":"error","enabled":true},
+          {"pk":"b","path":"default/flow-default-authentication-flow.yaml","status":"error","enabled":false},
+          {"pk":"c","path":"mediastack/mediastack-portal.yaml","status":"error","enabled":true},
+          {"pk":"d","path":"default/flow-password-change.yaml","status":"successful","enabled":true}]}'; }
+      ak_api() { case "$1 $2" in "POST /managed/blueprints/a/apply/") echo "applied a" >&2; echo '{}' ;; "GET /managed/blueprints/a/") echo "{\"status\":\"$AFTER\"}" ;; *) echo "unexpected $*" >&2; return 1 ;; esac; }
+      AFTER=$1; wire_authentik_blueprints_healthy 2>&1 )
+}
+r=$(heal successful); [[ "$r" == *"applied a"*"OK authentik: its own default/default-brand.yaml applied again"* && "$r" != *unexpected* ]] || fail_ "a failed default of its own: applied again, said; disabled and ours left alone: $r"; pass
+r=$(heal error); [[ "$r" == *"FAIL authentik: its own default/default-brand.yaml fails to apply (error)"* ]] || fail_ "failing again: the run's failure, named: $r"; pass
+# a web page is never its API's answer: asked again, then said in one line (never the page)
+page() { # page CODE BODY... -> the calls made and what ak_api said
+    ( eval "$AKAPI_FN"; echo 0 > "$T/n"; sleep() { :; }; env_get() { echo tok; }; authentik_url() { echo http://ak; }
+      scurl() { local n; n=$(( $(cat "$T/n") + 1 )); echo "$n" > "$T/n"; local b=${BODIES[$((n - 1))]:-${BODIES[-1]}}; printf '%s\n%s' "$b" "$CODE"; }
+      CODE=$1; shift; BODIES=("$@"); out=$(ak_api PATCH /managed/blueprints/x/ '{}'); rc=$?; echo "calls=$(cat "$T/n") rc=$rc $out" )
+}
+r=$(page 500 '<!DOCTYPE html> <html lang="en">'); [[ "$r" == "calls=$((AK_API_RETRIES + 1)) rc=1 authentik answered HTTP 500 with a web page $((AK_API_RETRIES + 1)) times (PATCH /managed/blueprints/x/)"* ]] \
+    || fail_ "a web page every time: asked again, then said in one line: $r"; pass
+r=$(page 200 '<html>starting' '{"ok":true}'); [[ "$r" == 'calls=2 rc=0 {"ok":true}' ]] || fail_ "a web page, then its API: the answer: $r"; pass
+r=$(page 400 '{"detail":"bad"}'); [[ "$r" == 'calls=1 rc=1 {"detail":"bad"}' ]] || fail_ "its API's refusal: once, as it said it: $r"; pass
+
 # what our blueprint builds on is never applied from inside it: that
 # re-applied authentik's defaults on every apply of ours, holding their rows
 # locked (330 of 432 s, found live 25 Nov 2026)

@@ -63,6 +63,21 @@ printf '%s\n' "21:02:11 OK Nuked. Media and backups untouched." \
 printf '%s\n' "21:02:12 OK nothing mediastack placed outside this folder is left, apart from what is listed as kept" > "$T/nuke.log"
 [[ -z "$(nuke_left "$T/nuke.log")" ]] || fail_ "a clean nuke: nothing left"; pass
 
+# the host after a nuke: a failed unit or a timer's stamp left is a host not
+# clean — the pass gets one nuke more, and the run stops if that fails too (16 Dec 2026)
+nj() { # nj FAILED STAMPS -> NUKE_DIRTY and the problem said
+    ( PROBLEMS=(); OUT=$T; ev=$T/ev; mkdir -p "$ev"; : > "$ev/nuke.log"
+      stack_containers() { :; }; etc_snapshot() { : > "$1"; }; etc_changed() { :; }; pgrep() { :; }
+      systemctl() { [[ "$1" == list-units && -n "$FAILED" ]] && echo "$FAILED loaded failed failed x"; return 0; }
+      sudo() { case "$1" in docker) return 0 ;; find) [[ -n "$STAMPS" ]] && printf 'stamp-mediastack-leaktest.timer '; return 0 ;; esac; }
+      say() { :; }; nuke_judge "$ev" "$T/before"; echo "$NUKE_DIRTY ${PROBLEMS[*]}" )
+}
+r=$(FAILED='' STAMPS='' nj); [[ "$r" == "0 " ]] || fail_ "a clean host: not dirty, nothing said: $r"; pass
+r=$(FAILED=mediastack-leaktest.service STAMPS='' nj); [[ "$r" == "1 nuke left: failed-units(mediastack-leaktest.service ) " ]] || fail_ "a failed unit left: dirty, named: $r"; pass
+r=$(FAILED='' STAMPS=1 nj); [[ "$r" == "1 nuke left: timer-stamps(stamp-mediastack-leaktest.timer ) " ]] || fail_ "a timer's stamp left: dirty, named: $r"; pass
+grep -q 'nuke again (the host was not clean)' "$repo/scripts/matrix.sh" && grep -q 'the host is not clean after a second nuke — the run stops' "$repo/scripts/matrix.sh" \
+    || fail_ "a dirty host: one nuke more, then the run stops"; pass
+
 # /etc before and after
 h() { printf '%064d' "$1"; }
 { echo "d /etc"; echo "f /etc/fstab"; echo "f /etc/group"; echo "f /etc/ld.so.cache"; echo "f /etc/old.conf"; echo "f /etc/passwd-"

@@ -108,7 +108,12 @@
         "name": { "type": "string" },
         "healthcheck": { "type": ["string", "null"] },
         "answering": { "type": ["boolean", "null"] },
-        "edge": { "type": ["object", "null"], "description": "the probe through the edge: null in the draft" }
+        "edge": { "oneOf": [{ "type": "null", "description": "no route through the edge" },
+          { "type": "object", "required": ["host", "http", "answered", "ms"], "properties": {
+            "host": { "type": "string", "description": "its public name's first label (the domain is never sent)" },
+            "http": { "type": "integer", "description": "the answer's code through the edge; 0: none" },
+            "answered": { "type": "boolean", "description": "an answer under 500" },
+            "ms": { "type": "integer" } } }] }
       } } }
     } },
     "doctor": { "allOf": [{ "$ref": "#/$defs/section" }], "properties": {
