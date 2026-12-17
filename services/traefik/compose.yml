@@ -121,7 +121,7 @@ services:
     volumes:
       - ${CONFIG_ROOT}/traefik/guard/default.conf:/etc/nginx/conf.d/default.conf:ro
     read_only: true
-    tmpfs: ["/tmp", "/var/cache/nginx"]   # its pid file and the answers it keeps a minute
+    tmpfs: ["/tmp", "/var/cache/nginx"]   # in the container's memory, never the host's: its pid file and the answers it keeps a minute (in /tmp, the one its user may write)
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     healthcheck:

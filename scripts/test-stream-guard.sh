@@ -55,6 +55,8 @@ python3 -c "import yaml; d=yaml.safe_load(open('services/traefik/compose.yml'))[
 
 # ---- the guard's config ----
 conf=$(edge_guard_conf)
+# its answers where its own user may write: Docker's tmpfs at /var/cache/nginx is root's (it stopped at start there, 16 Dec 2026)
+[[ "$(sed -n 's/^proxy_cache_path \([^ ]*\) .*/\1/p' <<<"$conf")" == /tmp/* ]] || fail_ "the guard keeps its answers under /tmp: $(grep proxy_cache_path <<<"$conf")"; pass
 [[ "$conf" == *"access_log off;"* && "$conf" == *'proxy_cache_key $jf_token;'* && "$conf" == *"proxy_cache_valid 200 60s;"* && "$conf" == *'if ($jf_token = "") { return 401; }'* ]] \
     || fail_ "the guard: nothing logged, the answer kept per token a minute, no token refused at once"; pass
 [[ "$(edge_guard_conf)" == "$conf" ]] || fail_ "its config is byte-stable"; pass
@@ -75,7 +77,7 @@ http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 PY
     python3 "$T/jf.py" "$jp" "$T/asked" >/dev/null 2>&1 & jfpid=$!
     mkdir -p "$T/ng/cache"
-    edge_guard_conf | sed "s#/var/cache/nginx/guard#$T/ng/cache#; s#listen 8080;#listen 127.0.0.1:$gp;#; s#http://jellyfin:8096#http://127.0.0.1:$jp#" > "$T/ng/default.conf"
+    edge_guard_conf | sed "s#/tmp/guard#$T/ng/cache#; s#listen 8080;#listen 127.0.0.1:$gp;#; s#http://jellyfin:8096#http://127.0.0.1:$jp#" > "$T/ng/default.conf"
     { (( EUID == 0 )) && echo 'user root;'; true; } > "$T/ng/nginx.conf"   # as root, its workers would be nobody: no way into this scratch folder
     printf 'pid %s/ng/pid; error_log %s/ng/err.log; events {} http { client_body_temp_path %s/ng/cb; proxy_temp_path %s/ng/pt; fastcgi_temp_path %s/ng/ft; uwsgi_temp_path %s/ng/ut; scgi_temp_path %s/ng/st; access_log off; include %s/ng/default.conf; }\n' \
         "$T" "$T" "$T" "$T" "$T" "$T" "$T" "$T" >> "$T/ng/nginx.conf"
@@ -111,6 +113,7 @@ dr() { # dr NONE LOWER KEY [GUARD] -> what doctor said
 [[ "$(dr 401 404 404)" == "FAIL Jellyfin's media answers without a token"* ]] || fail_ "doctor: the lower-case path answering is the hole open: $(dr 401 404 404)"; pass
 [[ "$(dr 401 401 401)" == "FAIL the guard refuses the stack's own Jellyfin key"* ]] || fail_ "doctor: the key refused: every stream refused: $(dr 401 401 401)"; pass
 [[ "$(dr 401 401 404 no)" == "FAIL Jellyfin's media answers anyone through the edge (JELLYFIN_STREAM_GUARD=no)" ]] || fail_ "doctor: the guard off is a failure, said: $(dr 401 401 404 no)"; pass
+[[ "$(dr 500 500 500)" == "FAIL the stream guard is not answering (HTTP 500; lower-case path: HTTP 500): every stream through the edge is refused" ]] || fail_ "doctor: the guard down is said as down, not as the hole open: $(dr 500 500 500)"; pass
 [[ "$(dr 000 000 000)" == "WARN Jellyfin's media through the edge not checked"* ]] || fail_ "doctor: no answer on this host: not checked, said: $(dr 000 000 000)"; pass
 
 # the probe: through this host's own edge, the key in a header through scurl (never a command line)
