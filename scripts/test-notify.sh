@@ -564,7 +564,7 @@ grep -B1 'if hub_enabled; then hub_cfg_adopt; fi' mediastack.sh | grep '# before
 )
 checks=$((checks + 7))
 # the timer's run tells ops and succeeds (a non-zero exit would also set off unit-failed); a manual run still fails
-grep -q 'apply_timer mediastack-doctor "Mediastack scheduled doctor" "doctor --scheduled" DOCTOR_SCHEDULE' lib/backup.sh \
+grep -qF '"mediastack-doctor|Mediastack scheduled doctor|doctor --scheduled|DOCTOR_SCHEDULE|' lib/backup.sh \
     && grep -q '(( scheduled )) || exit 1' <(awk '/^cmd_doctor\(\)/,/^}/' lib/doctor.sh) \
     && grep -q 'doctor_tell_ops' <(awk '/^cmd_doctor\(\)/,/^}/' lib/doctor.sh) \
     || fail_ "doctor --scheduled from its timer exits 0 with problems; by hand, 1"; pass

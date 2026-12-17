@@ -1613,7 +1613,16 @@ agreed first:
     defaults, two of them deadlocked and its brand never came back
     (the point waits for every apply, a web page is never its API's
     answer, a failed default is applied again, doctor names one); the
-    report's times were hours off (jq ignores an offset it parses). One round a night (~6 h with the soak);
+    report's times were hours off (jq ignores an offset it parses).
+    *The night of 17 Dec 2026* (fourteen passes, the upgrade pass first):
+    the upgrade from stable applied and healed stable's own first-start
+    flaw; one real find — the manifest's timer ran the person's `manifest`,
+    whose 2-minute wait turned a busy 03:30 (an install holding the stack)
+    into a failed unit and an ops alarm. The timer now runs `manifest
+    --scheduled`, which waits as the backup's does; and since a unit keeps
+    the command of the version that wrote it, `upgrade` rewrites the timers
+    this version writes differently, and doctor warns about one left behind.
+    One round a night (~6 h with the soak);
     each night's `summary.txt` kept beside the last, so a pass that turns
     red is a regression with a date.
     *Brought up to date (10 Dec 2026)* — the matrix was built on 30 Nov,

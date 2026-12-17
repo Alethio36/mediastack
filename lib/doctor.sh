@@ -449,6 +449,19 @@ _doctor_schedule() { # called from the vpn + backups section: doctor's own timer
     systemctl is-enabled --quiet mediastack-doctor.timer 2>/dev/null \
         && ok "scheduled doctor enabled ($(sched_words "$(env_get DOCTOR_SCHEDULE)"))" \
         || warn "DOCTOR_SCHEDULE is set but its timer is not installed — run: ./mediastack.sh apply-timer"
+    _doctor_timers_current
+}
+
+_doctor_timers_current() { # a stack timer an older version wrote runs that version's command (lib/backup.sh)
+    local t unit desc verb var label sched old=()
+    for t in "${STACK_TIMERS[@]}"; do
+        IFS='|' read -r unit desc verb var label <<<"$t"
+        [[ -f "$SYSTEMD_DIR/$unit.service" ]] || continue
+        sched=$(timer_sched "$var") || continue
+        timer_stale "$unit" "$desc" "$verb" "$sched" && old+=("$label")
+    done
+    (( ${#old[@]} == 0 )) && return 0
+    warn "timer(s) written by an older version, still running its commands: $(printf '%s, ' "${old[@]}" | sed 's/, $//') — rewrite them: ./mediastack.sh apply-timer"
 }
 
 _doctor_manifest() { # called from the vpn + backups section

@@ -84,8 +84,31 @@ out=$( (main down) 2>&1 ) && fail_ "down ran while another run held the lock: $o
   [[ "$(state_get FX)" == two && "$i1" != "$i2" && "$(stat -c %a "$T/state/FX")" == 600 ]] \
       && [[ -z "$(find "$T/state" -name ".FX.*")" ]] || fail_ "state_set: replaced by a rename, 600, no temp file left ($i1 $i2)"
 ); pass
+# the manifest timer's run (manifest --scheduled) waits a long hold out, as the backup's does — the
+# plain command's 2-minute wait made a busy night's manifest a failure (the matrix, 17 Dec 2026)
+(
+  load_env() { :; }; manifest_take() { echo TAKE-RAN; }
+  notify() { echo "NOTIFY $1|$2"; }
+  MAINT_WAIT=2
+  t0=$SECONDS; out=$( (cmd_manifest --scheduled) 2>&1 ) && fail_ "the scheduled manifest ran while the lock was held: $out"
+  (( SECONDS - t0 >= 2 )) && [[ "$out" == *"NOTIFY ops|Scheduled manifest skipped"* && "$out" == *"skipped"* && "$out" != *TAKE-RAN* ]] \
+      || fail_ "held past its wait: the night skipped, ops told — after the long wait, not the short one ($((SECONDS - t0)) s): $out"
+); pass
 kill "$holder"; wait "$holder" 2>/dev/null || true; holder=""
 for _ in $(seq 1 50); do flock -n "$MAINT_LOCK" true && break; sleep 0.1; done   # free again
+(
+  load_env() { :; }; manifest_take() { echo TAKE-RAN; }
+  ( exec 9<"$MAINT_LOCK"; flock 9; sleep 3 ) & h2=$!                       # an install that finishes in 3 s
+  for _ in $(seq 1 50); do flock -n "$MAINT_LOCK" true || break; sleep 0.1; done
+  out=$( (MAINT_LOCKED=0; MAINT_WAIT=20; cmd_manifest --scheduled) 2>&1 ); rc=$?
+  wait "$h2" 2>/dev/null || true
+  [[ $rc == 0 && "$out" == *TAKE-RAN* ]] || fail_ "a hold that ends within the wait: the scheduled manifest waits, then runs (rc=$rc): $out"
+  ( exec 9<"$MAINT_LOCK"; flock 9; sleep 3 ) & h2=$!
+  for _ in $(seq 1 50); do flock -n "$MAINT_LOCK" true || break; sleep 0.1; done
+  out=$( (MAINT_LOCKED=0; cmd_manifest) 2>&1 ) && fail_ "a person's manifest ran while held: $out"
+  wait "$h2" 2>/dev/null || true
+  [[ "$out" == *refused* ]] || fail_ "a person's manifest still refuses after the short wait: $out"
+); pass
 out=$( (MAINT_LOCKED=0; main down; bash -c 'echo "child sees MAINT_LOCKED=$MAINT_LOCKED"') 2>&1 )
 [[ "$out" == *DOWN-RAN*"child sees MAINT_LOCKED=1"* ]] || fail_ "with the lock free, down runs, and a child it starts runs inside the hold: $out"; pass
 ( VERBS+=("ghost~ghost~none~Other~a verb with no lock column"); cmd_ghost() { :; }

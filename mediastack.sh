@@ -1617,7 +1617,7 @@ VERBS=(
     "system-updates~system-updates [off|docker|os-tool|full] [--reboot on|off]~free~Maintain~Who updates the host itself, in the update window — off by default; past docker it warns and asks (no args: what is set and what waits).~own"
     "apply-timer~apply-timer~none~Maintain~Install/refresh the systemd timers from UPDATE_SCHEDULE, BACKUP_SCHEDULE, MANIFEST_SCHEDULE and DOCTOR_SCHEDULE.~lock"
     "backup~backup [--note TEXT] | verify [TS] | list [svc]~free~Maintain~Take a restore point now (cold); 'verify' checks checksums and archives; 'list' shows every point (kind, note, a service's version). The timer runs 'backup --auto'.~own"
-    "manifest~manifest [--accept|diff [A [B]]|find <text>|checksums [accept <text>]]~free~Maintain~Snapshot the media library now; 'diff' shows what was lost between snapshots; 'find' says when a path was last seen; 'checksums' reads tonight's slice of the library back against its sums.~own"
+    "manifest~manifest [--accept|--scheduled|diff [A [B]]|find <text>|checksums [accept <text>]]~free~Maintain~Snapshot the media library now; 'diff' shows what was lost between snapshots; 'find' says when a path was last seen; 'checksums' reads tonight's slice of the library back against its sums.~own"
     "restore~restore --service <svc>|--all [--from TS]~free~Maintain~Restore configs + image from a restore point.~lock"
     "rollback~rollback <svc> [--from TS] [--yes]~free~Maintain~Return one service to the image it ran before (its config with it) and pin it there; --from picks a point. Asks first.~lock"
     "unpin~unpin <svc>~max=1~Maintain~Release a pinned service back to normal updates.~lock"

@@ -325,6 +325,13 @@ manifest_find() { # manifest_find TEXT — first/last snapshot each matching pat
 cmd_manifest() {
     case "${1:-}" in
         ""|--accept) args_max 1 "$@"; maint_lock manifest 0; manifest_take "$@" ;;   # a snapshot: never beside the nightly one
+        --scheduled) args_max 1 "$@"   # the timer's run: it waits out a long run (an install, an update) as the backup's does —
+              # a person's 2-minute wait made a busy night a failure, and ops an alarm (the matrix, 17 Dec 2026)
+              maint_lock "the scheduled manifest" "$MAINT_WAIT" || {
+                  notify ops "Scheduled manifest skipped" "Another run held the stack for $((MAINT_WAIT / 3600)) hours." failure
+                  die "Another run held the stack for $((MAINT_WAIT / 3600)) hours — tonight's manifest is skipped."
+              }
+              manifest_take ;;
         diff) shift; args_max 2 "$@"; manifest_diff "$@" ;;
         find) shift; [[ $# -eq 1 && -n "$1" ]] || die "usage: manifest find <text>   (one argument; quote it if it has spaces)"
               manifest_find "$1" ;;

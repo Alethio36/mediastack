@@ -205,6 +205,7 @@ upgrade_finish() { # upgrade_finish <commit before the pull> — run by the pull
     # which this version removed, and the upgrade stopped there (found live, 7 Dec 2026)
     vpn_gen >/dev/null
     provision >/dev/null || true
+    timers_refresh           # a timer keeps the command of the version that wrote it (lib/backup.sh)
     changed=$(git diff --name-only "$before..HEAD") || die "upgrade: cannot compare $before with HEAD"
     # what the pull changes in the running stack — images are never part of
     # an upgrade, so they are never mentioned here (that's: update, nightly)

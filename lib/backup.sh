@@ -1251,15 +1251,54 @@ update_verify_wiring() { # wire --verify after a version change: drift warns, a 
     notify ops "Update changed settings" "A new version reset settings wire owns:"$'\n'"$(printf '`%s`\n' "$drift")"$'\n'"Apply: \`./mediastack.sh wire\`" warning
 }
 
+# The stack's scheduled jobs: UNIT|DESCRIPTION|VERB|SCHEDULE_VAR|LABEL. apply-timer
+# writes them; upgrade rewrites the ones installed when this version writes them
+# differently, and doctor says when one is out of date — a unit keeps the command
+# of the version that wrote it (the manifest's ran a person's 2-minute wait, and a
+# busy night became a failure: found by the matrix, 17 Dec 2026).
+STACK_TIMERS=(
+    "mediastack-update|Mediastack update pipeline|update --auto|UPDATE_SCHEDULE|Automatic updates"
+    "mediastack-backup|Mediastack scheduled backup|backup --auto|BACKUP_SCHEDULE|Automatic backups"
+    "mediastack-manifest|Mediastack media manifest|manifest --scheduled|MANIFEST_SCHEDULE|Media manifest"
+    "mediastack-checksums|Mediastack media checksums|manifest checksums|CHECKSUM_SCHEDULE|Media checksums"
+    "mediastack-doctor|Mediastack scheduled doctor|doctor --scheduled|DOCTOR_SCHEDULE|Scheduled doctor"
+)
+
 cmd_apply_timer() {
     load_env
-    apply_timer mediastack-update "Mediastack update pipeline" "update --auto" UPDATE_SCHEDULE "Automatic updates"
-    apply_timer mediastack-backup "Mediastack scheduled backup" "backup --auto" BACKUP_SCHEDULE "Automatic backups"
-    apply_timer mediastack-manifest "Mediastack media manifest" "manifest" MANIFEST_SCHEDULE "Media manifest"
-    apply_timer mediastack-checksums "Mediastack media checksums" "manifest checksums" CHECKSUM_SCHEDULE "Media checksums"
-    apply_timer mediastack-doctor "Mediastack scheduled doctor" "doctor --scheduled" DOCTOR_SCHEDULE "Scheduled doctor"
+    local t unit desc verb var label
+    for t in "${STACK_TIMERS[@]}"; do
+        IFS='|' read -r unit desc verb var label <<<"$t"
+        apply_timer "$unit" "$desc" "$verb" "$var" "$label"
+    done
     smart_apply   # smartmontools too, when SMART_DISKS is not off (lib/smart.sh)
     report_apply  # the report and its heartbeat, with REPORT_URL (lib/report.sh)
+}
+
+timer_sched() { # timer_sched SCHEDULE_VAR -> the OnCalendar its timer holds (.env's TZ added); rc 1 off, 2 names a zone, 3 not a calendar
+    local sched tz
+    sched=$(env_get "$1"); [[ -n "$sched" ]] || return 1
+    [[ -f "/usr/share/zoneinfo/${sched##* }" ]] && return 2
+    tz=$(env_get TZ); [[ -z "$tz" ]] || sched="$sched $tz"
+    systemd-analyze calendar "$sched" >/dev/null 2>&1 || return 3
+    echo "$sched"
+}
+
+timer_stale() { # timer_stale UNIT DESCRIPTION VERB ONCALENDAR -> rc 0 when the installed unit is not what this version writes
+    ! cmp -s <(timer_service_render "$2" "$3") "$SYSTEMD_DIR/$1.service" \
+        || ! cmp -s <(timer_timer_render "$2" "$4") "$SYSTEMD_DIR/$1.timer"
+}
+
+timers_refresh() { # upgrade: each stack timer installed, rewritten when this version writes it differently
+    local t unit desc verb var label sched
+    for t in "${STACK_TIMERS[@]}"; do
+        IFS='|' read -r unit desc verb var label <<<"$t"
+        [[ -f "$SYSTEMD_DIR/$unit.service" ]] || continue   # never installed: apply-timer's to do (doctor says so)
+        sched=$(timer_sched "$var") || continue               # off, or not a calendar: apply-timer says which
+        timer_stale "$unit" "$desc" "$verb" "$sched" || continue
+        timer_write "$unit" "$desc" "$verb" "$sched"
+        ok "$label timer rewritten: this version runs it differently."
+    done
 }
 
 # apply_timer UNIT DESCRIPTION VERB SCHEDULE_VAR LABEL — install/refresh one
@@ -1268,18 +1307,15 @@ cmd_apply_timer() {
 # expression (found live, 8 Oct 2026 — a host on one zone ran another zone's
 # household's 04:00 update at 21:30 its time)
 apply_timer() {
-    local unit="$1" desc="$2" verb="$3" var="$4" label="$5" sched tz
-    sched=$(env_get "$var")
-    if [[ -z "$sched" ]]; then
-        sudo systemctl disable --now "$unit.timer" 2>/dev/null || true
-        ok "$label disabled ($var is empty)."
-        return
-    fi
-    tz=$(env_get TZ)
-    [[ -f "/usr/share/zoneinfo/${sched##* }" ]] \
-        && die "$var '$sched' names a time zone — schedules follow TZ in .env ($tz); remove it from $var."
-    [[ -z "$tz" ]] || sched="$sched $tz"
-    systemd-analyze calendar "$sched" >/dev/null 2>&1 || die "$var '$sched' is invalid (not a systemd OnCalendar expression)."
+    local unit="$1" desc="$2" verb="$3" var="$4" label="$5" sched rc=0
+    sched=$(timer_sched "$var") || rc=$?
+    case $rc in
+        1) sudo systemctl disable --now "$unit.timer" 2>/dev/null || true
+           ok "$label disabled ($var is empty)."
+           return ;;
+        2) die "$var '$(env_get "$var")' names a time zone — schedules follow TZ in .env ($(env_get TZ)); remove it from $var." ;;
+        3) die "$var '$(env_get "$var")' is invalid (not a systemd OnCalendar expression)." ;;
+    esac
     timer_write "$unit" "$desc" "$verb" "$sched"
     ok "$label timer installed: $sched (next: $(systemctl show "$unit.timer" -p NextElapseUSecRealtime --value 2>/dev/null || echo '?'))"
 }

@@ -382,7 +382,7 @@ grep -q '^    prowlarr_indexers_retest' <(awk '/^cmd_up\(\)/,/^}/' mediastack.sh
   wait_verdict() { declare -gA VERDICT_WHY=([flaresolverr]="is unhealthy"); return 1; }; : > "$T/rt.calls"
   [[ "$(prowlarr_indexers_retest 2>&1)" == *"not re-tested — flaresolverr is unhealthy"* && ! -s "$T/rt.calls" ]] || fail_ "an unhealthy flaresolverr: no test, and said why"
 ) || exit 1; pass
-grep -q 'apply_timer mediastack-backup .* "backup --auto" BACKUP_SCHEDULE' lib/backup.sh || fail_ "apply-timer installs the backup timer"; pass
+grep -qF '"mediastack-backup|Mediastack scheduled backup|backup --auto|BACKUP_SCHEDULE|' lib/backup.sh || fail_ "apply-timer installs the backup timer"; pass
 
 # ---- schedules run in .env's TZ, not the host's (found live 8 Oct 2026) ----
 ( systemd-analyze() { [[ "$1" == calendar ]]; }; timer_write() { echo "WRITE $4"; }

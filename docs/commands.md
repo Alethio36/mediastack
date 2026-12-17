@@ -295,8 +295,11 @@ back: what was upgraded stays, and so does the OS's own security run.
 `apply-timer`
 
 Writes the systemd timers from the schedules in `.env` (`UPDATE_SCHEDULE`,
-`BACKUP_SCHEDULE`, `MANIFEST_SCHEDULE`, `DOCTOR_SCHEDULE`). `configure` runs
-it; run it yourself after editing one of those by hand.
+`BACKUP_SCHEDULE`, `MANIFEST_SCHEDULE`, `CHECKSUM_SCHEDULE`,
+`DOCTOR_SCHEDULE`). `configure` runs it; run it yourself after editing one of
+those by hand. `upgrade` rewrites the ones installed when the new version
+runs them differently, and doctor warns when one was written by an older
+version.
 
 **Examples**
 ```
@@ -333,7 +336,7 @@ mediastack set that an app no longer holds (`wire --verify`'s drift — the next
 ```
 
 ### manifest
-`manifest [--accept|diff [A [B]]|find <text>|checksums [accept <text>]]`
+`manifest [--accept|--scheduled|diff [A [B]]|find <text>|checksums [accept <text>]]`
 
 A snapshot of every file in the media library, kept to answer "what happened
 to X". The timer takes one nightly, and ops hears when a folder loses media
@@ -345,6 +348,10 @@ it sits.
 
 **Sub-commands**
 - `manifest` — take one now.
+- `manifest --scheduled` — the timer's run: it waits for a long run (an
+  install, an update, a backup) as the scheduled backup does, rather than
+  refusing after 2 minutes; only a stack held for hours skips the night,
+  and ops hears.
 - `manifest --accept` — the drop was meant (you deleted those files): keep
   this snapshot as the baseline.
 - `manifest diff [A [B]]` — what disappeared between two snapshots (the last

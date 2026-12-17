@@ -47,7 +47,7 @@ no_() { # no_ TEXT -- a refusal: rc 1, nothing handed over, TEXT said
 
 # ---- apply-timer: the four timers, each from its schedule setting ----
 v cmd_apply_timer
-ok_ "apply_timer mediastack-update Mediastack update pipeline update --auto UPDATE_SCHEDULE Automatic updates|apply_timer mediastack-backup Mediastack scheduled backup backup --auto BACKUP_SCHEDULE Automatic backups|apply_timer mediastack-manifest Mediastack media manifest manifest MANIFEST_SCHEDULE Media manifest|apply_timer mediastack-checksums Mediastack media checksums manifest checksums CHECKSUM_SCHEDULE Media checksums|apply_timer mediastack-doctor Mediastack scheduled doctor doctor --scheduled DOCTOR_SCHEDULE Scheduled doctor" \
+ok_ "apply_timer mediastack-update Mediastack update pipeline update --auto UPDATE_SCHEDULE Automatic updates|apply_timer mediastack-backup Mediastack scheduled backup backup --auto BACKUP_SCHEDULE Automatic backups|apply_timer mediastack-manifest Mediastack media manifest manifest --scheduled MANIFEST_SCHEDULE Media manifest|apply_timer mediastack-checksums Mediastack media checksums manifest checksums CHECKSUM_SCHEDULE Media checksums|apply_timer mediastack-doctor Mediastack scheduled doctor doctor --scheduled DOCTOR_SCHEDULE Scheduled doctor" \
     "apply-timer: update, backup, manifest and doctor, each from its schedule"
 
 # ---- traefik-setup ----
