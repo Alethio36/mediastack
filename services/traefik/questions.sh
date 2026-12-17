@@ -39,7 +39,8 @@ cf_check() { # cf_check TOKEN DOMAIN -> the zone it found (rc 0); why not: rc 3 
 
 traefik_domain_problem() { env_type_ok domain "${1,,}" || echo "'$1' is not a domain name (e.g. media.example.com)."; }   # recorded lowercase; cf_check and own_cert_problem check the rest
 
-traefik_questions() { # the questionnaire's hook; traefik-setup asks them again
+traefik_questions() { traefik_https_questions; upstream_questions; }   # the questionnaire's hook; traefik-setup asks them again: the domain and its certificate, then how it is reached from outside (lib/upstream.sh)
+traefik_https_questions() { # the domain and where its certificate comes from
     local domain rc why p
     domain=$(env_get STACK_DOMAIN)
     if answers_any "${TRAEFIK_ANSWERS[@]}"; then traefik_from_answers; return 0; fi
@@ -183,4 +184,7 @@ before the certificate expires."
 }
 
 traefik_logins() { printf "the Traefik dashboard\tTRAEFIK_DASH_USER\tTRAEFIK_DASH_PASSWORD\n"; }   # lib/logins.sh — with the portal, admins sign in through it and this is the fallback
-traefik_summary() { printf 'HTTPS\t%s, %s\n' "$(env_get STACK_DOMAIN)" "$(traefik_cert_words)"; }   # its line of configure's summary
+traefik_summary() { # its lines of configure's summary
+    printf 'HTTPS\t%s, %s\n' "$(env_get STACK_DOMAIN)" "$(traefik_cert_words)"
+    svc_enabled cloudflared || printf 'From outside\t%s\n' "$(upstream_words)"
+}

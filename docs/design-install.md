@@ -146,7 +146,7 @@ Choice [1]:
 | Asked today by | Question | In the design |
 |---|---|---|
 | configure | timezone, folders, services, accounts, VPN, tunnel, schedules, email, panel | stays, the shared part |
-| `up` (traefik-setup) | domain, certificate email, Cloudflare token, production/staging | Traefik's `traefik_questions`; **the token is verified when it is pasted** (Cloudflare's token-verify call), not after the image pulls |
+| `up` (traefik-setup) | domain, certificate email, Cloudflare token, production/staging; how it is reached from outside (upstream mode, full mode) | Traefik's `traefik_questions` (the upstream's: `upstream_questions`, lib/upstream.sh); **the token is verified when it is pasted** (Cloudflare's token-verify call), not after the image pulls |
 | `wire` | "take a restore point first?" | **not asked**: the first wire always takes one (it defaulted to Yes) |
 | `wire` | the stack's own logins (download clients, arrs, Jellyfin admin, Audiobookshelf and Kavita roots) | one question, the logins mode (below) |
 | `wire` | Jellyfin server name | Jellyfin's `jellyfin_questions` |

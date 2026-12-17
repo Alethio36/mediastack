@@ -113,7 +113,9 @@ upstream's configuration (design: [design-upstream.md](design-upstream.md)).
 
        ./mediastack.sh upstream set --address 100.64.0.7 --tls terminate --url https://jellyfin.example.com
 
-   Traefik, CrowdSec and Jellyfin then believe a visitor's address from that
+   (`configure`, in full mode, asks the same at install: "From outside your
+   network", or `UPSTREAM_PROXIES`, `UPSTREAM_TLS` and `UPSTREAM_URL` in an
+   answers file.) Traefik, CrowdSec and Jellyfin then believe a visitor's address from that
    address alone: a visitor who forges `X-Forwarded-For` is never believed,
    and the upstream sets it rather than adds to it.
 4. Write the upstream's configuration, filled with this install's names and

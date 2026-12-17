@@ -131,4 +131,29 @@ r=$(ing "HTTP/2 302\r\nlocation: /web/\r\n\r\n")
 r=$(ing "HTTP/2 302\r\nx-mediastack-kit: nginx-cache $UPSTREAM_KIT_VERSION\r\n\r\n")
 [[ "$r" == *"answers through the upstream (HTTP 302)"* && "$r" == *"runs this version's kit"* ]] || fail_ "the kit's header: through the upstream, said: $r"; pass
 
+# ---- configure's question: asked after the domain, recorded only (up applies it) ----
+qs() { # qs MODE INPUT [KEY=VALUE...] -> what it said, then .env's three settings
+    ( declare -gA ANSWER=(); local kv; for kv in "${@:3}"; do ANSWER[${kv%%=*}]=${kv#*=}; done
+      Q_MODE=$1 ANSWERS_ON=${3:+1} ANSWERS_PASS="" Q_TERMINAL=1
+      explain() { :; }; info() { :; }; fail() { echo "FAIL $*"; }; q_took() { echo "TOOK $1: $2"; }; q_answered() { echo "ANSWERED $1: $2"; }
+      answer_refused() { echo "REFUSED $*"; }
+      printf '%b' "$2" | upstream_questions 2>/dev/null
+      echo "= $(env_get UPSTREAM_PROXIES)|$(env_get UPSTREAM_TLS)|$(env_get UPSTREAM_URL)" )
+}
+setv COMPOSE_PROFILES traefik,jellyfin; setv UPSTREAM_PROXIES ""; setv UPSTREAM_TLS terminate; setv UPSTREAM_URL ""
+r=$(qs quick ""); [[ "$r" == *"TOOK From outside: straight to this host"*"= |terminate|" ]] || fail_ "quick keeps what is set, said: $r"; pass
+r=$(qs full '2\n100.64.0.9\npassthrough\nhttps://jellyfin.media.example.test\n')
+[[ "$r" == *"= 100.64.0.9|passthrough|https://jellyfin.media.example.test" ]] || fail_ "full: a proxy elsewhere, recorded: $r"; pass
+r=$(qs full '2\n100.64.0.0/10\n100.64.0.9\n\n\n')
+[[ "$r" == *"FAIL UPSTREAM_PROXIES: '100.64.0.0/10' is not one IPv4 address"* && "$r" == *"= 100.64.0.9|passthrough|https://jellyfin.media.example.test" ]] \
+    || fail_ "full: a range refused and asked again; Enter keeps the rest: $r"; pass
+r=$(qs full '1\n'); [[ "$r" == *"= |passthrough|https://jellyfin.media.example.test" ]] || fail_ "full: straight to this host turns it off: $r"; pass
+r=$(qs full "" UPSTREAM_PROXIES=10.8.0.2 UPSTREAM_TLS=terminate)
+[[ "$r" == *"ANSWERED From outside: through a proxy elsewhere: 10.8.0.2 (terminate)"* && "$r" == *"= 10.8.0.2|terminate|"* ]] || fail_ "from the answers file: recorded, said: $r"; pass
+r=$(qs full "" UPSTREAM_PROXIES=vps.example.test); [[ "$r" == *"REFUSED UPSTREAM_PROXIES: 'vps.example.test' is not one IPv4 address"* ]] || fail_ "from the answers file: a name refused: $r"; pass
+setv COMPOSE_PROFILES traefik,jellyfin,cloudflared
+r=$(qs full "2\n"); [[ "$r" != *TOOK* && "$r" != *ANSWERED* && "$r" != *FAIL* ]] || fail_ "with the Cloudflare tunnel on: nothing asked (one way in): $r"; pass
+setv COMPOSE_PROFILES traefik,jellyfin; setv UPSTREAM_PROXIES ""
+[[ "$(traefik_summary)" == *$'From outside\tstraight to this host'* ]] || fail_ "configure's summary says it: $(traefik_summary)"; pass
+
 echo "OK upstream: $checks checks"

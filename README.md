@@ -231,8 +231,10 @@ What it asks, in order:
 6. the download client, when you picked more than one;
 7. your VPN;
 8. each chosen service's own questions: with Traefik, your domain, its
-   Cloudflare token (checked with Cloudflare as you paste it) and where
-   certificates come from; with authentik, the portal's name and email;
+   Cloudflare token (checked with Cloudflare as you paste it), where
+   certificates come from, and how it is reached from outside (straight to
+   this host, or through a proxy of yours elsewhere — a VPS for a home
+   behind CGNAT; asked in full); with authentik, the portal's name and email;
    Jellyfin's server name; with Apprise, your notification URLs (kept
    privately until `wire` hands them to the hub; changed later with
    `notify`); each arr's TRaSH profile;

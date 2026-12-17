@@ -123,6 +123,68 @@ upstream_apply_change() { # upstream_apply_change ADDRESSES TLS URL — written,
     if svc_enabled jellyfin; then cmd_wire jellyfin; fi
 }
 
+# ---- configure's question (Traefik's hook asks it after the domain): ask and record only, up applies ----
+UPSTREAM_ANSWERS=(UPSTREAM_PROXIES UPSTREAM_TLS UPSTREAM_URL)
+upstream_words() { # the answer in the summary's words
+    if upstream_on; then echo "through a proxy elsewhere: $(env_get UPSTREAM_PROXIES) ($(upstream_tls))$( [[ -z "$(env_get UPSTREAM_URL)" ]] || echo ", checked at $(env_get UPSTREAM_URL)")"
+    else echo "straight to this host (or not at all)"; fi
+}
+upstream_answers_problem() { # upstream_answers_problem ADDRESSES TLS URL -> why they cannot be recorded ("" when they can)
+    local a
+    for a in ${1//,/ }; do upstream_addr_ok "$a" || { echo "UPSTREAM_PROXIES: '$a' is not one IPv4 address (the proxy's tunnel address, never a range)"; return; }; done
+    [[ -z "$2" || "$2" == terminate || "$2" == passthrough ]] || { echo "UPSTREAM_TLS is terminate or passthrough, not '$2'"; return; }
+    [[ -z "$3" || "$3" == https://?* ]] || { echo "UPSTREAM_URL must be https://… (the public name the proxy serves)"; return; }
+    if [[ -n "$1" ]] && svc_enabled cloudflared; then echo "UPSTREAM_PROXIES with the Cloudflare tunnel on — one way in at a time"; fi
+}
+upstream_questions() { # how the stack is reached from outside: straight to this host, or through a proxy elsewhere (upstream mode)
+    local addr tls url why def a
+    svc_enabled cloudflared && return 0   # the tunnel is the way in (one at a time): nothing to ask
+    if answers_any "${UPSTREAM_ANSWERS[@]}"; then
+        for a in "${UPSTREAM_ANSWERS[@]}"; do answer "$a" && env_set "$a" "${REPLY_VAL//[[:space:]]/}"; done
+        why=$(upstream_answers_problem "$(env_get UPSTREAM_PROXIES)" "$(env_get UPSTREAM_TLS)" "$(env_get UPSTREAM_URL)")
+        [[ -z "$why" ]] || { answer_refused "$why"; return 0; }
+        q_answered "From outside" "$(upstream_words)"; return 0
+    fi
+    if q_quick; then q_took "From outside" "$(upstream_words)"; return 0; fi
+    if answers_on && ! q_terminal; then return 0; fi   # optional: with no one to ask, it stays as it is
+    answers_checking && return 0   # asked in pass 2
+    def=1; upstream_on && def=2
+    explain "From outside your network" \
+"How people reach the stack away from home. Either way the apps answer at
+https://<app>.<domain>; this decides who Traefik believes the visitor is." \
+"  1) straight to this host   your router forwards 443 here, or people connect
+                             with a VPN of their own (WireGuard, NetBird,
+                             Tailscale) to this host — or not at all (recommended)
+  2) through a proxy of yours elsewhere   a VPS with a public address, reaching
+                             this host over WireGuard, NetBird or Tailscale —
+                             for a home behind CGNAT. The proxy's own
+                             configuration is made for you: ./mediastack.sh upstream kit"
+    while true; do
+        ask UPSTREAM "Choice" "$def"
+        case "$REPLY_VAL" in
+            1) env_set UPSTREAM_PROXIES ""; return 0 ;;
+            2) break ;;
+            *) fail "Pick 1 or 2." ;;
+        esac
+    done
+    addr=$(env_get UPSTREAM_PROXIES); tls=$(env_get UPSTREAM_TLS); url=$(env_get UPSTREAM_URL)
+    while true; do
+        ask UP_ADDR "The proxy's address on the tunnel (never its public IP; several: comma-separated)" "$addr"; addr=${REPLY_VAL//[[:space:]]/}
+        [[ -n "$addr" ]] || { fail "An address, or choose 1."; continue; }
+        why=$(upstream_answers_problem "$addr" "" ""); [[ -z "$why" ]] && break; fail "$why"
+    done
+    while true; do
+        ask UP_TLS "Does the proxy end TLS (terminate: a media cache is possible) or pass it through (passthrough)" "${tls:-terminate}"
+        [[ "$REPLY_VAL" == terminate || "$REPLY_VAL" == passthrough ]] && { tls=$REPLY_VAL; break; }; fail "terminate or passthrough."
+    done
+    while true; do
+        ask UP_URL "A public address doctor checks the whole path with (optional, e.g. https://jellyfin.<domain>)" "$url"
+        why=$(upstream_answers_problem "" "" "$REPLY_VAL"); [[ -z "$why" ]] && { url=$REPLY_VAL; break; }; fail "$why"
+    done
+    env_set UPSTREAM_PROXIES "$addr"; env_set UPSTREAM_TLS "$tls"; env_set UPSTREAM_URL "$url"
+    info "The proxy's configuration, once the stack is up: ./mediastack.sh upstream kit traefik|nginx|nginx-cache --home <this host's tunnel address>"
+}
+
 # ---- the kits: the upstream's own configuration, filled with this install's values ----
 upstream_hosts() { # every public name home's edge serves (the portal's LDAP name is TCP and internal: left out)
     local v def h dom; dom=$(env_get STACK_DOMAIN)

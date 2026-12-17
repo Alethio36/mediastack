@@ -2910,11 +2910,23 @@ all built; what each still leaves open is noted below.
   passes — Jellyfin never checks it there); a Jellyfin plugin (none does
   this; ours would be a C# plugin per Jellyfin major); ForwardAuth straight
   at Jellyfin (a token in the address never reaches it, nothing cached).
-  Still to do: the live check with each household's apps through the edge
-  (the web player in three browsers, Android, iOS, a TV, Chromecast, Kodi,
-  Finamp, an offline download) — HLS segments in Chrome above all (Jellyfin's
-  own code notes some arrive without their query string); an app that fails
-  decides whether the default stays on.
+  Proven live 16 Dec 2026 on the test box (13-upstream, the guard on): Firefox
+  and Chrome (direct play, transcoding at several qualities, seeking — the
+  HLS segments Jellyfin's own code worried about included), the Android app
+  2.7.3 (direct play, transcoding, an offline download) and Android's browser
+  — the access log's refusals were doctor's two probes alone. Its first start
+  failed (its cache under a root-owned tmpfs: fixed the same night; doctor
+  said every stream refused, never one leaked). Not tested, for want of the
+  devices: TV apps, Chromecast, Kodi — the household's own, at the migration
+  rehearsal; anyone else's has the off switch, and doctor's failure while it
+  is off.
+- **A token in CrowdSec's access log** *(found 16 Dec 2026, a note)*. Traefik
+  writes every refused request (4xx) to the file CrowdSec reads, its address
+  whole: an app's `api_key` on a request refused for another reason (a 404, a
+  416) is written down working. Traefik cannot strip a query from its log.
+  The file sits in two root-only folders, is rotated within days and is never
+  in a restore point: root alone reads it, who reads everything anyway.
+  Kept as it is unless CrowdSec's parsers can do with the path alone.
 - **Traefik without the Docker socket** *(recommended, Oct 2026; built 7 Dec
   2026, step 12a.2: routes from files — the socket proxy, its network and the
   Docker provider gone)*. *Status before it:* the socket left Traefik on 28 Nov 2026 (step 11,

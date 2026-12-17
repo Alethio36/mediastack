@@ -127,7 +127,7 @@ sed -i "s|^TLS_CERT_FILE=.*|TLS_CERT_FILE=$T/gone.full|" "$ENV_FILE"
 
 # ---- configure: the choice, the paths; another domain's certificate sends the domain back ----
 printf 'COMPOSE_PROFILES=traefik\n' > "$ENV_FILE"; rm -rf "$T/cfg"
-printf '2\nother.example.com\n%s\n%s\nmedia.example.com\n\n\n' "$c/good.full" "$c/good.key" \
+printf '2\nother.example.com\n%s\n%s\nmedia.example.com\n\n\n\n' "$c/good.full" "$c/good.key" \
     | ( Q_MODE=full; traefik_questions ) > "$T/out" 2>&1 || fail_ "configure, own certificate"
 grep -q 'does not cover other.example.com' "$T/out" && [[ "$(env_get STACK_DOMAIN)/$(env_get TLS_SOURCE)/$(env_get TLS_CERT_FILE)" == "$D/own/$c/good.full" ]] \
     || fail_ "the domain asked again, the paths kept: $(grep -E '^(STACK_DOMAIN|TLS_)' "$ENV_FILE" | paste -sd' ')"; pass
