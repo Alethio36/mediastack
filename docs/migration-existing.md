@@ -59,6 +59,84 @@ image's logs and cache, nothing the new one reads. Then
 instead, override the jellyfin image and the jellysearch mount in
 `custom/override.yml`.
 
+## Jellyfin: preparing a library to move
+When a library's paths change — a new server, new mount points, a different
+container path — every title is a new item to Jellyfin: an item's ID is a
+hash of its type and its path. What follows was proven on Jellyfin 12.4
+(the test box, 16 Dec 2026). The official advice stays a clean rebuild;
+this is what makes a move cheap when you do one. Nothing here needs the
+new stack: do it on the old server, any time before.
+
+**1. A safety net.** A snapshot of the media and of the old config (a ZFS
+snapshot on a NAS, or a copy of the config folder with Jellyfin stopped).
+
+**2. Metadata and artwork beside the media**, so the new server reads them
+from the files instead of fetching them again. In each library (Dashboard →
+Libraries → the library → Manage library):
+- *Metadata savers*: **Nfo** ticked
+- **Save artwork into media folders** ticked
+
+and in Libraries → **NFO Settings**: *Save image paths within nfo files*
+**off** (it would write the old container's paths), *User for watch data*
+**none** (watched state is carried another way, and a copy in the files only
+goes stale).
+
+Ticking these writes nothing for what you already have: Jellyfin writes a
+metadata file only when it downloads metadata or someone edits the item. A
+library scanned with them on from the start has them; count what is missing
+(read-only — your media folder, your video extensions):
+```
+find /your/media/tv -type f \( -iname '*.mkv' -o -iname '*.mp4' \) > /tmp/vids.txt; wc -l < /tmp/vids.txt
+while IFS= read -r f; do [ -e "${f%.*}.nfo" ] || [ -e "$(dirname "$f")/movie.nfo" ] || echo x; done < /tmp/vids.txt | wc -l; rm -f /tmp/vids.txt
+```
+Do not refresh with *Replace all metadata* to fill the gap: it fetches
+everything from the internet again and overwrites your own edits.
+
+**3. Trickplay.** If it is on: tick **Save trickplay images next to media**,
+then run the scheduled task **Migrate Trickplay Image Location** — it moves
+what exists, nothing is made again. If it is off, leave it off: the new
+server makes it in the background, beside the media.
+
+**4. Can the old server write beside the media?** A folder it cannot write
+gets no metadata file, and only Jellyfin's log says so. The usual cause is a
+`sudo mv` or `sudo cp` by hand: the result belongs to root. Count the
+folders Jellyfin's user cannot write (its numeric user and group: your
+compose file's `PUID`/`PGID`):
+```
+find /your/media -type d ! \( -uid 1000 -perm -u+w \) ! \( -gid 1000 -perm -g+w \) -printf '%u:%g %m  %p\n'
+```
+Fix only what it lists, mode first, then the owner the rest of that library
+has (the arr that manages it) — `chmod 775` the folders and `664` the
+files, then `chown <arr>:<group>`. On an NFS share, `sudo` on the client
+writes as root only when the export lets root through (no root squash);
+with root squash, change ownership on the NAS itself.
+
+**5. When you move a library by hand** (a path changed in Jellyfin itself,
+not through the arrs), the order matters:
+1. move or remount the media first — the old path empty or gone;
+2. remove the old path from the library, and scan;
+3. add the new path, and scan.
+
+Removing a path while its files are still there deletes each removed item's
+trickplay folder beside the media. Adding the new path before removing the
+old loses the watched state: Jellyfin gives a new item the history its
+old item left behind only on the new item's first save.
+
+**What survives a path change, on its own (Jellyfin 12.4):**
+
+| | |
+|---|---|
+| Watched, favourite, play position | Kept for movies (by IMDb or TMDb ID) and for series with a TVDb, IMDb or custom ID. **Lost for a series with only a TMDb ID** — series never match on TMDb. Kept for 90 days after the old item goes. |
+| Date added | Kept, from the metadata file's `<dateadded>` |
+| Trickplay beside the media | Found and reused (order above) |
+| Playlists and collections | **Their entries are lost** — re-added by hand or through the API |
+| Intro Skipper's segments, chapter images, per-item display settings | Lost; segments and chapter images are made again |
+
+`migrate` (to come) builds the new Jellyfin fresh and carries the rest
+through Jellyfin's API — watched state for every series, playlists and
+collections — each old item matched to its new one by its path inside the
+library.
+
 ## Your household's accounts
 Moving onto the portal (authentik) does not start everyone over. Invite each
 person; once they have joined, `./mediastack.sh link-account <username>` ties

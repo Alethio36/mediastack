@@ -3416,3 +3416,47 @@ all built; what each still leaves open is noted below.
   `CONFIG_ROOT/<service>`, keeps database-stored paths valid (bind-mount
   reshaping over database surgery), hands files to each service's own user,
   and lets `wire` adopt the result. First run: against a fresh install.
+  *Jellyfin, decided 17 Dec 2026 after a spike* (16 Dec, Jellyfin 12.4, a
+  throwaway Jellyfin with made-up media on the test box, 15 of 15 checks;
+  the source read first): **a fresh Jellyfin, a household's data carried
+  through the API — no database surgery, no old database adopted.** Found:
+  an item's ID is .NET `Guid(MD5(UTF-16LE(type + path)))`, so a path change
+  makes every title new — but the new ID is known from the new path, no
+  lookup; Jellyfin 12 keeps a removed item's watched state 90 days and gives
+  it to a new item with the same key at that item's first save only (movies
+  by IMDb/TMDb, series by TVDb/IMDb/custom — never TMDb); date added comes
+  back from the metadata file; trickplay beside the media is found, not made
+  again — but removing an item deletes its trickplay folder beside the
+  media, so the media moves before the old path goes; playlists and
+  collections lose their entries, and Jellyfin never reads their XML back.
+  Why a fresh one: an adopted database brings old admins, API keys and
+  plugin settings (against "new admins, no old keys"); the API reads any
+  version, not only a 12.x with the same schema; carrying by path covers
+  TMDb-only series and any order. So `migrate`: (1) *prepare*, on the old
+  server — metadata files, artwork and trickplay beside the media
+  (docs/migration-existing.md), the items without a metadata file re-saved
+  through the API unchanged (an edit makes Jellyfin write it, no internet
+  — to prove); (2) the new Jellyfin scans from the files, no fetching; (3)
+  each old user's watched, favourite and position written to their new
+  account, each old item matched to its new one by its path inside the
+  library; playlists and collections the same. Still to find: Intro
+  Skipper's segments (deleted with the item — its API, or detection again:
+  CPU hours, not days); a scan's time on a real library (every file probed
+  once); whether a re-save alters a field (people, tags, locked fields).
+- **A data root on NFS: doctor says where ownership is fixed** (*agreed 17 Dec
+  2026*) — on an export that lets the
+  client's root through (no root squash), `fix-perms` works from the host and
+  a `sudo mv` there leaves root-owned titles; with root squash, `chown` from
+  the host fails and the fix belongs on the NAS. Doctor tells which (a test
+  file made and removed through `sudo`), names root-owned folders under the
+  data root, and points the fix at the right side.
+- **The test box and the canary on a domain of their own** (*agreed 17 Dec
+  2026*) — a Cloudflare token is scoped to a whole zone: one on the test box
+  (wiped nightly, running experiments) for a household's real domain could
+  repoint its names or get certificates for them. A second domain, its own
+  zone and token, for both. The test box keeps one wildcard certificate
+  reused across passes (`TLS_SOURCE=own`: a request a pass meets Let's
+  Encrypt's weekly limit), renewed by a small DNS-challenge script rather
+  than by hand; the canary renews its own. The matrix never runs on the
+  canary: it wipes the box every pass, and the canary's history is the
+  point of it.

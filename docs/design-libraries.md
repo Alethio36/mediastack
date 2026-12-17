@@ -1,7 +1,7 @@
 # Design: the data layout, several library folders, and pools
 
 *Status: built (9 Dec 2026), step 12a.8; proven on the test box and promoted
-9 Dec 2026 (roadmap, 12a.8). Still for step 13: the two questions below (Jellyfin's watched state after a move; Jellyfin
+9 Dec 2026 (roadmap, 12a.8). Still for step 13: the two questions below (Jellyfin's watched state after a move — answered in part 16 Dec 2026, §7; Jellyfin
 with an unreachable folder during a scan). Built differently from the text
 below, on purpose: up asks before marking any empty unmarked folder, not only
 an empty mountpoint (an unmounted drive leaves a plain empty folder); the
@@ -256,8 +256,16 @@ mergerfs does, not what its options say. Today's only check —
   manifest and auditing record it.
 - **Moving a title between folders**: the arr's own move (its editor or Mass
   Editor, "move files"), never by hand. Jellyfin sees it leave one path and
-  arrive in another. To prove in step 13: that its watched state survives (it
-  should, keyed by the title's IDs; WatchState is the backstop).
+  arrive in another. *Found 16 Dec 2026* (Jellyfin 12.4, the test box —
+  docs/migration-existing.md): its watched state survives only when the old
+  item is gone before the new one is first saved — Jellyfin reattaches a
+  removed item's history (kept 90 days, by its IMDb/TMDb ID, a series' by
+  TVDb/IMDb/custom only) on a new item's first save, never later. One scan
+  sees both folders, so it depends on the order it walks them: not
+  guaranteed. The removed item's trickplay folder beside the media is
+  deleted with it, and is made again. WatchState is the backstop; a
+  `wire`-time check (the move's titles, their state before and after) is
+  for step 13.
 - **Retiring a folder**: move its titles out in each arr; remove its section;
   `up` refuses while an arr still has titles there (naming them — an arr whose
   root folder vanishes marks every title missing and may search for them all
