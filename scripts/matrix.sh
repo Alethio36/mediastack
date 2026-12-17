@@ -13,6 +13,13 @@
 #   * churn (a fixture's "# churn: SVC..." line): each disabled, then enabled
 #     again — every step exit 0, and doctor and wire --verify as above after
 #     it (what disable took out is put back, nothing drifts)
+#   * upgrade (a fixture's "# from: REF" line): the stack installed at REF
+#     (origin/stable: what everyone on stable runs), then `./mediastack.sh
+#     upgrade` to the version under test — exit 0, applied to the running
+#     stack, no FAIL beyond the known, HEAD the version under test, .env at
+#     its schema, the version applied recorded; then judged as an install is
+#     (doctor, wire --verify, leak-test, containers). The pull is from this
+#     clone's own branch, never the network: the version under test exactly
 #   * nuke: exit 0, and nothing of the stack's left — no container, network,
 #     volume, unit, failed unit, timer stamp or running mediastack.sh of its
 #     (a host left unclean gets one nuke more, and the run stops if that
@@ -86,6 +93,10 @@ else
     REPO=$(cd "$SELF_DIR/.." && pwd); FIX=$REPO/scripts/fixtures/matrix
 fi
 cd "$REPO"
+# where the run starts: every reset comes back to it (an upgrade pass checks out an older version)
+START_SHA=$(git -C "$REPO" rev-parse HEAD)
+START_BRANCH=$(git -C "$REPO" symbolic-ref -q --short HEAD || true)
+UPGRADE_BRANCH=msmatrix-upgrade   # an upgrade pass's own branch: the old version, following START_BRANCH
 # doctor and install FAIL lines a fresh install has by design: no indexers until the owner adds them
 KNOWN='No indexers (available|enabled)|^FAIL doctor: [0-9]+ problem'
 # drift an unattended install has by design: Wizarr's API key is made in its UI only
@@ -105,11 +116,32 @@ clone_dirt() { # what in this folder is not the repo as cloned: untracked, ignor
     git -C "$REPO" status --porcelain --ignored --untracked-files=all
 }
 
-reset_folder() { # the repo as cloned: what the pass made goes (root-owned roots through sudo), then proven: rc 1 with what is left
+clone_where() { git -C "$REPO" rev-parse --short HEAD; git -C "$REPO" symbolic-ref -q --short HEAD || echo detached; }   # -> its commit, then its branch
+
+reset_folder() { # the repo as cloned, where the run started: what the pass made goes (root-owned roots through sudo), then proven: rc 1 with what is left
     sudo rm -rf -- "$REPO/.env" "$REPO/local" "$REPO/data" "$REPO/backups" "$REPO/config" "$REPO/cache" "$REPO/transcodes"
+    # an upgrade pass that stopped part way left its old version checked out
+    git -C "$REPO" checkout -q -f "${START_BRANCH:-$START_SHA}" 2>/dev/null || true
+    git -C "$REPO" branch -q -D "$UPGRADE_BRANCH" 2>/dev/null || true
     git -C "$REPO" checkout -q -- . 2>/dev/null || true
     git -C "$REPO" clean -ffdxq 2>/dev/null || true
-    [[ -z "$(clone_dirt)" ]]
+    [[ -z "$(clone_dirt)" && "$(git -C "$REPO" rev-parse HEAD)" == "$START_SHA" ]] \
+        && [[ "$(git -C "$REPO" symbolic-ref -q --short HEAD || true)" == "$START_BRANCH" ]] \
+        && ! git -C "$REPO" rev-parse -q --verify "refs/heads/$UPGRADE_BRANCH" >/dev/null
+}
+
+upgrade_from() { sed -n 's/^# from: //p' "$FIX/$1.answers" | sed -n 1p; }   # upgrade_from PASS -> the ref its stack is first installed at (none: an ordinary pass)
+
+upgrade_ref_problem() { # upgrade_ref_problem REF -> why an upgrade pass cannot start from REF, nothing when it can; rc 2: REF is this very version
+    local sha
+    git -C "$REPO" symbolic-ref -q HEAD >/dev/null || { echo "this clone is on no branch — upgrade pulls along one: git checkout <branch>"; return 0; }
+    sha=$(git -C "$REPO" rev-parse -q --verify "$1^{commit}") || { echo "'$1' is no commit in this clone (git fetch origin)"; return 0; }
+    [[ "$sha" != "$START_SHA" ]] || { echo "'$1' is this very version — nothing to upgrade"; return 2; }
+    git -C "$REPO" merge-base --is-ancestor "$sha" "$START_SHA" || echo "'$1' is not behind this version — upgrade only goes forward (git pull --ff-only)"
+}
+
+upgrade_old_checkout() { # REF — the old version on its own branch, following the run's: upgrade's pull brings exactly the version under test, nothing from the network
+    git -C "$REPO" checkout -q -B "$UPGRADE_BRANCH" "$1" && git -C "$REPO" branch -q -u "$START_BRANCH" "$UPGRADE_BRANCH"
 }
 
 etc_snapshot() { # etc_snapshot FILE — every path in /etc with its type, and every file's checksum (no contents)
@@ -277,6 +309,20 @@ elif [[ -z "$EDGE" ]]; then
     (( ${#noedge[@]} == 0 )) || [[ -n "${MATRIX_CHILD:-}" ]] || echo "matrix: left out, without --edge FILE: ${noedge[*]}"
     PASSES=("${sel[@]}")
 fi
+# an upgrade pass: its old version must be behind this one, on this branch's history;
+# when it IS this version (a run on stable itself) it is left out, said, unless named
+sel=() same=()
+for p in "${PASSES[@]}"; do
+    r=$(upgrade_from "$p")
+    if [[ -n "$r" ]]; then
+        why=$(upgrade_ref_problem "$r") && rc=0 || rc=$?
+        if (( rc == 2 )) && [[ -z "$ONLY" ]]; then same+=("$p"); continue; fi
+        [[ -z "$why" ]] || die "pass '$p' upgrades from $r: $why"
+    fi
+    sel+=("$p")
+done
+(( ${#same[@]} == 0 )) || [[ -n "${MATRIX_CHILD:-}" ]] || echo "matrix: left out, their old version is this one: ${same[*]}"
+PASSES=("${sel[@]}")
 (( ${#PASSES[@]} )) || die "no pass left to run (scripts/matrix.sh --list)"
 if [[ -n "$FIRST" ]]; then
     for p in ${FIRST//,/ }; do [[ " ${PASSES[*]} " == *" $p "* ]] || die "--first: '$p' is not among the passes to run"; done
@@ -384,7 +430,7 @@ containers_judge() { # EV — running, healthy (a starting one waited for, up to
     [[ -z "$bad" ]] || problem "containers: $(tr '\n' ';' <<<"$bad")"
 }
 
-judge_stack() { # EV TAG — doctor, wire --verify (and after the install: leak-test, containers)
+judge_stack() { # EV TAG — doctor, wire --verify (and after the install or the upgrade: leak-test, containers)
     local ev=$1 tag=$2 rc f
     say "  doctor ($tag)"
     local t0=$EPOCHSECONDS
@@ -402,7 +448,7 @@ judge_stack() { # EV TAG — doctor, wire --verify (and after the install: leak-
     if (( rc )) && { [[ -n "$f$other" ]] || ! grep -qE "$KNOWN_DRIFT" "$ev/verify-$tag.log"; }; then
         problem "wire --verify ($tag): exit $rc (verify-$tag.log)"
     fi
-    [[ "$tag" == install ]] || return 0
+    [[ "$tag" == install || "$tag" == upgrade ]] || return 0
     say "  leak-test"
     rc=0; ms "$LIMIT_STEP" "$ev/leak-test.log" leak-test || rc=$?
     { (( rc == 0 )) && grep -q 'OK leak-test passed' "$ev/leak-test.log"; } || problem "leak-test: not every check proven (exit $rc, leak-test.log)"
@@ -427,6 +473,21 @@ churn() { # EV SVC... — each disabled, then enabled again
     if [[ -n "$(find local/state/unwired -name '*.json' 2>/dev/null)" ]]; then
         problem "churn: entries still saved, not put back: $(find local/state/unwired -name '*.json' -printf '%P ' 2>/dev/null)"
     fi
+}
+
+upgrade_check() { # EV REF — upgrade from the old version to the one under test, then back on the run's own branch
+    local ev=$1 ref=$2 rc f want got
+    say "  upgrade: $ref ($(git rev-parse --short "$ref")) to $(git rev-parse --short "$START_SHA"), $(git rev-list --count "$ref..$START_SHA") commit(s)"
+    rc=0; ms "$LIMIT_INSTALL" "$ev/upgrade.log" upgrade || rc=$?
+    if timed_out "$rc"; then problem "upgrade: out of time ($LIMIT_INSTALL min)"; elif (( rc )); then problem "upgrade: exit $rc (upgrade.log)"; fi
+    grep -q 'Upgrade applied:' "$ev/upgrade.log" || problem "upgrade: not applied to the running stack (upgrade.log)"
+    f=$(unknown_fails "$ev/upgrade.log"); [[ -z "$f" ]] || problem "upgrade: $(wc -l <<<"$f") FAIL line(s): $(head -3 <<<"$f" | tr '\n' '|')"
+    [[ "$(git rev-parse HEAD)" == "$START_SHA" ]] || problem "upgrade: HEAD is $(git rev-parse --short HEAD), not the version under test"
+    want=$(sed -n 's/^SCRIPT_SCHEMA=\([0-9]*\).*/\1/p' mediastack.sh); got=$(env_value ENV_SCHEMA)
+    [[ "$got" == "$want" ]] || problem "upgrade: .env is at schema ${got:-none}, this version's is $want — a migration did not run"
+    [[ "$(cat local/state/applied 2>/dev/null)" == "$START_SHA" ]] || problem "upgrade: the version applied is not recorded as this one (local/state/applied)"
+    # the run's own branch again, at the same commit: nothing in the folder changes, and doctor asks its branch whether it is behind
+    { git checkout -q "$START_BRANCH" && git branch -q -D "$UPGRADE_BRANCH"; } || problem "upgrade: could not go back to $START_BRANCH ($(clone_where | paste -sd' '))"
 }
 
 # ---- upstream mode (a fixture's "# upstream: KIT TLS"): a stand-in for the VPS on this box ----
@@ -545,6 +606,12 @@ for p in "${PASSES[@]}"; do
     t0=$(date +%s)
 
     etc_snapshot "$OUT/.etc-before"
+    from=$(upgrade_from "$p") inst=install
+    if [[ -n "$from" ]]; then
+        inst="install at $from"
+        say "  the old version: $from ($(git rev-parse --short "$from"))"
+        upgrade_old_checkout "$from" || problem "upgrade: could not check out $from"
+    fi
     ANS=$(umask 077; mktemp --suffix=.env "$REPO/answers-matrix.XXXXXX")   # answers*.env: git-ignored
     pass_answers "$p" "$ANS"
     say "  install (unattended)"
@@ -552,12 +619,12 @@ for p in "${PASSES[@]}"; do
     rm -f "$ANS"; ANS=""
     # the answers refused (a wrong token, say): every pass would fail the same way
     stop=0; grep -q 'FAIL the answers file' "$ev/install.log" && { problem "install: the answers file was refused — the run stops: $(grep -A3 'FAIL the answers file' "$ev/install.log" | grep -E '^\s+\*' | sed -n '1,3p' | tr '\n' '|')"; stop=1; }
-    if timed_out "$rc"; then problem "install: out of time ($LIMIT_INSTALL min)"; elif (( rc )); then problem "install: exit $rc (install.log)"; fi
-    grep -qE 'OK All [0-9]+ steps done' "$ev/install.log" || problem "install: its steps did not all finish (install.log)"
-    f=$(unknown_fails "$ev/install.log"); [[ -z "$f" ]] || problem "install: $(wc -l <<<"$f") FAIL line(s): $(head -3 <<<"$f" | tr '\n' '|')"
+    if timed_out "$rc"; then problem "$inst: out of time ($LIMIT_INSTALL min)"; elif (( rc )); then problem "$inst: exit $rc (install.log)"; fi
+    grep -qE 'OK All [0-9]+ steps done' "$ev/install.log" || problem "$inst: its steps did not all finish (install.log)"
+    f=$(unknown_fails "$ev/install.log"); [[ -z "$f" ]] || problem "$inst: $(wc -l <<<"$f") FAIL line(s): $(head -3 <<<"$f" | tr '\n' '|')"
 
     if [[ -e .env ]]; then
-        judge_stack "$ev" install
+        if [[ -n "$from" ]]; then upgrade_check "$ev" "$from"; judge_stack "$ev" upgrade; else judge_stack "$ev" install; fi
         ms "$LIMIT_STEP" "$ev/status.log" status || true
         read -r -a up_spec <<<"$(sed -n 's/^# upstream: //p' "$FIX/$p.answers")"
         (( ${#up_spec[@]} == 0 )) || upstream_check "$ev" "${up_spec[@]}"
@@ -588,7 +655,7 @@ for p in "${PASSES[@]}"; do
             fi
         fi
         if ! reset_folder; then
-            problem "the folder could not be reset to a clean clone — the run stops (the next pass would start from it): $(clone_dirt | sed -n '1,3p' | tr '\n' '|')"
+            problem "the folder could not be reset to a clean clone at $(git rev-parse --short "$START_SHA") ${START_BRANCH:-detached} — the run stops (the next pass would start from it): at $(clone_where | paste -sd' '); $(clone_dirt | sed -n '1,3p' | tr '\n' '|')"
             stop=1
         fi
     fi

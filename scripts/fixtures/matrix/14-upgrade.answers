@@ -1,0 +1,38 @@
+# matrix pass 14-upgrade — stable's upgrade: the portal and Traefik installed at origin/stable, then ./mediastack.sh upgrade to the version under test (its migrations, new containers and wiring, on a running stack)
+# (scripts/matrix.sh adds the VPN lines from your secrets file, and the domain and certificate from --edge; every other answer takes its recommendation)
+# (the answers are 12-portal's: the old version must take them — keep them to keys it knows)
+# needs: edge
+# from: origin/stable
+CONFIGURE_MODE=quick
+START=yes
+SIGNIN=authentik
+DOWNLOAD_CLIENT=qbittorrent
+ENABLE_APPRISE=yes
+ENABLE_AUDIOBOOKSHELF=yes
+ENABLE_BAZARR=no
+ENABLE_CLEANUPARR=yes
+ENABLE_CLOUDFLARED=no
+ENABLE_DELUGE=no
+ENABLE_DISPATCHARR=no
+ENABLE_ERSATZTV=no
+ENABLE_FLARESOLVERR=no
+ENABLE_GLUETUN=yes
+ENABLE_JELLYFIN=yes
+ENABLE_JELLYSEARCH=no
+ENABLE_KAVITA=yes
+ENABLE_LAZYLIBRARIAN=no
+ENABLE_LIDARR=no
+ENABLE_MEILISEARCH=no
+ENABLE_NAVIDROME=yes
+ENABLE_NPM=no
+ENABLE_PIHOLE=no
+ENABLE_PROWLARR=yes
+ENABLE_QBITTORRENT=yes
+ENABLE_RADARR=yes
+ENABLE_RADARR_4K=no
+ENABLE_SEERR=yes
+ENABLE_SONARR=yes
+ENABLE_SONARR_ANIME=no
+ENABLE_TRAEFIK=yes
+ENABLE_TRANSMISSION=no
+ENABLE_WATCHSTATE=no

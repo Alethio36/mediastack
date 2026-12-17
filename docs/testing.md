@@ -203,6 +203,18 @@ scripts/matrix.sh --stop                 # end it after the current pass
   removed and `upstream off`. `12-portal` goes through nginx-cache
   (terminate), `13-upstream` through a Traefik passthrough (the PROXY
   protocol), with CrowdSec at the edge; both `# needs: edge`.
+* **The upgrade pass** (a fixture's `# from: REF`; `14-upgrade` from
+  `origin/stable`, with the portal's answers): the stack installed at REF —
+  judged only on finishing — then `./mediastack.sh upgrade`. Its pull comes
+  from the run's own branch (the old version is checked out on a branch of
+  its own that follows it), never the network: the version under test
+  exactly. Judged: exit 0, applied to the running stack, no FAIL beyond the
+  known, HEAD the version under test, `.env` at its schema, the version
+  applied recorded; then doctor, `wire --verify`, the leak test and the
+  containers as after an install. A REF unknown or not behind this version
+  stops the run before it starts; a REF that is this very version (a run on
+  stable itself) leaves the pass out, said, unless named in `--only`. The
+  old version must take the answers: keep them to keys it knows.
 * **The portal pass** (`12-portal`: authentik, Traefik, every sign-in by
   LDAP and OIDC) says `# needs: edge`: it runs only with `--edge FILE`, mode
   600 — `STACK_DOMAIN`, `TLS_SOURCE=own`, `TLS_CERT_FILE`, `TLS_KEY_FILE`. A
@@ -219,7 +231,7 @@ scripts/matrix.sh --stop                 # end it after the current pass
   out another version of the repo cannot replace the script mid-run. Still,
   **leave the folder alone while it runs** — no `git pull` there.
 * **About 20 minutes a pass** on the test box (Dec 2026); a round of the
-  thirteen is about 4 hours. **`--until HH:MM`** runs rounds until then (a time earlier
+  fourteen is about 4½ hours. **`--until HH:MM`** runs rounds until then (a time earlier
   than now is tomorrow's), never starting a pass it does not expect to
   finish — its own last time this run, else the longest so far, else 45
   minutes — so the box is clean when you come back; the summary ends with

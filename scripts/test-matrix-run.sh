@@ -14,6 +14,12 @@
 #   * a pass's answers: its fixture and the secrets, the edge's domain and
 #     certificate lines only for a pass that says "# needs: edge", mode 600;
 #     every fixture with Traefik on says it
+#   * an upgrade pass: its "# from:" ref, refused when unknown, not behind,
+#     or the clone is on no branch, rc 2 when it is this very version; the
+#     old version on its own branch following the run's, so upgrade's own
+#     pull brings exactly the version under test; the reset comes back to
+#     the run's commit and branch, the upgrade's branch gone, and a folder
+#     left at another commit is not reset
 #   * /etc before and after: a changed file, an added one and a removed one
 #     each named once, the dynamic linker's cache and useradd's backups
 #     (KNOWN_ETC) not; the same
@@ -150,5 +156,34 @@ rec '[{"status":"fail","message":"vpn: broke"}]' false
 rec '[{"status":"fail","message":"vpn: broke"}]'
 [[ "$(dr "$t0")" == *"holds 1 failure(s), its screen showed 2"* ]] || fail_ "a record and a screen that disagree: $(dr "$t0")"; pass
 rm -rf "$T3"
+
+# an upgrade pass (a fixture's "# from: REF"): the old version checked out on its own branch,
+# which follows the run's — upgrade's own `git pull --ff-only` brings exactly the version under
+# test, from no network; every reset comes back to where the run started, the branch gone
+cd "$T/clone"
+printf '# matrix pass up — x\n# needs: edge\n# from: v-old\nSIGNIN=none\n' > "$FIX/up.answers"
+[[ "$(upgrade_from up)" == v-old && -z "$(upgrade_from plain)" ]] || fail_ "upgrade_from: the fixture's '# from:' ref, none for an ordinary pass"; pass
+g tag v-old; echo two > two; g add two; g commit -qm two; g checkout -q -b side; echo s > s; g add s; g commit -qm side; g checkout -q main
+START_SHA=$(git rev-parse HEAD) START_BRANCH=main
+[[ -z "$(upgrade_ref_problem v-old)" ]] || fail_ "an older commit on this branch: an upgrade's start: $(upgrade_ref_problem v-old)"; pass
+w=$(upgrade_ref_problem main); rc=$?
+[[ $rc == 2 && "$w" == *"this very version"* ]] || fail_ "this very version: rc 2, nothing to upgrade ($rc: $w)"; pass
+[[ "$(upgrade_ref_problem nope)" == *"no commit"* && "$(upgrade_ref_problem side)" == *"not behind"* ]] || fail_ "a ref unknown, a ref not behind: refused"; pass
+g checkout -q --detach; [[ "$(upgrade_ref_problem v-old)" == *"on no branch"* ]] || fail_ "a detached clone: refused"; pass; g checkout -q main
+upgrade_old_checkout v-old || fail_ "the old version checked out"
+[[ "$(git rev-parse HEAD)" == "$(git rev-parse v-old)" && "$(git symbolic-ref --short HEAD)" == "$UPGRADE_BRANCH" && ! -e two ]] || fail_ "the old version, on its own branch: $(clone_where | paste -sd' ')"; pass
+git -c user.name=t -c user.email=t@t pull -q --ff-only 2>/dev/null || fail_ "upgrade's own pull, from the run's branch"
+[[ "$(git rev-parse HEAD)" == "$START_SHA" && -e two ]] || fail_ "upgrade's pull brings exactly the version under test: $(clone_where | paste -sd' ')"; pass
+g checkout -q v-old; echo x > .env   # a pass stopped part way: the old version, detached, its files
+reset_folder || fail_ "the reset after an upgrade pass: $(clone_where | paste -sd' ') $(clone_dirt)"; pass
+[[ "$(git symbolic-ref --short HEAD)" == main && "$(git rev-parse HEAD)" == "$START_SHA" && -z "$(git branch --list "$UPGRADE_BRANCH")" ]] || fail_ "back where the run started, the upgrade's branch gone"; pass
+START_SHA=$(git rev-parse v-old)
+reset_folder && fail_ "a folder at another commit than the run's start: not reset (rc 1)"; pass
+START_SHA=$(git rev-parse main)
+for f in "$repo"/scripts/fixtures/matrix/*.answers; do
+    r=$(sed -n 's/^# from: //p' "$f")
+    [[ -z "$r" ]] || [[ "$r" == origin/stable ]] || fail_ "$(basename "$f"): an upgrade pass starts from stable, what its users run (got $r)"
+done; pass
+grep -q '^# from: ' "$repo"/scripts/fixtures/matrix/*.answers || fail_ "a pass upgrades from stable"; pass
 
 echo "test-matrix-run: $checks checks passed"

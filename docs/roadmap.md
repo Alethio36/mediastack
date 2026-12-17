@@ -1643,7 +1643,14 @@ agreed first:
       refuses, the watch says so, back once mounted. Each default-off
       feature in some pass: ClamAV, Unbound, CrowdSec, `SYSTEM_UPDATES`,
       the VPN's DNS resolvers. Upgrade passes: an older `stable` installed
-      and judged, `upgrade` to the tip, judged again.
+      and judged, `upgrade` to the tip, judged again. *The first built
+      16 Dec 2026* (`14-upgrade`, `# from: origin/stable`): the portal
+      installed at stable — judged only on finishing, it is the start, not
+      the test — then `upgrade` pulled from the run's own branch (never the
+      network: exactly the version under test), judged on applying, every
+      migration run and the version recorded, then as an install is.
+      Before each promote it proves the jump everyone on stable is about to
+      make.
     - **add-mount, brought to the later verbs' rules:** `--answers` (the
       SMB password from the answers file, mode 600); the share test-mounted
       before fstab is written, every failure reverted; its packages
