@@ -79,7 +79,10 @@ Rules these taught, Nov 2026:
   install gawk to run it the way CI does.
 
 `stable` moves only through `scripts/promote.sh`: it waits for CI to be green
-on exactly the commit it fast-forwards to. If the push of `stable` fails, it
+on exactly the commit it fast-forwards to. With no argument that is
+unstable's tip; `scripts/promote.sh COMMIT` promotes a commit on unstable
+behind its tip — what an overnight tested, when unstable has moved on since
+(a hash only; one not on unstable is refused). If the push of `stable` fails, it
 puts you back on `unstable` and GitHub's `stable` is unchanged: run it again.
 It waits up to 45 minutes for CI (a full run takes over 20). A GitHub
 call that fails is tried again, five times 30 seconds apart; failing

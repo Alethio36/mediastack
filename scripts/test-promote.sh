@@ -2,6 +2,9 @@
 # test-promote.sh — scripts/promote.sh on a throwaway repo pair (GitHub only
 # by name: git's insteadOf points it at a local bare repo; curl is a stub):
 #   * CI green: stable fast-forwarded to unstable and pushed; you end on unstable
+#   * promote.sh COMMIT: stable to that commit on unstable (not its tip), CI
+#     read for that commit; one not on unstable, a name or two of them: refused,
+#     nothing promoted (found 17 Dec 2026: stable was pushed by hand for want of it)
 #   * the push of stable fails (found live Nov 2026: a dropped SSH session):
 #     it says so, GitHub's stable is unchanged, and you end on unstable
 #   * GitHub unreachable for a call (Git Bash's curl): tried again, up to five
@@ -72,6 +75,23 @@ printf '#!/bin/sh\nexit 1\n' > "$T/bin/gh"
 reset_; spy "echo '{\"message\": \"API rate limit exceeded for 1.2.3.4.\"}'"
 out=$(PATH="$T/bin:$PATH" bash scripts/promote.sh 2>&1) && fail_ "rate limited: promote fails"; pass
 [[ "$out" == *"GitHub API anonymous"*"rate limit hit"*"gh auth login"* && ! -s "$T/hdrs" ]] || fail_ "anonymous, rate limited: says how to sign in: $out"; pass
+
+# promote.sh COMMIT: a commit behind unstable's tip, CI read for it; not on unstable, or not a hash: refused
+reset_; spy "$(tail -1 <<<"$good")"
+echo y > f2; g add f2; g commit -qm later; git push -q origin unstable 2>/dev/null
+mid=$(git rev-parse unstable~1)
+out=$(PATH="$T/bin:$PATH" bash scripts/promote.sh "${mid:0:9}" 2>&1) || fail_ "COMMIT: promoted — $out"; pass
+[[ "$(git --git-dir="$T/origin.git" rev-parse stable)" == "$mid" && "$(git rev-parse --abbrev-ref HEAD)" == unstable ]] \
+    && grep -q "commits/$mid/check-runs" "$T/args" || fail_ "COMMIT: stable is that commit, not the tip; its CI read: $out"; pass
+g checkout -qb side "$mid~1"; echo z > f3; g add f3; g commit -qm side; off=$(git rev-parse side); g checkout -q unstable
+st=$(git --git-dir="$T/origin.git" rev-parse stable)
+for a in "$off" unstable "--help" "$mid $mid"; do
+    # shellcheck disable=SC2086  # "$mid $mid": two arguments on purpose
+    out=$(PATH="$T/bin:$PATH" bash scripts/promote.sh $a 2>&1) && fail_ "refused: $a"
+    [[ "$(git --git-dir="$T/origin.git" rev-parse stable)" == "$st" ]] || fail_ "refused, stable unchanged: $a"
+done; pass
+[[ "$out" == *"usage: promote.sh [COMMIT]"* ]] || fail_ "two commits: says how to call it: $out"; pass
+[[ "$(PATH="$T/bin:$PATH" bash scripts/promote.sh "$off" 2>&1)" == *"is not on unstable"* ]] || fail_ "off unstable: says so"; pass
 
 # CI still running throughout: 90 calls (45 minutes at 30s), then nothing promoted
 reset_; spy "echo '{\"total_count\": 1, \"status\": \"in_progress\", \"conclusion\": null}'"

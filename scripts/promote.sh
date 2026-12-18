@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# promote.sh — fast-forward stable to unstable's tip once CI is green on it.
+# promote.sh [COMMIT] — fast-forward stable to unstable's tip, or to COMMIT
+# (a commit on unstable: what an overnight tested, when unstable has moved on
+# since), once CI is green on it.
 # stable's bar is "CI green on exactly what is promoted"; this makes the bar
 # mechanical instead of a glance at the Actions tab. Standalone on purpose:
 # it runs on the git authority, not a stack host (Git Bash on Windows is
@@ -13,13 +15,21 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 repo=$(git config --get remote.origin.url | sed -E 's#.*github\.com[:/]##; s#\.git$##')   # as configured (insteadOf not applied)
 [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "origin is not a GitHub repo: $repo"
+(( $# <= 1 )) || die "usage: promote.sh [COMMIT] — one commit on unstable, or none for its tip"
+# a hash only: a name could be a branch that moves, an option is not a commit
+[[ $# == 0 || "$1" =~ ^[0-9a-f]{7,40}$ ]] || die "not a commit hash: $1 — usage: promote.sh [COMMIT]"
 git fetch -q origin
-sha=$(git rev-parse origin/unstable)
-[[ "$(git rev-parse unstable 2>/dev/null)" == "$sha" ]] \
+tip=$(git rev-parse origin/unstable)
+[[ "$(git rev-parse unstable 2>/dev/null)" == "$tip" ]] \
     || die "local unstable is not origin/unstable — push what is unpushed, or pull, then retry"
+sha=$tip
+if (( $# )); then
+    sha=$(git rev-parse -q --verify "$1^{commit}") || die "no commit $1 here — fetch, or check the hash"
+    git merge-base --is-ancestor "$sha" "$tip" || die "${sha:0:7} is not on unstable — only what unstable holds is promoted"
+fi
 if [[ "$(git rev-parse origin/stable)" == "$sha" ]]; then echo "stable already is ${sha:0:7}"; exit 0; fi
 git merge-base --is-ancestor origin/stable "$sha" \
-    || die "stable is not behind unstable — only a fast-forward promotes; reconcile the branches first"
+    || die "stable is not behind ${sha:0:7} — only a fast-forward promotes; reconcile the branches first"
 
 token=${GITHUB_TOKEN:-}; via=GITHUB_TOKEN
 if [[ -z "$token" ]] && command -v gh >/dev/null; then token=$(gh auth token 2>/dev/null) || token=""; via="gh's login"; fi
