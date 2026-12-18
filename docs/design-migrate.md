@@ -1,6 +1,8 @@
 # Design: `migrate` — a household moved onto mediastack, its history kept
 
-*Status: **agreed** (17 Dec 2026, the owner's) — nothing built yet. MVP
+*Status: **agreed** (17 Dec 2026, the owner's); being built — `discover`
+and `plan` are (batch 1: the containers and the folders; each service's
+carry, and what it will do, comes with that service's batch). MVP
 step 15's verb (docs/roadmap.md). It brings together the migration
 decisions of 15 Dec 2026, the September principles (roadmap, "First-class
 migration") where they still stand, and the Jellyfin spike of 16 Dec 2026

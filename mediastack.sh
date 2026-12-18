@@ -94,6 +94,8 @@ source "$SCRIPT_DIR/lib/env.sh"
 source "$SCRIPT_DIR/lib/backup.sh"
 # shellcheck source=lib/manifest.sh
 source "$SCRIPT_DIR/lib/manifest.sh"
+# shellcheck source=lib/migrate.sh
+source "$SCRIPT_DIR/lib/migrate.sh"
 # shellcheck source=lib/checksum.sh
 source "$SCRIPT_DIR/lib/checksum.sh"
 # shellcheck source=lib/hosthealth.sh
@@ -1607,6 +1609,7 @@ VERBS=(
     "install~install [--answers FILE] [--domain D] [--services a,b] [--signin X]~free~Setup~Install host dependencies (docker, jq, ...), then configure; with answers given it asks nothing (docs/design-answers.md). Run once.~lock"
     "configure~configure [--answers FILE] [--domain D] [--services a,b] [--signin X]~free~Setup~Interactive setup wizard, quick or full: .env, users, folders; --answers: questions answered ahead (docs/design-answers.md). Safe to re-run.~lock"
     "add-mount~add-mount [--answers FILE]~free~Setup~Guided NFS/SMB mount on this host (tried first, fstab automount + poison layer; undone if a step fails).~lock"
+    "migrate~migrate discover --from HOST:PATH|PATH | plan [--map OLD=NEW]... [--skip OLD]... [--path OLD=NEW]... [--fresh]~free~Setup~Move an existing media stack onto this install, its history kept (docs/design-migrate.md): read the old one (discover), then decide what becomes what (plan). Read-only on the old side.~read"
     "up~up~none~Run~Start the stack (everything enabled in COMPOSE_PROFILES).~lock"
     "down~down~none~Run~Stop the stack and pause its scheduled jobs until up. Configs and data are untouched.~lock"
     "enable~enable <svc>~max=1~Run~Turn one service on (dependencies come along) and start it as up does (the leak gate first).~lock"

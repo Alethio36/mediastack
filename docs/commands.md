@@ -119,6 +119,48 @@ and for SMB `smb_user` and `smb_password`. The file must be yours alone
 ./mediastack.sh add-mount --answers ~/nas.answers
 ```
 
+### migrate
+`migrate discover --from HOST:PATH|PATH | plan [--map OLD=NEW]... [--skip OLD]... [--path OLD=NEW]... [--fresh]`
+
+Moves a media stack you already run onto this install, keeping what the
+household has ([design-migrate.md](design-migrate.md)). Install and
+configure this stack first. Built so far: its first two steps, which read
+the old stack and change nothing there.
+
+**Sub-commands**
+- `migrate discover --from HOST:PATH` — reads the old stack: every container
+  of the compose project in that folder (its image, version, folders,
+  network, IDs). `HOST` is the old box over SSH, signed in with a key
+  (`ssh-copy-id HOST` first); `--from PATH` alone is a stack on this host.
+  Reading containers needs root there: when its `sudo` wants a password, it
+  is asked once at your terminal and goes to `sudo` over the connection —
+  never on a command line, never saved. Its environment values (API keys,
+  passwords), labels and commands are left behind: only the IDs (`PUID`,
+  `PGID`, `UMASK`) and time zone are kept, with the setting names.
+  Writes `local/migrate/discover.json` (yours alone).
+- `migrate plan` — which old container becomes which service here, and where
+  each folder they use is on this host. It decides what it can: a container
+  named as one of ours, or the one service its image is left to fit; a
+  folder already inside `DATA_ROOT` stays as it is. Everything else is named
+  with the option that decides it, and nothing is written until all is
+  decided:
+  - `--map OLD=NEW` — old container `OLD` is service `NEW` (two Radarrs: which is the 4K one).
+  - `--skip OLD` — leave it out.
+  - `--path OLD=NEW` — a folder of the old host is `NEW` here, inside `DATA_ROOT`.
+  - `--fresh` — forget earlier choices; otherwise each run adds to them.
+
+  A container whose app this stack does not ship is listed — add it as your
+  own with `new-service`, or skip it. A folder at the same path on both
+  hosts is taken to be the same folder (one NAS share mounted alike): if it
+  is not, `--path` it. Writes `local/migrate/plan.json` (yours alone).
+
+**Examples**
+```
+./mediastack.sh migrate discover --from oldbox:/opt/mediastack
+./mediastack.sh migrate plan
+./mediastack.sh migrate plan --map radarr4k=radarr-4k --skip watchtower --path /mnt/tv=/srv/data/media/tv
+```
+
 ## Run
 
 ### up
