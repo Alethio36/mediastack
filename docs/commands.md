@@ -120,12 +120,14 @@ and for SMB `smb_user` and `smb_password`. The file must be yours alone
 ```
 
 ### migrate
-`migrate discover --from HOST:PATH|PATH | plan [--map OLD=NEW]... [--skip OLD]... [--path OLD=NEW]... [--fresh]`
+`migrate discover --from HOST:PATH|PATH | check [--map OLD=NEW]... [--skip OLD]... [--path OLD=NEW]... [--fresh]`
 
-Moves a media stack you already run onto this install, keeping what the
-household has ([design-migrate.md](design-migrate.md)). Install and
-configure this stack first. Built so far: its first two steps, which read
-the old stack and change nothing there.
+A read-only check of a media stack you already run, before you keep any of
+it. The stack recommends a clean build; when you would rather keep an app's
+history, its config folder is copied in by hand
+([migration-existing.md](migration-existing.md)) — this says, app by app,
+whether that is a plain copy. Nothing is copied or changed, here or there.
+Install and configure this stack first.
 
 **Sub-commands**
 - `migrate discover --from HOST:PATH` — reads the old stack: every container
@@ -133,34 +135,37 @@ the old stack and change nothing there.
   network, IDs). `HOST` is the old box over SSH, signed in with a key: once,
   `ssh HOST` by hand (this host learns its fingerprint — check it), then
   `ssh-copy-id HOST` (`ssh-keygen -t ed25519` first if you have no key);
-  `--from PATH` alone is a stack on this host.
-  Reading containers needs root there: when its `sudo` wants a password, it
-  is asked once at your terminal and goes to `sudo` over the connection —
-  never on a command line, never saved. Its environment values (API keys,
-  passwords), labels and commands are left behind: only the IDs (`PUID`,
-  `PGID`, `UMASK`) and time zone are kept, with the setting names.
-  Writes `local/migrate/discover.json` (yours alone).
-- `migrate plan` — which old container becomes which service here, and where
-  each folder they use is on this host. It decides what it can: a container
-  named as one of ours, or the one service its image is left to fit; a
-  folder already inside `DATA_ROOT` stays as it is. Everything else is named
-  with the option that decides it, and nothing is written until all is
-  decided:
-  - `--map OLD=NEW` — old container `OLD` is service `NEW` (two Radarrs: which is the 4K one).
+  `--from PATH` alone is a stack on this host. Reading containers needs root
+  there: when its `sudo` wants a password, it is asked once at your terminal
+  and goes to `sudo` over the connection — never on a command line, never
+  saved. Its environment values (API keys, passwords), labels and commands
+  are left behind: only the IDs (`PUID`, `PGID`, `UMASK`) and time zone are
+  kept, with the setting names. Writes `local/migrate/discover.json` (yours
+  alone).
+- `migrate check` — which old container is which app here, and for each:
+  **copy its folder as it is**, or the steps first or after — another image
+  (its folder may be laid out differently), its media at other paths (change
+  them in the app after the copy), another user or group (match it in
+  configure's UID map, or `fix-perms` after), not enabled here yet. It names
+  each app's folder there and the version it ran (the image here must be that
+  or newer). A container named as one of ours, or the one app its image is
+  left to fit, is decided for you; a media folder already inside `DATA_ROOT`
+  stays as it is. Anything else is named with the option that decides it:
+  - `--map OLD=NEW` — old container `OLD` is app `NEW` (two Radarrs: which is the 4K one).
   - `--skip OLD` — leave it out.
-  - `--path OLD=NEW` — a folder of the old host is `NEW` here, inside `DATA_ROOT`.
+  - `--path OLD=NEW` — a media folder of the old host is `NEW` here, inside `DATA_ROOT`.
   - `--fresh` — forget earlier choices; otherwise each run adds to them.
 
   A container whose app this stack does not ship is listed — add it as your
-  own with `new-service`, or skip it. A folder at the same path on both
-  hosts is taken to be the same folder (one NAS share mounted alike): if it
-  is not, `--path` it. Writes `local/migrate/plan.json` (yours alone).
+  own with `new-service`, or skip it. A folder at the same path on both hosts
+  is taken to be the same folder (one NAS share mounted alike): if it is not,
+  `--path` it.
 
 **Examples**
 ```
 ./mediastack.sh migrate discover --from oldbox:/opt/mediastack
-./mediastack.sh migrate plan
-./mediastack.sh migrate plan --map radarr4k=radarr-4k --skip watchtower --path /mnt/tv=/srv/data/media/tv
+./mediastack.sh migrate check
+./mediastack.sh migrate check --map radarr4k=radarr-4k --skip watchtower --path /mnt/tv=/srv/data/media/tv
 ```
 
 ## Run

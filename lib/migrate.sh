@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# lib/migrate.sh — `migrate`: a household's existing media stack moved onto
-# this install, its history kept (docs/design-migrate.md). Built so far: its
-# first two steps, both read-only on the old side:
+# lib/migrate.sh — `migrate`: a read-only check of an existing media stack
+# before you copy its apps' folders into this install by hand
+# (docs/design-migrate.md, docs/migration-existing.md). The stack recommends
+# a clean build; this says, app by app, whether keeping one is a plain copy.
 #   discover  reads the old stack's containers (docker inspect, as root on its
 #             host: over SSH, or this host) into local/migrate/discover.json
-#   plan      maps each old container to a service of this stack and each of
-#             their data folders to a folder under DATA_ROOT, into
-#             local/migrate/plan.json — or names what it cannot decide, with
-#             the option that decides it
+#   check     maps each old container to a service of this stack, and says for
+#             each whether its config folder can be copied as it is — or what
+#             to do first or after (another image, other media paths, another
+#             user) — and names what it cannot decide, with the option that does
 # Sourced by the entrypoint; relies on lib/common.sh (env_get, die, info, ok,
 # warn, repo_owned) and the entrypoint's render and svc_* helpers.
 
@@ -28,8 +29,8 @@ cmd_migrate() {
     local sub="${1:-}"; shift || true
     case "$sub" in
         discover) mig_discover "$@" ;;
-        plan)     mig_plan "$@" ;;
-        *) die "usage: migrate discover --from HOST:PATH|PATH | plan [--map OLD=NEW]... [--skip OLD]... [--path OLD=NEW]... [--fresh]" ;;
+        check)    mig_check "$@" ;;
+        *) die "usage: migrate discover --from HOST:PATH|PATH | check [--map OLD=NEW]... [--skip OLD]... [--path OLD=NEW]... [--fresh]" ;;
     esac
 }
 
@@ -155,7 +156,7 @@ mig_discover() {
         die "no containers of a compose project in $MIG_PATH on ${MIG_HOST:-this host}
   $dirs"
     fi
-    # Kept: what the plan and the carry need. Left behind, never on disk here:
+    # Kept: what the check needs. Left behind, never on disk here:
     # every environment value but the IDs and time zone (API keys, passwords),
     # labels but compose's and the version (a proxy's sign-in hashes live in
     # labels), and the command line (a tunnel's token).
@@ -186,13 +187,23 @@ mig_discover() {
     ok "$(jq '.containers | length' <<<"$json") container(s) of the old stack read: $(jq -r '[.containers[].name] | join(", ")' <<<"$json")"
     local n; n=$(jq '.others | length' <<<"$json")
     (( n == 0 )) || info "$n other container(s) on that host, not of this compose project: left out ($(jq -r '[.others[].name] | join(", ")' <<<"$json"))"
-    info "next: ./mediastack.sh migrate plan"
+    info "next: ./mediastack.sh migrate check"
 }
 
-# ---- plan: old containers to services, old folders to new ----
+# ---- check: old containers to services, and whether each is a plain copy ----
 # An image's base name: its last path part, without tag or digest
 # (lscr.io/linuxserver/sonarr:4.0 -> sonarr; ghcr.io/hotio/qbittorrent@sha256:… -> qbittorrent)
 mig_image_base() { local i=${1%%@*}; i=${i##*/}; echo "${i%%:*}"; }
+# An image's repository, wherever it is pulled from: lscr.io/linuxserver/sonarr:4
+# and linuxserver/sonarr are one; jellyfin/jellyfin and linuxserver/jellyfin are not
+mig_image_repo() {
+    local i=${1%%@*} first
+    [[ "${i##*/}" == *:* ]] && i=${i%:*}
+    first=${i%%/*}
+    [[ "$i" == */* && ( "$first" == *.* || "$first" == *:* || "$first" == localhost ) ]] && i=${i#*/}   # a registry's host
+    [[ "$i" == */* ]] || i="library/$i"
+    echo "$i"
+}
 # Whether an old image's base name is a new service's: the same; or the
 # service's with a prefix (jellyseerr, overseerr -> seerr; arch-sonarr -> sonarr)
 # or a suffix (qbittorrent-nox, transmission-openvpn -> its client).
@@ -217,17 +228,19 @@ mig_suggest() { # mig_suggest CONTAINER-PATH DATA_ROOT
     done
     echo "<a folder under $2>"
 }
-# A mount's part in the plan: config (its service's own state: the carry's),
-# cache (rebuilt), host (the host's own, never carried), volume (a named
-# volume: carried with its service), or data (needs a row in the path table).
-# Config is where the new service keeps its own: a target it mounts from
-# CONFIG_ROOT (Seerr's /app/config, Navidrome's /data), else /config.
-mig_targets() { # mig_targets SVC -> "config|cache TAB target" for each folder the new service mounts from its own roots
-    local cr ca tr; cr=$(abspath "$(env_get CONFIG_ROOT)"); ca=$(abspath "$(env_get CACHE_ROOT)"); tr=$(abspath "$(env_get TRANSCODE_ROOT)")
-    jq -r --arg s "$1" --arg cr "${cr%/}/" --arg ca "${ca%/}/" --arg tr "${tr%/}/" '
+# A mount's part in the check: config (its app's own state: the folder you
+# copy), cache (rebuilt), host (the host's own), volume (a named volume), or
+# data (the media: needs a row in the path table). Config is where the new
+# service keeps its own: a target it mounts from CONFIG_ROOT (Seerr's
+# /app/config, Navidrome's /data), else /config.
+mig_targets() { # mig_targets SVC -> "config|cache|data TAB target" for each folder the new service mounts from the stack's roots
+    local cr ca tr dr; cr=$(abspath "$(env_get CONFIG_ROOT)"); ca=$(abspath "$(env_get CACHE_ROOT)")
+    tr=$(abspath "$(env_get TRANSCODE_ROOT)"); dr=$(abspath "$(env_get DATA_ROOT)")
+    jq -r --arg s "$1" --arg cr "${cr%/}/" --arg ca "${ca%/}/" --arg tr "${tr%/}/" --arg dr "${dr%/}/" '
         .services[$s].volumes[]? | select(.type == "bind")
         | if (.source + "/" | startswith($cr)) then "config\t" + .target
           elif (.source + "/" | startswith($ca)) or (.source + "/" | startswith($tr)) then "cache\t" + .target
+          elif (.source + "/" | startswith($dr)) then "data\t" + .target
           else empty end' <<<"$RENDERED_JSON"
 }
 mig_mount_kind() { # mig_mount_kind TYPE SOURCE TARGET TARGETS(mig_targets' lines)
@@ -244,7 +257,7 @@ mig_mount_kind() { # mig_mount_kind TYPE SOURCE TARGET TARGETS(mig_targets' line
 # Whether a path lies in (or is) a folder: by whole parts, /srv/tv2 not in /srv/tv
 mig_in() { [[ "$1" == "$2" || "$1" == "${2%/}"/* ]]; }
 
-mig_plan() {
+mig_check() {
     local fresh=0 a k v
     local -a maps=() skips=() paths=()
     while (( $# )); do
@@ -253,14 +266,14 @@ mig_plan() {
                           if [[ $1 == --map ]]; then maps+=("$2"); else paths+=("$2"); fi; shift 2 ;;
             --skip)  [[ -n "${2:-}" ]] || die "--skip needs an old container's name"; skips+=("$2"); shift 2 ;;
             --fresh) fresh=1; shift ;;
-            *) die "unknown argument '$1' for 'migrate plan' (accepts: --map OLD=NEW, --skip OLD, --path OLD=NEW, --fresh)" ;;
+            *) die "unknown argument '$1' for 'migrate check' (accepts: --map OLD=NEW, --skip OLD, --path OLD=NEW, --fresh)" ;;
         esac
     done
     local df; df="$(mig_dir)/discover.json"
     [[ -f "$df" ]] || die "nothing discovered yet — first: ./mediastack.sh migrate discover --from HOST:PATH"
     local disc; disc=$(cat "$df")
     local droot; droot=$(env_get DATA_ROOT)
-    [[ -n "$droot" ]] || die "this install has no DATA_ROOT yet — install and configure it first, then plan"
+    [[ -n "$droot" ]] || die "this install has no DATA_ROOT yet — install and configure it first, then check"
     droot=$(abspath "$droot"); droot=${droot%/}
 
     # the choices so far (kept between runs; --fresh drops them), then this run's
@@ -274,7 +287,7 @@ mig_plan() {
         ch=$(jq --arg k "$k" --arg v "$v" '.paths[$k] = $v' <<<"$ch")
     done
     mig_dir_make
-    mig_write choices.json <<<"$ch"   # kept even when the plan is not complete: the next run adds to it
+    mig_write choices.json <<<"$ch"   # kept: the next run adds to it
 
     render
     local -A base=() taken=() mapped=() how=() cmap=()
@@ -291,10 +304,10 @@ mig_plan() {
         osvc[$k]=$(jq -r --arg n "$k" '.containers[] | select(.name == $n) | .service // ""' <<<"$disc")
     done
     for k in "${!cmap[@]}"; do
-        [[ -n "${oimg[$k]+x}" ]] || problems+=("--map $k=${cmap[$k]}: no container '$k' was discovered (plan --fresh drops old choices)")
+        [[ -n "${oimg[$k]+x}" ]] || problems+=("--map $k=${cmap[$k]}: no container '$k' was discovered (check --fresh drops old choices)")
         [[ -n "${base[${cmap[$k]}]+x}" ]] || problems+=("--map $k=${cmap[$k]}: '${cmap[$k]}' is no service of this stack")
     done
-    for k in "${!skip[@]}"; do [[ -n "${oimg[$k]+x}" ]] || problems+=("--skip $k: no container '$k' was discovered (plan --fresh drops old choices)"); done
+    for k in "${!skip[@]}"; do [[ -n "${oimg[$k]+x}" ]] || problems+=("--skip $k: no container '$k' was discovered (check --fresh drops old choices)"); done
     local -a cands=() rest=()
     mig_cands() { # mig_cands OLD -> the services its image fits (a service's own image: its name, or its name with a suffix)
         local o s; o=$(mig_image_base "${oimg[$1]}"); cands=()
@@ -302,6 +315,7 @@ mig_plan() {
             [[ "$s" == "${base[$s]}" || "$s" == "${base[$s]}"-* ]] || continue   # postgres is not authentik-db
             mig_base_fits "$o" "${base[$s]}" && cands+=("$s")
         done
+        return 0   # the last image tried not fitting is no failure
     }
     for k in "${olds[@]}"; do
         [[ -n "${skip[$k]:-}" ]] && continue
@@ -341,14 +355,14 @@ mig_plan() {
     # every data folder first, then the shortest first: /srv/data covers
     # /srv/data/media whichever container named it first
     local t src tgt tg
-    local -A ckind=()   # old container -> its config folders, for plan.json
+    local -A ckind=() dtg=()   # old container -> its config folders; its media folders as it saw them
     local -a dm=()      # "length TAB container TAB source TAB target"
     for k in $(printf '%s\n' "${!mapped[@]}" | sort); do
         tg=$(mig_targets "${mapped[$k]}")
         while IFS=$'\t' read -r t src tgt; do
             case "$(mig_mount_kind "$t" "$src" "$tgt" "$tg")" in
                 config) ckind[$k]+="$src"$'\n' ;;
-                data)   dm+=("${#src}"$'\t'"$k"$'\t'"$src"$'\t'"$tgt") ;;
+                data)   dm+=("${#src}"$'\t'"$k"$'\t'"$src"$'\t'"$tgt"); dtg[$k]+="$tgt"$'\n' ;;
             esac
         done < <(jq -r --arg n "$k" '.containers[] | select(.name == $n) | .mounts[] | [.type, .source, .target] | @tsv' <<<"$disc")
     done
@@ -359,37 +373,58 @@ mig_plan() {
         if mig_in "$src" "$droot"; then prow[$src]=$src; pauto[$src]=1; continue; fi
         problems+=("$k sees $tgt from $src: where is that now? --path $src=$(mig_suggest "$tgt" "$droot")")
     done < <(printf '%s\n' "${dm[@]}" | sort -n -k1,1 -t$'\t')
-    for k in "${!prow[@]}"; do [[ -d "${prow[$k]}" ]] || warns+=("${prow[$k]} does not exist on this host yet (for $k) — it must before a rehearsal"); done
-    for k in "${!mapped[@]}"; do svc_enabled "${mapped[$k]}" || warns+=("${mapped[$k]} is not enabled here — ./mediastack.sh enable ${mapped[$k]} before a rehearsal"); done
-    # what an app wrote on the media belongs to the ID it ran as: one that differs here is the carry's to settle
-    local ou og nu ng; ng=$(env_get MEDIA_GROUP_GID)
+    for k in "${!prow[@]}"; do [[ -d "${prow[$k]}" ]] || warns+=("${prow[$k]} does not exist on this host yet (for $k) — the media must be visible here before anything is copied"); done
+
+    # each app's verdict: a plain copy, or what to do before or after it
+    local -A todo=()   # old container -> its steps, one a line
+    local st ou og nu ng ot or nr su c; ng=$(env_get MEDIA_GROUP_GID)
     for k in $(printf '%s\n' "${!mapped[@]}" | sort); do
-        s=${mapped[$k]}; s=${s//-/_}; s=${s^^}
+        s=${mapped[$k]}; st=""
+        svc_enabled "$s" || st+="enable it here first: ./mediastack.sh enable $s"$'\n'
+        or=$(mig_image_repo "${oimg[$k]}"); nr=$(mig_image_repo "$(svc_image "$s")")
+        [[ "$or" == "$nr" ]] \
+            || st+="another image there ($or; here $nr): its folder may be laid out differently — see its notes in docs/migration-existing.md, or start it fresh"$'\n'
+        local -A nt=(); while IFS=$'\t' read -r t ot; do [[ "$t" == data ]] && nt[$ot]=1; done < <(mig_targets "$s")
+        while IFS= read -r ot; do
+            [[ -z "$ot" || -n "${nt[$ot]:-}" ]] && continue
+            if (( ${#nt[@]} )); then c="here at $(printf '%s\n' "${!nt[@]}" | sort | paste -sd, | sed 's/,/, /g')"; else c="here it sees no media"; fi
+            st+="it saw media at $ot there; $c: after the copy, change the paths it stored in the app itself, or start it fresh"$'\n'
+        done <<<"${dtg[$k]:-}"
+        unset nt
+        su=${s//-/_}; su=${su^^}
         ou=$(jq -r --arg n "$k" '.containers[] | select(.name == $n) | .ids.PUID // ""' <<<"$disc")
         og=$(jq -r --arg n "$k" '.containers[] | select(.name == $n) | .ids.PGID // ""' <<<"$disc")
-        nu=$(env_get "${s}_UID")
+        nu=$(env_get "${su}_UID")
         [[ -z "$ou" || -z "$nu" || "$ou" == "$nu" ]] \
-            || warns+=("${mapped[$k]} ran as user $ou there and is $nu here: what it wrote on the media is $ou's — settled with its carry")
+            || st+="it ran as user $ou there, $nu here: give it $ou in configure's UID map (${su}_UID) before its first start, or ./mediastack.sh fix-perms $s after the copy"$'\n'
         [[ -z "$og" || -z "$ng" || "$og" == "$ng" ]] \
-            || warns+=("${mapped[$k]} ran in group $og there; the media group here is $ng — settled with its carry")
+            || st+="it ran in group $og there; the media group here is $ng (MEDIA_GROUP_GID): the same in configure, or the media's group changed to $ng"$'\n'
+        todo[$k]=$st
     done
 
     # what it is, said
-    echo "The old stack: $(jq -r '.source | (.host // "this host") + ":" + .path + " (read " + "\(.hostname)" + ")"' <<<"$disc"), discovered $(jq -r .taken <<<"$disc")"
+    echo "The old stack: $(jq -r '.source | (.host // "this host") + ":" + .path + " (" + .hostname + ")"' <<<"$disc"), read $(jq -r .taken <<<"$disc")"
     echo
-    echo "Services:"
-    local note
+    echo "Apps:"
+    local note ver n_copy=0 n_steps=0 n_not=0 n_skip=0
     for k in "${olds[@]}"; do
-        if [[ -n "${skip[$k]:-}" ]]; then note="skipped (--skip)"
+        if [[ -n "${skip[$k]:-}" ]]; then note="skipped (--skip)"; n_skip=$((n_skip + 1))
         elif [[ -n "${mapped[$k]:-}" ]]; then
             note="-> ${mapped[$k]}"
-            case "${how[$k]}" in chosen) note+="  (--map)" ;; elimination) note+="  (the one left its image fits — check it)" ;; esac
-        elif [[ -n "${unshipped[$k]:-}" ]]; then note="not shipped here: add it yourself (./mediastack.sh new-service), --map it if it is one of ours, or --skip it"
+            case "${how[$k]}" in chosen) note+=" (--map)" ;; elimination) note+=" (the one left its image fits — check it)" ;; esac
+            if [[ -z "${todo[$k]}" ]]; then note+=": copy its folder as it is"; n_copy=$((n_copy + 1))
+            else note+=": copy its folder, with the steps below"; n_steps=$((n_steps + 1)); fi
+        elif [[ -n "${unshipped[$k]:-}" ]]; then note="not one of ours: add it yourself (./mediastack.sh new-service), --map it if it is one, or --skip it"; n_not=$((n_not + 1))
         else note="undecided (below)"; fi
         printf '  %-22s %-44s %s\n' "$k" "${oimg[$k]}" "$note"
+        [[ -n "${mapped[$k]:-}" ]] || continue
+        while IFS= read -r c; do [[ -z "$c" ]] || printf '      its folder there: %s\n' "$c"; done <<<"${ckind[$k]:-}"
+        ver=$(jq -r --arg n "$k" '.containers[] | select(.name == $n) | .version // ""' <<<"$disc")
+        [[ -z "$ver" ]] || printf '      version there: %s — the image here must be that or newer\n' "$ver"
+        while IFS= read -r c; do [[ -z "$c" ]] || printf '      - %s\n' "$c"; done <<<"${todo[$k]}"
     done
     echo
-    echo "Folders (old host -> this host):"
+    echo "Media folders (old host -> this host):"
     if (( ${#prow[@]} )); then
         for k in $(printf '%s\n' "${!prow[@]}" | sort); do
             note=""; [[ -z "${pauto[$k]:-}" ]] || note="  (already in DATA_ROOT: as it is)"
@@ -400,24 +435,8 @@ mig_plan() {
     if (( ${#problems[@]} )); then
         echo
         for a in "${problems[@]}"; do fail "$a"; done
-        die "the plan is not complete: ${#problems[@]} thing(s) above to decide — run plan again with them (what you chose is kept)"
+        die "${#problems[@]} thing(s) above to decide — run check again with them (what you chose is kept)"
     fi
-
-    # complete: written whole
-    local svcj pathj
-    svcj=$(for k in "${olds[@]}"; do
-        if [[ -n "${mapped[$k]:-}" ]]; then printf '%s\t%s\t%s\t%s\n' "$k" "${mapped[$k]}" "${how[$k]}" "$(printf %s "${ckind[$k]:-}" | paste -sd'|')"
-        elif [[ -n "${skip[$k]:-}" ]]; then printf '%s\t\tskipped\t\n' "$k"
-        else printf '%s\t\tunshipped\t\n' "$k"; fi
-    done | jq -R -s 'split("\n") | map(select(length > 0) | split("\t")
-        | {old: .[0], new: (if .[1] == "" then null else .[1] end), how: .[2], config: (.[3] // "" | split("|") | map(select(length > 0)))})')
-    pathj=$(for k in "${!prow[@]}"; do printf '%s\t%s\n' "$k" "${prow[$k]}"; done | sort | jq -R -s 'split("\n") | map(select(length > 0) | split("\t") | {old: .[0], new: .[1]})')
-    jq -n --arg made "$(date -Is)" --argjson disc "$disc" --argjson svc "$svcj" --argjson paths "$pathj" '
-        {version: 1, made: $made, discovered: $disc.taken, source: $disc.source,
-         services: [ $svc[] as $s | ($disc.containers[] | select(.name == $s.old)) as $c
-                     | $s + {image: $c.image, version: $c.version,
-                             volumes: [$c.mounts[] | select(.type == "volume") | .volume]} ],
-         paths: $paths}' | mig_write plan.json
     echo
-    ok "the plan is complete: local/migrate/plan.json"
+    ok "checked: $n_copy to copy as they are, $n_steps with steps, $n_not not ours, $n_skip skipped — how to copy: docs/migration-existing.md"
 }

@@ -113,7 +113,7 @@ Where the project goes next — decisions to make and work not yet built.
 
 ### Next: the pre-alpha rollout
 The MVP queue is built (auditd, the arr recycle bin, structure, `.env`
-validation, notifications, SSO). Before `migrate` moves the first household:
+validation, notifications, SSO). Before the first household moves onto it:
 1. *Done:* `wire` finishes a fresh install in one run: `authentik` ahead of
    `jellyfin` in the role order (Jellyfin's portal sign-in needs the LDAP
    token), and `wire authentik` waits up to five minutes for the blueprint to
@@ -189,7 +189,8 @@ validation, notifications, SSO). Before `migrate` moves the first household:
 6. *Done (30 Nov and 1 Dec 2026, MVP step 12):* the README as a
    chapter-style tutorial for every technical level, and a small built-in
    page with local how-tos and a household quick-start.
-7. Then `migrate` (below, under Project health).
+7. Then the first household moved (step 15): a clean build recommended;
+   keeping an app is a copy of its folder, by the guide, with `migrate check`.
 
 #### The MVP plan — decided Nov 9 2026
 Done (Nov 2026): the unattended install from an answers file
@@ -1757,7 +1758,10 @@ agreed first:
     (agreed 10 Dec 2026):* the canary, then the owner's household,
     then every other — each ring's own judges move a release on or hold it,
     so no one has to read a message to stop a bad one; see its section.
-15. **`migrate`** — the first household. Then, with the household on it, a
+15. **The first household moved** — by docs/migration-existing.md (a clean
+    build recommended; an app kept is its folder copied, `migrate check` saying
+    whether that is a plain copy — docs/design-migrate.md, agreed 17 Dec 2026).
+    Then, with the household on it, a
     day-long census (`scripts/audit-live.sh --census 1440`, left running):
     the first one (1–2 Dec 2026) saw an idle stack only, never what
     watching, requesting or signing in sends — compared with it
@@ -2181,9 +2185,10 @@ hold the test box. The tools are built (Dec 2026); this step uses them.
   (refused before it starts); a share unmounted (the add-mount poison
   layer). Not yet: an update that fails halfway (the image pulled, the app
   refusing its migrated database) — `rollback` restores image and config
-  together, unproven against a real migration; and `migrate` against a
+  together, unproven against a real migration; and the guide's copy of a
   representative existing Jellyfin (users, watch history, favourites,
-  playlists), with nothing else on the host touched.
+  playlists) — kept whole, nothing rescanned — with nothing else on the host
+  touched.
 
 ### Interruptions wait for people, stack-wide — agreed (30 Nov 2026); before validation (step 12a, 7 Dec 2026)
 Built before plugin updates and system updates, which both wait on it.
@@ -3437,44 +3442,17 @@ all built; what each still leaves open is noted below.
   proves the fakes. Its write rules are pinned in CI
   (`scripts/test-dryrun-live.sh`). First live run: at the end of the
   small-checks batch; expect a few reads to tune into the rules.
-- First-class migration (a `migrate` verb) — turns the manual cutover
-  procedure into a validated command. The source is either a local path (old
-  stack on the same machine) or a remote host over SSH (`--from host:/path`);
-  the steps after the copy are identical. It copies app configs cold (source
-  apps stopped — live SQLite copies corrupt), maps old config folders to
-  `CONFIG_ROOT/<service>`, keeps database-stored paths valid (bind-mount
-  reshaping over database surgery), hands files to each service's own user,
-  and lets `wire` adopt the result. First run: against a fresh install.
-  *The design, agreed 17 Dec 2026: [design-migrate.md](design-migrate.md)*
-  — discover, plan, rehearse, prepare, cutover, finish; copies only, the
-  old side never changed; each service's carry with the service.
-  *Jellyfin, decided 17 Dec 2026 after a spike* (16 Dec, Jellyfin 12.4, a
-  throwaway Jellyfin with made-up media on the test box, 15 of 15 checks;
-  the source read first): **a fresh Jellyfin, a household's data carried
-  through the API — no database surgery, no old database adopted.** Found:
-  an item's ID is .NET `Guid(MD5(UTF-16LE(type + path)))`, so a path change
-  makes every title new — but the new ID is known from the new path, no
-  lookup; Jellyfin 12 keeps a removed item's watched state 90 days and gives
-  it to a new item with the same key at that item's first save only (movies
-  by IMDb/TMDb, series by TVDb/IMDb/custom — never TMDb); date added comes
-  back from the metadata file; trickplay beside the media is found, not made
-  again — but removing an item deletes its trickplay folder beside the
-  media, so the media moves before the old path goes; playlists and
-  collections lose their entries, and Jellyfin never reads their XML back.
-  Why a fresh one: an adopted database brings old admins, API keys and
-  plugin settings (against "new admins, no old keys"); the API reads any
-  version, not only a 12.x with the same schema; carrying by path covers
-  TMDb-only series and any order. So `migrate`: (1) *prepare*, on the old
-  server — metadata files, artwork and trickplay beside the media
-  (docs/migration-existing.md), the items without a metadata file re-saved
-  through the API unchanged (an edit makes Jellyfin write it, no internet
-  — to prove); (2) the new Jellyfin scans from the files, no fetching; (3)
-  each old user's watched, favourite and position written to their new
-  account, each old item matched to its new one by its path inside the
-  library; playlists and collections the same. Still to find: Intro
-  Skipper's segments (deleted with the item — its API, or detection again:
-  CPU hours, not days); a scan's time on a real library (every file probed
-  once); whether a re-save alters a field (people, tags, locked fields).
+- *Superseded 17 Dec 2026:* a first-class `migrate` that carried every app
+  (stage, carry, rehearse, cutover, finish; a fresh Jellyfin with each
+  person's history through its API, Seerr re-tied in its database, every
+  torrent re-added). Weighed against what a general tool must meet (other
+  images' folder layouts, other media paths, the same host, media on the old
+  box's own disks), each step multiplied the cases, and each existed to avoid
+  copying a folder. Instead: a clean build recommended; the stack's layout
+  kept copyable (one folder per app, the media at the same paths, each app's
+  user a setting) as a promise; the guide; and `migrate discover` / `check`,
+  read-only, a verdict per app ([design-migrate.md](design-migrate.md)). The
+  Jellyfin spike's findings (16 Dec) stay in the guide.
 - **A data root on NFS: doctor says where ownership is fixed** (*agreed 17 Dec
   2026*) — on an export that lets the
   client's root through (no root squash), `fix-perms` works from the host and

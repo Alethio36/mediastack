@@ -1609,7 +1609,7 @@ VERBS=(
     "install~install [--answers FILE] [--domain D] [--services a,b] [--signin X]~free~Setup~Install host dependencies (docker, jq, ...), then configure; with answers given it asks nothing (docs/design-answers.md). Run once.~lock"
     "configure~configure [--answers FILE] [--domain D] [--services a,b] [--signin X]~free~Setup~Interactive setup wizard, quick or full: .env, users, folders; --answers: questions answered ahead (docs/design-answers.md). Safe to re-run.~lock"
     "add-mount~add-mount [--answers FILE]~free~Setup~Guided NFS/SMB mount on this host (tried first, fstab automount + poison layer; undone if a step fails).~lock"
-    "migrate~migrate discover --from HOST:PATH|PATH | plan [--map OLD=NEW]... [--skip OLD]... [--path OLD=NEW]... [--fresh]~free~Setup~Move an existing media stack onto this install, its history kept (docs/design-migrate.md): read the old one (discover), then decide what becomes what (plan). Read-only on the old side.~read"
+    "migrate~migrate discover --from HOST:PATH|PATH | check [--map OLD=NEW]... [--skip OLD]... [--path OLD=NEW]... [--fresh]~free~Setup~Before keeping anything from a media stack you already run: read it (discover), then say app by app whether its folder can be copied in as it is (check). Read-only, here and there (docs/migration-existing.md).~read"
     "up~up~none~Run~Start the stack (everything enabled in COMPOSE_PROFILES).~lock"
     "down~down~none~Run~Stop the stack and pause its scheduled jobs until up. Configs and data are untouched.~lock"
     "enable~enable <svc>~max=1~Run~Turn one service on (dependencies come along) and start it as up does (the leak gate first).~lock"

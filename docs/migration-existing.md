@@ -1,9 +1,24 @@
 # Migrating an existing docker-compose deployment onto mediastack
 
-For deployments running a hand-maintained compose file (including older
-versions of this project). Principle: **nothing moves** — `.env` points at
-your existing paths; only the definition changes shape. All examples use
-placeholders; substitute your own paths.
+**The recommendation is a clean build**: a fresh install, your media pointed
+at, the apps set up anew. When you would rather keep an app's history, this
+guide keeps it — by copying that app's config folder, which works because
+the stack keeps each app in one folder, the media at the same paths in every
+app, and each app's user a setting
+([design-migrate.md](design-migrate.md)). All examples use placeholders;
+substitute your own paths.
+
+**Check first.** `./mediastack.sh migrate discover --from HOST:/old/stack`
+then `./mediastack.sh migrate check` read your old stack and say, app by
+app, whether its folder can be copied as it is, or what to do first or after
+(another image, the media at other paths, another user). Read-only on both
+sides (docs/commands.md).
+
+**Two ways in:**
+- *The same host*, the old stack's folders where they are: sections 1–4 —
+  nothing moves, `.env` points at your existing paths.
+- *A new host*: section 5 — each app's folder copied across, the media
+  visible on both (one NAS share mounted on each), or moved by you first.
 
 ## 1. Safety net
 ```
@@ -38,6 +53,32 @@ collide.
 Rollback at any point: `down` here, `up` in the old directory — state never
 moved, so both definitions point at the same configs.
 
+## 5. Onto a new host
+Install and configure the new host first — its UID map matched to the old
+stack's IDs where you can (`migrate check` names each one that differs) —
+and leave it stopped. Then, for the apps you keep:
+1. Stop the old stack, and its auto-updater first (Watchtower), so nothing
+   restarts it. It stays stopped: it is your way back.
+2. Copy each kept app's folder, as it is, into `CONFIG_ROOT/<service>` here,
+   owners and modes kept — only the folders `check` named. One way, an
+   archive per app (it holds the app's keys and passwords: delete it after):
+   ```
+   # on the old host
+   sudo tar -C /old/config -cpzf ~/sonarr.tgz sonarr && sudo chown "$USER" ~/sonarr.tgz
+   # here
+   scp old:sonarr.tgz . && sudo tar -C /new/config -xpzf sonarr.tgz && rm sonarr.tgz && ssh old rm sonarr.tgz
+   ```
+3. The steps `check` gave each app, before its first start (a UID) or noted
+   for after (paths changed in the app).
+4. `./mediastack.sh fix-perms <service>` for each, then `up`, `wire`,
+   `doctor`.
+5. In each app, a look: the arrs' series and movies, Jellyfin's libraries
+   and a person's *Continue watching*, the download client's torrents.
+6. People: section "Your household's accounts" below.
+
+Way back, until you are happy: `down` here, `up` on the old host — its
+folders were only read.
+
 ## Jellyfin: linuxserver → official image
 This stack uses the official `jellyfin/jellyfin` image. It keeps its
 database at `/config/data/jellyfin.db` and its settings files in
@@ -59,12 +100,13 @@ image's logs and cache, nothing the new one reads. Then
 instead, override the jellyfin image and the jellysearch mount in
 `custom/override.yml`.
 
-## Jellyfin: preparing a library to move
-When a library's paths change — a new server, new mount points, a different
-container path — every title is a new item to Jellyfin: an item's ID is a
-hash of its type and its path. What follows was proven on Jellyfin 12.4
-(the test box, 16 Dec 2026). The official advice stays a clean rebuild;
-this is what makes a move cheap when you do one. Nothing here needs the
+## Jellyfin: when its paths must change
+Copied with the media at the same container paths, Jellyfin keeps
+everything and scans nothing again. When a library's paths change — new
+mount points, a different container path — every title is a new item to
+Jellyfin: an item's ID is a hash of its type and its path. What follows was
+proven on Jellyfin 12.4 (the test box, 16 Dec 2026), and is what keeps such
+a move — or a fresh Jellyfin's first scan — cheap. Nothing here needs the
 new stack: do it on the old server, any time before.
 
 **1. A safety net.** A snapshot of the media and of the old config (a ZFS
@@ -132,10 +174,8 @@ old item left behind only on the new item's first save.
 | Playlists and collections | **Their entries are lost** — re-added by hand or through the API |
 | Intro Skipper's segments, chapter images, per-item display settings | Lost; segments and chapter images are made again |
 
-`migrate` (to come) builds the new Jellyfin fresh and carries the rest
-through Jellyfin's API — watched state for every series, playlists and
-collections — each old item matched to its new one by its path inside the
-library.
+This is why the media's paths matter: keep them, and none of the table
+above applies.
 
 ## Your household's accounts
 Moving onto the portal (authentik) does not start everyone over. Invite each
