@@ -65,7 +65,10 @@ The ones that touch LazyLibrarian; every option is in
   Prowlarr like the arrs'.
 - **Its login** (above).
 - **No telemetry and no update check** (the stack owns updates), each turned
-  off once; turned back on in its UI, they stay on.
+  off once; turned back on in its UI, they stay on. The update check is off
+  from its very first start: it runs at every start before its web page
+  opens, and with GitLab unreachable it held that page shut for 5 minutes —
+  so a new install's `config.ini` is made with it off (provision).
 - **Connected to Cleanuparr** (when it runs): a download keeps only books,
   comics and audiobooks — a program or a shortcut in it is skipped, and one
   with nothing left is removed and searched again

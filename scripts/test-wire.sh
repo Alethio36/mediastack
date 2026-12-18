@@ -8,6 +8,8 @@
 #   * Jellyfin's plugin list read softly: a startup page is no plugin seen
 #   * LazyLibrarian's API switched on in config.ini while it is stopped: the
 #     two keys under [GENERAL], an old api_enabled replaced, the owner kept
+#   * LazyLibrarian's first start: a config.ini with its update check off,
+#     made before it when it has none (one there is never touched)
 #   * the closing summary lists every failure again, named by its step
 #   * settings wire wrote to .env reach the containers that read them at
 #     start: what became pending during the run is recreated, nothing else
@@ -129,6 +131,23 @@ ll_api_enable >/dev/null 2>&1 && fail_ "an API that does not answer after the wr
 scurl() { echo '{"Success": false, "Data": "", "Error": {"Code": 401, "Message": "Incorrect API key"}}'; }; : > "$T/dc"
 ll_api_enable >/dev/null 2>&1 && fail_ "LazyLibrarian refusing the written key (JSON, Success false) is a failure"; pass
 unset -f scurl
+
+# ---- LazyLibrarian before its first start: its update check off (it held its
+#      web page shut 5 minutes at each start with GitLab unreachable, 17 Dec 2026) ----
+( mkdir -p "$T/llp/cfg/lazylibrarian" "$T/llp/bin"
+  printf '#!/bin/sh\necho "$@" >> %s/chown\n' "$T/llp" > "$T/llp/bin/chown"; chmod +x "$T/llp/bin/chown"
+  ENV_FILE=$T/llp/.env; printf 'CONFIG_ROOT=%s\nLAZYLIBRARIAN_UID=13044\n' "$T/llp/cfg" > "$ENV_FILE"
+  sudo() { env PATH="$T/llp/bin:$PATH" "$@"; }
+  f=$T/llp/cfg/lazylibrarian/config.ini
+  lazylibrarian_provision
+  [[ "$(cat "$f")" == $'[SEARCHSCAN]\nversioncheck_interval = 0' && "$(stat -c %a "$f")" == 600 ]] \
+      && grep -qx "13044:mediacenter $f" "$T/llp/chown" || { echo "none yet: its update check off, its own, private: $(cat "$f"; cat "$T/llp/chown")"; exit 1; }
+  printf '[GENERAL]\napi_enabled = 1\n' > "$f"; : > "$T/llp/chown"
+  lazylibrarian_provision
+  [[ "$(cat "$f")" == $'[GENERAL]\napi_enabled = 1' && ! -s "$T/llp/chown" ]] || { echo "one already there: untouched"; exit 1; }
+  rm -f "$f"; printf 'CONFIG_ROOT=%s\n' "$T/llp/cfg" > "$ENV_FILE"
+  lazylibrarian_provision
+  [[ ! -e "$f" ]] || { echo "no UID yet (not provisioned): nothing made"; exit 1; } ) || fail_ "lazylibrarian_provision"; pass
 
 # ---- LazyLibrarian's download client and folders: its own setting names,
 #      written to config.ini while it is stopped, read back through its API.

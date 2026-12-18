@@ -29,6 +29,23 @@ ll_api() { # ll_api cmd [k=v ...] -> body; the &cmd= API, apikey-authenticated â
 # (a password would land in its log), and loadCFG no longer reloads anything.
 # So config.ini, as its API key and login are: only on a change, stopped,
 # then each setting read back through readCFG (it logs no value).
+# ---- before its first start (provision runs <service>_provision) ----
+# Every start runs its update check against GitLab before it opens its web
+# port, unless versioncheck_interval is 0 (startup.py init_version_checks,
+# read live 17 Dec 2026). Wire writes the 0 only once its API answers, so a
+# fresh install's first starts ran the check: with GitLab unreachable each
+# hung 5 minutes, past wire's wait, and wire never got to write it (found
+# 17 Dec 2026; reproduced with gitlab.com pointed at a silent listener: never
+# answered in 7 minutes; seeded: 10 seconds, the 0 kept). So a config.ini of
+# just that, made when it has none; one that exists is never touched.
+lazylibrarian_provision() {
+    local uid
+    uid=$(env_get LAZYLIBRARIAN_UID)
+    [[ -n "$uid" ]] || return 0
+    sudo sh -c 'test -e "$1" && exit 0; umask 077; printf "[SEARCHSCAN]\nversioncheck_interval = 0\n" > "$1" && chown "$2:mediacenter" "$1"' \
+        _ "$(ll_ini)" "$uid" </dev/null
+}
+
 LL_SAVE=/data/torrent/books   # its downloads: the client saves there under the label 'books', LazyLibrarian picks them up there
 LL_LABEL=books
 # its drop folder: books and audiobooks you bring yourself, filed by its Import Books (its
