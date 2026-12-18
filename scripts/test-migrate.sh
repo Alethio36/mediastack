@@ -10,7 +10,11 @@
 #     * kept: names, images, versions, IDs, folders, networks; left behind:
 #       every other environment value, the labels, the commands (no API key,
 #       password or sign-in hash reaches the file); written 600 in a 700 folder
-#     * a folder with no compose project: the project folders there named
+#     * a folder with no compose project: the project folders there named, once
+#     * an unknown host: never trusted here — said how to check it by hand
+#     * at a real terminal, sudo's question is seen (found live 17 Dec 2026:
+#       asked inside the capture of stderr, it was invisible and discover
+#       looked hung)
 #     * a stack on this host: sudo here, no SSH
 #   plan:
 #     * by name, then by elimination (radarr4k: the Radarr left); an image
@@ -22,6 +26,8 @@
 #       suggested home; --path outside DATA_ROOT refused
 #     * incomplete: nothing written, the choices kept; --fresh drops them
 #     * two old containers as one service, a choice naming nothing: refused
+#     * an app that ran as another user or group than here: said (its files
+#       on the media are that ID's — the carry settles it)
 #
 #   scripts/test-migrate.sh     run (exit 1 on the first failed check)
 set -euo pipefail
@@ -108,8 +114,29 @@ unset TYPED_PW; export SUDO_NEEDS_PW=0
 # ---- no compose project in that folder ----
 reset_; mkdir -p "$T/old/elsewhere"
 disc --from "oldbox:$T/old/elsewhere" && fail_ "no project there: discover fails"
-grep -q 'the compose folders there' "$T/out" && grep -q '/opt/portainer' "$T/out" && grep -q "$OLD" "$T/out" \
-    || fail_ "no project there: the project folders named: $(cat "$T/out")"; pass
+grep -q 'the compose folders there' "$T/out" && [[ "$(grep -c '/opt/portainer' "$T/out")" == 1 && "$(grep -c "$OLD" "$T/out")" == 1 ]] \
+    || fail_ "no project there: each project folder named once: $(cat "$T/out")"; pass
+grep -q "no containers of a compose project in $T/old/elsewhere on oldbox$" "$T/out" || fail_ "the folder named once, then the host: $(cat "$T/out")"; pass
+
+# ---- an unknown host: never trusted, said how ----
+reset_
+( ssh() { echo "Host key verification failed." >&2; return 255; }; mig_discover --from oldbox:/opt/stack ) > "$T/out" 2>&1 && fail_ "an unknown host: discover fails"
+grep -q 'oldbox is not a known host here yet — connect once by hand and check its fingerprint: ssh oldbox$' "$T/out" && [[ ! -e "$T/asked" ]] \
+    || fail_ "an unknown host: how to check it, no password asked: $(cat "$T/out")"; pass
+
+# ---- at a real terminal: sudo's question is seen, the answer taken ----
+reset_; export SUDO_NEEDS_PW=1 LIBCOPY=$PWD/$lib PTYLOCAL=$T/ptylocal
+cat > "$T/pty.sh" <<'EOF'
+set -euo pipefail
+source "$LIBCOPY"
+LOCAL_DIR=$PTYLOCAL
+ssh() { env PATH="$TLOG/bin:$PATH" bash -c "${!#}"; }
+mig_discover --from "oldbox:$FIX_DIR"
+EOF
+printf 'correct-horse\n' | timeout 60 script -qec "bash $T/pty.sh" /dev/null > "$T/pty.out" 2>&1 || fail_ "at a terminal: discover runs: $(cat "$T/pty.out")"
+grep -q 'sudo password for oldbox (asked once, never stored): ' "$T/pty.out" && [[ -s "$T/ptylocal/migrate/discover.json" ]] \
+    || fail_ "at a terminal: the question seen, the answer taken: $(cat "$T/pty.out")"; pass
+export SUDO_NEEDS_PW=0
 
 # ---- this host: sudo here, no SSH ----
 reset_
@@ -118,7 +145,7 @@ reset_
 
 # ---- plan ----
 ENV_FILE=$T/.env
-printf 'DATA_ROOT=/srv/data\nCONFIG_ROOT=%s/new/config\nCACHE_ROOT=%s/new/cache\nTRANSCODE_ROOT=%s/new/transcodes\n' "$T" "$T" "$T" > "$ENV_FILE"
+printf 'DATA_ROOT=/srv/data\nCONFIG_ROOT=%s/new/config\nCACHE_ROOT=%s/new/cache\nTRANSCODE_ROOT=%s/new/transcodes\nSONARR_UID=13001\nRADARR_UID=1002\n' "$T" "$T" "$T" > "$ENV_FILE"
 C=$T/new/config
 svc() { # svc NAME IMAGE [SOURCE:TARGET ...] — a managed service of the rendered config
     local n=$1 i=$2 v; shift 2
@@ -157,6 +184,8 @@ grep -q -- 'radarr4k sees /movies4k from /mnt/movies4k: where is that now? --pat
 grep -q '^  /srv/data -> /srv/data  (already in DATA_ROOT: as it is)$' "$T/out" && ! grep -q -E '/opt/stack/config|/cache|docker.sock' <(sed -n '/^Folders/,$p' "$T/out") \
     || fail_ "DATA_ROOT's folder as it is; config, cache and the host's own never in the table: $(sed -n '/^Folders/,$p' "$T/out")"; pass
 grep -q 'radarr-4k is not enabled here' "$T/out" || fail_ "a service not enabled: said"; pass
+grep -q 'sonarr ran as user 1001 there and is 13001 here' "$T/out" && grep -q 'sonarr ran in group 1000 there; the media group here is 13000' "$T/out" \
+    && ! grep -q -E 'seerr ran |radarr ran as' "$T/out" || fail_ "another user or group than here: said; the same (radarr) or none recorded (seerr): nothing: $(grep 'ran ' "$T/out")"; pass
 
 for c in "/movies_4k:/srv/data/media/movies-4k" "/TV:/srv/data/media/tv" "/downloads:/srv/data/torrent" "/data:/srv/data" "/stuff:<a folder under /srv/data>"; do
     [[ "$(mig_suggest "${c%%:*}" /srv/data)" == "${c#*:}" ]] || fail_ "suggested home of ${c%%:*}: $(mig_suggest "${c%%:*}" /srv/data), not ${c#*:}"

@@ -130,8 +130,10 @@ the old stack and change nothing there.
 **Sub-commands**
 - `migrate discover --from HOST:PATH` — reads the old stack: every container
   of the compose project in that folder (its image, version, folders,
-  network, IDs). `HOST` is the old box over SSH, signed in with a key
-  (`ssh-copy-id HOST` first); `--from PATH` alone is a stack on this host.
+  network, IDs). `HOST` is the old box over SSH, signed in with a key: once,
+  `ssh HOST` by hand (this host learns its fingerprint — check it), then
+  `ssh-copy-id HOST` (`ssh-keygen -t ed25519` first if you have no key);
+  `--from PATH` alone is a stack on this host.
   Reading containers needs root there: when its `sudo` wants a password, it
   is asked once at your terminal and goes to `sudo` over the connection —
   never on a command line, never saved. Its environment values (API keys,

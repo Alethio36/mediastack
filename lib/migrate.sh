@@ -63,16 +63,21 @@ mig_ask_pw() { # -> the old host's sudo password, asked at this terminal
     ( : </dev/tty ) 2>/dev/null \
         || die "sudo on $MIG_HOST needs a password and there is no terminal to ask it at — run migrate at a terminal"
     local pw
-    IFS= read -r -s -p "sudo password for $MIG_HOST (asked once, never stored): " pw </dev/tty || die "no password given"
+    printf 'sudo password for %s (asked once, never stored): ' "$MIG_HOST" >/dev/tty   # the terminal itself: stdout and stderr may be captured
+    IFS= read -r -s pw </dev/tty || die "no password given"
     echo >/dev/tty
     printf '%s' "$pw"
 }
 mig_sudo_ready() { # the old host reached over SSH, and whether its sudo needs a password (asked once if so)
     (( MIG_SUDO_ASKED )) && return 0
     local out
-    out=$(mig_ssh 'sudo -n true 2>/dev/null; echo "sudo:$?"' </dev/null 2>&1) \
-        || die "cannot reach $MIG_HOST over SSH: $(oneline "$out")
-  migrate signs in with a key, never a password: ssh-copy-id $MIG_HOST, then try again"
+    if ! out=$(mig_ssh 'sudo -n true 2>/dev/null; echo "sudo:$?"' </dev/null 2>&1); then
+        # an unknown host is never trusted here: that is the check SSH exists to make
+        [[ "$out" != *"Host key verification failed"* ]] \
+            || die "$MIG_HOST is not a known host here yet — connect once by hand and check its fingerprint: ssh $MIG_HOST"
+        die "cannot reach $MIG_HOST over SSH: $(oneline "$out")
+  migrate signs in with a key, never a password: ssh-keygen -t ed25519 (if you have no key), then ssh-copy-id $MIG_HOST"
+    fi
     case "$out" in
         *sudo:0*) MIG_SUDO_PW="" ;;
         *sudo:*)  MIG_SUDO_PW=$(mig_ask_pw) ;;
@@ -145,9 +150,10 @@ mig_discover() {
     jq -e 'type == "array"' <<<"$inspect" >/dev/null 2>&1 || die "the old host's docker inspect was not JSON: $(oneline "${inspect:0:200}")"
     if [[ "$(jq length <<<"$inspect")" == 0 ]]; then
         local dirs; dirs=$(awk -F'\t' '$3 != "" { print "    " $3 }' <<<"$all" | sort -u)
-        die "no containers of a compose project in $MIG_PATH on $(mig_where)
-  ${dirs:+the compose folders there:
-$dirs}${dirs:-none of its containers came from docker compose}"
+        if [[ -n "$dirs" ]]; then dirs="the compose folders there:"$'\n'"$dirs"
+        else dirs="none of its containers came from docker compose"; fi
+        die "no containers of a compose project in $MIG_PATH on ${MIG_HOST:-this host}
+  $dirs"
     fi
     # Kept: what the plan and the carry need. Left behind, never on disk here:
     # every environment value but the IDs and time zone (API keys, passwords),
@@ -355,6 +361,18 @@ mig_plan() {
     done < <(printf '%s\n' "${dm[@]}" | sort -n -k1,1 -t$'\t')
     for k in "${!prow[@]}"; do [[ -d "${prow[$k]}" ]] || warns+=("${prow[$k]} does not exist on this host yet (for $k) — it must before a rehearsal"); done
     for k in "${!mapped[@]}"; do svc_enabled "${mapped[$k]}" || warns+=("${mapped[$k]} is not enabled here — ./mediastack.sh enable ${mapped[$k]} before a rehearsal"); done
+    # what an app wrote on the media belongs to the ID it ran as: one that differs here is the carry's to settle
+    local ou og nu ng; ng=$(env_get MEDIA_GROUP_GID)
+    for k in $(printf '%s\n' "${!mapped[@]}" | sort); do
+        s=${mapped[$k]}; s=${s//-/_}; s=${s^^}
+        ou=$(jq -r --arg n "$k" '.containers[] | select(.name == $n) | .ids.PUID // ""' <<<"$disc")
+        og=$(jq -r --arg n "$k" '.containers[] | select(.name == $n) | .ids.PGID // ""' <<<"$disc")
+        nu=$(env_get "${s}_UID")
+        [[ -z "$ou" || -z "$nu" || "$ou" == "$nu" ]] \
+            || warns+=("${mapped[$k]} ran as user $ou there and is $nu here: what it wrote on the media is $ou's — settled with its carry")
+        [[ -z "$og" || -z "$ng" || "$og" == "$ng" ]] \
+            || warns+=("${mapped[$k]} ran in group $og there; the media group here is $ng — settled with its carry")
+    done
 
     # what it is, said
     echo "The old stack: $(jq -r '.source | (.host // "this host") + ":" + .path + " (read " + "\(.hostname)" + ")"' <<<"$disc"), discovered $(jq -r .taken <<<"$disc")"
