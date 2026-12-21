@@ -9,9 +9,14 @@
 #     and /media/<name> for Jellyfin; once per app; a path's $ kept literal
 #   * letting go: refused while an arr has titles there (naming them); kept
 #     mounted while an arr cannot say; then queued for each app wire put it in
-#   * the 5-minute check: a folder gone stops what writes there (never what
-#     only reads), tells ops once, says once when it is back; the supervisor
-#     leaves what it holds alone
+#   * the 5-minute check: a folder gone holds every service mounting it (Jellyfin
+#     too — a scan of an empty folder drops its library), the running stopped,
+#     the ones Docker refused named; tells ops once; back, it starts them (the
+#     VPN group's left to the supervisor), not one another folder still holds;
+#     the supervisor leaves what it holds alone
+#   * the marker as a mount: each service mounting a marked folder (its own
+#     mount, or a library folder the overlay adds) mounts its marker, read-only,
+#     never created — only a folder whose marker is recorded
 #   * wire: a root folder per extra folder in its kind's arrs, a let-go one
 #     removed; Jellyfin joins the kind's library or makes its own, and takes a
 #     let-go folder out (the library itself when it was its only one);
@@ -95,21 +100,48 @@ RENDERED_JSON=$(jq -n '{services: {
     bazarr:   {volumes: [{type: "bind", source: "/mnt/nas", target: "/data/media/films-nas"}]},
     jellyfin: {volumes: [{type: "bind", source: "/mnt/nas", target: "/media/films-nas", read_only: true}]},
     sonarr:   {volumes: [{type: "bind", source: "/srv/d", target: "/data"}]} }}')
-render() { :; }; svc_cname() { echo "c-$1"; }; c_state() { echo running; }; sudo() { "$@"; }
+render() { :; }; svc_cname() { echo "c-$1"; }; c_state() { [[ " ${EXITED:-} " == *" ${1#c-} "* ]] && echo exited || echo running; }; sudo() { "$@"; }
 docker() { echo "docker $*" >> "$T/calls"; }; notify() { echo "notify $1|$2|$4" >> "$T/calls"; echo "$3" >> "$T/bodies"; }
+svc_enabled() { return 0; }; vpn_group() { echo bazarr; }; DC() { echo "DC $*" >> "$T/calls"; [[ -z "${DC_FAIL:-}" ]]; }
 data_mark_verify() { [[ ! -e "$T/gone" ]] && return 0; echo "it has no marker"; return 1; }
 : > "$T/calls"; touch "$T/gone"
 libraries_watch >/dev/null
 [[ "$(grep -c '^docker stop c-bazarr c-jellyfin c-radarr$' "$T/calls")" == 1 && "$(grep -c 'notify ops|Media folder missing|failure' "$T/calls")" == 1 ]] \
     || fail_ "a folder gone: every service mounting it stopped, Jellyfin's read-only mount too (a scan of an empty folder drops its library); not Sonarr, elsewhere; ops told: $(cat "$T/calls")"; pass
-grep -q 'Stopped: bazarr jellyfin radarr — .*a library scan would drop every title' "$T/bodies" || fail_ "the notice names Jellyfin and why: $(cat "$T/bodies")"; pass
+grep -q 'Stopped: bazarr jellyfin radarr\. A write there would land on the system disk, and a library scan would drop every title' "$T/bodies" || fail_ "the notice names Jellyfin and why: $(cat "$T/bodies")"; pass
 [[ "$(libraries_held | paste -sd' ')" == "bazarr jellyfin radarr" ]] || fail_ "the held services are known: $(libraries_held)"; pass
 libraries_watch >/dev/null
 [[ "$(wc -l < "$T/calls")" == 2 ]] || fail_ "still gone: told once, stopped once: $(cat "$T/calls")"; pass
-rm "$T/gone"; libraries_watch >/dev/null; libraries_watch >/dev/null
-[[ "$(grep -c 'notify ops|Media folder back|info' "$T/calls")" == 1 && "$(libraries_held | paste -sd' ')" == "bazarr jellyfin radarr" ]] \
-    || fail_ "back: said once, still held for up to start: $(cat "$T/calls")"; pass
-rm -f "$STATE_DIR/libraries-held"; : > "$T/calls"
+rm "$T/gone"; : > "$T/calls"; : > "$T/bodies"; libraries_watch >/dev/null; libraries_watch >/dev/null
+[[ "$(grep -c 'notify ops|Media folder back|info' "$T/calls")" == 1 && "$(grep -c '^DC up -d --no-recreate jellyfin radarr$' "$T/calls")" == 1 && -z "$(libraries_held)" ]] \
+    || fail_ "back: started once on its own (Bazarr, behind the VPN, left to the supervisor), said once, nothing held: $(cat "$T/calls")"; pass
+grep -q 'Started: jellyfin radarr\..*Behind the VPN, started next through its gate: bazarr' "$T/bodies" || fail_ "the notice says what started and what the supervisor starts: $(cat "$T/bodies")"; pass
+# at boot: Docker refused what mounts the folder (its marker missing) — held, named, nothing to stop
+: > "$T/calls"; : > "$T/bodies"; touch "$T/gone"; EXITED="jellyfin radarr"
+libraries_watch >/dev/null
+[[ "$(grep -c '^docker stop c-bazarr$' "$T/calls")" == 1 && "$(libraries_held | paste -sd' ')" == "bazarr jellyfin radarr" ]] \
+    && grep -q 'Stopped: bazarr\. Not started — Docker refuses them while its marker is missing: jellyfin radarr\.' "$T/bodies" \
+    || fail_ "refused at boot: held and named, the running one stopped: $(cat "$T/calls") / $(cat "$T/bodies")"; pass
+# the start fails: said loudly, up named
+rm "$T/gone"; : > "$T/calls"; : > "$T/bodies"; EXITED=""; DC_FAIL=1
+libraries_watch >/dev/null 2>&1
+[[ "$(grep -c 'notify ops|Media folder back — start failed|failure' "$T/calls")" == 1 ]] && grep -q 'did not start: jellyfin radarr\. Run ./mediastack.sh up' "$T/bodies" \
+    || fail_ "back, the start failed: ops told, up named: $(cat "$T/calls")"; pass
+DC_FAIL=""
+# a service two folders hold: one back, the other still gone — it stays held, not started
+printf 'films-nas\tmovies\t/mnt/nas\nfilms-2\tmovies\t/mnt/nas2\n' > "$STATE_DIR/libraries-active"; echo bbbbbbbbbbbbbbbb > "$STATE_DIR/library-id-films-2"
+printf '[films-nas]\tjellyfin radarr\n[films-2]\tjellyfin\n' > "$STATE_DIR/libraries-held"
+data_mark_verify() { [[ "$1" != /mnt/nas2 ]] && return 0; echo "it has no marker"; return 1; }
+: > "$T/calls"; libraries_watch >/dev/null
+[[ "$(grep -c '^DC up -d --no-recreate radarr$' "$T/calls")" == 1 && "$(libraries_held | paste -sd' ')" == jellyfin ]] \
+    || fail_ "one folder back: what it alone held starts, one the other still holds stays: $(cat "$T/calls") / held $(libraries_held)"; pass
+# a share that hangs: what it holds stays held
+printf '[films-nas]\tradarr\n' > "$STATE_DIR/libraries-held"; rm -f "$STATE_DIR/library-id-films-2"; printf 'films-nas\tmovies\t/mnt/nas\n' > "$STATE_DIR/libraries-active"
+data_mark_verify() { echo "its marker could not be read in 5 seconds — a stale or hung network mount."; return 1; }
+: > "$T/calls"; libraries_watch >/dev/null 2>&1
+[[ ! -s "$T/calls" && "$(libraries_held)" == radarr ]] || fail_ "held, then hung: still held, nothing started: $(cat "$T/calls")"; pass
+data_mark_verify() { [[ ! -e "$T/gone" ]] && return 0; echo "it has no marker"; return 1; }
+rm -f "$STATE_DIR/libraries-held"; : > "$T/calls"; unset -f svc_enabled vpn_group DC
 ( data_mark_verify() { echo "its marker could not be read in 5 seconds — a stale or hung network mount."; return 1; }; libraries_watch >/dev/null )
 [[ ! -s "$T/calls" && -z "$(libraries_held)" ]] || fail_ "a share that hangs: said, nothing stopped (writes there wait, they do not reach the system disk): $(cat "$T/calls")"; pass
 # a folder of yours on a share (new-service): held to its marker like a library folder, while its service is enabled
@@ -135,6 +167,43 @@ grep -q 'state_del "$LIB_HELD"' <(awk '/^cmd_up\(\)/,/^}/' mediastack.sh) || fai
 unset -f render svc_cname c_state docker notify sudo; rm -f "$STATE_DIR/libraries-held"
 # shellcheck source=lib/datamark.sh
 source lib/datamark.sh   # the real marker check back (unset -f would leave none)
+
+# ---- the marker as a mount: Docker refuses to start a service whose folder is gone ----
+printf 'DATA_ROOT=/srv/d\nCONFIG_ROOT=/srv/c\nDATA_ROOT_ID=aaaaaaaaaaaaaaaa\n' > "$ENV_FILE"
+printf 'films-nas\tmovies\t/mnt/nas\nnew-one\tmovies\t/mnt/new\nm2\tmovies\t-\n' > "$STATE_DIR/libraries-active"
+echo aaaaaaaaaaaaaaaa > "$STATE_DIR/library-id-films-nas"; rm -f "$STATE_DIR/library-id-new-one"
+printf '/srv/scans\tbbbbbbbbbbbbbbbb\tpaperless\n' > "$STATE_DIR/own-folders"
+bj=$(jq -n '{services: {
+    radarr:    {volumes: [{type: "bind", source: "/srv/c/radarr", target: "/config"}, {type: "bind", source: "/srv/d", target: "/data"}]},
+    jellyfin:  {volumes: [{type: "bind", source: "/srv/d/media", target: "/media", read_only: true}]},
+    paperless: {volumes: [{type: "bind", source: "/srv/scans", target: "/consume"}]},
+    pihole:    {volumes: [{type: "bind", source: "/srv/c/pihole", target: "/etc/pihole"}]},
+    lookalike: {volumes: [{type: "bind", source: "/srv/dx", target: "/x"}]} }}')
+lb=$(printf 'radarr\t      - %s\njellyfin\t      - %s\n' "$(yaml_dq /mnt/nas:/data/media/films-nas)" "$(yaml_dq /mnt/nas:/media/films-nas:ro)")
+[[ "$(data_marks_roots)" == $'data-root\t/srv/d\nlib-films-nas\t/mnt/nas\nown-1\t/srv/scans' ]] \
+    || fail_ "the folders held to a marker: the data root, a path folder whose marker is recorded (not one still to be marked, not one inside the data root), one of yours: $(data_marks_roots)"; pass
+[[ "$(data_marks_items "$bj" "$lb")" == $'jellyfin\tdata-root\t/srv/d\nradarr\tdata-root\t/srv/d\njellyfin\tlib-films-nas\t/mnt/nas\nradarr\tlib-films-nas\t/mnt/nas\npaperless\town-1\t/srv/scans' ]] \
+    || fail_ "each service mounting a held folder (its own mount, below it, or a library folder the overlay adds) mounts its marker; not Pi-hole, not /srv/dx: $(data_marks_items "$bj" "$lb")"; pass
+[[ "$(data_mark_volume data-root '/srv/my $d')" == '      - type: bind   # data-root: Docker starts this only while the folder carries its marker
+        source: "/srv/my $$d/.mediastack-data"
+        target: /.mediastack-marks/data-root
+        read_only: true
+        bind:
+          create_host_path: false' ]] || fail_ "the mount: the marker file, read-only, never created (a missing file: Docker refuses the start), a \$ kept literal: $(data_mark_volume data-root '/srv/my $d')"; pass
+grep -q 'markvol\[\$1\]' <(awk '/^vpn_gen\(\)/,/^}/' services/gluetun/vpn.sh) && grep -q '"${!markvol\[@\]}"' services/gluetun/vpn.sh \
+    || fail_ "vpn_gen writes each service's markers, a service with no stanza of its own too"; pass
+grep -q 'data_marks_roots)" != "$marks"' <(awk '/^cmd_up\(\)/,/^}/' mediastack.sh) || fail_ "up writes the overlay again when a marker is recorded for the first time"; pass
+# doctor: a service mounting a held folder without its marker mount fails, naming it
+render() { :; }; svc_enabled() { [[ "$1" != lookalike ]]; }; fstype_of() { echo nfs4; }; sudo() { "$@"; }; fail() { echo "FAIL $*"; }
+printf 'DATA_ROOT=/srv/d\nDATA_ROOT_ID=aaaaaaaaaaaaaaaa\n' > "$ENV_FILE"; rm -f "$STATE_DIR/libraries-active" "$STATE_DIR/own-folders"
+RENDERED_JSON=$(jq '.services.radarr.volumes += [{type: "bind", source: "/srv/d/.mediastack-data", target: "/.mediastack-marks/data-root", read_only: true}]' <<<"$bj")
+out=$(_doctor_data_marks 2>&1)
+[[ "$out" == *"FAIL data-root /srv/d: jellyfin mount it without its marker"* ]] || fail_ "doctor: one mounting the data root without its marker named: $out"; pass
+RENDERED_JSON=$(jq '.services.jellyfin.volumes += [{type: "bind", source: "/srv/d/.mediastack-data", target: "/.mediastack-marks/data-root", read_only: true}]' <<<"$RENDERED_JSON")
+out=$(_doctor_data_marks 2>&1)
+[[ "$out" == "OK data-root /srv/d (nfs4, NO MARKER): jellyfin radarr" ]] || fail_ "doctor: each held, the table line — what it is on, its marker, who needs it: $out"; pass
+unset -f render svc_enabled fstype_of sudo fail
+rm -f "$STATE_DIR/library-id-films-nas"; printf 'DATA_ROOT=/srv/d\nCONFIG_ROOT=/srv/c\n' > "$ENV_FILE"
 
 # ---- wire: the arrs ----
 lib '[films-nas]' 'kind = movies' 'path = /mnt/nas' '[m2]' 'kind = movies' '[music-2]' 'kind = music' 'label = Lossless'

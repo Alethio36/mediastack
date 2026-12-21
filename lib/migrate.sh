@@ -237,7 +237,7 @@ mig_targets() { # mig_targets SVC -> "config|cache|data TAB target" for each fol
     local cr ca tr dr; cr=$(abspath "$(env_get CONFIG_ROOT)"); ca=$(abspath "$(env_get CACHE_ROOT)")
     tr=$(abspath "$(env_get TRANSCODE_ROOT)"); dr=$(abspath "$(env_get DATA_ROOT)")
     jq -r --arg s "$1" --arg cr "${cr%/}/" --arg ca "${ca%/}/" --arg tr "${tr%/}/" --arg dr "${dr%/}/" '
-        .services[$s].volumes[]? | select(.type == "bind")
+        .services[$s].volumes[]? | select(.type == "bind" and (.target | startswith("/.mediastack-marks/") | not))
         | if (.source + "/" | startswith($cr)) then "config\t" + .target
           elif (.source + "/" | startswith($ca)) or (.source + "/" | startswith($tr)) then "cache\t" + .target
           elif (.source + "/" | startswith($dr)) then "data\t" + .target

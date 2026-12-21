@@ -23,6 +23,13 @@ services:
       - "${MEDIASTACK_DOMAIN_BIND:-}${AUDIOBOOKSHELF_PORT:-13378}:13378"
     labels:
       mediastack.vpn: "false"
+    volumes:
+      - type: bind   # data-root: Docker starts this only while the folder carries its marker
+        source: "/srv/fixture-data/.mediastack-data"
+        target: /.mediastack-marks/data-root
+        read_only: true
+        bind:
+          create_host_path: false
   bazarr:
     network_mode: "service:gluetun"
     depends_on:
@@ -31,6 +38,13 @@ services:
     labels:
       mediastack.vpn: "true"
     restart: "no"
+    volumes:
+      - type: bind   # data-root: Docker starts this only while the folder carries its marker
+        source: "/srv/fixture-data/.mediastack-data"
+        target: /.mediastack-marks/data-root
+        read_only: true
+        bind:
+          create_host_path: false
   deluge:
     network_mode: "service:gluetun"
     depends_on:
@@ -39,6 +53,13 @@ services:
     labels:
       mediastack.vpn: "true"
     restart: "no"
+    volumes:
+      - type: bind   # data-root: Docker starts this only while the folder carries its marker
+        source: "/srv/fixture-data/.mediastack-data"
+        target: /.mediastack-marks/data-root
+        read_only: true
+        bind:
+          create_host_path: false
   dispatcharr:
     networks: [mediastack-backend, mediastack-livetv]
     dns_search: ["."]
@@ -46,6 +67,13 @@ services:
       - "${MEDIASTACK_GATE_BIND:-}${DISPATCHARR_PORT:-9191}:9191"
     labels:
       mediastack.vpn: "false"
+    volumes:
+      - type: bind   # data-root: Docker starts this only while the folder carries its marker
+        source: "/srv/fixture-data/.mediastack-data"
+        target: /.mediastack-marks/data-root
+        read_only: true
+        bind:
+          create_host_path: false
   lazylibrarian:
     network_mode: "service:gluetun"
     depends_on:
@@ -54,6 +82,13 @@ services:
     labels:
       mediastack.vpn: "true"
     restart: "no"
+    volumes:
+      - type: bind   # data-root: Docker starts this only while the folder carries its marker
+        source: "/srv/fixture-data/.mediastack-data"
+        target: /.mediastack-marks/data-root
+        read_only: true
+        bind:
+          create_host_path: false
   lidarr:
     network_mode: "service:gluetun"
     depends_on:
@@ -62,6 +97,13 @@ services:
     labels:
       mediastack.vpn: "true"
     restart: "no"
+    volumes:
+      - type: bind   # data-root: Docker starts this only while the folder carries its marker
+        source: "/srv/fixture-data/.mediastack-data"
+        target: /.mediastack-marks/data-root
+        read_only: true
+        bind:
+          create_host_path: false
   prowlarr:
     network_mode: "service:gluetun"
     depends_on:
@@ -78,6 +120,13 @@ services:
     labels:
       mediastack.vpn: "true"
     restart: "no"
+    volumes:
+      - type: bind   # data-root: Docker starts this only while the folder carries its marker
+        source: "/srv/fixture-data/.mediastack-data"
+        target: /.mediastack-marks/data-root
+        read_only: true
+        bind:
+          create_host_path: false
   radarr:
     network_mode: "service:gluetun"
     depends_on:
@@ -86,6 +135,13 @@ services:
     labels:
       mediastack.vpn: "true"
     restart: "no"
+    volumes:
+      - type: bind   # data-root: Docker starts this only while the folder carries its marker
+        source: "/srv/fixture-data/.mediastack-data"
+        target: /.mediastack-marks/data-root
+        read_only: true
+        bind:
+          create_host_path: false
   radarr-4k:
     network_mode: "service:gluetun"
     depends_on:
@@ -94,6 +150,13 @@ services:
     labels:
       mediastack.vpn: "true"
     restart: "no"
+    volumes:
+      - type: bind   # data-root: Docker starts this only while the folder carries its marker
+        source: "/srv/fixture-data/.mediastack-data"
+        target: /.mediastack-marks/data-root
+        read_only: true
+        bind:
+          create_host_path: false
   sonarr:
     network_mode: "service:gluetun"
     depends_on:
@@ -102,6 +165,13 @@ services:
     labels:
       mediastack.vpn: "true"
     restart: "no"
+    volumes:
+      - type: bind   # data-root: Docker starts this only while the folder carries its marker
+        source: "/srv/fixture-data/.mediastack-data"
+        target: /.mediastack-marks/data-root
+        read_only: true
+        bind:
+          create_host_path: false
   sonarr-anime:
     network_mode: "service:gluetun"
     depends_on:
@@ -110,6 +180,13 @@ services:
     labels:
       mediastack.vpn: "true"
     restart: "no"
+    volumes:
+      - type: bind   # data-root: Docker starts this only while the folder carries its marker
+        source: "/srv/fixture-data/.mediastack-data"
+        target: /.mediastack-marks/data-root
+        read_only: true
+        bind:
+          create_host_path: false
   transmission:
     network_mode: "service:gluetun"
     depends_on:
@@ -118,6 +195,13 @@ services:
     labels:
       mediastack.vpn: "true"
     restart: "no"
+    volumes:
+      - type: bind   # data-root: Docker starts this only while the folder carries its marker
+        source: "/srv/fixture-data/.mediastack-data"
+        target: /.mediastack-marks/data-root
+        read_only: true
+        bind:
+          create_host_path: false
   authentik:
     networks: [mediastack-backend, mediastack-authentik-db]
   authentik-db:
@@ -128,22 +212,57 @@ services:
     networks: [mediastack-backend, mediastack-authentik-db]
   clamav:
     networks: [mediastack-scan]
+    volumes:
+      - type: bind   # data-root: Docker starts this only while the folder carries its marker
+        source: "/srv/fixture-data/.mediastack-data"
+        target: /.mediastack-marks/data-root
+        read_only: true
+        bind:
+          create_host_path: false
   cleanuparr:
     networks: [mediastack-backend]
   crowdsec:
     networks: [mediastack-crowdsec, mediastack-notify]
   ersatztv:
     networks: [mediastack-backend, mediastack-livetv]
+    volumes:
+      - type: bind   # data-root: Docker starts this only while the folder carries its marker
+        source: "/srv/fixture-data/.mediastack-data"
+        target: /.mediastack-marks/data-root
+        read_only: true
+        bind:
+          create_host_path: false
   jellyfin:
     networks: [mediastack-frontend, mediastack-livetv]
+    volumes:
+      - type: bind   # data-root: Docker starts this only while the folder carries its marker
+        source: "/srv/fixture-data/.mediastack-data"
+        target: /.mediastack-marks/data-root
+        read_only: true
+        bind:
+          create_host_path: false
   jellysearch:
     networks: [mediastack-frontend, mediastack-search]
   kavita:
     networks: [mediastack-frontend]
+    volumes:
+      - type: bind   # data-root: Docker starts this only while the folder carries its marker
+        source: "/srv/fixture-data/.mediastack-data"
+        target: /.mediastack-marks/data-root
+        read_only: true
+        bind:
+          create_host_path: false
   meilisearch:
     networks: [mediastack-search]
   navidrome:
     networks: [mediastack-frontend]
+    volumes:
+      - type: bind   # data-root: Docker starts this only while the folder carries its marker
+        source: "/srv/fixture-data/.mediastack-data"
+        target: /.mediastack-marks/data-root
+        read_only: true
+        bind:
+          create_host_path: false
   olivetin:
     networks: [mediastack-panel]
   pihole:

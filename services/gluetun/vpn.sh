@@ -416,11 +416,13 @@ vpn_gen() {
     rm -f "$berr"
     # the extra library folders' mounts (lib/libraries.sh): a file with a problem stops here, every problem listed
     libraries_require
-    local lb lsvc lline; local -A libvol=() volsaid=()
+    local lb lsvc lline mname mpath; local -A libvol=() volsaid=() markvol=()
     lb=$(libraries_binds "$bj")
     while IFS=$'\t' read -r lsvc lline; do [[ -z "$lsvc" ]] || libvol[$lsvc]+="$lline"$'\n'; done <<<"$lb"
-    vol_block() { # vol_block SVC [CLAMAV-LINES] — its volumes onto the stanza being written (vpn_gen's stanzas): the import gate's, then its library folders'
-        local items="${2:+$(sed 1d <<<"$2")$'\n'}${libvol[$1]:-}"
+    # each folder's marker, mounted where the folder is: Docker refuses to start the service without it (lib/libraries.sh)
+    while IFS=$'\t' read -r lsvc mname mpath; do [[ -z "$lsvc" ]] || markvol[$lsvc]+="$(data_mark_volume "$mname" "$mpath")"$'\n'; done < <(data_marks_items "$bj" "$lb")
+    vol_block() { # vol_block SVC [CLAMAV-LINES] — its volumes onto the stanza being written (vpn_gen's stanzas): the import gate's, its library folders', then its markers
+        local items="${2:+$(sed 1d <<<"$2")$'\n'}${libvol[$1]:-}${markvol[$1]:-}"
         volsaid[$1]=1
         [[ -z "$items" ]] || stanzas+="    volumes:"$'\n'"$items"
     }
@@ -520,8 +522,8 @@ vpn_gen() {
         stanzas+="  ${s}:"$'\n'"    restart: \"no\""$'\n'
         vol_block "$s"
     done <<<"$rows"
-    # any other service a library folder is mounted into (one whose networks are its own)
-    for s in $(printf '%s\n' "${!libvol[@]}" | sort); do
+    # any other service a library folder or a marker is mounted into (one whose networks are its own)
+    for s in $(printf '%s\n' "${!libvol[@]}" "${!markvol[@]}" | sort -u); do
         [[ -z "${volsaid[$s]:-}" ]] || continue
         stanzas+="  ${s}:"$'\n'; vol_block "$s"
     done

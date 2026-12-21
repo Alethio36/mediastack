@@ -119,6 +119,49 @@ lib_arrs() { # lib_arrs KIND -> the arr instances that file into it (an arr type
     return 0
 }
 
+# ---- the marker as a mount: Docker itself refuses to start a service whose folder is gone ----
+# Each service that mounts a folder held to a marker also mounts that folder's
+# .mediastack-data file, read-only, never created (create_host_path: false):
+# with the file gone — an unmounted drive, a NAS serving an empty export —
+# Docker refuses to start it, at boot, on a crash restart or by hand (proven on
+# the test box, 20 Dec 2026), and creates nothing in its place. vpn_gen writes
+# the mounts into the overlay, from each service's own mounts; the 5-minute
+# check (libraries_watch) starts what was held once the marker is back.
+DATA_MARKS_DIR=/.mediastack-marks   # where a service sees each marker it needs
+data_marks_roots() { # the folders held to a marker, each whose marker is recorded: NAME TAB PATH
+    local n p id _s i=0
+    [[ -z "$(env_get DATA_ROOT_ID)" ]] || printf 'data-root\t%s\n' "$(abspath "$(env_get DATA_ROOT)")"
+    while IFS=$'\t' read -r n _ p _; do
+        [[ -n "$n" && "$p" != - && -n "$(state_get "$(lib_id_key "$n")")" ]] || continue
+        printf 'lib-%s\t%s\n' "$(printf %s "$n" | tr -c 'A-Za-z0-9._-' _)" "$p"
+    done < <(state_get "$LIB_ACTIVE")
+    while IFS=$'\t' read -r p id _s; do   # a folder of yours: every service that mounts it, enabled now or later
+        [[ -n "$p" && -n "$id" ]] || continue
+        i=$((i + 1)); printf 'own-%s\t%s\n' "$i" "$p"
+    done < <(state_get "$OWN_FOLDERS")
+    return 0
+}
+data_marks_items() { # data_marks_items BASE-JSON LIBRARY-BINDS -> SERVICE TAB NAME TAB PATH: each marker a service mounts, for a folder it mounts (its own mounts, or a library folder's the overlay adds)
+    local bj=$1 lb=$2 name p pfx s line
+    while IFS=$'\t' read -r name p; do
+        [[ -n "$name" ]] || continue
+        pfx=$(yaml_dq "$p"); pfx=${pfx%\"}
+        {
+            jq -r --arg p "$p" '.services | to_entries[] | select([(.value.volumes // [])[] | select(.type == "bind"
+                and (.source == $p or (.source | startswith($p + "/"))))] | length > 0) | .key' <<<"$bj"
+            while IFS=$'\t' read -r s line; do
+                [[ -n "$s" ]] || continue
+                if [[ "$line" == *"- $pfx:"* || "$line" == *"- $pfx/"* ]]; then echo "$s"; fi
+            done <<<"$lb"
+        } | sort -u | while read -r s; do printf '%s\t%s\t%s\n' "$s" "$name" "$p"; done
+    done < <(data_marks_roots)
+}
+data_mark_volume() { # data_mark_volume NAME PATH -> the overlay's volume item: PATH's marker, read-only, never created
+    printf '      - type: bind   # %s: Docker starts this only while the folder carries its marker\n' "$1"
+    printf '        source: %s\n        target: %s\n        read_only: true\n        bind:\n          create_host_path: false\n' \
+        "$(yaml_dq "$2/$DATA_MARK")" "$DATA_MARKS_DIR/$1"
+}
+
 yaml_dq() { # yaml_dq TEXT -> TEXT as a YAML double-quoted scalar compose reads literally ($ as $$)
     local v=${1//\\/\\\\}; v=${v//\"/\\\"}; v=${v//\$/\$\$}; printf '"%s"' "$v"
 }
@@ -228,21 +271,23 @@ libraries_retire() { # up: a folder gone from the file is let go once no arr has
 }
 
 # ---- while running: a drive or share gone ----
-lib_mount_services() { # lib_mount_services HOST-DIR -> the running services that mount it or inside it, read-only too, from the render
+lib_mount_services() { # lib_mount_services HOST-DIR [all] -> the running services that mount it or inside it, read-only too, from the render; all: the enabled ones, running or not
     # a reader too: a library scan of an empty folder drops every title it cannot see (Jellyfin: its metadata, trickplay, collections)
     local d=$1 s
     for s in $(jq -r --arg d "$d" '.services | to_entries[] | select([(.value.volumes // [])[] | select(.type == "bind"
         and (.source == $d or (.source | startswith($d + "/"))))] | length > 0) | .key' <<<"$RENDERED_JSON" | sort); do
-        [[ "$(c_state "$(svc_cname "$s")")" == running ]] && echo "$s"
+        if [[ "${2:-}" == all ]]; then svc_enabled "$s" && echo "$s"
+        else [[ "$(c_state "$(svc_cname "$s")")" == running ]] && echo "$s"; fi
     done
     return 0
 }
 libraries_held() { state_get "$LIB_HELD" | cut -f2 | tr ' ' '\n' | awk 'NF' | sort -u; }   # the services the check holds stopped
 
-libraries_watch() { # the 5-minute check (vpn-watch): a data drive or library share gone — every service mounting it stopped, ops told once; up starts them again
-    local n p role want why held svcs line rows=() back s
+libraries_watch() { # the 5-minute check (vpn-watch): a data drive or library share gone — every service mounting it held stopped, ops told once; back: they start again
+    local n p role want why held svcs running refused line rows=() s back=() start=() vpn=() still
+    local -A gone=()
     render
-    held=$(state_get "$LIB_HELD")
+    held=$(state_get "$LIB_HELD")   # folder TAB its services
     rows+=("DATA_ROOT"$'\t'"$(env_get DATA_ROOT)"$'\t'"data-root"$'\t'"$(env_get DATA_ROOT_ID)")
     while IFS=$'\t' read -r n _ p _; do
         [[ -n "$n" && "$p" != - ]] || continue
@@ -253,30 +298,52 @@ libraries_watch() { # the 5-minute check (vpn-watch): a data drive or library sh
         IFS=$'\t' read -r n p role want <<<"$line"
         [[ -n "$want" ]] || continue
         why=$(data_mark_verify "$p" "$role" "$want") && why=""
-        if [[ "$why" == "its marker could not be read"* ]]; then   # a share that hangs: writes there wait, they do not land on the system disk
+        [[ -n "$why" ]] || continue
+        gone[$n]=1   # gone or hung: what it holds stays held
+        if [[ "$why" == "its marker could not be read"* ]]; then   # a share that hangs: reads there wait, they see nothing missing
             warn "$n ($p): $(head -n1 <<<"$why")"; continue
         fi
-        if [[ -z "$why" ]]; then
-            # back while held: said once; up starts them (it checks the markers first)
-            if awk -F'\t' -v n="$n" '$1 == n && $3 == "" { f = 1 } END { exit !f }' <<<"$held"; then
-                back=$(awk -F'\t' -v n="$n" '$1 == n { print $2 }' <<<"$held")
-                notify ops "Media folder back" "$n ($p) is there again. Stopped while it was gone: $back — ./mediastack.sh up starts them." info
-                held=$(awk -F'\t' -v OFS='\t' -v n="$n" '$1 == n { $3 = "back" } 1' <<<"$held")
-            fi
-            continue
-        fi
         awk -F'\t' -v n="$n" '$1 == n { f = 1 } END { exit !f }' <<<"$held" && continue   # told already
-        svcs=$(lib_mount_services "$p" | paste -sd' ')
-        if [[ -n "$svcs" ]]; then
+        svcs=$(lib_mount_services "$p" all | paste -sd' ')
+        running=$(lib_mount_services "$p" | paste -sd' ')
+        refused=$(comm -23 <(tr ' ' '\n' <<<"$svcs" | awk 'NF' | sort) <(tr ' ' '\n' <<<"$running" | awk 'NF' | sort) | paste -sd' ')
+        if [[ -n "$running" ]]; then
             # shellcheck disable=SC2046  # container names, one word each
-            sudo docker stop $(for s in $svcs; do svc_cname "$s"; done) >/dev/null || warn "$n: could not stop all of: $svcs"   # gate-ok: a write there lands on the system disk, a scan there drops the library
+            sudo docker stop $(for s in $running; do svc_cname "$s"; done) >/dev/null || warn "$n: could not stop all of: $running"   # gate-ok: a write there lands on the system disk, a scan there drops the library
             # shellcheck disable=SC2034  # the inspect cache lives in the entrypoint (CACHE RULE at c_inspect)
             INSPECT_JSON=""
         fi
         held=$(awk 'NF' <<<"$held"$'\n'"$n"$'\t'"$svcs")
-        notify ops "Media folder missing" "$n ($p): $(head -n1 <<<"$why")${svcs:+ Stopped: $svcs — a write there would land on the system disk, and a library scan would drop every title it cannot see.} Mount it, then ./mediastack.sh up." failure
-        warn "$n ($p): $(head -n1 <<<"$why") — stopped: ${svcs:-nothing mounts it}"
+        notify ops "Media folder missing" "$n ($p): $(head -n1 <<<"$why")${running:+ Stopped: $running.}${refused:+ Not started — Docker refuses them while its marker is missing: $refused.}${svcs:+ A write there would land on the system disk, and a library scan would drop every title it cannot see. They start again on their own once it is back (checked every 5 minutes).} Mount it, or check the NAS." failure
+        warn "$n ($p): $(head -n1 <<<"$why") — held stopped: ${svcs:-nothing mounts it}"
     done
+    # back: each folder held for that is there again; its services start, unless another folder they need is still gone
+    while IFS=$'\t' read -r n svcs; do
+        [[ -n "$n" && -z "${gone[$n]:-}" ]] && back+=("$n"$'\t'"$svcs")
+    done <<<"$held"
+    if (( ${#back[@]} )); then
+        held=$(awk -F'\t' 'NR == FNR { b[$1] = 1; next } NF && !($1 in b)' <(printf '%s\n' "${back[@]}") - <<<"$held")
+        still=" $(cut -f2 <<<"$held" | paste -sd' ') "
+        local -A isvpn=(); for s in $(vpn_group); do isvpn[$s]=1; done
+        for line in "${back[@]}"; do
+            for s in ${line#*$'\t'}; do
+                [[ "$still" != *" $s "* ]] || continue
+                if [[ -n "${isvpn[$s]:-}" ]]; then vpn+=("$s"); else start+=("$s"); fi
+            done
+        done
+        mapfile -t start < <(printf '%s\n' "${start[@]}" | awk 'NF && !seen[$0]++')
+        # the VPN group's: no longer held, the supervisor starts them next, through the gate (vpn_supervise)
+        if (( ${#start[@]} )) && ! DC up -d --no-recreate "${start[@]}" >/dev/null; then   # gate-ok: starts only what this check held stopped; --no-recreate touches nothing running
+            notify ops "Media folder back — start failed" "$(cut -f1 <(printf '%s\n' "${back[@]}") | paste -sd' ' | sed 's/ /, /g') there again, but these did not start: ${start[*]}. Run ./mediastack.sh up." failure
+            warn "back, but could not start: ${start[*]} — ./mediastack.sh up"
+        else
+            for line in "${back[@]}"; do
+                n=${line%%$'\t'*}
+                notify ops "Media folder back" "$n is there again. ${start[*]:+Started: ${start[*]}.}${vpn[*]:+ Behind the VPN, started next through its gate: ${vpn[*]}.}" info
+            done
+            info "back: ${start[*]:-} ${vpn[*]:-}"
+        fi
+    fi
     if [[ -n "$held" ]]; then state_set "$LIB_HELD" "$held"; else state_del "$LIB_HELD"; fi
 }
 

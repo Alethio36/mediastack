@@ -206,8 +206,15 @@
         },
         {
           "read_only": true,
-          "source": "@REPO@/services/jellyfin/data/media",
+          "source": "/srv/fixture-data/media",
           "target": "/media",
+          "type": "bind"
+        },
+        {
+          "create_host_path": false,
+          "read_only": true,
+          "source": "/srv/fixture-data/.mediastack-data",
+          "target": "/.mediastack-marks/data-root",
           "type": "bind"
         }
       ]
@@ -405,8 +412,15 @@
           "type": "bind"
         },
         {
-          "source": "@REPO@/services/qbittorrent/data/torrent",
+          "source": "/srv/fixture-data/torrent",
           "target": "/data/torrent",
+          "type": "bind"
+        },
+        {
+          "create_host_path": false,
+          "read_only": true,
+          "source": "/srv/fixture-data/.mediastack-data",
+          "target": "/.mediastack-marks/data-root",
           "type": "bind"
         }
       ]
@@ -459,8 +473,15 @@
           "type": "bind"
         },
         {
-          "source": "@REPO@/services/radarr/data",
+          "source": "/srv/fixture-data",
           "target": "/data",
+          "type": "bind"
+        },
+        {
+          "create_host_path": false,
+          "read_only": true,
+          "source": "/srv/fixture-data/.mediastack-data",
+          "target": "/.mediastack-marks/data-root",
           "type": "bind"
         }
       ]
@@ -586,8 +607,15 @@
           "type": "bind"
         },
         {
-          "source": "@REPO@/services/sonarr/data",
+          "source": "/srv/fixture-data",
           "target": "/data",
+          "type": "bind"
+        },
+        {
+          "create_host_path": false,
+          "read_only": true,
+          "source": "/srv/fixture-data/.mediastack-data",
+          "target": "/.mediastack-marks/data-root",
           "type": "bind"
         }
       ]

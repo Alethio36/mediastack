@@ -70,6 +70,8 @@ service sends gets out, and no gated tool opens to a signed-out visit.**
 | 4 | the portal's database hung *(exists)* | portal | gated tools refuse, none opens | sign-in back |
 | 5 | an app killed *(exists: Radarr; widened to each enabled app in turn)* | always | doctor names it | restarted, its settings as before |
 | 6 | **the NAS gone** — the box's own NFS export stopped, the data root mounted from it (`add-mount`); during it, a library scan in Jellyfin and a refresh in each arr | Jellyfin or an arr | doctor FAIL names the share; **no title removed from any library, nothing unmonitored, no file deleted, no trickplay removed** | the counts — library items, arr titles, files, trickplay folders — equal the baseline's |
+| 6b | **the NAS serving an empty folder** — the export moved to an empty directory (a NAS whose pool is not imported yet) | Jellyfin or an arr | within one 5-minute check: every service mounting the data root stopped, Jellyfin included, ops told naming them | the export back: they start **on their own**, ops told; the counts equal the baseline's |
+| 6c | **a reboot with the export empty**, then the export back | Jellyfin or an arr | after the boot: Pi-hole, the portal and the services not mounting the data root up; **Docker refused every one mounting it** (their markers gone), the first 5-minute check names them | the export back: they start on their own, ops told; the counts equal the baseline's |
 | 7 | DNS down — unbound and Pi-hole stopped | either enabled | doctor names it | back; nothing left failed |
 | 8 | the disk nearly full — the config root on a small loop disk, filled to 98 % | always | doctor warns before it is full; **a backup refuses rather than writes half a restore point**; the apps keep running | freed: the next backup whole |
 | 9 | Docker restarted | always | — | every container back; the VPN group through the leak gate (nothing out before gluetun is up) |
@@ -81,10 +83,11 @@ A reboot and a clock jump are not here: a reboot ends the pass with the box
 
 **Expected to find something:** row 6. A Jellyfin library scan with the
 share gone sees every title missing; the spike (16 Dec 2026) showed a
-removed item takes its trickplay beside the media with it. If the stack does
-not already keep scans and refreshes off while the data root is
-unreachable, this is the fix the run will ask for — before a household
-moves.
+removed item takes its trickplay beside the media with it. Built ahead of
+the run (20 Dec 2026): every service mounting a folder held to a marker is
+stopped while it is gone, readers too, and Docker itself refuses to start
+one without the marker (docs/design-libraries.md, section 8); rows 6, 6b and
+6c prove it — a hard mount that hangs (6) is only said, by design.
 
 ## 4. The run
 

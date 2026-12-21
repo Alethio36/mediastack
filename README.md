@@ -556,9 +556,14 @@ writes `.mediastack-data` into `DATA_ROOT` and records its id
 unmounted drive leaves an empty folder on the system disk, which has no
 marker. An empty folder with no marker is never marked without asking. A new
 or restored drive that is the right one: `./mediastack.sh configure` marks it
-(it asks). The 5-minute check reads the markers too: a drive or share gone
-while running stops every service that mounts it, Jellyfin too (a scan of an
-empty folder would drop its library), and tells ops; `up` starts them again.
+(it asks). Docker is held to it as well: each service that mounts the drive
+also mounts its marker, so with the marker gone — the box booted before its
+NAS, a share serving an empty folder — Docker refuses to start that service,
+and starts the rest (Pi-hole, the portal). The 5-minute check reads the
+markers too: a drive or share gone stops every service that mounts it,
+Jellyfin too (a scan of an empty folder would drop its library), and tells
+ops; once it is back, the check starts them again and says so. `doctor` lists
+which service needs which folder.
 
 **Extra library folders** go in `custom/libraries.ini`, one section each:
 

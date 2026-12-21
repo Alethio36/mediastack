@@ -288,10 +288,28 @@ mergerfs does, not what its options say. Today's only check —
   write there goes to the system disk, and a library scan of an empty folder
   drops every title it cannot see (decided Dec 2026; the stress run's row 6
   checks it). A share that hangs (a hard mount, the NAS off) is only said:
-  reads there wait, they see nothing missing. They start again at the
-  next `up`, which checks the markers first. With `add-mount`'s immutable
+  reads there wait, they see nothing missing. Once the marker is back, the
+  same check starts them again on its own (the VPN group's through the
+  supervisor and its gate) and tells ops; one another gone folder still
+  holds stays held. With `add-mount`'s immutable
   mountpoint, a write that slips through fails anyway; doctor warns for a
   `path` on a mount `add-mount` did not make.
+- **Docker holds them to it too** (20 Dec 2026): each service that mounts a
+  folder held to a marker — the data root, a library folder of its own place,
+  a folder of yours — also mounts that folder's `.mediastack-data`, read-only
+  at `/.mediastack-marks/<name>`, with `create_host_path: false`. With the
+  file gone Docker refuses to start the service — at boot, on a crash
+  restart, by hand — and creates nothing in its place (proven on the test
+  box: refused on restart and on a daemon restart, the path never made, and
+  never started again by Docker when the file came back: the 5-minute check
+  does that). So a box that boots before its NAS serves the media starts
+  Pi-hole, the portal and the rest, and holds the media apps until the share
+  is there. The mounts are written by `vpn_gen` into `local/vpn-overlay.yml`
+  from each service's own mounts (`data_marks_items`): a service of yours, or
+  a library folder's app, is held without a line of its own; only a folder
+  whose marker is recorded, so a first `up` writes the overlay again once it
+  has marked one. Doctor lists each folder — what it is on, its marker, the
+  services that need it — and fails one mounting it without its marker.
 - **Space**: doctor checks each filesystem once (folders on one drive counted
   together; a pool's members each), and ops hears when one runs low.
 - **Permissions**: the folder must be the media group's; `provision` sets it

@@ -895,7 +895,10 @@ upstream's trust and path (upstream mode), and a data root on NFS: whether
 the share lets this host's root through (no root squash — a `sudo mv` there
 leaves root's folders, and this host can fix them) or not (the fix belongs on
 the NAS), and the folders that are root's and closed to the media group,
-named with that fix. Run it whenever something seems
+named with that fix; and each folder held to a marker (the data root, a
+library folder of its own place, a folder of yours): what it is on, its
+marker, the services that need it — a FAIL for one mounting it without its
+marker, which Docker would start on an empty folder. Run it whenever something seems
 off. The timer runs it daily (`DOCTOR_SCHEDULE`): ops hears its problems when
 they change, and once a week while they stand.
 

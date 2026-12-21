@@ -160,6 +160,7 @@ _doctor_environment() {
     if [[ "$mode" == missing || "$mode" =~ ^[0-7]*00$ ]]; then ok "BACKUP_ROOT closed to this host's other accounts (mode $mode)"
     else warn "BACKUP_ROOT is open to this host's other accounts (mode $mode) — restore points' listings and the media manifest are readable; ./mediastack.sh up closes it (its owner yours, mode 700; on a share, its mount options decide)"; fi
     require_mounts && ok "mount identity checks pass"
+    _doctor_data_marks   # which service needs which folder, and that Docker holds it to the marker
     # state the script keeps in the repo must belong to the repo's owner — a
     # root-owned one (left by the panel or a timer before repo_owned existed)
     # refuses the operator's CLI; any root run of the owning verb repairs it
@@ -168,6 +169,24 @@ _doctor_environment() {
         || d_fail "not owned by the repo owner: $stray" "the CLI (running as you) cannot update them" \
                   "sudo chown -R $(stat -c '%U:%G' "$SCRIPT_DIR") ${stray% }"
     system_doctor   # who updates this host, what waits (lib/system.sh)
+}
+
+_doctor_data_marks() { # each folder held to a marker: what it is on, its marker, the services that need it — each one mounting its marker
+    local name p fs st svcs s miss
+    render
+    while IFS=$'\t' read -r name p; do
+        [[ -n "$name" ]] || continue
+        fs=$(fstype_of "$p"); st="marker ok"
+        sudo timeout 5 test -f "$p/$DATA_MARK" 2>/dev/null || st="NO MARKER"
+        svcs=$(lib_mount_services "$p" all | grep -v '^$' | paste -sd' ' || true)
+        miss=""
+        for s in $svcs; do   # the overlay holds each to the marker: one without it would start on an empty folder
+            jq -e --arg s "$s" --arg t "$DATA_MARKS_DIR/$name" '[.services[$s].volumes[]? | select(.target == $t)] | length > 0' <<<"$RENDERED_JSON" >/dev/null || miss+="${miss:+ }$s"
+        done
+        if [[ -n "$miss" ]]; then
+            d_fail "$name $p: $miss mount it without its marker" "Docker would start them on an empty folder — an unmounted drive, a NAS serving nothing — and a library scan there drops every title it cannot see" "./mediastack.sh up  # writes the marker mounts (local/vpn-overlay.yml)"
+        else ok "$name $p (${fs:-?}, $st): ${svcs:-no enabled service mounts it}"; fi
+    done < <(data_marks_roots)
 }
 
 # A run's own working files while it runs (lib/runs.sh) — its .end, its lock

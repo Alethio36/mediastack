@@ -937,10 +937,12 @@ cmd_up()   {
     # "disable, delete its block, up" the whole removal procedure.
     vpn_endpoint_refresh || true   # a VPN server given by name: its address now, before it is rendered (services/gluetun/provider.sh)
     vpn_gen
+    local marks; marks=$(data_marks_roots)
     require_mounts; data_root_mark
     # the extra library folders: each one's place marked, a section taken out let go (lib/libraries.sh)
     libraries_mark; libraries_retire
-    (( ! LIB_CHANGED )) || vpn_gen   # a folder let go: its mounts go
+    # a folder let go: its mounts go; a marker written for the first time: its mount comes (data_marks_roots)
+    if (( LIB_CHANGED )) || [[ "$(data_marks_roots)" != "$marks" ]]; then vpn_gen; fi
     state_del "$LIB_HELD"   # what the 5-minute check stopped for a folder gone: the markers passed, this up starts it
     reconcile_disabled
     require_free_ports

@@ -85,7 +85,7 @@ def clean: with_entries(select(.value != null and .value != [] and .value != {})
       user, cap_add, cap_drop, devices, privileged, security_opt, sysctls, command, entrypoint,
       networks: (if .networks then (.networks | map_values(if . == null then {} else ({ipv4_address, aliases} | clean) end)) else null end),
       ports: (if .ports then [.ports[] | {host_ip, published, target, protocol} | clean] else null end),
-      volumes: (if .volumes then [.volumes[] | {type, source, target, read_only} | clean] else null end),
+      volumes: (if .volumes then [.volumes[] | {type, source, target, read_only} + (if .type == "bind" and .bind.create_host_path != true then {create_host_path: false} else {} end) | clean] else null end),   # a marker never created (data_mark_volume)
       depends_on: (if .depends_on then (.depends_on | map_values(.condition)) else null end)
   } | clean)),
   networks: ((.networks // {}) | map_values({name, driver, ipam} | clean))
