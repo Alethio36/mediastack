@@ -15,8 +15,10 @@
 #                    OUTAGE_MIN (the LAN and this host stay reachable)
 #   portal-db-hang   the portal's database paused for OUTAGE_MIN: every gated
 #                    tool, signed out, is still refused — never let through
-#   app-crash        Radarr (else Sonarr) killed: its restart policy brings it
-#                    back, and wire --verify finds its settings intact
+#   app-crash        Radarr (else Sonarr) crashed (its process killed from the
+#                    host — never `docker kill`, a stop by hand that Docker's
+#                    restart policy honours): it comes back, and wire --verify
+#                    finds its settings intact
 #   nas-empty        the data root's share serving an empty folder (an empty
 #                    folder bound over it: a NAS up, its pool not imported):
 #                    within one 5-minute check every service that mounts it is
@@ -25,7 +27,7 @@
 #                    Docker refuses every service that mounts it (its marker
 #                    gone), starts the rest; the first check holds them; back,
 #                    they start on their own
-#   dns-down         Unbound and Pi-hole killed (whichever is on): doctor says
+#   dns-down         Unbound and Pi-hole crashed (whichever is on): doctor says
 #                    so; they come back, nothing left failed
 #   docker-restart   Docker itself restarted: every container back, the VPN
 #                    group through the leak gate
@@ -97,7 +99,7 @@ cleanup() { # what a scenario broke, undone — whatever happened (the entrypoin
     undo_rules | ipt_apply 2>/dev/null || true
     [[ -z "$paused" ]] || sudo docker unpause "$paused" >/dev/null 2>&1 || true
     [[ -z "$bound" ]] || sudo umount "$bound" 2>/dev/null || true
-    rm -rf "$work"
+    sudo rm -rf "$work"   # the share's stand-in holds what Docker made in it, root's
 }
 on_exit cleanup
 sudo_keepalive   # the run outlasts sudo's 15 minutes: an undo must never wait for a password
@@ -127,6 +129,14 @@ fails_of() { # doctor's FAIL lines (sorted); a doctor that never finishes is one
 }
 egress() { # egress CONTAINER -> 0 when it reaches the internet (1.1.1.1 over HTTPS)
     sudo docker exec "$1" sh -c 'if command -v curl >/dev/null; then curl -sk -m 8 -o /dev/null https://1.1.1.1; else wget -q -T 8 -O /dev/null --no-check-certificate https://1.1.1.1; fi' >/dev/null 2>&1
+}
+crash() { # crash CONTAINER... — its process killed from the host, as a real crash: `docker kill` counts as a stop by hand, and Docker's restart policy then never brings it back (moby#47792)
+    local c pid
+    for c in "$@"; do
+        pid=$(sudo docker inspect -f '{{.State.Pid}}' "$c")
+        [[ "$pid" =~ ^[1-9][0-9]*$ ]] || { flunk "crash: $c has no process to kill"; continue; }
+        sudo kill -KILL "$pid"
+    done
 }
 vpnd() { local s; for s in qbittorrent deluge transmission; do svc_enabled "$s" && [[ "$(c_netmode "$(svc_cname "$s")")" == container:* ]] && { svc_cname "$s"; return 0; }; done; return 1; }
 
@@ -219,7 +229,7 @@ sc_app_crash() {
     local s
     for s in radarr sonarr ""; do [[ -n "$s" ]] && svc_enabled "$s" && break; done
     [[ -n "$s" ]] || { note "no Radarr or Sonarr — skipped"; return 0; }
-    sudo docker kill "$(svc_cname "$s")" >/dev/null
+    crash "$(svc_cname "$s")"
     await_recovery app-crash
     (( ! stop )) || return 0
     if ./mediastack.sh wire --verify > "$work/verify" 2>&1; then pass "app-crash: $s's settings intact (wire --verify: no drift)"
@@ -272,7 +282,7 @@ sc_dns_down() {
     local s c=()
     for s in unbound pihole; do svc_enabled "$s" && c+=("$(svc_cname "$s")"); done
     (( ${#c[@]} )) || { note "neither Unbound nor Pi-hole — skipped"; return 0; }
-    sudo docker kill "${c[@]}" >/dev/null
+    crash "${c[@]}"
     sleep 20
     reported dns-down
     await_recovery dns-down

@@ -45,6 +45,9 @@ rc=0; PATH="$T/bin:$PATH" scripts/chaos-live.sh --test-box --unattended no-such-
 # what a scenario breaks is undone on any exit: the share's empty stand-in unbound, as the firewall's chain is removed
 grep -q 'sudo umount "$bound"' <(sed -n '/^cleanup() {/,/^}/p' scripts/chaos-live.sh) || fail_ "cleanup unbinds the share's stand-in"; pass
 
+# a crash is the process killed from the host: `docker kill` is a stop by hand, which Docker's restart policy honours (found live, 21 Dec 2026: Pi-hole never came back)
+! grep -nE '^[^#]*docker (container )?kill' scripts/chaos-live.sh || fail_ "a scenario crashes a container with docker kill — use crash()"; pass
+
 read -ra scen <<<"$(sed -n 's/^SCENARIOS=(\(.*\))$/\1/p' scripts/chaos-live.sh)"
 (( ${#scen[@]} >= 5 )) || fail_ "the scenarios were not read"; pass
 for s in "${scen[@]}"; do
