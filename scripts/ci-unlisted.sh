@@ -16,6 +16,14 @@ done)
 if [[ "${1:-}" == --list ]]; then printf '%s\n' "${rest[@]}"; exit 0; fi
 (( ${#rest[@]} )) || { echo "OK every test script has a step of its own"; exit 0; }
 rc=0
+# every test and check is a program, here and in its own step: one committed
+# without its executable bit fails as "Permission denied" with no word why
+# (found 20 Dec 2026: scripts/test-migrate.sh, red from its first commit)
+bad=$(git ls-files -s -- 'scripts/test-*.sh' 'scripts/check-*.sh' | awk '$1 != "100755" { print "  " $4 }')
+if [[ -n "$bad" ]]; then
+    echo "::error::not executable in git — each runs as a program: git update-index --chmod=+x FILE (git add --chmod=+x on Windows)"
+    echo "$bad"; rc=1
+fi
 for f in "${rest[@]}"; do
     echo "── $f"
     if "$f"; then :; else echo "::error::$f failed"; rc=1; fi

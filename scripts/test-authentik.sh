@@ -660,7 +660,7 @@ own() { ( rel_load; WF_SERVICES+=(myapp); WF_NEED["myapp"]=""; WF_WANT["myapp"]=
           svc_enabled() { [[ $1 == myapp || $1 == kavita ]]; }; "$@" ) 2>&1; }
 [[ "$(own authentik_sign_in_consumers)" == kavita && "$(own authentik_own_sign_in)" == myapp ]] || fail_ "a service of yours: never gathered into the portal's setup, a blueprint of its own"; pass
 prob() { printf '%s\n' "$@" > "$T/myapp/wire/sign-in.authentik.yaml"; authentik_own_fragment_problem myapp "$T/myapp/wire/sign-in.authentik.yaml"; }
-[[ -z "$(prob '  - model: authentik_providers_oauth2.oauth2provider' '    id: p' '    identifiers:' '      name: myapp-oidc' '    attrs:' '      client_id: myapp' '      name: Anything at all'
+[[ -z "$(prob '  - model: authentik_providers_oauth2.oauth2provider' '    id: p' '    identifiers:' '      name: myapp-oidc' '    attrs:' '      client_id: myapp' '      name: Anything at all' \
          '  - model: authentik_policies.policybinding' '    identifiers:' '      target: !KeyOf app-myapp' '      group: !Find [authentik_core.group, [name, frontend]]' '      order: 0' '    attrs: {}')" ]] \
     || fail_ "a fragment whose names carry its service's, references and orders aside: taken"; pass
 [[ "$(prob '  - model: x' '    identifiers:' '      name: mediastack-oidc-kavita' '    attrs:' '      client_id: myapp')" == *"line 3: a name it makes or takes over"*"must carry 'myapp'"* ]] || fail_ "an identifier of a core app's: refused, its line named"; pass
