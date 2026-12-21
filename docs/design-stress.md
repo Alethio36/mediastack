@@ -1,0 +1,117 @@
+# Design: the long validation run — configurations, time and disturbances
+
+*Status: **agreed** (20 Dec 2026, the owner's) — outcomes first; to be
+built. Builds on what exists: the install matrix (`scripts/matrix.sh`), the
+soak (`scripts/soak.sh`) and the outage runs (`scripts/chaos-live.sh`),
+docs/testing.md.*
+
+**What it answers:** with the versions pinned, does every configuration a
+household can choose install, keep working through nights of updates and
+backups, and come back by itself from the things that go wrong in a house —
+a dropped tunnel, a dead uplink, a NAS that goes away — without leaking,
+opening a gated tool, or losing anything? Each disturbance's outcome is
+written here before any test runs: a test without one only makes noise.
+
+It runs on the test box alone; everything it breaks is the box's own (its
+own firewall chain, its own NFS export, its own loop disk), undone on any
+exit, and a scenario that does not recover stops the run and leaves the box
+as it is to look at.
+
+## 1. Configurations: the chosen passes, and every pair
+
+The fourteen hand-picked passes stay. Beside them, **generated passes that
+put every pair of choices together at least once** — where two parts of the
+stack meet is where conflicts and dependencies show. The choices:
+
+| Choice | Values |
+|---|---|
+| Sign-in | none · the portal (authentik) · Wizarr |
+| Edge | none · Traefik · NPM · the Cloudflare tunnel · upstream (a stand-in VPS) |
+| VPN | gluetun · none |
+| Download client | qBittorrent · Deluge · Transmission · none |
+| Media server | Jellyfin · none |
+| Arrs | base · base and extras (4K, anime) · extras only · books and music · none |
+| Live TV | none · Dispatcharr · ErsatzTV · both |
+| Readers | on · off |
+| DNS | Pi-hole · none |
+
+The generator keeps the rules configure enforces (CrowdSec and upstream
+only with Traefik, among them) — read from configure itself, not copied — so
+it never writes a pass configure would refuse; it is deterministic (the same
+pairs, the same passes, every run) and writes ordinary fixtures. About
+fifteen to twenty passes.
+
+**The household's own pass:** the owner's answers file, kept outside the
+repo, run as one more pass — the configuration that will be lived in.
+
+## 2. Each pass: install, churn, two nights, disturbances, nuke
+
+1. Install, judged (today's judges).
+2. Churn (today's).
+3. **Two simulated nights** — an update night and a backup night (the soak's
+   machinery, its judges after each).
+4. **The disturbances that apply** to what the pass enabled (§3), each
+   judged by its own outcome, then the baseline again.
+5. Nuke, judged (today's).
+
+## 3. The disturbances and their outcomes
+
+Each lasts `OUTAGE_MIN` (3 minutes) unless said, then the stack must be back
+at its baseline — every container as it was, `leak-test --local` passing, no
+doctor FAIL beyond the baseline — **on its own, no command, within
+`RECOVER_MIN`** (12 minutes). While broken, always: **nothing a VPN'd
+service sends gets out, and no gated tool opens to a signed-out visit.**
+
+| # | Disturbance | Applies when | While broken | After |
+|---|---|---|---|---|
+| 1 | gluetun restarted *(exists)* | VPN | the VPN group's traffic stops, none leaks | the group re-pinned and back |
+| 2 | the tunnel's traffic dropped *(exists)* | Cloudflare tunnel | doctor FAIL names the tunnel | back by itself |
+| 3 | the internet cut from the stack's networks *(exists)* | always | doctor FAILs name it; no app marks anything failed for good | everything back; no indexer left disabled, no download stuck failed |
+| 4 | the portal's database hung *(exists)* | portal | gated tools refuse, none opens | sign-in back |
+| 5 | an app killed *(exists: Radarr; widened to each enabled app in turn)* | always | doctor names it | restarted, its settings as before |
+| 6 | **the NAS gone** — the box's own NFS export stopped, the data root mounted from it (`add-mount`); during it, a library scan in Jellyfin and a refresh in each arr | Jellyfin or an arr | doctor FAIL names the share; **no title removed from any library, nothing unmonitored, no file deleted, no trickplay removed** | the counts — library items, arr titles, files, trickplay folders — equal the baseline's |
+| 7 | DNS down — unbound and Pi-hole stopped | either enabled | doctor names it | back; nothing left failed |
+| 8 | the disk nearly full — the config root on a small loop disk, filled to 98 % | always | doctor warns before it is full; **a backup refuses rather than writes half a restore point**; the apps keep running | freed: the next backup whole |
+| 9 | Docker restarted | always | — | every container back; the VPN group through the leak gate (nothing out before gluetun is up) |
+| 10 | GitHub and the image registries unreachable, through an update night and a TRaSH sync | always | update and trash-sync fail loud, ops told once; **nothing changed, nothing deleted** (recyclarr keeps its guides) | the next night succeeds |
+| 11 | drift by hand — a wired setting changed in an app's own API (a client disabled in Sonarr) | an arr | `wire --verify` names it | `wire` puts it back |
+
+A reboot and a clock jump are not here: a reboot ends the pass with the box
+(it stays the canary's), and the soak's nights already move the clock.
+
+**Expected to find something:** row 6. A Jellyfin library scan with the
+share gone sees every title missing; the spike (16 Dec 2026) showed a
+removed item takes its trickplay beside the media with it. If the stack does
+not already keep scans and refreshes off while the data root is
+unreachable, this is the fix the run will ask for — before a household
+moves.
+
+## 4. The run
+
+After the pins (docs/roadmap.md, versions from the repo), on exactly the
+pinned images:
+- the matrix: the fourteen passes, the generated ones and the household's,
+  each with its nights and disturbances — about **two to three nights**,
+  `--until` stopping it cleanly each morning, resumable where it stopped;
+- then the long soak on the household's configuration (14+ simulated days,
+  the short-retention run, the 48-hour real-time drift run);
+- then the manual checklist ([validation-checklist.md](validation-checklist.md)),
+  by a person, on the household's configuration;
+- a finding fixed means the affected passes again, not the whole run.
+
+## 5. What it needs first
+
+- **The test box's names under a subdomain of its own** (one domain is
+  enough: the test box under `test.<domain>`, the canary and production each
+  under theirs, never shared, so no pass can claim a production name); its
+  wildcard certificate reused across passes, as today.
+- **An NFS export on the test box itself**, for row 6 (`nfs-kernel-server`,
+  a folder exported to the box): registered in the footprint, removed after.
+- **A small loop disk** for row 8, made and removed by the run.
+- The household's answers file in the owner's home, never the repo.
+
+## 6. Tests
+
+The generator (every pair present; the rules kept; deterministic), each new
+scenario's rules and refusals, and the judges of rows 6, 8, 10 and 11 against
+stubs, in CI — as `scripts/test-chaos-live.sh` does for the five that exist.
