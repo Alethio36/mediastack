@@ -322,7 +322,43 @@ _doctor_permissions() {
         && warn "literal '{...}' directories under DATA_ROOT — junk from an old installer; safe to remove"
     [[ $(sudo find "$croot" -maxdepth 1 -name '*.pre-restore.*' 2>/dev/null | wc -l) -gt 0 ]] \
         && warn "old *.pre-restore.* trees under CONFIG_ROOT — remove once you trust the restore"
+    _doctor_data_nfs
+}
 
+# A data root on NFS (agreed 17 Dec 2026): which side fixes ownership there,
+# and the folders a `sudo mv` left root's and closed to the media group — the
+# arrs can neither import into nor rename them. With no root squash this
+# host's root writes as root, so it can fix them; with root squash it becomes
+# another user (or cannot write at all), and the fix belongs on the NAS.
+# Folders only, four levels down (data/media/<kind>/<title>): what a move
+# leaves, found in seconds even on a large share.
+_doctor_data_nfs() {
+    local droot gid fs own squash dirs n
+    droot=$(env_get DATA_ROOT); gid=$(env_get MEDIA_GROUP_GID)
+    [[ -n "$droot" && -d "$droot" ]] || return 0
+    fs=$(fstype_of "$droot")
+    [[ "$fs" == nfs || "$fs" == nfs4 ]] || return 0
+    # whose a file made through sudo becomes: made and removed at once
+    own=$(sudo sh -c ': > "$1" 2>/dev/null && stat -c %u "$1"; rm -f "$1"' _ "$droot/.mediastack-squash-probe.$$" 2>/dev/null) || own=""
+    if [[ "$own" == 0 ]]; then
+        squash=0
+        info "DATA_ROOT is on NFS ($fs) with no root squash: root here writes there as root — a sudo mv leaves root's folders, and this host can fix them"
+    else
+        squash=1
+        info "DATA_ROOT is on NFS ($fs) with root squash: root here ${own:+becomes user $own there}${own:-cannot write there} — ownership on the share is fixed on the NAS"
+    fi
+    dirs=$(sudo timeout 120 find "$droot" -mindepth 1 -maxdepth 4 -type d -user 0 \( ! -group "$gid" -o ! -perm -g=w \) 2>/dev/null) || true
+    n=$(grep -c . <<<"$dirs" || true)
+    if (( n == 0 )); then
+        ok "no folder under DATA_ROOT is root's and closed to the media group ($gid)"
+        return 0
+    fi
+    local fix="sudo chgrp -R $gid <folder> && sudo chmod -R g+rwX <folder>" more=""
+    (( ! squash )) || fix="on the NAS, as its admin: chgrp -R $gid <folder> && chmod -R g+rwX <folder>"
+    (( n <= 5 )) || more=$'\n'"    … and $((n - 5)) more"
+    warn "$n folder(s) under DATA_ROOT are root's and closed to the media group — the arrs cannot import into or rename them (a sudo mv leaves this):
+$(head -5 <<<"$dirs" | sed 's/^/    /')$more
+  fix: $fix"
 }
 
 _doctor_resources() {

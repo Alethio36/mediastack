@@ -887,8 +887,12 @@ read-only, the clock, failed systemd units, a pending reboot, CPU steal on a
 VM, containers that restarted since the last run or sit near their memory
 limit, the temperature sensors (throttling included), and each disk's own
 health (SMART: its verdict, worn sectors rising, its self-tests, how much of
-its surface the long test read this cycle); the report's deliveries, and an
-upstream's trust and path (upstream mode). Run it whenever something seems
+its surface the long test read this cycle); the report's deliveries, an
+upstream's trust and path (upstream mode), and a data root on NFS: whether
+the share lets this host's root through (no root squash — a `sudo mv` there
+leaves root's folders, and this host can fix them) or not (the fix belongs on
+the NAS), and the folders that are root's and closed to the media group,
+named with that fix. Run it whenever something seems
 off. The timer runs it daily (`DOCTOR_SCHEDULE`): ops hears its problems when
 they change, and once a week while they stand.
 

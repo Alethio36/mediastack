@@ -3454,7 +3454,9 @@ all built; what each still leaves open is noted below.
   read-only, a verdict per app ([design-migrate.md](design-migrate.md)). The
   Jellyfin spike's findings (16 Dec) stay in the guide.
 - **A data root on NFS: doctor says where ownership is fixed** (*agreed 17 Dec
-  2026*) — on an export that lets the
+  2026; built 20 Dec 2026 — doctor's permissions section,
+  scripts/test-doctor-perms.sh; only folders closed to the media group are
+  named: a root-owned one the group can write is fine*) — on an export that lets the
   client's root through (no root squash), `fix-perms` works from the host and
   a `sudo mv` there leaves root-owned titles; with root squash, `chown` from
   the host fails and the fix belongs on the NAS. Doctor tells which (a test
