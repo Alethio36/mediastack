@@ -209,7 +209,15 @@ out=$(_doctor_data_marks 2>&1)
 RENDERED_JSON=$(jq '.services.jellyfin.volumes += [{type: "bind", source: "/srv/d/.mediastack-data", target: "/.mediastack-marks/data-root", read_only: true}]' <<<"$RENDERED_JSON")
 out=$(_doctor_data_marks 2>&1)
 [[ "$out" == "OK data-root /srv/d (nfs4, NO MARKER): jellyfin radarr" ]] || fail_ "doctor: each held, the table line — what it is on, its marker, who needs it: $out"; pass
-unset -f render svc_enabled fstype_of sudo fail
+# doctor: a root off its drive is a FAIL naming it, and doctor goes on (up dies there; doctor must report — found Dec 2026: it died)
+real_require_mounts=$(declare -f require_mounts)
+require_mounts() { die "DATA_ROOT (/srv/d): it has no marker (.mediastack-data): its drive or share is not mounted there."; }
+out=$( (_doctor_mounts; echo "WENT ON") 2>&1 )
+[[ "$out" == *"FAIL DATA_ROOT (/srv/d): it has no marker"* && "$out" == *"the 5-minute check starts what it held on its own"* && "$out" == *"WENT ON"* ]] \
+    || fail_ "doctor: the root off its drive a FAIL, doctor going on: $out"; pass
+require_mounts() { :; }
+[[ "$(_doctor_mounts 2>&1)" == "OK mount identity checks pass" ]] || fail_ "doctor: every root in place, said once"; pass
+unset -f render svc_enabled fstype_of sudo fail; eval "$real_require_mounts"
 rm -f "$STATE_DIR/library-id-films-nas"; printf 'DATA_ROOT=/srv/d\nCONFIG_ROOT=/srv/c\n' > "$ENV_FILE"
 
 # ---- wire: the arrs ----

@@ -68,6 +68,16 @@ never claims production's names; a pass with the Cloudflare tunnel needs
    judged by its own outcome, then the baseline again.
 5. Nuke, judged (today's).
 
+*Built (21 Dec 2026): `scripts/matrix.sh --long` runs 3 and 4 in every pass —
+`scripts/soak.sh --days 2`, then `scripts/chaos-live.sh --unattended`, whose
+scenarios skip what does not apply. Rows 6b and 6c are `nas-empty` and
+`nas-reboot` (an empty folder bound over the data root stands in for the
+share), 7 is `dns-down`, 9 `docker-restart`, 11 `drift`. Still to build: row 6
+proper (a hard NFS mount that hangs — the box's own export), 8 (the loop
+disk) and 10 (the registries unreachable through an update night). Building
+them found doctor dying, not reporting, when the data root's marker is gone:
+it now fails naming it and goes on.*
+
 ## 3. The disturbances and their outcomes
 
 Each lasts `OUTAGE_MIN` (3 minutes) unless said, then the stack must be back

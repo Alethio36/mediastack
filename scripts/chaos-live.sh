@@ -17,19 +17,35 @@
 #                    tool, signed out, is still refused — never let through
 #   app-crash        Radarr (else Sonarr) killed: its restart policy brings it
 #                    back, and wire --verify finds its settings intact
+#   nas-empty        the data root's share serving an empty folder (an empty
+#                    folder bound over it: a NAS up, its pool not imported):
+#                    within one 5-minute check every service that mounts it is
+#                    stopped, Jellyfin too, and held; back, they start on their own
+#   nas-reboot       the same, then Docker restarted (a boot before the NAS):
+#                    Docker refuses every service that mounts it (its marker
+#                    gone), starts the rest; the first check holds them; back,
+#                    they start on their own
+#   dns-down         Unbound and Pi-hole killed (whichever is on): doctor says
+#                    so; they come back, nothing left failed
+#   docker-restart   Docker itself restarted: every container back, the VPN
+#                    group through the leak gate
+#   drift            a wired setting changed by hand in the app's own API (the
+#                    download client turned off in Sonarr, else Radarr):
+#                    wire --verify names it, wire puts it back
 # Recovered = every container back in its baseline state (none unhealthy),
 # leak-test --local passes (with gluetun), and doctor's FAIL lines are no more
 # than the baseline's. Whatever a scenario broke is undone on any exit (a
 # trap: its firewall rules removed, a paused container unpaused) — it never
 # undoes what the stack should undo itself.
 #
-#   scripts/chaos-live.sh --test-box [SCENARIO...]   run (all by default); exit 1 if any failed
+#   scripts/chaos-live.sh --test-box [--unattended] [SCENARIO...]   run (all by default); exit 1 if any failed
+#                                    (--unattended: no terminal — the install matrix's long run)
 #   scripts/chaos-live.sh --rules SRC...             print the firewall commands a drop of SRC uses
 # Run it on the box, from the repo, in a terminal (tmux: it takes 30-60 min).
 set -eEuo pipefail
 trap 'echo "ERROR chaos-live stopped at line $LINENO (exit $?): $BASH_COMMAND" >&2' ERR
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-SCENARIOS=(gluetun-restart tunnel-drop internet-down portal-db-hang app-crash)
+SCENARIOS=(gluetun-restart tunnel-drop internet-down portal-db-hang app-crash nas-empty nas-reboot dns-down docker-restart drift)
 OUTAGE_MIN=${OUTAGE_MIN:-3}; RECOVER_MIN=${RECOVER_MIN:-12}
 CHAIN=MEDIASTACK-CHAOS
 PRIVATE=(10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16 127.0.0.0/8)
@@ -57,9 +73,10 @@ ipt_apply() { local l a; while IFS= read -r l; do read -ra a <<<"$l"; sudo iptab
 if [[ "${1:-}" == --rules ]]; then shift; drop_rules "$@"; exit 0; fi
 [[ "${1:-}" == --test-box ]] || { echo "ERROR it breaks the stack on purpose: --test-box (a box you can revert)" >&2; exit 2; }
 shift
+UNATTENDED=0; [[ "${1:-}" == --unattended ]] && { UNATTENDED=1; shift; }
 want=("$@"); (( ${#want[@]} )) || want=("${SCENARIOS[@]}")
 for s in "${want[@]}"; do [[ " ${SCENARIOS[*]} " == *" $s "* ]] || { echo "ERROR no scenario '$s' (${SCENARIOS[*]})" >&2; exit 2; }; done
-[[ -t 0 ]] || { echo "ERROR run it in a terminal" >&2; exit 2; }
+(( UNATTENDED )) || [[ -t 0 ]] || { echo "ERROR run it in a terminal (or --unattended, as the matrix's long run does)" >&2; exit 2; }
 
 repo=$PWD
 lib=$(mktemp "$repo/.chaos-live.XXXXXX")
@@ -75,10 +92,11 @@ sudo sh -c 'command -v iptables' >/dev/null || { echo "ERROR iptables not found 
 sudo iptables -S DOCKER-USER >/dev/null 2>&1 || { echo "ERROR no DOCKER-USER chain: Docker does not manage iptables here" >&2; exit 2; }
 
 work=$(mktemp -d)
-paused=""
+paused="" bound=""
 cleanup() { # what a scenario broke, undone — whatever happened (the entrypoint's exit hooks call it)
     undo_rules | ipt_apply 2>/dev/null || true
     [[ -z "$paused" ]] || sudo docker unpause "$paused" >/dev/null 2>&1 || true
+    [[ -z "$bound" ]] || sudo umount "$bound" 2>/dev/null || true
     rm -rf "$work"
 }
 on_exit cleanup
@@ -206,6 +224,78 @@ sc_app_crash() {
     (( ! stop )) || return 0
     if ./mediastack.sh wire --verify > "$work/verify" 2>&1; then pass "app-crash: $s's settings intact (wire --verify: no drift)"
     else flunk "app-crash: $s drifted after its crash — $(grep -E '^(::|FAIL)' "$work/verify" | sed -n 1p)"; fi
+}
+
+# the data root's share gone empty: an empty folder bound over it (cleanup unbinds it)
+nas_empty_bind() { # -> the data root, an empty folder over it now; rc 1 (said) when nothing is held to it
+    local dr; dr=$(env_get DATA_ROOT)
+    [[ -n "$(env_get DATA_ROOT_ID)" ]] || { note "no marked data root — skipped" >&2; return 1; }
+    [[ -n "$(lib_mount_services "$dr" all)" ]] || { note "nothing mounts the data root — skipped" >&2; return 1; }
+    mkdir -p "$work/empty"; sudo mount --bind "$work/empty" "$dr"; bound=$dr
+    echo "$dr"
+}
+await_held() { # await_held DATA-ROOT NAME — within one 5-minute check and a minute: none mounting it runs, the hold recorded
+    local dr=$1 t0=$SECONDS running=""
+    while (( SECONDS - t0 < 420 )); do
+        # shellcheck disable=SC2034  # each look a fresh inspect (CACHE RULE at c_inspect)
+        INSPECT_JSON=""
+        running=$(lib_mount_services "$dr" | paste -sd' ' -)
+        [[ -z "$running" && -n "$(libraries_held)" ]] && break
+        sleep 20
+    done
+    if [[ -n "$running" ]]; then flunk "$2: still running after one check, its folder gone: $running"
+    elif [[ -z "$(libraries_held)" ]]; then flunk "$2: nothing held — the check did not see the folder gone"
+    else pass "$2: every service mounting the data root down and held ($(libraries_held | paste -sd' ' -))"; fi
+}
+sc_nas_empty() {
+    local dr; dr=$(nas_empty_bind) || return 0
+    bound=$dr
+    await_held "$dr" nas-empty
+    reported nas-empty
+    sudo umount "$dr"; bound=""
+    await_recovery nas-empty
+}
+sc_nas_reboot() {
+    local dr up; dr=$(nas_empty_bind) || return 0
+    bound=$dr
+    sudo systemctl restart docker; sleep 60
+    # shellcheck disable=SC2034  # the inspect cache lives in the entrypoint (CACHE RULE at c_inspect)
+    INSPECT_JSON=""
+    up=$(lib_mount_services "$dr" | paste -sd' ' -)
+    if [[ -n "$up" ]]; then flunk "nas-reboot: Docker started what mounts the data root with its marker gone: $up"
+    else pass "nas-reboot: Docker refused every service that mounts the data root, started the rest"; fi
+    await_held "$dr" nas-reboot
+    sudo umount "$dr"; bound=""
+    await_recovery nas-reboot
+}
+sc_dns_down() {
+    local s c=()
+    for s in unbound pihole; do svc_enabled "$s" && c+=("$(svc_cname "$s")"); done
+    (( ${#c[@]} )) || { note "neither Unbound nor Pi-hole — skipped"; return 0; }
+    sudo docker kill "${c[@]}" >/dev/null
+    sleep 20
+    reported dns-down
+    await_recovery dns-down
+}
+sc_docker_restart() {
+    sudo systemctl restart docker
+    await_recovery docker-restart
+}
+sc_drift() {
+    local s key url dc id body
+    for s in sonarr radarr ""; do [[ -n "$s" ]] && svc_enabled "$s" && break; done
+    [[ -n "$s" ]] || { note "no Sonarr or Radarr — skipped"; return 0; }
+    key=$(arr_key "$s"); url="$(arr_url "$s")/api/v3"
+    dc=$(api GET "$url/downloadclient" "$key") || { flunk "drift: $s's download clients could not be read"; return 0; }
+    id=$(jq -r 'first(.[] | select(.enable)) | .id // empty' <<<"$dc")
+    [[ -n "$id" ]] || { note "$s has no download client on — skipped"; return 0; }
+    body=$(jq -c --argjson id "$id" 'first(.[] | select(.id == $id)) | .enable = false' <<<"$dc")
+    api PUT "$url/downloadclient/$id" "$key" "$body" >/dev/null || { flunk "drift: $s refused the change by hand"; return 0; }
+    if ./mediastack.sh wire --verify > "$work/verify" 2>&1; then flunk "drift: wire --verify did not see $s's download client turned off"
+    else pass "drift: wire --verify names it — $(grep -E 'would:' "$work/verify" | sed -n 1p | sed 's/^ *//')"; fi
+    ./mediastack.sh wire "$s" > "$work/wire" 2>&1 || { flunk "drift: wire $s failed — $(grep -E '^FAIL' "$work/wire" | sed -n 1p)"; return 0; }
+    if ./mediastack.sh wire --verify > "$work/verify" 2>&1; then pass "drift: wire put it back (wire --verify: no drift)"
+    else flunk "drift: still drifting after wire — $(grep -E 'would:|^FAIL' "$work/verify" | sed -n 1p)"; fi
 }
 
 echo "== baseline ($(stamp))"

@@ -159,7 +159,7 @@ _doctor_environment() {
     local broot; broot=$(env_get BACKUP_ROOT); mode=$(sudo stat -c '%a' "$broot" 2>/dev/null || echo missing)
     if [[ "$mode" == missing || "$mode" =~ ^[0-7]*00$ ]]; then ok "BACKUP_ROOT closed to this host's other accounts (mode $mode)"
     else warn "BACKUP_ROOT is open to this host's other accounts (mode $mode) — restore points' listings and the media manifest are readable; ./mediastack.sh up closes it (its owner yours, mode 700; on a share, its mount options decide)"; fi
-    require_mounts && ok "mount identity checks pass"
+    _doctor_mounts
     _doctor_data_marks   # which service needs which folder, and that Docker holds it to the marker
     # state the script keeps in the repo must belong to the repo's owner — a
     # root-owned one (left by the panel or a timer before repo_owned existed)
@@ -169,6 +169,15 @@ _doctor_environment() {
         || d_fail "not owned by the repo owner: $stray" "the CLI (running as you) cannot update them" \
                   "sudo chown -R $(stat -c '%U:%G' "$SCRIPT_DIR") ${stray% }"
     system_doctor   # who updates this host, what waits (lib/system.sh)
+}
+
+_doctor_mounts() { # every root on the drive it was set up on: a FAIL naming the one that is not, never doctor's end (up dies there; doctor reports and goes on)
+    local why
+    if why=$(require_mounts 2>&1 >/dev/null); then ok "mount identity checks pass"
+    else
+        why=$(sed -E 's/^(\x1b\[[0-9;]*m)?ERROR(\x1b\[[0-9;]*m)? //' <<<"$why")
+        d_fail "$(head -n1 <<<"$why")" "nothing may start or write there until it is back: every service mounting it is held stopped" "bring the drive or share back (a NAS: up, its pool imported) — the 5-minute check starts what it held on its own"
+    fi
 }
 
 _doctor_data_marks() { # each folder held to a marker: what it is on, its marker, the services that need it — each one mounting its marker

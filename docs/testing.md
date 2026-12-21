@@ -201,6 +201,16 @@ scripts/matrix.sh --stop                 # end it after the current pass
   FILE`: a `CLOUDFLARE_TUNNEL_TOKEN` line for a tunnel of the test box's own,
   mode 600 — never production's, whose names would then lead here. Without
   it those passes are left out, said at the start.
+* **The long run** (`--long`, docs/design-stress.md): after its churn, each
+  pass lives two simulated nights (`scripts/soak.sh --days 2`: the update and
+  backup nights with the clock moved, judged after each) and then every
+  disturbance that applies to it (`scripts/chaos-live.sh --unattended`: the
+  tunnel dropped, the internet cut, the share gone empty and a reboot before
+  it, DNS killed, Docker restarted, a setting changed by hand, …), each judged
+  by its own outcome. `nights.log` and `disturbances.log` hold the evidence;
+  the PASS lines of the disturbances go to the progress log too. faketime is
+  installed before the first pass when missing. A pass then takes about an
+  hour more; without `--long` a pass is what it always was.
 * **Your own configuration** (`--household ~/answers-household.env`): your
   answers file, kept in your home (mode 600), runs as one more pass, with the
   test box's domain, certificate, tunnel and VPN login in place of yours —

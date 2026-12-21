@@ -4,8 +4,10 @@
 #   * its firewall drop: the private ranges (the LAN, Docker's own, this host)
 #     go on before anything is dropped, every source jumps to the one chain,
 #     and nothing but that chain and DOCKER-USER is named
-#   * it refuses to run without --test-box, and an unknown scenario, before
-#     touching anything (no sudo)
+#   * it refuses to run without --test-box, an unknown scenario, and with no
+#     terminal unless --unattended (the matrix's long run), before touching
+#     anything (no sudo)
+#   * cleanup undoes the share's stand-in (an empty folder bound over the data root)
 #   * every scenario it lists has its function
 #
 #   scripts/test-chaos-live.sh     run (exit 1 on the first failed check)
@@ -35,6 +37,13 @@ rc=0; PATH="$T/bin:$PATH" scripts/chaos-live.sh > "$T/out" 2>&1 < /dev/null || r
 [[ "$rc" == 2 && "$(cat "$T/out")" == *"--test-box"* && ! -e "$T/sudo" ]] || fail_ "without --test-box: refused (exit 2), nothing run: rc=$rc $(cat "$T/out")"; pass
 rc=0; PATH="$T/bin:$PATH" scripts/chaos-live.sh --test-box no-such-thing > "$T/out" 2>&1 < /dev/null || rc=$?
 [[ "$rc" == 2 && "$(cat "$T/out")" == *"no scenario 'no-such-thing'"* && ! -e "$T/sudo" ]] || fail_ "an unknown scenario: refused, nothing run: rc=$rc $(cat "$T/out")"; pass
+# no terminal: refused, unless --unattended (the matrix's long run), which still refuses an unknown scenario first
+rc=0; PATH="$T/bin:$PATH" scripts/chaos-live.sh --test-box gluetun-restart > "$T/out" 2>&1 < /dev/null || rc=$?
+[[ "$rc" == 2 && "$(cat "$T/out")" == *"run it in a terminal"*"--unattended"* && ! -e "$T/sudo" ]] || fail_ "no terminal: refused, --unattended named: rc=$rc $(cat "$T/out")"; pass
+rc=0; PATH="$T/bin:$PATH" scripts/chaos-live.sh --test-box --unattended no-such-thing > "$T/out" 2>&1 < /dev/null || rc=$?
+[[ "$rc" == 2 && "$(cat "$T/out")" == *"no scenario 'no-such-thing'"* && ! -e "$T/sudo" ]] || fail_ "--unattended: an unknown scenario still refused, nothing run: rc=$rc $(cat "$T/out")"; pass
+# what a scenario breaks is undone on any exit: the share's empty stand-in unbound, as the firewall's chain is removed
+grep -q 'sudo umount "$bound"' <(sed -n '/^cleanup() {/,/^}/p' scripts/chaos-live.sh) || fail_ "cleanup unbinds the share's stand-in"; pass
 
 read -ra scen <<<"$(sed -n 's/^SCENARIOS=(\(.*\))$/\1/p' scripts/chaos-live.sh)"
 (( ${#scen[@]} >= 5 )) || fail_ "the scenarios were not read"; pass

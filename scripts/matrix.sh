@@ -74,6 +74,14 @@
 # FILE the same way: a CLOUDFLARE_TUNNEL_TOKEN line for a tunnel of the test
 # box's own — never production's, whose names would then lead here.
 #
+# --long is the long validation run (docs/design-stress.md, section 2): after
+# its churn, each pass also lives two simulated nights (scripts/soak.sh --days
+# 2: the update and backup nights, the clock moved, judged after each) and
+# then the disturbances that apply to it (scripts/chaos-live.sh --unattended:
+# each judged by its own outcome — contained, reported, recovered on its own).
+# A failure in either is the pass's problem; its logs are nights.log and
+# disturbances.log. Without --long a pass is what it always was.
+#
 # The passes are the hand-picked ones (01-…) and the generated ones (g01-…,
 # scripts/gen-pairs.sh: every pair of choices together at least once,
 # docs/design-stress.md). --household FILE adds one more: your own answers
@@ -94,7 +102,7 @@
 # too), and ends with the box as it found it unless --keep-last leaves the
 # last install standing.
 #
-#   scripts/matrix.sh --test-box --secrets FILE [--edge FILE] [--tunnel FILE] [--household FILE] [--only NAME,...] [--rounds N] [--keep-last]
+#   scripts/matrix.sh --test-box --secrets FILE [--edge FILE] [--tunnel FILE] [--household FILE] [--long] [--only NAME,...] [--rounds N] [--keep-last]
 #   scripts/matrix.sh --list                      the passes, and what each covers
 set -euo pipefail
 SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -287,7 +295,7 @@ doctor_record_fails() { # EV TAG T0 -> doctor's failures beyond the known, read 
 
 die() { echo "matrix: $*" >&2; exit 1; }
 ARGS=("$@")
-TESTBOX=0 SECRETS="" EDGE="" TUNNEL="" HOUSEHOLD="" ONLY="" FIRST="" UNTIL="" STOPRUN=0 KEEP_LAST=0 LIST=0 ROUNDS=1
+TESTBOX=0 LONG=0 SECRETS="" EDGE="" TUNNEL="" HOUSEHOLD="" ONLY="" FIRST="" UNTIL="" STOPRUN=0 KEEP_LAST=0 LIST=0 ROUNDS=1
 while (( $# )); do
     case "$1" in
         --test-box)  TESTBOX=1; shift ;;
@@ -297,12 +305,13 @@ while (( $# )); do
         --household) HOUSEHOLD=${2:?--household needs your answers file}; shift 2 ;;
         --only)      ONLY=${2:?--only needs pass names}; shift 2 ;;
         --keep-last) KEEP_LAST=1; shift ;;
+        --long)      LONG=1; shift ;;
         --rounds)    ROUNDS=${2:?--rounds needs a number}; shift 2 ;;
         --until)     UNTIL=${2:?--until needs a time, HH:MM}; shift 2 ;;
         --first)     FIRST=${2:?--first needs pass names}; shift 2 ;;
         --stop)      STOPRUN=1; shift ;;
         --list)      LIST=1; shift ;;
-        *) die "unknown argument: $1 (usage: scripts/matrix.sh --test-box --secrets FILE [--edge FILE] [--tunnel FILE] [--household FILE] [--only NAME,...] [--first NAME,...] [--rounds N | --until HH:MM] [--keep-last]; --stop; --list)" ;;
+        *) die "unknown argument: $1 (usage: scripts/matrix.sh --test-box --secrets FILE [--edge FILE] [--tunnel FILE] [--household FILE] [--long] [--only NAME,...] [--first NAME,...] [--rounds N | --until HH:MM] [--keep-last]; --stop; --list)" ;;
     esac
 done
 
@@ -432,6 +441,8 @@ if [[ -z "${MATRIX_CHILD:-}" ]]; then
     # reverted to its snapshot it is not there yet (found on the first start,
     # 30 Nov 2026) — the passes' installs still bring Docker and the rest
     command -v jq >/dev/null || { echo "matrix: installing jq for the preflight"; sudo apt-get install -y -qq jq >/dev/null || die "could not install jq"; }
+    # the long run's nights move the clock (scripts/soak.sh): before the first pass, never inside one (its /etc is judged)
+    if (( LONG )) && ! command -v faketime >/dev/null; then echo "matrix: installing faketime for the long run's nights"; sudo apt-get install -y -qq faketime >/dev/null || die "could not install faketime"; fi
     # and Docker's compose, which install brings too (found on the second
     # start): without it the first pass's install checks the answers instead,
     # and an answers file it refuses stops the whole run (below)
@@ -478,7 +489,7 @@ trap 'sudo -n rm -f "$SUDOERS" 2>/dev/null || true; [[ -z "$ANS" ]] || rm -f "$A
 trap 'exit 130' INT TERM
 
 # each step's time limit, in minutes: a hang is a problem, not a lost night
-LIMIT_INSTALL=90 LIMIT_STEP=30 LIMIT_ENABLE=45
+LIMIT_INSTALL=90 LIMIT_STEP=30 LIMIT_ENABLE=45 LIMIT_NIGHTS=120 LIMIT_DISTURB=180
 ms() { # ms MINUTES LOG ARG... — ./mediastack.sh ARG..., no input, its output in LOG; rc 124: out of time
     local m=$1 log=$2; shift 2
     timeout --kill-after=60 "$((m * 60))" ./mediastack.sh "$@" </dev/null > "$log" 2>&1
@@ -655,6 +666,22 @@ upstream_cache_check() { # EV DOMAIN — the cache: a token required, one fetch 
     rm -f "$ev"/upstream-cache-*.bin
 }
 
+long_pass() { # EV — the long run's part of a pass: two simulated nights, then the disturbances that apply (docs/design-stress.md, section 2)
+    local ev=$1 rc f
+    printf '%s\n' "$KNOWN" > "$OUT/known.txt"   # what a fresh install fails by design, as the passes' own judges know it
+    say "  nights: two, the clock moved (soak)"
+    rc=0; timeout --kill-after=60 "$((LIMIT_NIGHTS * 60))" "$REPO/scripts/soak.sh" --test-box --days 2 --known "$OUT/known.txt" </dev/null > "$ev/nights.log" 2>&1 || rc=$?
+    if timed_out "$rc"; then problem "nights: out of time ($LIMIT_NIGHTS min, nights.log)"
+    elif (( rc )); then problem "nights: exit $rc — $(grep -E '^(FAIL|PROBLEM|soak:)' "$ev/nights.log" | sed -n '1,3p' | tr '\n' '|') (nights.log)"; fi
+    say "  disturbances (chaos-live)"
+    rc=0; timeout --kill-after=60 "$((LIMIT_DISTURB * 60))" "$REPO/scripts/chaos-live.sh" --test-box --unattended </dev/null > "$ev/disturbances.log" 2>&1 || rc=$?
+    f=$(grep -E '^FAIL ' "$ev/disturbances.log" || true)
+    if timed_out "$rc"; then problem "disturbances: out of time ($LIMIT_DISTURB min, disturbances.log)"
+    elif [[ -n "$f" ]]; then while IFS= read -r l; do problem "disturbance: ${l#FAIL }"; done <<<"$f"
+    elif (( rc )); then problem "disturbances: exit $rc — $(grep -E '^(ERROR|chaos-live:)' "$ev/disturbances.log" | sed -n '1,2p' | tr '\n' '|') (disturbances.log)"; fi
+    grep -E '^PASS ' "$ev/disturbances.log" | sed 's/^/    /' >> "$OUT/progress.log" || true
+}
+
 echo $$ > "$OUT/pid"
 declare -A PASS_MINS=()
 DEADLINE=0 MAXROUNDS=$ROUNDS
@@ -700,6 +727,7 @@ for p in "${PASSES[@]}"; do
         (( ${#up_spec[@]} == 0 )) || upstream_check "$ev" "${up_spec[@]}"
         read -r -a churn_svcs <<<"$(sed -n 's/^# churn: //p' "$FIX/$p.answers")"
         (( ${#churn_svcs[@]} == 0 )) || churn "$ev" "${churn_svcs[@]}"
+        if (( LONG )); then long_pass "$ev"; fi
     fi
     (( ${#PROBLEMS[@]} == 0 )) || evidence_logs "$ev"
     if [[ -d local/runs ]]; then cp -r local/runs "$ev/runs" 2>/dev/null || true; fi
