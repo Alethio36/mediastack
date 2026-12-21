@@ -342,6 +342,23 @@ FINDING (fix or file it), REVIEW (a person decides) or OK, and ends with
 what needs another machine: a port scan from the LAN, the LDAP route refused
 from the LAN, and a torrent IP check in qBittorrent.
 
+## Moving the pins (test box)
+
+Every image line in `services/*/compose.yml` is pinned to a version and its
+digest, and CI refuses one that is not (`scripts/pins.sh check`). Until
+Renovate does it, the owner moves them by hand, on the test box:
+
+```
+scripts/pins.sh collect > ~/pins.tsv     # the version it last ran, the newest pulled, the tag and digest to write
+cut -f3,7,8 ~/pins.tsv | column -t       # what moved: read those releases' notes
+scripts/pins.sh apply ~/pins.tsv         # on the workstation's clone: every line, or none
+```
+
+A version tag is written only when upstream has that tag at the same digest;
+otherwise the line keeps its tag (`latest` included) and the digest decides.
+An image that should not move yet keeps its row's old tag and digest — edit
+the row before `apply`. Then the usual: CI, the test box, promote.
+
 ## The soak harness (test box only)
 
 `scripts/soak.sh` simulates days of use. Each simulated day runs the stack's

@@ -26,7 +26,7 @@ x-armour: &no-foreign-watchtower
 
 services:
   olivetin:
-    image: jamesread/olivetin:latest
+    image: jamesread/olivetin:3000.24.2@sha256:7b14e9591fb0d5bafb24aa850c256262208584d7228d40b3a3827ec78404314a
     container_name: ${OLIVETIN_NAME:-mediastack-olivetin}
     profiles: ["olivetin"]
     user: "${OLIVETIN_UID}:${OLIVETIN_GID}"

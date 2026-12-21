@@ -16,7 +16,7 @@ x-armour: &no-foreign-watchtower
 
 services:
   cleanuparr:
-    image: ghcr.io/cleanuparr/cleanuparr:latest
+    image: ghcr.io/cleanuparr/cleanuparr:2.11.3@sha256:cdfeff21366be8a1018b90af9e98467f555ace2b738a5a50961546bdf673c1f5
     container_name: ${CLEANUPARR_NAME:-mediastack-cleanuparr}
     profiles: ["cleanuparr"]
     environment:

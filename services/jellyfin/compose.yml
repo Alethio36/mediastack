@@ -15,7 +15,7 @@ services:
     # and keeps the DB at /config/data/jellyfin.db — exactly where jellysearch
     # expects it. Migrating from a linuxserver deployment? See
     # docs/migration-existing.md — the lsio layout nests data one level deeper.
-    image: jellyfin/jellyfin:latest
+    image: jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
     container_name: ${JELLYFIN_NAME:-mediastack-jellyfin}
     profiles: ["jellyfin"]
     user: "${JELLYFIN_UID}:${MEDIA_GROUP_GID:-13000}"

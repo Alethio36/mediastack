@@ -28,6 +28,8 @@ jobs:
         run: scripts/check-core-names.sh
       - name: docs/commands.md and help match every command the dispatcher knows (scripts/check-commands.sh)
         run: scripts/check-commands.sh
+      - name: every image pinned to a digest (scripts/pins.sh check)
+        run: scripts/pins.sh check
       - name: the registry check catches what it is for — mediastack.people included (scripts/test-registries.sh)
         run: scripts/test-registries.sh
       - name: Pi-hole asks no password behind the portal, and gets it back first when the portal goes (scripts/test-pihole.sh)

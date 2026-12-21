@@ -19,7 +19,8 @@
 #   * wire: Jellyfin's own updater off (mediastack, off), its default schedule
 #     back only when it has none (jellyfin); a dry run changes nothing
 #   * doctor: a plugin of yours that does not run is a problem, named
-#   * update_holds: a held app keeps its image (its tag pointed back), leaves
+#   * update_holds: a held app keeps its image (its tag pointed back; pinned by
+#     digest in the code — no tag can point back — pinned here to what it runs), leaves
 #     the targets with its shard, ops told; one asked for by --to is refused
 #   * the guard: a portal account signing in with a password of its own is a
 #     right of its own (own-password), so in-app changes report the switch
@@ -179,13 +180,24 @@ D_FAILS=0; jellyfin_doctor_plugins_others "$(plugins 24.0.0.0 Active 13.0.0.0 Ac
 (( D_FAILS == 0 )) && grep -q "your plugins run (Fanart) — updated by the update run" "$T/dok" || fail_ "yours running: said [$(cat "$T/dok")]"; pass
 
 # ---- update_holds ----
-targets=(jellyfin radarr authentik); declare -A before=([jellyfin]=12.4.0); changed=(); to_tag=""
+targets=(jellyfin radarr authentik); declare -A before=([jellyfin]=12.4.0) before_d=([jellyfin]=jellyfin/jellyfin@sha256:running); changed=(); to_tag=""
 svc_members() { [[ "$1" == jellyfin ]] && echo jellyfin-helper; return 0; }
 jellyfin_update_ready() { echo "no build of LDAP-Auth"; return 1; }
 sudo() { case "$1 $2" in "docker inspect") echo sha256:running ;; "docker tag") echo "tag $3 $4" >> "$T/tag" ;; esac; }
-rm -f "$T/ops" "$T/tag"; update_holds > "$T/out"
+pin_service() { echo "pin $1 $2" >> "$T/pin"; }
+svc_image() { echo "$IMG"; }
+IMG=jellyfin/jellyfin:latest; rm -f "$T/ops" "$T/tag" "$T/pin"; update_holds > "$T/out"
 eq "held: out of the targets" "${targets[*]}" "radarr authentik"; pass
 eq "its tag points back at what it runs" "$(cat "$T/tag")" "tag sha256:running jellyfin/jellyfin:latest"; pass
+[[ ! -e "$T/pin" ]] || fail_ "a tag pointed back: no pin of its own"; pass
+targets=(jellyfin radarr); IMG="jellyfin/jellyfin:12.4@sha256:$(printf 'cd%.0s' {1..32})"; rm -f "$T/tag" "$T/pin"; update_holds > "$T/out"
+[[ ! -e "$T/tag" && "$(cat "$T/pin")" == "pin jellyfin jellyfin/jellyfin@sha256:running" ]] && grep -q 'Pinned here to the image it runs: ./mediastack.sh unpin jellyfin' "$T/out" \
+    || fail_ "pinned by digest in the code: no tag pointed back; pinned here to what it runs, said: $(cat "$T/tag" "$T/pin" 2>/dev/null; cat "$T/out")"; pass
+before_d=(); targets=(jellyfin); rm -f "$T/pin"
+( update_holds ) >/dev/null 2>&1 && fail_ "pinned by digest, what it runs unknown: refused"
+[[ ! -e "$T/pin" ]] || fail_ "what it runs unknown: nothing pinned"; pass
+unset -f pin_service svc_image; IMG=""
+targets=(jellyfin radarr authentik); before_d=()
 [[ "$(cat "$T/ops")" == *"Update held|- jellyfin: no build of LDAP-Auth"* && "${changed[*]}" == *"jellyfin: held at 12.4.0 — no build of LDAP-Auth"* ]] || fail_ "ops told, and the summary says it"; pass
 targets=(jellyfin); to_tag=12.6
 ( update_holds ) >/dev/null 2>&1 && fail_ "asked for by --to: refused, not quietly kept"; pass

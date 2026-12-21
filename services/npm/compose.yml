@@ -29,7 +29,7 @@ x-armour: &no-foreign-watchtower
 
 services:
   npm:
-    image: jc21/nginx-proxy-manager:latest
+    image: jc21/nginx-proxy-manager:latest@sha256:d2af7b6fd844a03d20a4db93d0ec78391d66a87d71682ea84865bbb2493ad7de
     container_name: ${NPM_NAME:-mediastack-npm}
     profiles: ["npm"]
     environment:

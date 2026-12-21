@@ -18,7 +18,7 @@ x-armour: &no-foreign-watchtower
 
 services:
   dispatcharr:
-    image: ghcr.io/dispatcharr/dispatcharr:0.34.1
+    image: ghcr.io/dispatcharr/dispatcharr:0.34.1@sha256:3716ebb0aba133fe8b3d311505dc49966b7fddff742d9ab710ccd19d04658195
     container_name: ${DISPATCHARR_NAME:-mediastack-dispatcharr}
     profiles: ["dispatcharr"]
     environment:

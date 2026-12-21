@@ -106,6 +106,7 @@ got=$(authentik_step 2026.8 2026.5)
 [[ "$(authentik_release_of ghcr.io/goauthentik/server:2026.8)" == 2026.8 ]] || fail_ "release from an image tag"; pass
 [[ "$(authentik_release_of 2026.8.3)" == 2026.8 ]] || fail_ "release from a version"; pass
 if authentik_release_of ghcr.io/goauthentik/server:latest >/dev/null; then fail_ "'latest' names no release"; fi; pass
+[[ "$(authentik_release_of "ghcr.io/goauthentik/server:2026.8.7@sha256:$(printf 'ab%.0s' {1..32})")" == 2026.8 ]] || fail_ "release from a pinned image: the tag, not the digest"; pass
 # a digest pin (restore, rollback) names no release: the image's own version label does
 # (found live Nov 2026: up after restore --all died on 'server@sha256:…')
 dig=ghcr.io/goauthentik/server@sha256:6b924afb97053a27ca3f42f006c920464fb77763558c72219019365db191827b
@@ -117,10 +118,12 @@ HAVE="" ; [[ "$(ri "$dig")" == 2026.8 && -s "$T/pull" ]] || fail_ "a digest pin 
 HAVE="" PULLFAIL=1; ri "$dig" >/dev/null && fail_ "a pull that fails: no release, never a guess"; pass
 PULLFAIL=""; HAVE=1; [[ "$(ri ghcr.io/goauthentik/server:2026.5)" == 2026.5 ]] || fail_ "a tag still reads as before"; pass
 # the fragment's tag is a release the list knows (so a fresh install can start)
-tag=$(awk '/image: ghcr.io\/goauthentik\/server:/ { sub(/.*:/, ""); print; exit }' services/authentik/compose.yml)
+# (pinned: repository:tag@sha256:digest — the tag read before the digest)
+tag=$(awk '/image: ghcr.io\/goauthentik\/server:/ && !seen++ { sub(/@.*/, ""); sub(/.*:/, ""); print }' services/authentik/compose.yml)
 [[ " ${AUTHENTIK_RELEASES[*]} " == *" $(authentik_release_of "$tag") "* ]] || fail_ "the fragment's tag $tag is not in AUTHENTIK_RELEASES"; pass
-[[ "$(grep -c "image: ghcr.io/goauthentik/server:$tag$" services/authentik/compose.yml)" == 2 ]] || fail_ "server and worker must run the same tag"; pass
-grep -q "image: ghcr.io/goauthentik/ldap:$tag$" services/authentik/compose.yml || fail_ "the LDAP outpost must run the server's release (authentik requires it)"; pass
+[[ "$(grep -c -E "image: ghcr.io/goauthentik/server:${tag//./\\.}(@sha256:[0-9a-f]{64})?$" services/authentik/compose.yml)" == 2 \
+   && "$(grep -E 'image: ghcr.io/goauthentik/server:' services/authentik/compose.yml | sort -u | wc -l)" == 1 ]] || fail_ "server and worker must run the same image"; pass
+grep -q -E "image: ghcr.io/goauthentik/ldap:${tag//./\\.}(@sha256:[0-9a-f]{64})?$" services/authentik/compose.yml || fail_ "the LDAP outpost must run the server's release (authentik requires it)"; pass
 # the outpost starts once the server is ready: its startup backoff is uncapped,
 # so a late first fetch outlives its start period (6 Oct 2026)
 sed -n '/^  authentik-ldap:/,/^  authentik-db:/p' services/authentik/compose.yml > "$T/ldap"

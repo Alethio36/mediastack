@@ -17,7 +17,7 @@ x-armour: &no-foreign-watchtower
 
 services:
   navidrome:
-    image: deluan/navidrome:latest
+    image: deluan/navidrome:0.65.0@sha256:9e53a54af883627d7c4ca54a7a11c804e4b89844544eb715656fa93badce0ce4
     container_name: ${NAVIDROME_NAME:-mediastack-navidrome}
     profiles: ["navidrome"]
     user: "${NAVIDROME_UID}:${MEDIA_GROUP_GID:-13000}"

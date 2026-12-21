@@ -19,7 +19,7 @@ PINS=$PWD/scripts/pins.sh
 
 D1=sha256:$(printf '1%.0s' {1..64}); D2=sha256:$(printf '2%.0s' {1..64}); D3=sha256:$(printf '3%.0s' {1..64})
 D4=sha256:$(printf '4%.0s' {1..64}); DX=sha256:$(printf '9%.0s' {1..64}); OLD=sha256:$(printf 'a%.0s' {1..64})
-mkdir -p "$T/repo/services/a" "$T/repo/services/b" "$T/repo/drafts/c" "$T/bin" "$T/pulled"
+mkdir -p "$T/repo/services/a" "$T/repo/services/b" "$T/repo/other/c" "$T/bin" "$T/pulled"
 cat > "$T/repo/services/a/compose.yml" <<EOF
 services:
   sonarr:
@@ -34,7 +34,7 @@ services:
   zapp:
     image: ghcr.io/z/z:stable@$OLD
 EOF
-printf 'services:\n  c:\n    image: some/draft:latest\n' > "$T/repo/drafts/c/compose.yml"
+printf 'services:\n  c:\n    image: some/draft:latest\n' > "$T/repo/other/c/compose.yml"
 chmod 640 "$T/repo/services/a/compose.yml"
 
 # docker: before a pull an image shows its old version, after it its new one;
@@ -65,7 +65,7 @@ printf 'lscr.io/linuxserver/sonarr:latest\tother/mirror@%s,lscr.io/linuxserver/s
 printf 'lscr.io/linuxserver/sonarr:4.0.9-ls2\t%s\npostgres:16.6\t%s\nghcr.io/z/z:1.2\t%s\n' "$D1" "$DX" "$D4" > "$T/remote"
 export PINS_ROOT=$T/repo
 
-# ---- check, before: every unpinned line named; the drafts are not the catalogue ----
+# ---- check, before: every unpinned line named; a compose file outside services/ is not the catalogue ----
 out=$("$PINS" check 2>&1) && fail_ "check before pinning: fails"
 [[ "$out" == *"services/a/compose.yml:3: lscr.io/linuxserver/sonarr:latest"* && "$out" == *"services/a/compose.yml:5: postgres:16"* \
    && "$out" == *"services/b/compose.yml:3: ghcr.io/x/y"* && "$out" != *"z/z"* && "$out" != *draft* ]] \
@@ -85,7 +85,7 @@ row() { awk -F'\t' -v i="$1" '$3 == i' "$T/pins.tsv"; }
 [[ "$(row "ghcr.io/z/z:stable@$OLD")" == $'services/b/compose.yml\t5\tghcr.io/z/z:stable@'"$OLD"$'\tghcr.io/z/z\t1.2\t'"$D4"$'\t-\t1.2' ]] \
     || fail_ "already pinned: pulled by its tag again, the new digest: $(row "ghcr.io/z/z:stable@$OLD")"; pass
 [[ "$(sort "$T/pulls" | paste -sd' ')" == "ghcr.io/x/y:latest ghcr.io/z/z:stable lscr.io/linuxserver/sonarr:latest postgres:16" ]] \
-    || fail_ "each line pulled by its tag, the draft not: $(paste -sd' ' "$T/pulls")"; pass
+    || fail_ "each line pulled by its tag, the other folder's not: $(paste -sd' ' "$T/pulls")"; pass
 
 # ---- apply: all or nothing ----
 cp -a "$T/repo" "$T/repo.before"
@@ -101,8 +101,8 @@ sed -i 's|image: postgres:17|image: postgres:16|' "$T/repo/services/a/compose.ym
   authentik-db:
       image: postgres:16@$D2" && "$(stat -c %a "$T/repo/services/a/compose.yml")" == 640 ]] \
     || fail_ "apply: repository:tag@digest, the indentation and the mode kept: $(cat "$T/repo/services/a/compose.yml")"; pass
-grep -q "image: ghcr.io/z/z:1.2@$D4\$" "$T/repo/services/b/compose.yml" && grep -q 'image: some/draft:latest$' "$T/repo/drafts/c/compose.yml" \
-    || fail_ "apply: a re-pin replaces the old digest; the draft untouched"; pass
+grep -q "image: ghcr.io/z/z:1.2@$D4\$" "$T/repo/services/b/compose.yml" && grep -q 'image: some/draft:latest$' "$T/repo/other/c/compose.yml" \
+    || fail_ "apply: a re-pin replaces the old digest; the other folder untouched"; pass
 
 # ---- check, after ----
 "$PINS" check | grep 'OK pins: 4 image lines, each pinned to a digest' >/dev/null || fail_ "check after pinning: OK"; pass

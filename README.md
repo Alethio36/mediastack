@@ -344,12 +344,18 @@ them all.
 
 ### Updates and release channels
 
+**Every image is pinned in the stack's code** — a version and its digest, so
+an install runs exactly what was tested. New versions arrive with the stack's
+own updates (`upgrade`, or `SCRIPT_UPDATES`), after the repo's owner moved the
+pins and the test box passed them.
+
 **The update run** (`UPDATE_SCHEDULE`, asked by `configure`) takes a restore
-point, pulls the new images, recreates what changed — the apps behind the VPN
-through the leak gate — checks their health, re-checks what mediastack set up
-in any app whose version changed, and ends with `trash-sync`. Pinned services
-stay put; `update <svc> --to <tag>` pins one. Broken after an update:
-`rollback <svc>`.
+point, pulls the images the code names, recreates what changed — the apps
+behind the VPN through the leak gate — checks their health, re-checks what
+mediastack set up in any app whose version changed, and ends with
+`trash-sync`. With the images pinned it changes nothing until the code does;
+`update <svc> --to <tag>` still moves one app to a tag of your own (pinned
+there, over the code's). Broken after an update: `rollback <svc>`.
 
 When an update bounces a **user-facing** service, the **users** stream
 gets a heads-up before the restore-point backup and a follow-up once it
@@ -921,9 +927,10 @@ install's health as JSON for a dashboard or a watchdog (a draft) · upstream
 mode: reached through a proxy elsewhere over your own tunnel, with its
 configuration written for it — a media cache among them.
 
-**Pre-alpha.** Validation is under way — the install matrix and the soak on a
-test box (docs/testing.md) — then versions pinned in the repo with a canary,
-then the first household (see the roadmap); changes from here are fixes,
+**Pre-alpha.** The versions are pinned in the repo; validation is under way —
+the install matrix, the soak and the outage runs on a test box
+(docs/testing.md, docs/design-stress.md) — then the first household (see the
+roadmap); changes from here are fixes,
 polish and those steps. Project goals and forward direction live
 in [docs/roadmap.md](docs/roadmap.md); what was evaluated and set aside, and
 what would reopen it, in [docs/watchlist.md](docs/watchlist.md).

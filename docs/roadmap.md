@@ -1750,7 +1750,15 @@ agreed first:
     its contents — a file that rots on the disk keeps all three, and its
     loss shows only when someone plays it. Built and proven here, before the
     first household moves (step 15); the design under "Media monitoring".
-14. **Versions from the repo** — the final step, locking in a working
+14. **Versions from the repo** — *trimmed and done first (agreed 20 Dec 2026):*
+    every image pinned to a version and digest (`scripts/pins.sh`: collect on
+    the test box, apply, `check` in CI), so the long validation run tests
+    exactly what ships; until Renovate, the owner re-pins by hand (collect →
+    the release notes of what moved → apply → the test box → promote). The
+    first pins: 20 Dec 2026, every image as pulled that day but
+    Audiobookshelf, kept at 2.39.0 (the tested one — 3.0.0, a rewrite of its
+    client, came out that day). Renovate's trial, `SCRIPT_UPDATES=auto` and the
+    rings below follow the first household. *As first planned:* the final step, locking in a working
     configuration, with Renovate's report-only trial; see its section. With
     it `SCRIPT_UPDATES=auto` (moved from step 7, 19 Nov 2026): the switch on
     the nightly walk, which already carries the restore point, the health
@@ -3462,11 +3470,15 @@ all built; what each still leaves open is noted below.
   the host fails and the fix belongs on the NAS. Doctor tells which (a test
   file made and removed through `sudo`), names root-owned folders under the
   data root, and points the fix at the right side.
-- **The test box and the canary on a domain of their own** (*agreed 17 Dec
-  2026*) — a Cloudflare token is scoped to a whole zone: one on the test box
-  (wiped nightly, running experiments) for a household's real domain could
-  repoint its names or get certificates for them. A second domain, its own
-  zone and token, for both. The test box keeps one wildcard certificate
+- **The test box and the canary on names of their own** (*agreed 17 Dec
+  2026; one domain is enough — agreed 20 Dec 2026*) — each box under a
+  subdomain of its own, never shared (the test box `test.<domain>`, the canary
+  `canary.<domain>`, the household `media.<domain>`), so no pass can claim a
+  household's name: the stack touches only its own configured names. What
+  remains is the token's reach — a Cloudflare token is scoped to a whole zone,
+  so the test box's could change any record in it — accepted for the owner's
+  own boxes; a household's real zone with other live records would want a
+  second domain. The test box keeps one wildcard certificate
   reused across passes (`TLS_SOURCE=own`: a request a pass meets Let's
   Encrypt's weekly limit), renewed by a small DNS-challenge script rather
   than by hand; the canary renews its own. The matrix never runs on the

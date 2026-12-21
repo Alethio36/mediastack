@@ -19,7 +19,7 @@ x-armour: &no-foreign-watchtower
 
 services:
   unbound:
-    image: klutchell/unbound:latest
+    image: klutchell/unbound:latest@sha256:327a63933b64ec218b1e5908904ea84ba49995a04fff3b867f7c17e6bc754856
     container_name: ${UNBOUND_NAME:-mediastack-unbound}
     profiles: ["unbound"]
     # in gluetun's namespace, always: its queries leave through the tunnel

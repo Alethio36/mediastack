@@ -941,10 +941,20 @@ update_holds() { # (targets changed) — the held ones leave targets, with their
         why=$("${s//-/_}_update_ready") && continue
         # a version asked for by name (--to) is not quietly kept from you: refused, said
         [[ -z "$to_tag" ]] || die "update: $s $to_tag is refused — $why. Nothing applied; the pin to $to_tag stays until: ./mediastack.sh unpin $s"
-        img=$(sudo docker inspect -f '{{.Image}}' "$(svc_cname "$s")" 2>/dev/null) \
-            && sudo docker tag "$img" "$(svc_image "$s")" \
-            || die "update: $s is held ($why), but its tag could not be pointed back at the image it runs — nothing applied. Inspect: sudo docker images"
-        warn "$s: held at ${before[$s]:-what it runs} — $why. The next update asks again."
+        if [[ "$(svc_image "$s")" == *@* ]]; then
+            # pinned by digest in the code: no tag can point back (Docker refuses a
+            # tag with a digest, and compose follows the digest) — held by a pin of
+            # its own to the image it runs, until its owner unpins it
+            [[ -n "${before_d[$s]:-}" ]] \
+                || die "update: $s is held ($why), but the image it runs could not be named — nothing applied. Inspect: sudo docker images"
+            pin_service "$s" "${before_d[$s]}"
+            warn "$s: held at ${before[$s]:-what it runs} — $why. Pinned here to the image it runs: ./mediastack.sh unpin $s once the stack's next version names one that is ready."
+        else
+            img=$(sudo docker inspect -f '{{.Image}}' "$(svc_cname "$s")" 2>/dev/null) \
+                && sudo docker tag "$img" "$(svc_image "$s")" \
+                || die "update: $s is held ($why), but its tag could not be pointed back at the image it runs — nothing applied. Inspect: sudo docker images"
+            warn "$s: held at ${before[$s]:-what it runs} — $why. The next update asks again."
+        fi
         UPDATE_HELD+=("$s: $why"); changed+=("$s: held at ${before[$s]:-what it runs} — $why")
         held+=("$s"); for m in $(svc_members "$s"); do held+=("$m"); done
     done

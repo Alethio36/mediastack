@@ -16,7 +16,7 @@ x-armour: &no-foreign-watchtower
 
 services:
   lazylibrarian:
-    image: lscr.io/linuxserver/lazylibrarian:latest
+    image: lscr.io/linuxserver/lazylibrarian:05e43927-ls425@sha256:9ce219d80d2edc8f922c9132917edcdb4a5ac875bd0bbd96272041c060cdb758
     container_name: ${LAZYLIBRARIAN_NAME:-mediastack-lazylibrarian}
     profiles: ["lazylibrarian"]
     environment:

@@ -22,7 +22,7 @@ x-armour: &no-foreign-watchtower
 
 services:
   apprise:
-    image: lscr.io/linuxserver/apprise-api:latest
+    image: lscr.io/linuxserver/apprise-api:v2.4.0-ls275@sha256:17207569cfeb685c1d18adcdffa395327a3a2f3aae23de33af43f614161b1a61
     container_name: ${APPRISE_NAME:-mediastack-apprise}
     profiles: ["apprise"]
     environment:

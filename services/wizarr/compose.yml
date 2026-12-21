@@ -15,7 +15,7 @@ x-armour: &no-foreign-watchtower
 
 services:
   wizarr:
-    image: ghcr.io/wizarrrr/wizarr:latest
+    image: ghcr.io/wizarrrr/wizarr:latest@sha256:c5e72cc23defa344c26d69cb99769f4aaf6c063ee163ed23d07c6bb0d9d57354
     container_name: ${WIZARR_NAME:-mediastack-wizarr}
     profiles: ["wizarr"]
     # invitations make Jellyfin accounts: enabling Wizarr brings Jellyfin

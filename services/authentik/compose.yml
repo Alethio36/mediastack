@@ -65,7 +65,7 @@ x-authentik-outpost-health: &authentik-outpost-health
 
 services:
   authentik:
-    image: ghcr.io/goauthentik/server:2026.8
+    image: ghcr.io/goauthentik/server:2026.8.7@sha256:1675a017c46ba7f4f15333aeafeeb64538c581673bcbcd36af872cdf7de4e7f7
     container_name: ${AUTHENTIK_NAME:-mediastack-authentik}
     profiles: ["authentik"]
     command: server
@@ -126,7 +126,7 @@ services:
     cap_drop: [NET_RAW]   # no raw sockets: a root process in it cannot fake another container's address on the bridge (H5)
 
   authentik-worker:
-    image: ghcr.io/goauthentik/server:2026.8
+    image: ghcr.io/goauthentik/server:2026.8.7@sha256:1675a017c46ba7f4f15333aeafeeb64538c581673bcbcd36af872cdf7de4e7f7
     container_name: ${AUTHENTIK_WORKER_NAME:-mediastack-authentik-worker}
     profiles: ["authentik"]
     command: worker
@@ -175,7 +175,7 @@ services:
     # release as the server, always — authentik requires outposts to match.
     # Starts once `wire authentik` has fetched its token (AUTHENTIK_LDAP_TOKEN);
     # reached only through Traefik: LDAPS on ldap.<domain>, from the stack network only.
-    image: ghcr.io/goauthentik/ldap:2026.8
+    image: ghcr.io/goauthentik/ldap:2026.8.7@sha256:b0400c194cd8f4b7b98b2685926cd7c5d79c036d2ca2d6ec61fff3138c90096e
     container_name: ${AUTHENTIK_LDAP_NAME:-mediastack-authentik-ldap}
     profiles: ["authentik"]
     user: "${AUTHENTIK_UID}:${MEDIA_GROUP_GID:-13000}"
@@ -222,7 +222,7 @@ services:
 
   authentik-db:
     # the Debian image, not alpine: it can run as an arbitrary UID (the shard's)
-    image: postgres:16
+    image: postgres:16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea
     container_name: ${AUTHENTIK_DB_NAME:-mediastack-authentik-db}
     profiles: ["authentik"]
     user: "${AUTHENTIK_UID}:${MEDIA_GROUP_GID:-13000}"

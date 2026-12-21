@@ -16,7 +16,7 @@ x-armour: &no-foreign-watchtower
 
 services:
   deluge:
-    image: lscr.io/linuxserver/deluge:latest
+    image: lscr.io/linuxserver/deluge:2.2.0-ls390@sha256:9ec59d3d46e51240159e147aa7c54769573c5f7e30163b0f6a6818c9992c4f8c
     container_name: ${DELUGE_NAME:-mediastack-deluge}
     profiles: ["deluge"]
     environment:

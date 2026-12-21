@@ -15,7 +15,7 @@ x-armour: &no-foreign-watchtower
 
 services:
   kavita:
-    image: jvmilazz0/kavita:latest
+    image: jvmilazz0/kavita:latest@sha256:699638256eaf484bb634deb9a68dbf93b9aeb77562bfe2f90c9b57dbdfff2571
     container_name: ${KAVITA_NAME:-mediastack-kavita}
     profiles: ["kavita"]
     # The official image ignores PUID/PGID (its entrypoint's user switch is

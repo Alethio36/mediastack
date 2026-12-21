@@ -14,7 +14,7 @@ services:
   # Rootful by upstream design: the official image maps no user and writes
   # /config as root. No UID entry exists for it — doctor skips the audit.
   ersatztv:
-    image: ghcr.io/ersatztv/ersatztv:latest
+    image: ghcr.io/ersatztv/ersatztv:latest@sha256:7c402e5f348184359e0951b44d55fb6db3df671fa77fc91dcbd609034d28778b
     container_name: ${ERSATZTV_NAME:-mediastack-ersatztv}
     profiles: ["ersatztv"]
     environment:

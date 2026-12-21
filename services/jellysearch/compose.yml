@@ -18,7 +18,7 @@ x-armour: &no-foreign-watchtower
 
 services:
   jellysearch:
-    image: domistyle/jellysearch:latest
+    image: domistyle/jellysearch:latest@sha256:e758fefa1020c0a6fb2504f48d150f9ed454a5155ca61bf2d89ff9df50ea171d
     container_name: ${JELLYSEARCH_NAME:-mediastack-jellysearch}
     profiles: ["jellysearch"]
     # Runs as Jellyfin's identity: its whole job is reading Jellyfin's DB.

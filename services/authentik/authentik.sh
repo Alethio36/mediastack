@@ -170,8 +170,8 @@ authentik_secrets_make() { # generate what is missing — never over a database 
     return 0
 }
 
-authentik_release_of() { # authentik_release_of IMAGE-OR-VERSION -> YYYY.N (its release, without the patch)
-    local v=${1##*:}
+authentik_release_of() { # authentik_release_of IMAGE-OR-VERSION -> YYYY.N (its release, without the patch); a pin's digest is not its tag
+    local v=${1%%@*}; v=${v##*:}
     [[ "$v" =~ ^([0-9]{4}\.[0-9]+) ]] || return 1
     echo "${BASH_REMATCH[1]}"
 }

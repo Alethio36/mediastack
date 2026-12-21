@@ -24,7 +24,7 @@ set -euo pipefail
 ROOT=${PINS_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 die() { echo "pins: $*" >&2; exit 1; }
 
-lines() { # file TAB line TAB image, every image line of the catalogue (drafts/ is not the catalogue)
+lines() { # file TAB line TAB image, every image line of the catalogue (services/*/compose.yml, nothing else)
     local f
     for f in "$ROOT"/services/*/compose.yml; do
         awk -v f="${f#"$ROOT"/}" '/^[[:space:]]+image:[[:space:]]/ { i = $0; sub(/^[[:space:]]+image:[[:space:]]+/, "", i); sub(/[[:space:]]+$/, "", i); print f "\t" NR "\t" i }' "$f"

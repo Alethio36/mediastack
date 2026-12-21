@@ -68,7 +68,7 @@
         "UWSGI_MASTER": "1",
         "UWSGI_PROCESSES": "4"
       },
-      "image": "lscr.io/linuxserver/apprise-api:latest",
+      "image": "lscr.io/linuxserver/apprise-api:v2.4.0-ls275@sha256:17207569cfeb685c1d18adcdffa395327a3a2f3aae23de33af43f614161b1a61",
       "labels": {
         "com.centurylinklabs.watchtower.enable": "false",
         "mediastack.auth": "gate",
@@ -126,7 +126,7 @@
         "TUNNEL_TOKEN": "fixture-secret-tunnel",
         "TZ": "Etc/UTC"
       },
-      "image": "cloudflare/cloudflared:latest",
+      "image": "cloudflare/cloudflared:latest@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4",
       "labels": {
         "com.centurylinklabs.watchtower.enable": "false",
         "mediastack.config": "false",
@@ -165,7 +165,7 @@
         "DISABLE_ONLINE_API": "false",
         "TZ": "Etc/UTC"
       },
-      "image": "crowdsecurity/crowdsec:v1.8.3",
+      "image": "crowdsecurity/crowdsec:v1.8.3@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42",
       "labels": {
         "com.centurylinklabs.watchtower.enable": "false",
         "mediastack.config": "true",
@@ -217,7 +217,7 @@
         "JELLYFIN_PublishedServerUrl": "",
         "TZ": "Etc/UTC"
       },
-      "image": "jellyfin/jellyfin:latest",
+      "image": "jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771",
       "labels": {
         "com.centurylinklabs.watchtower.enable": "false",
         "mediastack.auth": "native",
@@ -308,7 +308,7 @@
         "CF_DNS_API_TOKEN": "fixture-cloudflare-token",
         "TZ": "Etc/UTC"
       },
-      "image": "traefik:v3",
+      "image": "traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09",
       "labels": {
         "com.centurylinklabs.watchtower.enable": "false",
         "mediastack.backup": "true",
@@ -408,7 +408,7 @@
       "dns_search": [
         "."
       ],
-      "image": "nginxinc/nginx-unprivileged:stable-alpine",
+      "image": "nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03",
       "labels": {
         "com.centurylinklabs.watchtower.enable": "false",
         "mediastack.shard": "traefik",
@@ -442,7 +442,7 @@
       "dns_search": [
         "."
       ],
-      "image": "nginxinc/nginx-unprivileged:stable-alpine",
+      "image": "nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03",
       "labels": {
         "com.centurylinklabs.watchtower.enable": "false",
         "mediastack.links": "pages",

@@ -17,7 +17,7 @@ x-armour: &no-foreign-watchtower
 
 services:
   watchstate:
-    image: ghcr.io/arabcoders/watchstate:latest
+    image: ghcr.io/arabcoders/watchstate:latest@sha256:1ddbbcf7d064ae132abe544e7267713840a0e964d70809a9d2af12bf3118f36e
     container_name: ${WATCHSTATE_NAME:-mediastack-watchstate}
     profiles: ["watchstate"]
     # rootless image: runs as, and must own /config as, this user

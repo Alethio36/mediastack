@@ -12,7 +12,7 @@ x-armour: &no-foreign-watchtower
 
 services:
   meilisearch:
-    image: getmeili/meilisearch:v1.34
+    image: getmeili/meilisearch:v1.34.3@sha256:82767d2afc4fb6c3e4ebadb134ca6ef5687c894ae9e152928619393b1f331681
     container_name: ${MEILISEARCH_NAME:-mediastack-meilisearch}
     profiles: ["meilisearch"]
     user: "${MEILISEARCH_UID}:${MEDIA_GROUP_GID:-13000}"

@@ -277,7 +277,10 @@ Follows one service's log as it is written (Ctrl-C stops).
 ### update
 `update [svc] [--to TAG] [--dry-run|--now]`
 
-Updates the container images: a restore point first, then pull, recreate
+Updates the container images to the versions the stack's code pins (each
+image's version and digest — see the README, "Updates and release
+channels"): until the code moves a pin it finds nothing to change. A restore
+point first, then pull, recreate
 (the VPN'd services through the leak gate — refused while it is closed) and
 a health check, then `wire --verify` when a version changed: a new version
 that reset settings mediastack owns is reported to ops with the fix, never

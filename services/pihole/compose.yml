@@ -14,7 +14,7 @@ x-armour: &no-foreign-watchtower
 
 services:
   pihole:
-    image: pihole/pihole:latest
+    image: pihole/pihole:2026.12.0@sha256:dfc42061ef48df869b8ac128ff7a5d4af021d113419ac1458995f100f870d026
     container_name: ${PIHOLE_NAME:-mediastack-pihole}
     profiles: ["pihole"]
     ports:
