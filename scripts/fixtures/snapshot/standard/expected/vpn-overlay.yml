@@ -30,6 +30,8 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - {type: bind, source: "/srv/fixture-data/media/audiobooks", target: "/audiobooks", bind: {create_host_path: false}}
+      - {type: bind, source: "/srv/fixture-data/media/podcasts", target: "/podcasts", bind: {create_host_path: false}}
   bazarr:
     network_mode: "service:gluetun"
     depends_on:
@@ -60,6 +62,7 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - {type: bind, source: "/srv/fixture-data/torrent", target: "/data/torrent", bind: {create_host_path: false}}
   dispatcharr:
     networks: [mediastack-backend, mediastack-livetv]
     dns_search: ["."]
@@ -74,6 +77,7 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - {type: bind, source: "/srv/fixture-data/media/recordings", target: "/data/recordings", bind: {create_host_path: false}}
   lazylibrarian:
     network_mode: "service:gluetun"
     depends_on:
@@ -127,6 +131,7 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - {type: bind, source: "/srv/fixture-data/torrent", target: "/data/torrent", bind: {create_host_path: false}}
   radarr:
     network_mode: "service:gluetun"
     depends_on:
@@ -202,6 +207,7 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - {type: bind, source: "/srv/fixture-data/torrent", target: "/data/torrent", bind: {create_host_path: false}}
   authentik:
     networks: [mediastack-backend, mediastack-authentik-db]
   authentik-db:
@@ -232,6 +238,7 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - {type: bind, source: "/srv/fixture-data/media", target: "/media", read_only: true, bind: {create_host_path: false}}
   jellyfin:
     networks: [mediastack-frontend, mediastack-livetv]
     volumes:
@@ -241,6 +248,7 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - {type: bind, source: "/srv/fixture-data/media", target: "/media", read_only: true, bind: {create_host_path: false}}
   jellysearch:
     networks: [mediastack-frontend, mediastack-search]
   kavita:
@@ -252,6 +260,9 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - {type: bind, source: "/srv/fixture-data/media/books", target: "/books", read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "/srv/fixture-data/media/comics", target: "/comics", read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "/srv/fixture-data/media/manga", target: "/manga", read_only: true, bind: {create_host_path: false}}
   meilisearch:
     networks: [mediastack-search]
   navidrome:
@@ -263,6 +274,7 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - {type: bind, source: "/srv/fixture-data/media/music", target: "/music", read_only: true, bind: {create_host_path: false}}
   olivetin:
     networks: [mediastack-panel]
   pihole:

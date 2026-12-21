@@ -310,6 +310,12 @@ mergerfs does, not what its options say. Today's only check —
   whose marker is recorded, so a first `up` writes the overlay again once it
   has marked one. Doctor lists each folder — what it is on, its marker, the
   services that need it — and fails one mounting it without its marker.
+  Every other bind below such a folder (a kind's folder, the downloads) and
+  every library folder's bind is written the same way, never created: the
+  test box found Docker making a refused service's other missing folders on
+  the empty share before refusing it (21 Dec 2026). The stack makes those
+  folders itself before any start (`provision`, the data tree), so Docker never
+  has to; one that is missing refuses the start, by name.
 - **Space**: doctor checks each filesystem once (folders on one drive counted
   together; a pool's members each), and ops hears when one runs low.
 - **Permissions**: the folder must be the media group's; `provision` sets it

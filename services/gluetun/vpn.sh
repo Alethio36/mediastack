@@ -421,6 +421,8 @@ vpn_gen() {
     while IFS=$'\t' read -r lsvc lline; do [[ -z "$lsvc" ]] || libvol[$lsvc]+="$lline"$'\n'; done <<<"$lb"
     # each folder's marker, mounted where the folder is: Docker refuses to start the service without it (lib/libraries.sh)
     while IFS=$'\t' read -r lsvc mname mpath; do [[ -z "$lsvc" ]] || markvol[$lsvc]+="$(data_mark_volume "$mname" "$mpath")"$'\n'; done < <(data_marks_items "$bj" "$lb")
+    # and its own binds below such a folder: never created by Docker (lib/libraries.sh data_binds_items)
+    while IFS=$'\t' read -r lsvc lline; do [[ -z "$lsvc" ]] || markvol[$lsvc]+="$lline"$'\n'; done < <(data_binds_items "$bj")
     vol_block() { # vol_block SVC [CLAMAV-LINES] — its volumes onto the stanza being written (vpn_gen's stanzas): the import gate's, its library folders', then its markers
         local items="${2:+$(sed 1d <<<"$2")$'\n'}${libvol[$1]:-}${markvol[$1]:-}"
         volsaid[$1]=1

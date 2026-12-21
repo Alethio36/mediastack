@@ -27,8 +27,9 @@
 #                    Docker refuses every service that mounts it (its marker
 #                    gone), starts the rest; the first check holds them; back,
 #                    they start on their own
-#   dns-down         Unbound and Pi-hole crashed (whichever is on): doctor says
-#                    so; they come back, nothing left failed
+#   dns-down         Unbound and Pi-hole crashed (whichever is on): each started
+#                    again by itself (Docker's restart policy, or the supervisor
+#                    for Unbound in the tunnel), nothing left failed
 #   docker-restart   Docker itself restarted: every container back, the VPN
 #                    group through the leak gate
 #   drift            a wired setting changed by hand in the app's own API (the
@@ -130,13 +131,24 @@ fails_of() { # doctor's FAIL lines (sorted); a doctor that never finishes is one
 egress() { # egress CONTAINER -> 0 when it reaches the internet (1.1.1.1 over HTTPS)
     sudo docker exec "$1" sh -c 'if command -v curl >/dev/null; then curl -sk -m 8 -o /dev/null https://1.1.1.1; else wget -q -T 8 -O /dev/null --no-check-certificate https://1.1.1.1; fi' >/dev/null 2>&1
 }
+declare -A CRASHED=()   # container -> when it had started, before its crash
 crash() { # crash CONTAINER... — its process killed from the host, as a real crash: `docker kill` counts as a stop by hand, and Docker's restart policy then never brings it back (moby#47792)
     local c pid
     for c in "$@"; do
+        CRASHED[$c]=$(sudo docker inspect -f '{{.State.StartedAt}}' "$c")
         pid=$(sudo docker inspect -f '{{.State.Pid}}' "$c")
         [[ "$pid" =~ ^[1-9][0-9]*$ ]] || { flunk "crash: $c has no process to kill"; continue; }
         sudo kill -KILL "$pid"
     done
+}
+came_back() { # came_back NAME — each crashed container started again since its crash: the crash took, and what brought it back was the stack's own (Docker's policy, or the supervisor for the VPN group)
+    local c now
+    for c in "${!CRASHED[@]}"; do
+        now=$(sudo docker inspect -f '{{.State.StartedAt}}' "$c" 2>/dev/null || true)
+        if [[ -n "$now" && "$now" != "${CRASHED[$c]}" ]]; then pass "$1: $c crashed and came back by itself"
+        else flunk "$1: $c was not started again — the crash did not take, or nothing brought it back"; fi
+    done
+    CRASHED=()
 }
 vpnd() { local s; for s in qbittorrent deluge transmission; do svc_enabled "$s" && [[ "$(c_netmode "$(svc_cname "$s")")" == container:* ]] && { svc_cname "$s"; return 0; }; done; return 1; }
 
@@ -232,6 +244,7 @@ sc_app_crash() {
     crash "$(svc_cname "$s")"
     await_recovery app-crash
     (( ! stop )) || return 0
+    came_back app-crash
     if ./mediastack.sh wire --verify > "$work/verify" 2>&1; then pass "app-crash: $s's settings intact (wire --verify: no drift)"
     else flunk "app-crash: $s drifted after its crash — $(grep -E '^(::|FAIL)' "$work/verify" | sed -n 1p)"; fi
 }
@@ -283,9 +296,11 @@ sc_dns_down() {
     for s in unbound pihole; do svc_enabled "$s" && c+=("$(svc_cname "$s")"); done
     (( ${#c[@]} )) || { note "neither Unbound nor Pi-hole — skipped"; return 0; }
     crash "${c[@]}"
-    sleep 20
-    reported dns-down
+    # no "doctor says so" here: Docker restarts a crashed container in seconds, before any
+    # look could see it down (found live, 21 Dec 2026) — that it came back is the proof
     await_recovery dns-down
+    (( ! stop )) || return 0
+    came_back dns-down
 }
 sc_docker_restart() {
     sudo systemctl restart docker

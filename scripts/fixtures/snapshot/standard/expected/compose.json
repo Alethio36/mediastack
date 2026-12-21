@@ -205,6 +205,7 @@
           "type": "bind"
         },
         {
+          "create_host_path": false,
           "read_only": true,
           "source": "/srv/fixture-data/media",
           "target": "/media",
@@ -412,6 +413,7 @@
           "type": "bind"
         },
         {
+          "create_host_path": false,
           "source": "/srv/fixture-data/torrent",
           "target": "/data/torrent",
           "type": "bind"

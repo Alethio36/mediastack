@@ -145,13 +145,13 @@ data_marks_items() { # data_marks_items BASE-JSON LIBRARY-BINDS -> SERVICE TAB N
     local bj=$1 lb=$2 name p pfx s line
     while IFS=$'\t' read -r name p; do
         [[ -n "$name" ]] || continue
-        pfx=$(yaml_dq "$p"); pfx=${pfx%\"}
+        pfx="source: $(yaml_dq "$p")"; pfx=${pfx%\"}
         {
             jq -r --arg p "$p" '.services | to_entries[] | select([(.value.volumes // [])[] | select(.type == "bind"
                 and (.source == $p or (.source | startswith($p + "/"))))] | length > 0) | .key' <<<"$bj"
             while IFS=$'\t' read -r s line; do
                 [[ -n "$s" ]] || continue
-                if [[ "$line" == *"- $pfx:"* || "$line" == *"- $pfx/"* ]]; then echo "$s"; fi
+                if [[ "$line" == *"$pfx\","* || "$line" == *"$pfx/"* ]]; then echo "$s"; fi
             done <<<"$lb"
         } | sort -u | while read -r s; do printf '%s\t%s\t%s\n' "$s" "$name" "$p"; done
     done < <(data_marks_roots)
@@ -160,6 +160,20 @@ data_mark_volume() { # data_mark_volume NAME PATH -> the overlay's volume item: 
     printf '      - type: bind   # %s: Docker starts this only while the folder carries its marker\n' "$1"
     printf '        source: %s\n        target: %s\n        read_only: true\n        bind:\n          create_host_path: false\n' \
         "$(yaml_dq "$2/$DATA_MARK")" "$DATA_MARKS_DIR/$1"
+}
+
+bind_item() { # bind_item SOURCE TARGET [ro] -> one overlay volume line: a bind Docker never creates (a missing source refuses the start — never a root-owned folder on an empty share)
+    printf -- '- {type: bind, source: %s, target: %s%s, bind: {create_host_path: false}}' "$(yaml_dq "$1")" "$(yaml_dq "$2")" "$([[ "${3:-}" == ro ]] && echo ', read_only: true')"
+}
+data_binds_items() { # data_binds_items BASE-JSON -> SERVICE TAB its overlay line, for each of its own binds below a folder held to a marker: the same bind, never created
+    # Docker made a refused service's other missing folders before refusing it, on the empty share (found live, 21 Dec 2026: media/recordings)
+    local name p
+    while IFS=$'\t' read -r name p; do
+        [[ -n "$name" ]] || continue
+        jq -r --arg p "$p" --arg m "$p/$DATA_MARK" '.services | to_entries[] | .key as $s | (.value.volumes // [])[]
+            | select(.type == "bind" and (.source | startswith($p + "/")) and .source != $m)
+            | [$s, .source, .target, (if .read_only then "ro" else "" end)] | @tsv' <<<"$1"
+    done < <(data_marks_roots) | while IFS=$'\t' read -r s src tgt ro; do printf '%s\t      %s\n' "$s" "$(bind_item "$src" "$tgt" "$ro")"; done
 }
 
 yaml_dq() { # yaml_dq TEXT -> TEXT as a YAML double-quoted scalar compose reads literally ($ as $$)
@@ -179,18 +193,18 @@ lib_binds_all() {
             [[ "$kk" == "$k" ]] || continue
             if [[ "$tgt" != - ]]; then
                 # its own mount of the kind's folder: this folder beside it, as that mount is
-                printf '%s\t      - %s\n' "$svc" "$(yaml_dq "$host:${tgt%/*}/$n$([[ "$ro" == ro ]] && echo :ro)")"
+                printf '%s\t      %s\n' "$svc" "$(bind_item "$host" "${tgt%/*}/$n" "$ro")"
             elif [[ "$p" != - ]]; then
                 # through /data: a folder of its own place where the others are (inside the data root, /data shows it already)
                 jq -e --arg s "$svc" --arg src "$droot" '[.services[$s].volumes[]? | select(.type == "bind" and .source == $src and .target == "/data")] | length > 0' <<<"$bj" >/dev/null || continue
-                printf '%s\t      - %s\n' "$svc" "$(yaml_dq "$host:/data/media/$n")"
+                printf '%s\t      %s\n' "$svc" "$(bind_item "$host" "/data/media/$n")"
             fi
         done <<<"$kl"
         [[ "$p" != - ]] || continue
         # the apps that see media/ whole (Jellyfin, ErsatzTV): where the others are
         while IFS=$'\t' read -r svc tgt ro; do
             [[ -n "$svc" ]] || continue
-            printf '%s\t      - %s\n' "$svc" "$(yaml_dq "$host:$tgt/$n${ro:+:ro}")"
+            printf '%s\t      %s\n' "$svc" "$(bind_item "$host" "$tgt/$n" "$ro")"
         done < <(jq -r --arg src "$droot/media" '.services | to_entries[] | .key as $s
             | (.value.volumes // [])[] | select(.type == "bind" and .source == $src) | "\($s)\t\(.target)\t\(if .read_only then "ro" else "" end)"' <<<"$bj")
     done < <(libraries_folders)

@@ -57,18 +57,20 @@ bj=$(jq -n --arg d /srv/d '{services: {
     qbittorrent: {volumes: [{type: "bind", source: ($d + "/torrent"), target: "/data/torrent"}]} }}')
 libraries_load
 got=$(libraries_binds "$bj")
+b() { printf '%s\t      %s' "$1" "$(bind_item "$2" "$3" "${4:-}")"; }   # each a bind Docker never creates
 want=$(printf '%s\n' \
-    'radarr	      - "/mnt/nas/my $$films:/data/media/films-nas"' \
-    'bazarr	      - "/mnt/nas/my $$films:/data/media/films-nas"' \
-    'myreader	      - "/mnt/nas/my $$films:/films-nas:ro"' \
-    'jellyfin	      - "/mnt/nas/my $$films:/media/films-nas:ro"' \
-    'navidrome	      - "/srv/d/media/music-2:/music-2:ro"' \
-    'audiobookshelf	      - "/mnt/p:/pods-x"' \
-    'jellyfin	      - "/mnt/p:/media/pods-x:ro"')
+    "$(b radarr '/mnt/nas/my $films' /data/media/films-nas)" \
+    "$(b bazarr '/mnt/nas/my $films' /data/media/films-nas)" \
+    "$(b myreader '/mnt/nas/my $films' /films-nas ro)" \
+    "$(b jellyfin '/mnt/nas/my $films' /media/films-nas ro)" \
+    "$(b navidrome /srv/d/media/music-2 /music-2 ro)" \
+    "$(b audiobookshelf /mnt/p /pods-x)" \
+    "$(b jellyfin /mnt/p /media/pods-x ro)")
+[[ "$(sed -n 1p <<<"$want")" == 'radarr	      - {type: bind, source: "/mnt/nas/my $$films", target: "/data/media/films-nas", bind: {create_host_path: false}}' ]] || fail_ "a library bind: one line, \$ kept literal, never created: $(sed -n 1p <<<"$want")"; pass
 [[ "$got" == "$want" ]] || fail_ "each app gets each folder where it looks (its mediastack.kinds; a service of yours alike), once:"$'\n'"$got"; pass
 [[ "$got" != *lidarr* && "$got" != *qbittorrent* ]] || fail_ "a folder in the data root adds nothing /data shows already; download clients never see the library"; pass
 printf 'old-films\tmovies\t/mnt/old\n' > "$STATE_DIR/libraries-active"
-[[ "$(libraries_binds "$bj")" == *'radarr	      - "/mnt/old:/data/media/old-films"'* ]] || fail_ "a folder leaving the file keeps its mounts until up lets it go"; pass
+[[ "$(libraries_binds "$bj")" == *"$(b radarr /mnt/old /data/media/old-films)"* ]] || fail_ "a folder leaving the file keeps its mounts until up lets it go"; pass
 
 # ---- letting go ----
 lib '[films-nas]' 'kind = movies' 'path = /mnt/nas'
@@ -187,7 +189,7 @@ bj=$(jq -n '{services: {
     paperless: {volumes: [{type: "bind", source: "/srv/scans", target: "/consume"}]},
     pihole:    {volumes: [{type: "bind", source: "/srv/c/pihole", target: "/etc/pihole"}]},
     lookalike: {volumes: [{type: "bind", source: "/srv/dx", target: "/x"}]} }}')
-lb=$(printf 'radarr\t      - %s\njellyfin\t      - %s\n' "$(yaml_dq /mnt/nas:/data/media/films-nas)" "$(yaml_dq /mnt/nas:/media/films-nas:ro)")
+lb=$(printf 'radarr\t      %s\njellyfin\t      %s\nsonarr\t      %s\n' "$(bind_item /mnt/nas /data/media/films-nas)" "$(bind_item /mnt/nas /media/films-nas ro)" "$(bind_item /mnt/nasty /data/x)")
 [[ "$(data_marks_roots)" == $'data-root\t/srv/d\nlib-films-nas\t/mnt/nas\nown-1\t/srv/scans' ]] \
     || fail_ "the folders held to a marker: the data root, a path folder whose marker is recorded (not one still to be marked, not one inside the data root), one of yours: $(data_marks_roots)"; pass
 [[ "$(data_marks_items "$bj" "$lb")" == $'jellyfin\tdata-root\t/srv/d\nradarr\tdata-root\t/srv/d\njellyfin\tlib-films-nas\t/mnt/nas\nradarr\tlib-films-nas\t/mnt/nas\npaperless\town-1\t/srv/scans' ]] \
@@ -198,6 +200,10 @@ lb=$(printf 'radarr\t      - %s\njellyfin\t      - %s\n' "$(yaml_dq /mnt/nas:/da
         read_only: true
         bind:
           create_host_path: false' ]] || fail_ "the mount: the marker file, read-only, never created (a missing file: Docker refuses the start), a \$ kept literal: $(data_mark_volume data-root '/srv/my $d')"; pass
+# the service's own binds below a held folder: the same bind, never created; the folder itself, the marker and other folders not
+[[ "$(data_binds_items "$(jq '.services.jellyfin.volumes += [{type: "bind", source: "/srv/d/.mediastack-data", target: "/.mediastack-marks/data-root", read_only: true}]' <<<"$bj")")" \
+    == "$(printf 'jellyfin\t      %s' "$(bind_item /srv/d/media /media ro)")" ]] \
+    || fail_ "a bind below the data root re-made never to be created, and only it: $(data_binds_items "$bj")"; pass
 grep -q 'markvol\[\$1\]' <(awk '/^vpn_gen\(\)/,/^}/' services/gluetun/vpn.sh) && grep -q '"${!markvol\[@\]}"' services/gluetun/vpn.sh \
     || fail_ "vpn_gen writes each service's markers, a service with no stanza of its own too"; pass
 grep -q 'data_marks_roots)" != "$marks"' <(awk '/^cmd_up\(\)/,/^}/' mediastack.sh) || fail_ "up writes the overlay again when a marker is recorded for the first time"; pass
