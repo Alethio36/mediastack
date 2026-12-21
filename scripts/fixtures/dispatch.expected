@@ -5,14 +5,10 @@ CALL cmd_help [0]
 ## --help
 CALL cmd_help [0]
 ## bogus
-FAIL Unknown command 'bogus'
-
-CALL cmd_help [0]
+FAIL unknown command 'bogus'  Every command: ./mediastack.sh help
 rc=1
 ## bogus --flag
-FAIL Unknown command 'bogus'
-
-CALL cmd_help [0]
+FAIL unknown command 'bogus'  Every command: ./mediastack.sh help
 rc=1
 ## help extra
 CALL cmd_help [1] extra
