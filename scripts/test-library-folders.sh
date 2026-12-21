@@ -103,12 +103,13 @@ RENDERED_JSON=$(jq -n '{services: {
 render() { :; }; svc_cname() { echo "c-$1"; }; c_state() { [[ " ${EXITED:-} " == *" ${1#c-} "* ]] && echo exited || echo running; }; sudo() { "$@"; }
 docker() { echo "docker $*" >> "$T/calls"; }; notify() { echo "notify $1|$2|$4" >> "$T/calls"; echo "$3" >> "$T/bodies"; }
 svc_enabled() { return 0; }; vpn_group() { echo bazarr; }; DC() { echo "DC $*" >> "$T/calls"; [[ -z "${DC_FAIL:-}" ]]; }
+real_mount_hint=$(declare -f data_mount_hint); data_mount_hint() { echo "HINT for $1"; }   # never this host's own /etc/fstab (a CI runner lists /mnt there)
 data_mark_verify() { [[ ! -e "$T/gone" ]] && return 0; echo "it has no marker"; return 1; }
 : > "$T/calls"; touch "$T/gone"
 libraries_watch >/dev/null
 [[ "$(grep -c '^docker stop c-bazarr c-jellyfin c-radarr$' "$T/calls")" == 1 && "$(grep -c 'notify ops|Media folder missing|failure' "$T/calls")" == 1 ]] \
     || fail_ "a folder gone: every service mounting it stopped, Jellyfin's read-only mount too (a scan of an empty folder drops its library); not Sonarr, elsewhere; ops told: $(cat "$T/calls")"; pass
-[[ "$(cat "$T/bodies")" == "[films-nas] (/mnt/nas) has no marker: its drive or share is not mounted there. Stopped: bazarr jellyfin radarr. They start again on their own once it is back (checked every 5 minutes); until then nothing writes to the system disk and no library scan runs. To bring it back: "*"add-mount)." ]] \
+[[ "$(cat "$T/bodies")" == "[films-nas] (/mnt/nas) has no marker: its drive or share is not mounted there. Stopped: bazarr jellyfin radarr. They start again on their own once it is back (checked every 5 minutes); until then nothing writes to the system disk and no library scan runs. To bring it back: HINT for /mnt/nas." ]] \
     || fail_ "the notice: what is wrong, Jellyfin among those stopped, that they come back, how to bring it back — once, no terminal 'then retry': $(cat "$T/bodies")"; pass
 [[ "$(libraries_held | paste -sd' ')" == "bazarr jellyfin radarr" ]] || fail_ "the held services are known: $(libraries_held)"; pass
 libraries_watch >/dev/null
@@ -148,7 +149,7 @@ data_mark_verify() { echo "its marker could not be read in 5 seconds — a stale
 : > "$T/calls"; libraries_watch >/dev/null 2>&1
 [[ ! -s "$T/calls" && "$(libraries_held)" == radarr ]] || fail_ "held, then hung: still held, nothing started: $(cat "$T/calls")"; pass
 data_mark_verify() { [[ ! -e "$T/gone" ]] && return 0; echo "it has no marker"; return 1; }
-rm -f "$STATE_DIR/libraries-held"; : > "$T/calls"; unset -f svc_enabled vpn_group DC
+rm -f "$STATE_DIR/libraries-held"; : > "$T/calls"; unset -f svc_enabled vpn_group DC; eval "$real_mount_hint"
 ( data_mark_verify() { echo "its marker could not be read in 5 seconds — a stale or hung network mount."; return 1; }; libraries_watch >/dev/null )
 [[ ! -s "$T/calls" && -z "$(libraries_held)" ]] || fail_ "a share that hangs: said, nothing stopped (writes there wait, they do not reach the system disk): $(cat "$T/calls")"; pass
 # a folder of yours on a share (new-service): held to its marker like a library folder, while its service is enabled
