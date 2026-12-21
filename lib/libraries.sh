@@ -336,8 +336,9 @@ libraries_watch() { # the 5-minute check (vpn-watch): a data drive or library sh
         done
         mapfile -t start < <(printf '%s\n' "${start[@]}" | awk 'NF && !seen[$0]++')
         # the VPN group's: no longer held, the supervisor starts them next, through the gate (vpn_supervise)
+        local names=""; for line in "${back[@]}"; do names+="${names:+, }${line%%$'\t'*}"; done
         if (( ${#start[@]} )) && ! DC up -d --no-recreate "${start[@]}" >/dev/null; then   # gate-ok: starts only what this check held stopped; --no-recreate touches nothing running
-            notify ops "Media folder back — start failed" "$(cut -f1 <(printf '%s\n' "${back[@]}") | paste -sd' ' | sed 's/ /, /g') there again, but these did not start: ${start[*]}. Run ./mediastack.sh up." failure
+            notify ops "Media folder back — start failed" "$names there again, but these did not start: ${start[*]}. Run ./mediastack.sh up." failure
             warn "back, but could not start: ${start[*]} — ./mediastack.sh up"
         else
             for line in "${back[@]}"; do
