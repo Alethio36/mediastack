@@ -96,17 +96,18 @@ RENDERED_JSON=$(jq -n '{services: {
     jellyfin: {volumes: [{type: "bind", source: "/mnt/nas", target: "/media/films-nas", read_only: true}]},
     sonarr:   {volumes: [{type: "bind", source: "/srv/d", target: "/data"}]} }}')
 render() { :; }; svc_cname() { echo "c-$1"; }; c_state() { echo running; }; sudo() { "$@"; }
-docker() { echo "docker $*" >> "$T/calls"; }; notify() { echo "notify $1|$2|$4" >> "$T/calls"; }
+docker() { echo "docker $*" >> "$T/calls"; }; notify() { echo "notify $1|$2|$4" >> "$T/calls"; echo "$3" >> "$T/bodies"; }
 data_mark_verify() { [[ ! -e "$T/gone" ]] && return 0; echo "it has no marker"; return 1; }
 : > "$T/calls"; touch "$T/gone"
 libraries_watch >/dev/null
-[[ "$(grep -c '^docker stop c-bazarr c-radarr$' "$T/calls")" == 1 && "$(grep -c 'notify ops|Media folder missing|failure' "$T/calls")" == 1 ]] \
-    || fail_ "a folder gone: what writes there stopped (not Jellyfin, which reads; not Sonarr, elsewhere), ops told: $(cat "$T/calls")"; pass
-[[ "$(libraries_held | paste -sd' ')" == "bazarr radarr" ]] || fail_ "the held services are known: $(libraries_held)"; pass
+[[ "$(grep -c '^docker stop c-bazarr c-jellyfin c-radarr$' "$T/calls")" == 1 && "$(grep -c 'notify ops|Media folder missing|failure' "$T/calls")" == 1 ]] \
+    || fail_ "a folder gone: every service mounting it stopped, Jellyfin's read-only mount too (a scan of an empty folder drops its library); not Sonarr, elsewhere; ops told: $(cat "$T/calls")"; pass
+grep -q 'Stopped: bazarr jellyfin radarr — .*a library scan would drop every title' "$T/bodies" || fail_ "the notice names Jellyfin and why: $(cat "$T/bodies")"; pass
+[[ "$(libraries_held | paste -sd' ')" == "bazarr jellyfin radarr" ]] || fail_ "the held services are known: $(libraries_held)"; pass
 libraries_watch >/dev/null
 [[ "$(wc -l < "$T/calls")" == 2 ]] || fail_ "still gone: told once, stopped once: $(cat "$T/calls")"; pass
 rm "$T/gone"; libraries_watch >/dev/null; libraries_watch >/dev/null
-[[ "$(grep -c 'notify ops|Media folder back|info' "$T/calls")" == 1 && "$(libraries_held | paste -sd' ')" == "bazarr radarr" ]] \
+[[ "$(grep -c 'notify ops|Media folder back|info' "$T/calls")" == 1 && "$(libraries_held | paste -sd' ')" == "bazarr jellyfin radarr" ]] \
     || fail_ "back: said once, still held for up to start: $(cat "$T/calls")"; pass
 rm -f "$STATE_DIR/libraries-held"; : > "$T/calls"
 ( data_mark_verify() { echo "its marker could not be read in 5 seconds — a stale or hung network mount."; return 1; }; libraries_watch >/dev/null )

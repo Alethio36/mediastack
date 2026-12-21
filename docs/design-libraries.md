@@ -7,7 +7,7 @@ below, on purpose: up asks before marking any empty unmarked folder, not only
 an empty mountpoint (an unmounted drive leaves a plain empty folder); the
 template is two parts (`data_tree`, `data_mark_write`), joined by
 `add-pool` when it comes; the 5-minute check also watches `DATA_ROOT`'s own
-marker, and stops whatever writes under a missing folder (read from the
+marker, and stops every service mounting a missing folder, readers too (read from the
 render), not a list by kind; doctor says where Kavita and Audiobookshelf
 show a folder rather than reading their libraries. Since 12a.9
 (docs/design-new-service.md) the table's writers and readers columns are a
@@ -282,11 +282,13 @@ mergerfs does, not what its options say. Today's only check —
 
 - **At `up`**: the marker (section 3).
 - **While running**: the 5-minute check reads each `path` folder's marker and
-  the pool's members. A folder gone: ops told, and the apps that write into
-  it (the arrs of its kind, LazyLibrarian, Bazarr) stopped — without asking,
-  as the leak gate stops the VPN group: a write there goes to the system disk.
-  Jellyfin: how it treats an unreachable library path during a scan is proven
-  on the test box before deciding whether it stops too. They start again at the
+  the pool's members. A folder gone: ops told, and every service that mounts
+  it (the arrs of its kind, LazyLibrarian, Bazarr, and Jellyfin and the other
+  readers) stopped — without asking, as the leak gate stops the VPN group: a
+  write there goes to the system disk, and a library scan of an empty folder
+  drops every title it cannot see (decided Dec 2026; the stress run's row 6
+  checks it). A share that hangs (a hard mount, the NAS off) is only said:
+  reads there wait, they see nothing missing. They start again at the
   next `up`, which checks the markers first. With `add-mount`'s immutable
   mountpoint, a write that slips through fails anyway; doctor warns for a
   `path` on a mount `add-mount` did not make.

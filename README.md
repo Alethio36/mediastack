@@ -557,7 +557,8 @@ unmounted drive leaves an empty folder on the system disk, which has no
 marker. An empty folder with no marker is never marked without asking. A new
 or restored drive that is the right one: `./mediastack.sh configure` marks it
 (it asks). The 5-minute check reads the markers too: a drive or share gone
-while running stops what writes there and tells ops; `up` starts them again.
+while running stops every service that mounts it, Jellyfin too (a scan of an
+empty folder would drop its library), and tells ops; `up` starts them again.
 
 **Extra library folders** go in `custom/libraries.ini`, one section each:
 

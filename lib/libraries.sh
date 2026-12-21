@@ -228,9 +228,10 @@ libraries_retire() { # up: a folder gone from the file is let go once no arr has
 }
 
 # ---- while running: a drive or share gone ----
-lib_rw_services() { # lib_rw_services HOST-DIR -> the running services that write under it (a mount of it, or inside it, not read-only), from the render
+lib_mount_services() { # lib_mount_services HOST-DIR -> the running services that mount it or inside it, read-only too, from the render
+    # a reader too: a library scan of an empty folder drops every title it cannot see (Jellyfin: its metadata, trickplay, collections)
     local d=$1 s
-    for s in $(jq -r --arg d "$d" '.services | to_entries[] | select([(.value.volumes // [])[] | select(.type == "bind" and (.read_only | not)
+    for s in $(jq -r --arg d "$d" '.services | to_entries[] | select([(.value.volumes // [])[] | select(.type == "bind"
         and (.source == $d or (.source | startswith($d + "/"))))] | length > 0) | .key' <<<"$RENDERED_JSON" | sort); do
         [[ "$(c_state "$(svc_cname "$s")")" == running ]] && echo "$s"
     done
@@ -238,7 +239,7 @@ lib_rw_services() { # lib_rw_services HOST-DIR -> the running services that writ
 }
 libraries_held() { state_get "$LIB_HELD" | cut -f2 | tr ' ' '\n' | awk 'NF' | sort -u; }   # the services the check holds stopped
 
-libraries_watch() { # the 5-minute check (vpn-watch): a data drive or library share gone — what writes there stopped, ops told once; up starts them again
+libraries_watch() { # the 5-minute check (vpn-watch): a data drive or library share gone — every service mounting it stopped, ops told once; up starts them again
     local n p role want why held svcs line rows=() back s
     render
     held=$(state_get "$LIB_HELD")
@@ -265,16 +266,16 @@ libraries_watch() { # the 5-minute check (vpn-watch): a data drive or library sh
             continue
         fi
         awk -F'\t' -v n="$n" '$1 == n { f = 1 } END { exit !f }' <<<"$held" && continue   # told already
-        svcs=$(lib_rw_services "$p" | paste -sd' ')
+        svcs=$(lib_mount_services "$p" | paste -sd' ')
         if [[ -n "$svcs" ]]; then
             # shellcheck disable=SC2046  # container names, one word each
-            sudo docker stop $(for s in $svcs; do svc_cname "$s"; done) >/dev/null || warn "$n: could not stop all of: $svcs"   # gate-ok: a write there lands on the system disk
+            sudo docker stop $(for s in $svcs; do svc_cname "$s"; done) >/dev/null || warn "$n: could not stop all of: $svcs"   # gate-ok: a write there lands on the system disk, a scan there drops the library
             # shellcheck disable=SC2034  # the inspect cache lives in the entrypoint (CACHE RULE at c_inspect)
             INSPECT_JSON=""
         fi
         held=$(awk 'NF' <<<"$held"$'\n'"$n"$'\t'"$svcs")
-        notify ops "Media folder missing" "$n ($p): $(head -n1 <<<"$why")${svcs:+ Stopped: $svcs — a write there would land on the system disk.} Mount it, then ./mediastack.sh up." failure
-        warn "$n ($p): $(head -n1 <<<"$why") — stopped: ${svcs:-nothing was writing there}"
+        notify ops "Media folder missing" "$n ($p): $(head -n1 <<<"$why")${svcs:+ Stopped: $svcs — a write there would land on the system disk, and a library scan would drop every title it cannot see.} Mount it, then ./mediastack.sh up." failure
+        warn "$n ($p): $(head -n1 <<<"$why") — stopped: ${svcs:-nothing mounts it}"
     done
     if [[ -n "$held" ]]; then state_set "$LIB_HELD" "$held"; else state_del "$LIB_HELD"; fi
 }
