@@ -108,7 +108,8 @@ data_mark_verify() { [[ ! -e "$T/gone" ]] && return 0; echo "it has no marker"; 
 libraries_watch >/dev/null
 [[ "$(grep -c '^docker stop c-bazarr c-jellyfin c-radarr$' "$T/calls")" == 1 && "$(grep -c 'notify ops|Media folder missing|failure' "$T/calls")" == 1 ]] \
     || fail_ "a folder gone: every service mounting it stopped, Jellyfin's read-only mount too (a scan of an empty folder drops its library); not Sonarr, elsewhere; ops told: $(cat "$T/calls")"; pass
-grep -q 'Stopped: bazarr jellyfin radarr\. A write there would land on the system disk, and a library scan would drop every title' "$T/bodies" || fail_ "the notice names Jellyfin and why: $(cat "$T/bodies")"; pass
+[[ "$(cat "$T/bodies")" == "[films-nas] (/mnt/nas) has no marker: its drive or share is not mounted there. Stopped: bazarr jellyfin radarr. They start again on their own once it is back (checked every 5 minutes); until then nothing writes to the system disk and no library scan runs. To bring it back: "*"add-mount)." ]] \
+    || fail_ "the notice: what is wrong, Jellyfin among those stopped, that they come back, how to bring it back — once, no terminal 'then retry': $(cat "$T/bodies")"; pass
 [[ "$(libraries_held | paste -sd' ')" == "bazarr jellyfin radarr" ]] || fail_ "the held services are known: $(libraries_held)"; pass
 libraries_watch >/dev/null
 [[ "$(wc -l < "$T/calls")" == 2 ]] || fail_ "still gone: told once, stopped once: $(cat "$T/calls")"; pass
@@ -120,7 +121,7 @@ grep -q 'Started: jellyfin radarr\..*Behind the VPN, started next through its ga
 : > "$T/calls"; : > "$T/bodies"; touch "$T/gone"; EXITED="jellyfin radarr"
 libraries_watch >/dev/null
 [[ "$(grep -c '^docker stop c-bazarr$' "$T/calls")" == 1 && "$(libraries_held | paste -sd' ')" == "bazarr jellyfin radarr" ]] \
-    && grep -q 'Stopped: bazarr\. Not started — Docker refuses them while its marker is missing: jellyfin radarr\.' "$T/bodies" \
+    && grep -q 'Stopped: bazarr\. Not started (Docker refuses them while it is missing): jellyfin radarr\.' "$T/bodies" \
     || fail_ "refused at boot: held and named, the running one stopped: $(cat "$T/calls") / $(cat "$T/bodies")"; pass
 # the start fails: said loudly, up named
 rm "$T/gone"; : > "$T/calls"; : > "$T/bodies"; EXITED=""; DC_FAIL=1
@@ -128,6 +129,12 @@ libraries_watch >/dev/null 2>&1
 [[ "$(grep -c 'notify ops|Media folder back — start failed|failure' "$T/calls")" == 1 ]] && grep -q 'did not start: jellyfin radarr\. Run ./mediastack.sh up' "$T/bodies" \
     || fail_ "back, the start failed: ops told, up named: $(cat "$T/calls")"; pass
 DC_FAIL=""
+# the wrong drive mounted there: said as such, its fix the right drive
+rm -f "$STATE_DIR/libraries-held"; : > "$T/calls"; : > "$T/bodies"
+( data_mark_verify() { echo "it carries another drive's marker (id bbbb; this install's is aaaa) — the wrong drive is mounted there. Mount the right one, then retry."; return 1; }; libraries_watch >/dev/null 2>&1 )
+[[ "$(cat "$T/bodies")" == "[films-nas] (/mnt/nas) carries another drive's marker (id bbbb; this install's is aaaa) — the wrong drive is mounted there. Stopped: "*" Mount the right drive there." ]] \
+    || fail_ "the wrong drive: said, its fix the right one: $(cat "$T/bodies")"; pass
+rm -f "$STATE_DIR/libraries-held"
 # a service two folders hold: one back, the other still gone — it stays held, not started
 printf 'films-nas\tmovies\t/mnt/nas\nfilms-2\tmovies\t/mnt/nas2\n' > "$STATE_DIR/libraries-active"; echo bbbbbbbbbbbbbbbb > "$STATE_DIR/library-id-films-2"
 printf '[films-nas]\tjellyfin radarr\n[films-2]\tjellyfin\n' > "$STATE_DIR/libraries-held"

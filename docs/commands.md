@@ -1080,13 +1080,18 @@ needed.
 ## Other
 
 ### help
-`help [command]`
+`help [command|--all]`
 
-The command list; with a command, its section of this page.
+The commands, one line each: the name and the first sentence of what it does,
+cut to the terminal's width. `--all` adds the internal ones (the panel's, the
+timers'). With a command, its section of this page: usage, options, examples.
+An unknown command says so in one line, with the commands it may have meant
+(`nuke` → `uninstall --nuke`).
 
 **Examples**
 ```
 ./mediastack.sh help
+./mediastack.sh help --all
 ./mediastack.sh help disable
 ```
 

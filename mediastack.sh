@@ -573,8 +573,26 @@ help_section() { # help_section VERB -> its section of docs/commands.md (the usa
 }
 
 # shellcheck disable=SC2120  # the dispatcher passes its arguments; the menu and errors call it bare
-cmd_help() { # rendered from VERBS: one line per verb, grouped; with a verb, its section of docs/commands.md
-    if [[ -n "${1:-}" ]]; then
+HELP_LINE=""
+help_line() { # help_line DESCRIPTION WIDTH -> HELP_LINE: its first sentence, cut to WIDTH (one line a command: the list stays readable on a narrow terminal; a variable, not $( ): no process a line)
+    local LC_ALL=C.UTF-8 d=$1   # characters, not bytes: a cut never splits — or …
+    d=${d%%. *}; d=${d%%; *}; d=${d%.}
+    local o=${d//[^(]/} c=${d//[^)]/}
+    (( ${#o} == ${#c} )) || d=${d% (*}   # cut inside a parenthesis: the parenthesis goes
+    (( ${#d} <= $2 )) || d="${d:0:$(( $2 - 1 ))}…"
+    HELP_LINE=$d
+}
+help_suggest() { # help_suggest WORD -> the commands it is the name of part of, or an option of: "uninstall --nuke", one a line
+    local e v usage w=${1#--}
+    [[ -n "$w" ]] || return 0
+    for e in "${VERBS[@]}"; do
+        IFS='~' read -r v usage _ <<<"$e"
+        if [[ "$v" == *"$w"* ]]; then echo "$v"
+        elif [[ " $usage " =~ [[:space:]\[\|]--${w}[]\|[:space:]] ]]; then echo "$v --$w"; fi
+    done | awk 'NR <= 3'
+}
+cmd_help() { # rendered from VERBS: one line per verb (its first sentence), grouped; --all: the internal ones too; with a verb, its section of docs/commands.md
+    if [[ -n "${1:-}" && "$1" != --all ]]; then
         verb_entry "$1" >/dev/null || die "no command '$1' — ./mediastack.sh help lists them"
         local s; s=$(help_section "$1")
         [[ -n "$s" ]] || die "'$1' has no section in $COMMANDS_DOC (a bug: check-commands holds every command to one)"
@@ -582,21 +600,24 @@ cmd_help() { # rendered from VERBS: one line per verb, grouped; with a verb, its
         return 0
     fi
     echo "${C_BLD}Mediastack${C_RST} — usage: ./mediastack.sh <command> [args]"
-    local g e usage desc grp w=0
+    local g e v desc grp w=0 cols groups=(Setup Run Maintain Connect Check Other)
+    [[ "${1:-}" == --all ]] && groups+=(Internal)
+    cols=${COLUMNS:-$(tput cols 2>/dev/null || echo 80)}; (( cols >= 60 )) || cols=60
     # the registry's fields read in bash (verb~usage~args~group~description~lock): a cut per field was ~550 processes
-    for e in "${VERBS[@]}"; do IFS='~' read -r _ usage _ <<<"$e"; (( ${#usage} > w )) && w=${#usage}; done
-    for g in Setup Run Maintain Connect Check Other Internal; do
+    for e in "${VERBS[@]}"; do v=${e%%~*}; (( ${#v} > w )) && w=${#v}; done
+    for g in "${groups[@]}"; do
         echo
         [[ "$g" == Internal ]] && echo "Internal (used by the panel, timers and units — not meant for hand use)" || echo "$g"
         for e in "${VERBS[@]}"; do
-            IFS='~' read -r _ usage _ grp desc _ <<<"$e"
+            IFS='~' read -r v _ _ grp desc _ <<<"$e"
             [[ "$grp" == "$g" ]] || continue
-            printf '  %-*s  %s\n' "$w" "$usage" "$desc"
+            help_line "$desc" $(( cols - w - 4 ))
+            printf '  %-*s  %s\n' "$w" "$v" "$HELP_LINE"
         done
     done
     echo
-    echo "Every command rejects arguments it does not accept. One command's options"
-    echo "and examples: ./mediastack.sh help <command>  (all of them: $COMMANDS_DOC)"
+    echo "A command's usage, options and examples: ./mediastack.sh help <command>"
+    [[ "${1:-}" == --all ]] || echo "The internal ones (the panel's, the timers'): ./mediastack.sh help --all"
 }
 
 cmd_menu() { # the commands from VERBS, grouped as help groups them (Internal and menu itself left out):
@@ -1607,7 +1628,7 @@ status_one() {
 #                whatever touches the apps' accounts or the people state takes the
 #                lock: people-sync and wire make those changes too (Dec 2026)
 VERBS=(
-    "help~help [command]~max=1~Other~This list; with a command, its usage, options and examples (docs/commands.md).~read"
+    "help~help [command|--all]~max=1~Other~The commands, one line each (--all: the internal ones too); with a command, its usage, options and examples (docs/commands.md).~read"
     "install~install [--answers FILE] [--domain D] [--services a,b] [--signin X]~free~Setup~Install host dependencies (docker, jq, ...), then configure; with answers given it asks nothing (docs/design-answers.md). Run once.~lock"
     "configure~configure [--answers FILE] [--domain D] [--services a,b] [--signin X]~free~Setup~Interactive setup wizard, quick or full: .env, users, folders; --answers: questions answered ahead (docs/design-answers.md). Safe to re-run.~lock"
     "add-mount~add-mount [--answers FILE]~free~Setup~Guided NFS/SMB mount on this host (tried first, fstab automount + poison layer; undone if a step fails).~lock"
@@ -1704,7 +1725,11 @@ main() {
     case "$cmd" in -h|--help) cmd=help ;; esac
     CMD="$cmd"
     local entry
-    entry=$(verb_entry "$cmd") || { fail "Unknown command '$cmd'"; echo; cmd_help; exit 1; }
+    if ! entry=$(verb_entry "$cmd"); then
+        local near; near=$(help_suggest "$cmd" | paste -sd, - | sed 's/,/, /g')
+        fail "unknown command '$cmd'${near:+ — did you mean: $near?}  Every command: ./mediastack.sh help"
+        exit 1
+    fi
     local spec; IFS='~' read -r _ _ spec _ <<<"$entry"
     # --now, any verb: go ahead even while someone is using what it would
     # interrupt (lib/interrupt.sh) — taken out here, so no verb reads it

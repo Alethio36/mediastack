@@ -53,5 +53,19 @@ out=$(bash mediastack.sh help disable 2>&1) || bad "help disable failed: $out"
 out=$(bash mediastack.sh help no-such-command 2>&1) && bad "help of an unknown command succeeded"
 [[ "$out" == *"no command 'no-such-command'"* ]] || bad "help of an unknown command: $out"
 
+# the list: one line a command, inside the terminal (found Dec 2026: a 200-column usage column, a wall of text); the internal ones only with --all
+out=$(COLUMNS=80 bash mediastack.sh help 2>&1) || bad "help failed: $out"
+long=$(LC_ALL=C.UTF-8; while IFS= read -r l; do (( ${#l} <= 80 )) || echo "$l"; done <<<"$out")   # characters, not bytes (… is three)
+[[ -z "$long" ]] || bad "help: lines wider than the terminal (80): $long"
+[[ "$out" == *"  uninstall "* && "$out" != *"vpn-watch"* ]] || bad "help: every command a line, the internal ones left out: $out"
+out=$(COLUMNS=80 bash mediastack.sh help --all 2>&1) || bad "help --all failed"
+[[ "$out" == *"  vpn-watch "* ]] || bad "help --all: the internal ones listed: $out"
+# an unknown command: one line, what it may have meant, where the list is — never the whole list
+out=$(bash mediastack.sh nuke 2>&1) && bad "an unknown command succeeded"
+[[ "$(wc -l <<<"$out")" == 1 && "$out" == *"unknown command 'nuke' — did you mean: uninstall --nuke?"*"./mediastack.sh help"* ]] \
+    || bad "an unknown command: one line naming what it may have meant: $out"
+out=$(bash mediastack.sh stat 2>&1) || true
+[[ "$out" == *"did you mean: status?"* ]] || bad "an unknown command, part of one's name: suggested: $out"
+
 (( fails == 0 )) || { echo "check-commands: $fails problem(s)" >&2; exit 1; }
 echo "OK commands: ${#VERBS[@]} commands, each with its section in $doc"

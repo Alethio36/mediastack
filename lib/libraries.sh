@@ -284,7 +284,7 @@ lib_mount_services() { # lib_mount_services HOST-DIR [all] -> the running servic
 libraries_held() { state_get "$LIB_HELD" | cut -f2 | tr ' ' '\n' | awk 'NF' | sort -u; }   # the services the check holds stopped
 
 libraries_watch() { # the 5-minute check (vpn-watch): a data drive or library share gone — every service mounting it held stopped, ops told once; back: they start again
-    local n p role want why held svcs running refused line rows=() s back=() start=() vpn=() still
+    local n p role want why held svcs running refused cause fix line rows=() s back=() start=() vpn=() still
     local -A gone=()
     render
     held=$(state_get "$LIB_HELD")   # folder TAB its services
@@ -314,7 +314,10 @@ libraries_watch() { # the 5-minute check (vpn-watch): a data drive or library sh
             INSPECT_JSON=""
         fi
         held=$(awk 'NF' <<<"$held"$'\n'"$n"$'\t'"$svcs")
-        notify ops "Media folder missing" "$n ($p): $(head -n1 <<<"$why")${running:+ Stopped: $running.}${refused:+ Not started — Docker refuses them while its marker is missing: $refused.}${svcs:+ A write there would land on the system disk, and a library scan would drop every title it cannot see. They start again on their own once it is back (checked every 5 minutes).} Mount it, or check the NAS." failure
+        # the notice: what is wrong, who waits, how to bring it back — said once, not the terminal's "then retry"
+        if [[ "$why" == "it has no marker"* ]]; then cause="has no marker: its drive or share is not mounted there"; fix="To bring it back: $(data_mount_hint "$p")."
+        else cause=$(head -n1 <<<"$why" | sed -E 's/^it //; s/\.? *Mount the right one.*$//'); fix="Mount the right drive there."; fi
+        notify ops "Media folder missing" "$n ($p) $cause.${running:+ Stopped: $running.}${refused:+ Not started (Docker refuses them while it is missing): $refused.}${svcs:+ They start again on their own once it is back (checked every 5 minutes); until then nothing writes to the system disk and no library scan runs.} $fix" failure
         warn "$n ($p): $(head -n1 <<<"$why") — held stopped: ${svcs:-nothing mounts it}"
     done
     # back: each folder held for that is there again; its services start, unless another folder they need is still gone
