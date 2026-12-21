@@ -4,7 +4,9 @@
 #     naming everything that lives on it; a root not made yet is judged where
 #     it will be
 #   * fail under 2 GiB free or 5% of inodes; warn under 10% free unless more
-#     than 50 GiB is left; otherwise ok
+#     than 50 GiB is left; where the media live, a room warning under room for
+#     3 of the library's large files (the 10th largest in the newest manifest:
+#     outliers aside; no manifest, no such bar); otherwise ok
 #   * doctor counts a fail as a problem; the nightly manifest run tells ops —
 #     a failure every night, a warning once a week, the mark cleared once ok
 # Sources the real entrypoint (minus its last line, main "$@"); df, sudo and
@@ -58,6 +60,33 @@ fs repo /srv 100000000000 $(( 9 * G )) 1000000 900000;                [[ $(lvl /
 fs media /mnt/media 20000000000000 1000000000000 0 0;                 [[ $(lvl /mnt/media) == ok ]] || fail_ "5% free but 1 TB left: ok"; pass
 fs repo /srv 100000000000 $(( 20 * G )) 1000000 900000;               [[ $(lvl /srv) == ok ]] || fail_ "20% free: ok"; pass
 fs repo /srv 100000000000 $(( 20 * G )) 0 0;                          [[ $(lvl /srv) == ok ]] || fail_ "a filesystem without inode counts (btrfs, NFS) is judged by space alone"; pass
+
+# ---- room for downloads where the media live: the library's own large files the measure ----
+real_manifest=$(declare -f manifest_dir manifest_list)
+manifest_dir() { echo "$T/manifest"; }; manifest_list() { ls "$T/manifest" 2>/dev/null | sort; }
+mkdir -p "$T/manifest"
+fs media /mnt/media 20000000000000 $(( 100 * G )) 0 0
+[[ $(lvl /mnt/media) == ok ]] || fail_ "no manifest yet: no such bar (100 GiB left, more than 50 GiB: ok)"; pass
+{ for i in 1 2; do printf '%s	0	%s	big/remux%s.mkv
+' $(( 90 * G )) "$i" "$i"; done      # two giant remuxes: not the measure
+  for i in $(seq 1 12); do printf '%s	0	1%s	films/f%s.mkv
+' $(( 40 * G )) "$i" "$i"; done
+  for i in $(seq 1 50); do printf '%s	0	2%s	tv/e%s.mkv
+' $(( 2 * G )) "$i" "$i"; done; } | gzip > "$T/manifest/20261220-030000.tsv.gz"
+[[ "$(disk_room_file)" == $(( 40 * G )) ]] || fail_ "the measure: the 10th largest file, two outliers aside: $(disk_room_file)"; pass
+[[ $(lvl /mnt/media) == room ]] || fail_ "100 GiB left, the library's large files 40 GiB: under room for 3 (120 GiB) — a room warning"; pass
+fs media /mnt/media 20000000000000 $(( 130 * G )) 0 0;  [[ $(lvl /mnt/media) == ok ]] || fail_ "130 GiB: room for 3 — ok"; pass
+fs repo /srv 100000000000 $(( 60 * G )) 1000000 900000;  [[ $(lvl /srv) == ok ]] || fail_ "only where the media live: the config disk is judged by its own rule"; pass
+fs media /mnt/media 20000000000000 $(( 1 * G )) 0 0;    [[ $(lvl /mnt/media) == fail ]] || fail_ "under 2 GiB a fail still, room or not"; pass
+fs media /mnt/media 20000000000000 $(( 100 * G )) 0 0
+out=$(_doctor_disk); [[ "$out" == *"WARN disk /mnt/media (DATA_ROOT)"*"room for fewer than 3 of the library's large files (about 40GiB each)"* ]] || fail_ "doctor: the room warning says how big the library's files are: $out"; pass
+rm -f "$T/sent"; rm -rf "$STATE_DIR"; disk_watch > /dev/null; disk_watch > /dev/null
+[[ $(sent) == 1 ]] && grep -q '^ops|Little room for downloads|warning$' "$T/sent" || fail_ "nightly: ops told once a week, as a warning: $(cat "$T/sent" 2>/dev/null)"; pass
+{ for i in 1 2 3; do printf '%s	0	%s	a%s.mkv
+' $(( 10 * G )) "$i" "$i"; done; } | gzip > "$T/manifest/20261221-030000.tsv.gz"
+[[ "$(disk_room_file)" == $(( 10 * G )) ]] || fail_ "the newest manifest, fewer than 10 files: its smallest of them: $(disk_room_file)"; pass
+rm -rf "$T/manifest" "$STATE_DIR"; rm -f "$T/sent"; eval "$real_manifest"
+fs media /mnt/media 20000000000000 15000000000000 0 0
 
 # ---- doctor ----
 fs repo /srv 100000000000 $(( 1 * G )) 1000000 900000

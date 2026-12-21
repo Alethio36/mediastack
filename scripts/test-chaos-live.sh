@@ -31,6 +31,16 @@ done
 bad=$(grep -vE -- '^-(N|A|I) (MEDIASTACK-CHAOS|DOCKER-USER)( |$)' <<<"$rules" || true)
 [[ -z "$bad" ]] || fail_ "only its own chain and DOCKER-USER are touched: $bad"; pass
 
+# this host's own way out cut (offline-update): the LAN and what is open (your SSH session) go on, nothing but its chain and OUTPUT named
+out=$(scripts/chaos-live.sh --out-rules)
+d=$(grep -n -- '-j DROP$' <<<"$out" | cut -d: -f1 || true); e=$(grep -n -- '--ctstate ESTABLISHED,RELATED -j RETURN$' <<<"$out" | cut -d: -f1 || true)
+[[ -n "$d" && -n "$e" && "$e" -lt "$d" ]] || fail_ "what is already open goes on before the drop: $out"; pass
+for r in 10.0.0.0/8 192.168.0.0/16 127.0.0.0/8; do n=$(grep -n -- "-d $r -j RETURN$" <<<"$out" | cut -d: -f1 || true); [[ -n "$n" && "$n" -lt "$d" ]] || fail_ "$r goes on before the drop"; pass; done
+[[ -z "$(grep -vE -- '^-(N|A|I) (MEDIASTACK-CHAOS-OUT|OUTPUT)( |$)' <<<"$out" || true)" ]] && grep -qx -- '-I OUTPUT 1 -j MEDIASTACK-CHAOS-OUT' <<<"$out" \
+    || fail_ "only its own chain and OUTPUT are touched: $out"; pass
+grep -q 'undo_out_rules | ipt_apply' <(sed -n '/^cleanup() {/,/^}/p' scripts/chaos-live.sh) && grep -q 'systemctl start nfs-server' <(sed -n '/^cleanup() {/,/^}/p' scripts/chaos-live.sh) \
+    && grep -q 'rm -f "$filled"' <(sed -n '/^cleanup() {/,/^}/p' scripts/chaos-live.sh) || fail_ "cleanup undoes the cut, the stopped NFS server and the fill"; pass
+
 # refusals, before anything: a sudo stub records any call
 mkdir "$T/bin"; printf '#!/bin/sh\necho "$@" >> %q\nexit 1\n' "$T/sudo" > "$T/bin/sudo"; chmod +x "$T/bin/sudo"
 rc=0; PATH="$T/bin:$PATH" scripts/chaos-live.sh > "$T/out" 2>&1 < /dev/null || rc=$?

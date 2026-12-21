@@ -35,6 +35,21 @@
 #   drift            a wired setting changed by hand in the app's own API (the
 #                    download client turned off in Sonarr, else Radarr):
 #                    wire --verify names it, wire puts it back
+#   nas-hang         the share's NFS server stopped (a hard mount: reads wait):
+#                    doctor finishes and names it — never hangs on it; the
+#                    server back, everything back, nothing on the share lost
+#   config-full      the config disk filled to 200 MiB free: doctor fails it, a
+#                    backup refuses whole (no half restore point), the apps run
+#                    on; freed, the next backup is whole
+#   share-full       the share filled to 1 GiB free: doctor fails it, nothing
+#                    on it touched; freed, everything back
+#   offline-update   this host's own way out cut (the LAN and the stack's own
+#                    traffic go on): an update run changes nothing, trash-sync
+#                    fails loud; back online, both succeed
+# The last four need the long run's own disks (scripts/matrix.sh --long makes
+# a small config disk and a share of the box's own, and names them in
+# MSMATRIX_CONFIG_DISK and MSMATRIX_EXPORT): without them they are skipped,
+# said — except offline-update, which needs nothing.
 # Recovered = every container back in its baseline state (none unhealthy),
 # leak-test --local passes (with gluetun), and doctor's FAIL lines are no more
 # than the baseline's. Whatever a scenario broke is undone on any exit (a
@@ -48,7 +63,7 @@
 set -eEuo pipefail
 trap 'echo "ERROR chaos-live stopped at line $LINENO (exit $?): $BASH_COMMAND" >&2' ERR
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-SCENARIOS=(gluetun-restart tunnel-drop internet-down portal-db-hang app-crash nas-empty nas-reboot dns-down docker-restart drift)
+SCENARIOS=(gluetun-restart tunnel-drop internet-down portal-db-hang app-crash nas-empty nas-reboot dns-down docker-restart drift nas-hang config-full share-full offline-update)
 OUTAGE_MIN=${OUTAGE_MIN:-3}; RECOVER_MIN=${RECOVER_MIN:-12}
 CHAIN=MEDIASTACK-CHAOS
 PRIVATE=(10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16 127.0.0.0/8)
@@ -71,9 +86,24 @@ undo_rules() { # -> the argument lines that remove every trace of the chain (fro
     done < <(sudo iptables -S DOCKER-USER 2>/dev/null)
     if sudo iptables -S "$CHAIN" >/dev/null 2>&1; then echo "-F $CHAIN"; echo "-X $CHAIN"; fi
 }
+CHAIN_OUT=MEDIASTACK-CHAOS-OUT
+out_rules() { # -> the argument lines that cut this host's own way out: the private ranges and what is already open (your SSH) go on
+    local r
+    echo "-N $CHAIN_OUT"
+    for r in "${PRIVATE[@]}"; do echo "-A $CHAIN_OUT -d $r -j RETURN"; done
+    echo "-A $CHAIN_OUT -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN"
+    echo "-A $CHAIN_OUT -j DROP"
+    echo "-I OUTPUT 1 -j $CHAIN_OUT"
+}
+undo_out_rules() { # -> the argument lines that remove every trace of it
+    local l
+    while IFS= read -r l; do [[ "$l" == "-A OUTPUT -j $CHAIN_OUT" ]] && echo "-D ${l#-A }"; done < <(sudo iptables -S OUTPUT 2>/dev/null)
+    if sudo iptables -S "$CHAIN_OUT" >/dev/null 2>&1; then echo "-F $CHAIN_OUT"; echo "-X $CHAIN_OUT"; fi
+}
 ipt_apply() { local l a; while IFS= read -r l; do read -ra a <<<"$l"; sudo iptables "${a[@]}"; done; }
 
 if [[ "${1:-}" == --rules ]]; then shift; drop_rules "$@"; exit 0; fi
+if [[ "${1:-}" == --out-rules ]]; then out_rules; exit 0; fi
 [[ "${1:-}" == --test-box ]] || { echo "ERROR it breaks the stack on purpose: --test-box (a box you can revert)" >&2; exit 2; }
 shift
 UNATTENDED=0; [[ "${1:-}" == --unattended ]] && { UNATTENDED=1; shift; }
@@ -95,9 +125,12 @@ sudo sh -c 'command -v iptables' >/dev/null || { echo "ERROR iptables not found 
 sudo iptables -S DOCKER-USER >/dev/null 2>&1 || { echo "ERROR no DOCKER-USER chain: Docker does not manage iptables here" >&2; exit 2; }
 
 work=$(mktemp -d)
-paused="" bound=""
+paused="" bound="" nfs_stopped="" filled=""
 cleanup() { # what a scenario broke, undone — whatever happened (the entrypoint's exit hooks call it)
     undo_rules | ipt_apply 2>/dev/null || true
+    undo_out_rules | ipt_apply 2>/dev/null || true
+    [[ -z "$nfs_stopped" ]] || sudo systemctl start nfs-server 2>/dev/null || true
+    [[ -z "$filled" ]] || sudo rm -f "$filled"
     [[ -z "$paused" ]] || sudo docker unpause "$paused" >/dev/null 2>&1 || true
     [[ -z "$bound" ]] || sudo umount "$bound" 2>/dev/null || true
     sudo rm -rf "$work"   # the share's stand-in holds what Docker made in it, root's
@@ -106,6 +139,7 @@ on_exit cleanup
 sudo_keepalive   # the run outlasts sudo's 15 minutes: an undo must never wait for a password
 trap 'exit 130' INT TERM
 undo_rules | ipt_apply   # a run stopped hard (the box lost power) left its chain: gone before anything
+undo_out_rules | ipt_apply
 
 fails=0 stop=0
 pass() { echo "PASS $*"; }
@@ -321,6 +355,82 @@ sc_drift() {
     ./mediastack.sh wire "$s" > "$work/wire" 2>&1 || { flunk "drift: wire $s failed — $(grep -E '^FAIL' "$work/wire" | sed -n 1p)"; return 0; }
     if ./mediastack.sh wire --verify > "$work/verify" 2>&1; then pass "drift: wire put it back (wire --verify: no drift)"
     else flunk "drift: still drifting after wire — $(grep -E 'would:|^FAIL' "$work/verify" | sed -n 1p)"; fi
+}
+
+# ---- the long run's own disks (scripts/matrix.sh --long) ----
+sentinel_put() { echo kept | sudo tee "$(env_get DATA_ROOT)/media/.msmatrix-sentinel" >/dev/null; }   # a file on the share, to prove nothing on it is lost
+sentinel_kept() { # sentinel_kept NAME
+    if sudo test -f "$(env_get DATA_ROOT)/media/.msmatrix-sentinel"; then pass "$1: nothing on the share lost"; else flunk "$1: a file on the share is gone"; fi
+    sudo rm -f "$(env_get DATA_ROOT)/media/.msmatrix-sentinel"
+}
+fill_to() { # fill_to MOUNT BYTES-LEFT -> one file taking the rest (fallocate: a second, nothing written); its path in $filled
+    local avail; avail=$(sudo df -B1 --output=avail "$1" | sed -n 2p | tr -d ' ')
+    (( avail > $2 )) || { note "less than $(numfmt --to=iec-i --suffix=B "$2") free there already — skipped"; return 1; }
+    filled="$1/.msmatrix-fill"; sudo fallocate -l $(( avail - $2 )) "$filled"
+}
+sc_nas_hang() {
+    [[ -n "${MSMATRIX_EXPORT:-}" ]] || { note "no share of the box's own (scripts/matrix.sh --long makes one) — skipped"; return 0; }
+    sentinel_put
+    sudo systemctl stop nfs-server; nfs_stopped=1
+    sleep 60
+    reported nas-hang   # doctor must finish and name it: a hung share never hangs doctor
+    sudo systemctl start nfs-server; nfs_stopped=""
+    await_recovery nas-hang
+    (( ! stop )) || return 0
+    sentinel_kept nas-hang
+}
+sc_config_full() {
+    [[ -n "${MSMATRIX_CONFIG_DISK:-}" ]] || { note "no small config disk (scripts/matrix.sh --long makes one) — skipped"; return 0; }
+    local broot before after rc=0
+    fill_to "$MSMATRIX_CONFIG_DISK" $(( 200 * 1024 * 1024 )) || return 0
+    reported config-full
+    broot=$(env_get BACKUP_ROOT); before=$(sudo find "$broot" -mindepth 1 -maxdepth 2 2>/dev/null | sort)
+    ./mediastack.sh backup --note msmatrix > "$work/backup" 2>&1 || rc=$?
+    after=$(sudo find "$broot" -mindepth 1 -maxdepth 2 2>/dev/null | sort)
+    if (( rc )) && [[ "$before" == "$after" ]]; then pass "config-full: the backup refused whole — $(grep -E '^(ERROR|FAIL)' "$work/backup" | sed -n 1p)"
+    elif (( rc )); then flunk "config-full: the backup failed but left something behind: $(comm -13 <(echo "$before") <(echo "$after") | sed -n 1p)"
+    else flunk "config-full: a backup ran with 200 MiB free"; fi
+    sudo rm -f "$filled"; filled=""
+    await_recovery config-full
+    (( ! stop )) || return 0
+    rc=0; ./mediastack.sh backup --note msmatrix > "$work/backup" 2>&1 || rc=$?
+    if (( rc == 0 )); then pass "config-full: freed, the next backup is whole"; else flunk "config-full: freed, the backup still fails — $(grep -E '^(ERROR|FAIL)' "$work/backup" | sed -n 1p)"; fi
+}
+sc_share_full() {
+    [[ -n "${MSMATRIX_EXPORT:-}" ]] || { note "no share of the box's own (scripts/matrix.sh --long makes one) — skipped"; return 0; }
+    sentinel_put
+    fill_to "$MSMATRIX_EXPORT" $(( 1024 * 1024 * 1024 )) || return 0
+    sleep 10
+    reported share-full
+    sudo rm -f "$filled"; filled=""
+    await_recovery share-full
+    (( ! stop )) || return 0
+    sentinel_kept share-full
+}
+started_ats() { local s; for s in $(enabled); do printf '%s %s\n' "$s" "$(sudo docker inspect -f '{{.State.StartedAt}}' "$(svc_cname "$s")" 2>/dev/null || echo absent)"; done; }
+sc_offline_update() {
+    local before after urc=0 trc=0 arrs=0
+    { svc_enabled radarr || svc_enabled sonarr; } && arrs=1
+    before=$(started_ats)
+    out_rules | ipt_apply
+    ./mediastack.sh update --now > "$work/update" 2>&1 || urc=$?
+    (( ! arrs )) || { ./mediastack.sh trash-sync > "$work/trash" 2>&1 || trc=$?; }
+    undo_out_rules | ipt_apply
+    after=$(started_ats)
+    if [[ "$before" == "$after" ]]; then pass "offline-update: the update run offline changed nothing (exit $urc$(grep -E '^(FAIL|WARN)' "$work/update" | sed -n 1p | sed 's/^/ — /'))"
+    else flunk "offline-update: offline, the update run restarted or recreated: $(comm -13 <(echo "$before") <(echo "$after") | cut -d' ' -f1 | paste -sd' ' -)"; fi
+    if (( arrs )); then
+        if (( trc )) && grep -qE '^(FAIL|ERROR)' "$work/trash"; then pass "offline-update: trash-sync failed loud — $(grep -E '^(FAIL|ERROR)' "$work/trash" | sed -n 1p)"
+        else flunk "offline-update: trash-sync offline said nothing went wrong (exit $trc)"; fi
+    fi
+    await_recovery offline-update
+    (( ! stop )) || return 0
+    urc=0; ./mediastack.sh update --now > "$work/update" 2>&1 || urc=$?
+    if (( urc == 0 )); then pass "offline-update: back online, the update run succeeds"; else flunk "offline-update: back online, the update run fails — $(grep -E '^(FAIL|ERROR)' "$work/update" | sed -n 1p)"; fi
+    if (( arrs )); then
+        trc=0; ./mediastack.sh trash-sync > "$work/trash" 2>&1 || trc=$?
+        if (( trc == 0 )); then pass "offline-update: back online, trash-sync succeeds"; else flunk "offline-update: back online, trash-sync fails — $(grep -E '^(FAIL|ERROR)' "$work/trash" | sed -n 1p)"; fi
+    fi
 }
 
 echo "== baseline ($(stamp))"

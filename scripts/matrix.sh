@@ -221,7 +221,18 @@ pass_answers() { # pass_answers PASS FILE — the pass's answers: its fixture, y
     ( umask 077; cat "$FIX/$1.answers" "$SECRETS" > "$2" )
     if needs_edge "$1"; then cat "$EDGE" >> "$2"; fi
     if needs_tunnel "$1"; then cat "$TUNNEL" >> "$2"; fi
+    if (( ${LONG:-0} )); then long_answers >> "$2"; fi
 }
+
+# ---- the long run's own disks (rows 6 and 8 of docs/design-stress.md) ----
+# A small config disk (the config root and the restore points on it) and a
+# share of the box's own (a small disk exported over NFS to this very host,
+# mounted hard, the data root on it): filled or stopped by chaos-live, never a
+# disk or a NAS of yours. Made before the first pass (each pass's /etc is
+# judged: the export and the server are not the pass's), emptied before each
+# pass, gone however the run ends.
+LONG_IMG=/var/tmp/msmatrix LONG_CFG=/mnt/msmatrix-config LONG_EXPORT=/srv/msmatrix-export LONG_DATA=/mnt/msmatrix-data LONG_SIZE=4G
+long_answers() { printf 'CONFIG_ROOT=%s/config\nBACKUP_ROOT=%s/backups\nDATA_ROOT=%s/data\n' "$LONG_CFG" "$LONG_CFG" "$LONG_DATA"; }
 
 # the household's own answers as one more pass (--household FILE): the box's names, certificate,
 # tunnel and VPN login in place of its own — a test box never claims production's names
@@ -485,7 +496,7 @@ OUT=${MATRIX_OUT:?}
 SUMMARY=$OUT/summary.txt
 sudo -n true 2>/dev/null || die "sudo asks: the sudoers drop-in ($SUDOERS) is missing"
 ANS=""   # the pass's answers file (the VPN's secret in it): gone however the run ends
-trap 'sudo -n rm -f "$SUDOERS" 2>/dev/null || true; [[ -z "$ANS" ]] || rm -f "$ANS"' EXIT
+trap 'sudo -n rm -f "$SUDOERS" 2>/dev/null || true; [[ -z "$ANS" ]] || rm -f "$ANS"; (( ! LONG )) || long_disks_down' EXIT
 trap 'exit 130' INT TERM
 
 # each step's time limit, in minutes: a hang is a problem, not a lost night
@@ -666,6 +677,33 @@ upstream_cache_check() { # EV DOMAIN — the cache: a token required, one fetch 
     rm -f "$ev"/upstream-cache-*.bin
 }
 
+long_disks_up() { # the small disks, the export, the mount; the NFS server installed when it was not (and purged at the end)
+    local n
+    sudo mkdir -p "$LONG_IMG" "$LONG_CFG" "$LONG_EXPORT" "$LONG_DATA"
+    for n in config share; do
+        sudo truncate -s "$LONG_SIZE" "$LONG_IMG/$n.img" && sudo mkfs.ext4 -q -F "$LONG_IMG/$n.img" || return 1
+    done
+    sudo mount -o loop "$LONG_IMG/config.img" "$LONG_CFG" && sudo mount -o loop "$LONG_IMG/share.img" "$LONG_EXPORT" || return 1
+    if ! dpkg -s nfs-kernel-server >/dev/null 2>&1; then
+        sudo apt-get install -y -qq nfs-kernel-server >/dev/null || return 1
+        touch "$OUT/.nfs-installed"
+    fi
+    sudo mkdir -p /etc/exports.d
+    printf '%s 127.0.0.1(rw,sync,no_subtree_check,no_root_squash,fsid=4242)\n' "$LONG_EXPORT" | sudo tee /etc/exports.d/msmatrix.exports >/dev/null
+    sudo systemctl restart nfs-server && sudo exportfs -ra || return 1
+    sudo mount -t nfs4 -o hard 127.0.0.1:"$LONG_EXPORT" "$LONG_DATA"
+}
+long_disks_wipe() { # before each pass: the last pass's stack gone from them, its marker too (the next install starts from an empty share)
+    sudo find "$LONG_CFG" "$LONG_DATA" -mindepth 1 -maxdepth 1 ! -name lost+found -exec rm -rf {} +
+}
+long_disks_down() { # however the run ends: unmounted, the export, the images and the folders gone, the server as it was found
+    sudo umount -l "$LONG_DATA" 2>/dev/null; sudo rm -f /etc/exports.d/msmatrix.exports; sudo exportfs -ra 2>/dev/null
+    sudo umount -l "$LONG_EXPORT" 2>/dev/null; sudo umount -l "$LONG_CFG" 2>/dev/null
+    sudo rm -rf "$LONG_IMG"; sudo rmdir "$LONG_CFG" "$LONG_EXPORT" "$LONG_DATA" 2>/dev/null
+    if [[ -e "$OUT/.nfs-installed" ]]; then sudo apt-get purge -y -qq nfs-kernel-server >/dev/null 2>&1; rm -f "$OUT/.nfs-installed"; fi
+    return 0
+}
+
 long_pass() { # EV — the long run's part of a pass: two simulated nights, then the disturbances that apply (docs/design-stress.md, section 2)
     local ev=$1 rc f
     printf '%s\n' "$KNOWN" > "$OUT/known.txt"   # what a fresh install fails by design, as the passes' own judges know it
@@ -674,7 +712,7 @@ long_pass() { # EV — the long run's part of a pass: two simulated nights, then
     if timed_out "$rc"; then problem "nights: out of time ($LIMIT_NIGHTS min, nights.log)"
     elif (( rc )); then problem "nights: exit $rc — $(grep -E '^(FAIL|PROBLEM|soak:)' "$ev/nights.log" | sed -n '1,3p' | tr '\n' '|') (nights.log)"; fi
     say "  disturbances (chaos-live)"
-    rc=0; timeout --kill-after=60 "$((LIMIT_DISTURB * 60))" "$REPO/scripts/chaos-live.sh" --test-box --unattended </dev/null > "$ev/disturbances.log" 2>&1 || rc=$?
+    rc=0; MSMATRIX_CONFIG_DISK=$LONG_CFG MSMATRIX_EXPORT=$LONG_EXPORT timeout --kill-after=60 "$((LIMIT_DISTURB * 60))" "$REPO/scripts/chaos-live.sh" --test-box --unattended </dev/null > "$ev/disturbances.log" 2>&1 || rc=$?
     f=$(grep -E '^FAIL ' "$ev/disturbances.log" || true)
     if timed_out "$rc"; then problem "disturbances: out of time ($LIMIT_DISTURB min, disturbances.log)"
     elif [[ -n "$f" ]]; then while IFS= read -r l; do problem "disturbance: ${l#FAIL }"; done <<<"$f"
@@ -683,6 +721,10 @@ long_pass() { # EV — the long run's part of a pass: two simulated nights, then
 }
 
 echo $$ > "$OUT/pid"
+if (( LONG )); then
+    say "matrix: the long run's own disks — a $LONG_SIZE config disk, a $LONG_SIZE share exported over NFS to this host (never yours)"
+    long_disks_up || die "the long run's own disks could not be made (above) — nothing was installed"
+fi
 declare -A PASS_MINS=()
 DEADLINE=0 MAXROUNDS=$ROUNDS
 if [[ -n "$UNTIL" ]]; then DEADLINE=$(until_epoch "$UNTIL" "$(date +%s)"); MAXROUNDS=99; fi
@@ -702,6 +744,7 @@ for p in "${PASSES[@]}"; do
     else say "── [$n/$total] round $round, $p: $(sed -n '1s/^# matrix pass [^ ]* — //p' "$FIX/$p.answers")"; fi
     t0=$(date +%s)
 
+    (( ! LONG )) || long_disks_wipe
     etc_snapshot "$OUT/.etc-before"
     from=$(upgrade_from "$p") inst=install
     if [[ -n "$from" ]]; then

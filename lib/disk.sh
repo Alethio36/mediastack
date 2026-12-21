@@ -7,6 +7,11 @@
 #   fail  under DISK_FAIL_BYTES free, or under DISK_INODE_FAIL_PCT % of its inodes
 #   warn  under DISK_WARN_PCT % free, unless more than DISK_WARN_ROOM is left
 #         (90% of a 20 TB disk still leaves 2 TB; 95% of a 30 GB one leaves 1.5)
+#   room  (a warning) where the media live — the data root, a library folder of
+#         its own place — under room for DISK_ROOM_FILES of the library's own
+#         large files: the DISK_ROOM_RANK-th largest in the newest manifest, so
+#         one giant remux does not set the bar. A library of 60 GB films needs
+#         more room than one of 2 GB episodes; no manifest yet, no such bar.
 # Sourced by the entrypoint.
 
 disk_used() { # disk_used -k|-m PATH -> its size in that unit ("" when du gave no total)
@@ -21,6 +26,13 @@ DISK_WARN_PCT=10
 DISK_WARN_ROOM=$(( 50 * 1024 ** 3 ))
 DISK_INODE_FAIL_PCT=5
 DISK_WARN_EVERY=$(( 7 * 86400 ))   # a warning reaches ops at most this often per filesystem; a failure every night
+DISK_ROOM_FILES=3 DISK_ROOM_RANK=10   # where the media live: room for 3 of the library's large files, the 10th largest the measure
+
+disk_room_file() { # -> the library's large file's size in bytes (the DISK_ROOM_RANK-th largest in the newest manifest, else the smallest of those it holds); 0: no manifest yet
+    local latest; latest=$(manifest_list | awk 'END { print }')
+    [[ -n "$latest" ]] || { echo 0; return 0; }
+    sudo gzip -dc "$(manifest_dir)/$latest" 2>/dev/null | cut -f1 | sort -rn | awk -v r="$DISK_ROOM_RANK" '$1 ~ /^[0-9]+$/ { last = $1; if (NR == r) v = $1 } END { print (v != "" ? v : last + 0) }'   # reads every line: stopping early would SIGPIPE sort
+}
 
 disk_existing() { # disk_existing PATH -> PATH, or its nearest folder that exists (a root not made yet lives where it will be)
     local p=$1
@@ -46,7 +58,7 @@ disk_df() { # disk_df PATH -> "mount size avail inodes inodes-free", in bytes (n
 }
 
 disk_report() { # one line per filesystem: level<TAB>mount<TAB>labels<TAB>size<TAB>avail<TAB>inodes<TAB>inodes-free
-    local label path out mnt size avail itot ifree level
+    local label path out mnt size avail itot ifree level room=-1
     local -A labels=() line=()
     local -a order=()
     while IFS=$'\t' read -r label path; do
@@ -60,7 +72,11 @@ disk_report() { # one line per filesystem: level<TAB>mount<TAB>labels<TAB>size<T
         read -r size avail itot ifree <<<"${line[$mnt]}"
         level=ok
         if (( avail < DISK_FAIL_BYTES )) || (( itot > 0 && ifree * 100 < itot * DISK_INODE_FAIL_PCT )); then level=fail
-        elif (( avail * 100 < size * DISK_WARN_PCT && avail < DISK_WARN_ROOM )); then level=warn; fi
+        elif (( avail * 100 < size * DISK_WARN_PCT && avail < DISK_WARN_ROOM )); then level=warn
+        elif [[ ", ${labels[$mnt]}" == *", DATA_ROOT"* || "${labels[$mnt]}" == *"library ["* ]]; then
+            (( room >= 0 )) || room=$(disk_room_file)   # once a run: the manifest read only where the media live
+            (( room == 0 || avail >= room * DISK_ROOM_FILES )) || level=room
+        fi
         printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$level" "$mnt" "${labels[$mnt]}" "$size" "$avail" "$itot" "$ifree"
     done
 }
@@ -81,6 +97,7 @@ _doctor_disk() { # in doctor's host resources
                      "below $(disk_h "$DISK_FAIL_BYTES") free, or $DISK_INODE_FAIL_PCT% of inodes, image pulls fail, databases stop writing and restore points refuse" \
                      "free space there (old images: sudo docker image prune -a; old restore points: BACKUP_KEEP_* in .env), or move a root with ./mediastack.sh configure" ;;
             warn) warn "disk $mnt ($labels): $words — under $DISK_WARN_PCT% free; it fails below $(disk_h "$DISK_FAIL_BYTES")" ;;
+            room) warn "disk $mnt ($labels): $words — room for fewer than $DISK_ROOM_FILES of the library's large files (about $(disk_h "$(disk_room_file)") each): downloads will start failing; it fails below $(disk_h "$DISK_FAIL_BYTES")" ;;
             *)    ok "disk $mnt ($labels): $words" ;;
         esac
     done < <(disk_report)
@@ -106,7 +123,11 @@ disk_watch() { # nightly (with the manifest): a filesystem running out tells ops
         fi
         last=$(state_get "$key")
         [[ -n "$last" ]] && (( now - last < DISK_WARN_EVERY )) && continue
-        notify ops "A disk is getting full" "$mnt ($labels): $words. It fails below $(disk_h "$DISK_FAIL_BYTES"). Details: \`./mediastack.sh doctor\`" warning
+        if [[ "$level" == room ]]; then
+            notify ops "Little room for downloads" "$mnt ($labels): $words — room for fewer than $DISK_ROOM_FILES of the library's large files (about $(disk_h "$(disk_room_file)") each). New downloads will start failing; nothing already there is touched. Details: \`./mediastack.sh doctor\`" warning
+        else
+            notify ops "A disk is getting full" "$mnt ($labels): $words. It fails below $(disk_h "$DISK_FAIL_BYTES"). Details: \`./mediastack.sh doctor\`" warning
+        fi
         state_set "$key" "$now"
     done <<<"$rep"
 }

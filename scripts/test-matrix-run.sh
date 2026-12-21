@@ -131,6 +131,12 @@ pass_answers household "$T/a4"
 grep -q '^STACK_DOMAIN=media.example.com' "$T/a4" && grep -q '^CLOUDFLARE_TUNNEL_TOKEN=test-box-tunnel' "$T/a4" && grep -q '^VPN_PROVIDER=nordvpn' "$T/a4" \
     && [[ "$(grep -c '^VPN_PROVIDER=' "$T/a4")" == 1 && "$(grep -c '^STACK_DOMAIN=' "$T/a4")" == 1 ]] && ! grep -q 'prod-' "$T/a4" \
     || fail_ "the household's answers: each key once, the box's own values: $(paste -sd'|' "$T/a4")"; pass
+# the long run: each pass installed onto its own small disks — the config root and restore points on the small disk, the data root on the share
+LONG=1 pass_answers plain "$T/a5"
+grep -qx "CONFIG_ROOT=$LONG_CFG/config" "$T/a5" && grep -qx "BACKUP_ROOT=$LONG_CFG/backups" "$T/a5" && grep -qx "DATA_ROOT=$LONG_DATA/data" "$T/a5" \
+    && [[ "$LONG_CFG" == /mnt/msmatrix-* && "$LONG_DATA" == /mnt/msmatrix-* && "$LONG_EXPORT" == /srv/msmatrix-* ]] \
+    || fail_ "a long pass's answers: its roots on the run's own disks, never a path of yours: $(paste -sd'|' "$T/a5")"; pass
+! grep -q ROOT= "$T/a1" || fail_ "a pass without --long: its roots where the answers put them"; pass
 rm -f "$FIX/tun.answers" "$FIX/household.answers"
 # a generated pass that runs the tunnel says so, as one with Traefik says it needs the edge
 for f in "$repo"/scripts/fixtures/matrix/*.answers; do

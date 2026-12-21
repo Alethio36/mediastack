@@ -72,9 +72,17 @@ never claims production's names; a pass with the Cloudflare tunnel needs
 `scripts/soak.sh --days 2`, then `scripts/chaos-live.sh --unattended`, whose
 scenarios skip what does not apply. Rows 6b and 6c are `nas-empty` and
 `nas-reboot` (an empty folder bound over the data root stands in for the
-share), 7 is `dns-down`, 9 `docker-restart`, 11 `drift`. Still to build: row 6
-proper (a hard NFS mount that hangs — the box's own export), 8 (the loop
-disk) and 10 (the registries unreachable through an update night). Building
+share), 7 is `dns-down`, 9 `docker-restart`, 11 `drift`. Part 3 (21 Dec 2026): row 6 is
+`nas-hang`, 8a `config-full`, 8b `share-full`, 10 `offline-update` (this
+host's own way out cut, the LAN and your SSH kept). For 6 and 8, `--long`
+makes its own disks before the first pass — a 4 GiB config disk and a 4 GiB
+share exported over NFS to the box itself, mounted hard — installs every pass
+onto them (the config root and restore points on the one, the data root on
+the other), empties them between passes and removes them, the export and an
+NFS server it installed however the run ends: never a disk or a NAS of yours.
+Beside 8b, doctor's space check learned the media's own measure: where the
+media live, a warning under room for three of the library's large files (the
+tenth largest in the newest manifest), whatever the percentage. Building
 them found doctor dying, not reporting, when the data root's marker is gone:
 it now fails naming it and goes on.*
 
@@ -97,7 +105,8 @@ service sends gets out, and no gated tool opens to a signed-out visit.**
 | 6b | **the NAS serving an empty folder** — the export moved to an empty directory (a NAS whose pool is not imported yet) | Jellyfin or an arr | within one 5-minute check: every service mounting the data root stopped, Jellyfin included, ops told naming them | the export back: they start **on their own**, ops told; the counts equal the baseline's |
 | 6c | **a reboot with the export empty**, then the export back | Jellyfin or an arr | after the boot: Pi-hole, the portal and the services not mounting the data root up; **Docker refused every one mounting it** (their markers gone), the first 5-minute check names them | the export back: they start on their own, ops told; the counts equal the baseline's |
 | 7 | DNS down — unbound and Pi-hole crashed (their processes killed: `docker kill` is a stop by hand, which Docker's policy honours) | either enabled | — (Docker restarts a crash in seconds, before any look could see it down) | each started again by itself; nothing left failed |
-| 8 | the disk nearly full — the config root on a small loop disk, filled to 98 % | always | doctor warns before it is full; **a backup refuses rather than writes half a restore point**; the apps keep running | freed: the next backup whole |
+| 8a | the config disk nearly full — the config root and the restore points on a small loop disk, filled to 200 MiB free | always | doctor fails it; **a backup refuses whole rather than writes half a restore point**; the apps keep running | freed: the next backup whole |
+| 8b | the share nearly full — the share's own small disk filled to 1 GiB free | always | doctor fails it, naming the share; **nothing on it touched** | freed: everything back |
 | 9 | Docker restarted | always | — | every container back; the VPN group through the leak gate (nothing out before gluetun is up) |
 | 10 | GitHub and the image registries unreachable, through an update night and a TRaSH sync | always | update and trash-sync fail loud, ops told once; **nothing changed, nothing deleted** (recyclarr keeps its guides) | the next night succeeds |
 | 11 | drift by hand — a wired setting changed in an app's own API (a client disabled in Sonarr) | an arr | `wire --verify` names it | `wire` puts it back |

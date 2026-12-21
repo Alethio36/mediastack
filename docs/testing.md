@@ -207,7 +207,10 @@ scripts/matrix.sh --stop                 # end it after the current pass
   disturbance that applies to it (`scripts/chaos-live.sh --unattended`: the
   tunnel dropped, the internet cut, the share gone empty and a reboot before
   it, DNS killed, Docker restarted, a setting changed by hand, …), each judged
-  by its own outcome. `nights.log` and `disturbances.log` hold the evidence;
+  by its own outcome. For the share and the full disks it makes its own small
+disks first (a 4 GiB config disk, a 4 GiB share exported over NFS to the box
+itself) and installs every pass onto them, then removes them when the run
+ends — about 9 GiB free on the box while it runs. `nights.log` and `disturbances.log` hold the evidence;
   the PASS lines of the disturbances go to the progress log too. faketime is
   installed before the first pass when missing. A pass then takes about an
   hour more; without `--long` a pass is what it always was.
