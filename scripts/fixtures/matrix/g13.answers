@@ -1,0 +1,41 @@
+# matrix pass g13 — generated (scripts/gen-pairs.sh): signin=wizarr edge=upstream vpn=gluetun client=qbittorrent media=jellyfin arrs=extras livetv=none readers=on dns=pihole
+# (scripts/matrix.sh adds the VPN lines from your secrets file; every other answer takes its recommendation)
+# needs: edge
+# upstream: nginx-cache terminate
+# churn: radarr
+CONFIGURE_MODE=quick
+START=yes
+SIGNIN=wizarr
+DOWNLOAD_CLIENT=qbittorrent
+ENABLE_APPRISE=no
+ENABLE_AUDIOBOOKSHELF=yes
+ENABLE_BAZARR=no
+ENABLE_CLAMAV=no
+ENABLE_CLEANUPARR=no
+ENABLE_CLOUDFLARED=no
+ENABLE_CROWDSEC=no
+ENABLE_DELUGE=no
+ENABLE_DISPATCHARR=no
+ENABLE_ERSATZTV=no
+ENABLE_FLARESOLVERR=no
+ENABLE_GLUETUN=yes
+ENABLE_JELLYFIN=yes
+ENABLE_JELLYSEARCH=no
+ENABLE_KAVITA=yes
+ENABLE_LAZYLIBRARIAN=no
+ENABLE_LIDARR=no
+ENABLE_MEILISEARCH=no
+ENABLE_NAVIDROME=yes
+ENABLE_NPM=no
+ENABLE_PIHOLE=yes
+ENABLE_PROWLARR=yes
+ENABLE_QBITTORRENT=yes
+ENABLE_RADARR=yes
+ENABLE_RADARR_4K=yes
+ENABLE_SEERR=no
+ENABLE_SONARR=yes
+ENABLE_SONARR_ANIME=yes
+ENABLE_TRAEFIK=yes
+ENABLE_TRANSMISSION=no
+ENABLE_UNBOUND=no
+ENABLE_WATCHSTATE=no

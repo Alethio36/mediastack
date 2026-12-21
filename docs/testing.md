@@ -185,6 +185,27 @@ cat ~/matrix-*/summary.txt               # the verdict, when it is done
 scripts/matrix.sh --stop                 # end it after the current pass
 ```
 
+* **Two kinds of pass.** The hand-picked ones (`01-…`), each a household a
+  person would choose, and the generated ones (`g01-…`): `scripts/gen-pairs.sh`
+  builds them so that every pair of choices — sign-in, edge, VPN, download
+  client, media server, arrs, live TV, readers, DNS — meets in at least one
+  pass (docs/design-stress.md, section 1). The rules it keeps are configure's
+  own: `scripts/gen-pairs.sh --discover` puts each pair of values through the
+  real questionnaire and writes the ones it refuses to
+  `scripts/fixtures/matrix/pairs-forbidden.tsv`; the passes are then built
+  from that file, the same every time. After a change to what configure
+  accepts, run `--discover` again, then `scripts/gen-pairs.sh`. CI checks the
+  passes are current, cover every allowed pair, and are each taken by
+  configure (`--check`, `--configure`).
+* **A pass with the Cloudflare tunnel** (`# needs: tunnel`) needs `--tunnel
+  FILE`: a `CLOUDFLARE_TUNNEL_TOKEN` line for a tunnel of the test box's own,
+  mode 600 — never production's, whose names would then lead here. Without
+  it those passes are left out, said at the start.
+* **Your own configuration** (`--household ~/answers-household.env`): your
+  answers file, kept in your home (mode 600), runs as one more pass, with the
+  test box's domain, certificate, tunnel and VPN login in place of yours —
+  the box never claims production's names. The preflight checks it before
+  the run detaches.
 * **It starts only from a clean clone** with no stack container: each pass
   resets the folder to one, so anything else in it would go.
 * **It checks the first pass's answers through the real questions** before

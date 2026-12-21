@@ -1,0 +1,41 @@
+# matrix pass g07 — generated (scripts/gen-pairs.sh): signin=portal edge=tunnel vpn=none client=transmission media=jellyfin arrs=base livetv=none readers=on dns=pihole
+# (scripts/matrix.sh adds the VPN lines from your secrets file; every other answer takes its recommendation)
+# needs: edge
+# needs: tunnel
+# churn: radarr
+CONFIGURE_MODE=quick
+START=yes
+SIGNIN=authentik
+DOWNLOAD_CLIENT=transmission
+ENABLE_APPRISE=no
+ENABLE_AUDIOBOOKSHELF=yes
+ENABLE_BAZARR=no
+ENABLE_CLAMAV=no
+ENABLE_CLEANUPARR=no
+ENABLE_CLOUDFLARED=yes
+ENABLE_CROWDSEC=no
+ENABLE_DELUGE=no
+ENABLE_DISPATCHARR=no
+ENABLE_ERSATZTV=no
+ENABLE_FLARESOLVERR=no
+ENABLE_GLUETUN=no
+ENABLE_JELLYFIN=yes
+ENABLE_JELLYSEARCH=no
+ENABLE_KAVITA=yes
+ENABLE_LAZYLIBRARIAN=no
+ENABLE_LIDARR=no
+ENABLE_MEILISEARCH=no
+ENABLE_NAVIDROME=yes
+ENABLE_NPM=no
+ENABLE_PIHOLE=yes
+ENABLE_PROWLARR=yes
+ENABLE_QBITTORRENT=no
+ENABLE_RADARR=yes
+ENABLE_RADARR_4K=no
+ENABLE_SEERR=no
+ENABLE_SONARR=yes
+ENABLE_SONARR_ANIME=no
+ENABLE_TRAEFIK=no
+ENABLE_TRANSMISSION=yes
+ENABLE_UNBOUND=no
+ENABLE_WATCHSTATE=no

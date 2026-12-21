@@ -1,0 +1,40 @@
+# matrix pass g16 — generated (scripts/gen-pairs.sh): signin=portal edge=traefik vpn=none client=none media=none arrs=none livetv=none readers=on dns=none
+# (scripts/matrix.sh adds the VPN lines from your secrets file; every other answer takes its recommendation)
+# needs: edge
+# churn: kavita
+CONFIGURE_MODE=quick
+START=yes
+SIGNIN=authentik
+DOWNLOAD_CLIENT=
+ENABLE_APPRISE=no
+ENABLE_AUDIOBOOKSHELF=yes
+ENABLE_BAZARR=no
+ENABLE_CLAMAV=no
+ENABLE_CLEANUPARR=no
+ENABLE_CLOUDFLARED=no
+ENABLE_CROWDSEC=no
+ENABLE_DELUGE=no
+ENABLE_DISPATCHARR=no
+ENABLE_ERSATZTV=no
+ENABLE_FLARESOLVERR=no
+ENABLE_GLUETUN=no
+ENABLE_JELLYFIN=no
+ENABLE_JELLYSEARCH=no
+ENABLE_KAVITA=yes
+ENABLE_LAZYLIBRARIAN=no
+ENABLE_LIDARR=no
+ENABLE_MEILISEARCH=no
+ENABLE_NAVIDROME=yes
+ENABLE_NPM=no
+ENABLE_PIHOLE=no
+ENABLE_PROWLARR=no
+ENABLE_QBITTORRENT=no
+ENABLE_RADARR=no
+ENABLE_RADARR_4K=no
+ENABLE_SEERR=no
+ENABLE_SONARR=no
+ENABLE_SONARR_ANIME=no
+ENABLE_TRAEFIK=yes
+ENABLE_TRANSMISSION=no
+ENABLE_UNBOUND=no
+ENABLE_WATCHSTATE=no

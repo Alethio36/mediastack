@@ -70,6 +70,16 @@
 # staging's is refused by the apps that check the portal's certificate. The
 # domain's names must lead to this box. Without --edge those passes are left
 # out (said at the start); naming one in --only without it is refused.
+# A pass that runs the Cloudflare tunnel ("# needs: tunnel") needs --tunnel
+# FILE the same way: a CLOUDFLARE_TUNNEL_TOKEN line for a tunnel of the test
+# box's own — never production's, whose names would then lead here.
+#
+# The passes are the hand-picked ones (01-…) and the generated ones (g01-…,
+# scripts/gen-pairs.sh: every pair of choices together at least once,
+# docs/design-stress.md). --household FILE adds one more: your own answers
+# file, kept outside the repo (mode 600), with the test box's domain,
+# certificate, tunnel and VPN login in place of yours — the configuration
+# that will be lived in, checked before the night by the preflight too.
 #
 # Started in your terminal, it checks the first pass's answers with your
 # secrets through the real questionnaire (a wrong token fails then, not every
@@ -84,7 +94,7 @@
 # too), and ends with the box as it found it unless --keep-last leaves the
 # last install standing.
 #
-#   scripts/matrix.sh --test-box --secrets FILE [--edge FILE] [--only NAME,...] [--rounds N] [--keep-last]
+#   scripts/matrix.sh --test-box --secrets FILE [--edge FILE] [--tunnel FILE] [--household FILE] [--only NAME,...] [--rounds N] [--keep-last]
 #   scripts/matrix.sh --list                      the passes, and what each covers
 set -euo pipefail
 SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -197,10 +207,26 @@ install_fails() { # EV INST FROM — the install's FAIL lines beyond the known: 
 }
 
 needs_edge() { grep -q '^# needs: edge' "$FIX/$1.answers"; }   # needs_edge PASS — its fixture asks for the portal's domain and certificate
+needs_tunnel() { grep -q '^# needs: tunnel' "$FIX/$1.answers"; }   # needs_tunnel PASS — its fixture runs the Cloudflare tunnel: a tunnel of the box's own
 
-pass_answers() { # pass_answers PASS FILE — the pass's answers: its fixture, your secrets, and the edge's lines when it needs them (mode 600)
+pass_answers() { # pass_answers PASS FILE — the pass's answers: its fixture, your secrets, and the edge's and the tunnel's lines when it needs them (mode 600)
     ( umask 077; cat "$FIX/$1.answers" "$SECRETS" > "$2" )
     if needs_edge "$1"; then cat "$EDGE" >> "$2"; fi
+    if needs_tunnel "$1"; then cat "$TUNNEL" >> "$2"; fi
+}
+
+# the household's own answers as one more pass (--household FILE): the box's names, certificate,
+# tunnel and VPN login in place of its own — a test box never claims production's names
+HOUSEHOLD_OWN='STACK_DOMAIN|TLS_SOURCE|TLS_CERT_FILE|TLS_KEY_FILE|CF_DNS_API_TOKEN|ACME_EMAIL|ACME_ENV|CLOUDFLARE_TUNNEL_TOKEN'
+household_fixture() { # household_fixture FILE OUT — its lines, the box's own keys taken out; its needs read from what it enables
+    local strip=$HOUSEHOLD_OWN k on='=["'"'"']?(yes|y|true)["'"'"']?$'
+    for k in $(cat "$SECRETS" ${EDGE:+"$EDGE"} ${TUNNEL:+"$TUNNEL"} | sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p'); do strip+="|$k"; done
+    {
+        echo "# matrix pass household — your own answers (--household), the test box's names, certificate and tunnel in place of yours"
+        if grep -qE "^ENABLE_TRAEFIK$on" "$1" || grep -qE '^SIGNIN=["'"'"']?authentik' "$1"; then echo "# needs: edge"; fi
+        if grep -qE "^ENABLE_CLOUDFLARED$on" "$1"; then echo "# needs: tunnel"; fi
+        grep -vE "^($strip)=" "$1" | grep -vE '^# (matrix pass|needs|churn|upstream|from):' || true
+    } > "$2"
 }
 
 until_epoch() { # until_epoch HH:MM NOW -> the next such time after NOW (epoch seconds); rc 1 on a malformed time
@@ -261,12 +287,14 @@ doctor_record_fails() { # EV TAG T0 -> doctor's failures beyond the known, read 
 
 die() { echo "matrix: $*" >&2; exit 1; }
 ARGS=("$@")
-TESTBOX=0 SECRETS="" EDGE="" ONLY="" FIRST="" UNTIL="" STOPRUN=0 KEEP_LAST=0 LIST=0 ROUNDS=1
+TESTBOX=0 SECRETS="" EDGE="" TUNNEL="" HOUSEHOLD="" ONLY="" FIRST="" UNTIL="" STOPRUN=0 KEEP_LAST=0 LIST=0 ROUNDS=1
 while (( $# )); do
     case "$1" in
         --test-box)  TESTBOX=1; shift ;;
         --secrets)   SECRETS=${2:?--secrets needs a file}; shift 2 ;;
         --edge)      EDGE=${2:?--edge needs a file}; shift 2 ;;
+        --tunnel)    TUNNEL=${2:?--tunnel needs a file}; shift 2 ;;
+        --household) HOUSEHOLD=${2:?--household needs your answers file}; shift 2 ;;
         --only)      ONLY=${2:?--only needs pass names}; shift 2 ;;
         --keep-last) KEEP_LAST=1; shift ;;
         --rounds)    ROUNDS=${2:?--rounds needs a number}; shift 2 ;;
@@ -274,7 +302,7 @@ while (( $# )); do
         --first)     FIRST=${2:?--first needs pass names}; shift 2 ;;
         --stop)      STOPRUN=1; shift ;;
         --list)      LIST=1; shift ;;
-        *) die "unknown argument: $1 (usage: scripts/matrix.sh --test-box --secrets FILE [--edge FILE] [--only NAME,...] [--first NAME,...] [--rounds N | --until HH:MM] [--keep-last]; --stop; --list)" ;;
+        *) die "unknown argument: $1 (usage: scripts/matrix.sh --test-box --secrets FILE [--edge FILE] [--tunnel FILE] [--household FILE] [--only NAME,...] [--first NAME,...] [--rounds N | --until HH:MM] [--keep-last]; --stop; --list)" ;;
     esac
 done
 
@@ -293,7 +321,7 @@ fi
 mapfile -t PASSES < <(for f in "$FIX"/*.answers; do basename "$f" .answers; done)
 (( ${#PASSES[@]} )) || die "no passes in $FIX"
 if (( LIST )); then
-    for p in "${PASSES[@]}"; do printf '%-16s %s%s\n' "$p" "$(sed -n '1s/^# matrix pass [^ ]* — //p' "$FIX/$p.answers")" "$(needs_edge "$p" && echo ' (needs --edge)')"; done
+    for p in "${PASSES[@]}"; do printf '%-16s %s%s%s\n' "$p" "$(sed -n '1s/^# matrix pass [^ ]* — //p' "$FIX/$p.answers")" "$(needs_edge "$p" && echo ' (needs --edge)')" "$(needs_tunnel "$p" && echo ' (needs --tunnel)')"; done
     exit 0
 fi
 [[ "$ROUNDS" =~ ^[1-9]$ ]] || die "--rounds takes 1-9 (got: $ROUNDS)"
@@ -312,18 +340,41 @@ if [[ -n "$EDGE" ]]; then
     [[ "$(stat -c %a "$EDGE")" == 600 ]] || die "$EDGE must be yours alone: chmod 600 $EDGE"
     grep -q '^STACK_DOMAIN=.' "$EDGE" || die "$EDGE has no STACK_DOMAIN line"
 fi
+if [[ -n "$TUNNEL" ]]; then
+    [[ -r "$TUNNEL" ]] || die "tunnel file not readable: $TUNNEL"
+    [[ "$(stat -c %a "$TUNNEL")" == 600 ]] || die "$TUNNEL must be yours alone: chmod 600 $TUNNEL"
+    grep -q '^CLOUDFLARE_TUNNEL_TOKEN=.' "$TUNNEL" || die "$TUNNEL has no CLOUDFLARE_TUNNEL_TOKEN line (a tunnel of the test box's own, never production's)"
+fi
+if [[ -n "$HOUSEHOLD" && -z "${MATRIX_CHILD:-}" ]]; then
+    [[ -r "$HOUSEHOLD" ]] || die "household answers file not readable: $HOUSEHOLD"
+    [[ "$(stat -c %a "$HOUSEHOLD")" == 600 ]] || die "$HOUSEHOLD must be yours alone: chmod 600 $HOUSEHOLD"
+    [[ "$(realpath "$HOUSEHOLD")" != "$REPO"/* ]] || die "$HOUSEHOLD is inside the repo: keep your answers in your home, never the repo"
+    # the passes and the household's, together in a folder of the run's own (mode 700: it holds your answers)
+    hfix=$(mktemp -d); trap 'rm -rf "$hfix"' EXIT   # (the drop-in's trap below removes it too; gone once the run's own copy is made)
+    cp "$FIX"/*.answers "$hfix/"; household_fixture "$HOUSEHOLD" "$hfix/household.answers"; chmod 600 "$hfix/household.answers"
+    FIX=$hfix; PASSES+=(household)
+    if needs_edge household && [[ -z "$EDGE" ]]; then die "your answers use Traefik or the portal: --edge FILE (the test box's domain and certificate)"; fi
+    if needs_tunnel household && [[ -z "$TUNNEL" ]]; then die "your answers use the Cloudflare tunnel: --tunnel FILE (a tunnel of the test box's own)"; fi
+fi
 if [[ -n "$ONLY" ]]; then
     sel=()
     for p in ${ONLY//,/ }; do
         [[ -f "$FIX/$p.answers" ]] || die "no pass '$p' (scripts/matrix.sh --list)"
         [[ -n "$EDGE" ]] || ! needs_edge "$p" || die "pass '$p' needs the portal's domain and certificate: --edge FILE"
+        [[ -n "$TUNNEL" ]] || ! needs_tunnel "$p" || die "pass '$p' runs the Cloudflare tunnel: --tunnel FILE"
         sel+=("$p")
     done
+    [[ -z "$HOUSEHOLD" || " ${sel[*]} " == *" household "* ]] || sel+=(household)   # --household: its pass, whatever --only names
     PASSES=("${sel[@]}")
-elif [[ -z "$EDGE" ]]; then
-    sel=() noedge=()
-    for p in "${PASSES[@]}"; do if needs_edge "$p"; then noedge+=("$p"); else sel+=("$p"); fi; done
+elif [[ -z "$EDGE" || -z "$TUNNEL" ]]; then
+    sel=() noedge=() notunnel=()
+    for p in "${PASSES[@]}"; do
+        if [[ -z "$EDGE" ]] && needs_edge "$p"; then noedge+=("$p")
+        elif [[ -z "$TUNNEL" ]] && needs_tunnel "$p"; then notunnel+=("$p")
+        else sel+=("$p"); fi
+    done
     (( ${#noedge[@]} == 0 )) || [[ -n "${MATRIX_CHILD:-}" ]] || echo "matrix: left out, without --edge FILE: ${noedge[*]}"
+    (( ${#notunnel[@]} == 0 )) || [[ -n "${MATRIX_CHILD:-}" ]] || echo "matrix: left out, without --tunnel FILE: ${notunnel[*]}"
     PASSES=("${sel[@]}")
 fi
 # an upgrade pass: its old version must be behind this one, on this branch's history;
@@ -388,10 +439,12 @@ if [[ -z "${MATRIX_CHILD:-}" ]]; then
         preflight "${PASSES[0]}"
         # the first pass with the portal too: its certificate is checked by configure
         for p in "${PASSES[@]}"; do needs_edge "$p" || continue; [[ "$p" == "${PASSES[0]}" ]] || preflight "$p"; break; done
+        # and yours: the configuration that will be lived in, checked before the night, not at its end
+        if [[ -n "$HOUSEHOLD" && "${PASSES[0]}" != household ]]; then preflight household; fi
     else echo "matrix: no Docker yet — the preflight is the first install's: a refused answers file stops the run there"; fi
     # sudo without a password for this run only: a ticket is tied to this
     # terminal and would not reach the detached run, nor last the night
-    trap 'sudo -n rm -f "$SUDOERS" "$SUDOERS.tmp" 2>/dev/null || true' EXIT
+    trap 'sudo -n rm -f "$SUDOERS" "$SUDOERS.tmp" 2>/dev/null || true; [[ -z "${hfix:-}" ]] || rm -rf "$hfix"' EXIT
     # the Defaults line too: sudo takes the LAST rule that matches, and a
     # directory's rules (FreeIPA, through sssd) come after every file's — on
     # the test box an "(root) ALL" from it outranked the NOPASSWD line (found
@@ -407,6 +460,7 @@ if [[ -z "${MATRIX_CHILD:-}" ]]; then
     ( umask 077; mkdir -p "$OUT/tool/fixtures" )
     # its own copy runs: a pass that checks out another version here cannot replace it mid-run
     cp "$SELF_DIR/matrix.sh" "$OUT/tool/"; cp "$FIX"/*.answers "$OUT/tool/fixtures/"
+    [[ -z "${hfix:-}" ]] || rm -rf "$hfix"   # your answers: the run's own copy now, mode 600 in its folder
     MATRIX_CHILD=1 MATRIX_OUT=$OUT MATRIX_STACK=$REPO setsid nohup bash "$OUT/tool/matrix.sh" "${ARGS[@]}" > "$OUT/run.log" 2>&1 < /dev/null &
     trap - EXIT   # the detached run removes the drop-in when it ends
     if [[ -n "$UNTIL" ]]; then echo "matrix: started in the background (pid $!) — ${#PASSES[@]} pass(es), rounds until $(date -d "@$(until_epoch "$UNTIL" "$(date +%s)")" '+%a %H:%M')"

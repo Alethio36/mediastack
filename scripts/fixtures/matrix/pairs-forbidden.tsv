@@ -1,0 +1,4 @@
+# pairs of choices configure refuses or does not keep as asked (scripts/gen-pairs.sh --discover, 2026-12-21): PAIR TAB why
+signin=portal|edge=none	kept as edge=traefik — + traefik (required by authentik: the portal is reached through it)
+signin=portal|edge=npm	kept as edge=traefik — + traefik (required by authentik: the portal is reached through it);npm left out: the portal (authentik) is reached through Traefik
+signin=wizarr|media=none	kept as media=jellyfin — + jellyfin (required by wizarr)

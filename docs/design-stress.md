@@ -41,8 +41,22 @@ it never writes a pass configure would refuse; it is deterministic (the same
 pairs, the same passes, every run) and writes ordinary fixtures. About
 fifteen to twenty passes.
 
+*Built (21 Dec 2026): `scripts/gen-pairs.sh`.* Configure turned out to
+refuse almost nothing: it resolves — the portal brings Traefik, NPM is left
+out beside it, Wizarr brings Jellyfin. So a pair counts as allowed only when
+configure keeps it **as asked** (what it enabled, read back from its `.env`);
+`--discover` writes the others, with configure's own words, to
+`scripts/fixtures/matrix/pairs-forbidden.tsv`, and CI holds every generated
+pass to configure taking it as asked (`--configure`). The floor is not
+fifteen: edge (5 values) times arrs (5) is 25 pairs no pass can share, so
+the set is about thirty passes — with the fourteen, about two nights a round.
+
 **The household's own pass:** the owner's answers file, kept outside the
 repo, run as one more pass — the configuration that will be lived in.
+*Built: `scripts/matrix.sh --household FILE`*, the test box's domain,
+certificate, tunnel and VPN login in place of the file's own, so a test box
+never claims production's names; a pass with the Cloudflare tunnel needs
+`--tunnel FILE`, a tunnel of the test box's own.
 
 ## 2. Each pass: install, churn, two nights, disturbances, nuke
 

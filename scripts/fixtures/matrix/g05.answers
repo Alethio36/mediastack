@@ -1,0 +1,41 @@
+# matrix pass g05 — generated (scripts/gen-pairs.sh): signin=none edge=upstream vpn=gluetun client=deluge media=jellyfin arrs=none livetv=dispatcharr readers=off dns=none
+# (scripts/matrix.sh adds the VPN lines from your secrets file; every other answer takes its recommendation)
+# needs: edge
+# upstream: nginx terminate
+# churn: dispatcharr
+CONFIGURE_MODE=quick
+START=yes
+SIGNIN=none
+DOWNLOAD_CLIENT=deluge
+ENABLE_APPRISE=no
+ENABLE_AUDIOBOOKSHELF=no
+ENABLE_BAZARR=no
+ENABLE_CLAMAV=no
+ENABLE_CLEANUPARR=no
+ENABLE_CLOUDFLARED=no
+ENABLE_CROWDSEC=no
+ENABLE_DELUGE=yes
+ENABLE_DISPATCHARR=yes
+ENABLE_ERSATZTV=no
+ENABLE_FLARESOLVERR=no
+ENABLE_GLUETUN=yes
+ENABLE_JELLYFIN=yes
+ENABLE_JELLYSEARCH=no
+ENABLE_KAVITA=no
+ENABLE_LAZYLIBRARIAN=no
+ENABLE_LIDARR=no
+ENABLE_MEILISEARCH=no
+ENABLE_NAVIDROME=no
+ENABLE_NPM=no
+ENABLE_PIHOLE=no
+ENABLE_PROWLARR=no
+ENABLE_QBITTORRENT=no
+ENABLE_RADARR=no
+ENABLE_RADARR_4K=no
+ENABLE_SEERR=no
+ENABLE_SONARR=no
+ENABLE_SONARR_ANIME=no
+ENABLE_TRAEFIK=yes
+ENABLE_TRANSMISSION=no
+ENABLE_UNBOUND=no
+ENABLE_WATCHSTATE=no

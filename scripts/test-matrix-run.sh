@@ -12,8 +12,12 @@
 #     malformed time refused; a pass's estimate (its last time, the longest,
 #     45); --first's order; the tally across rounds
 #   * a pass's answers: its fixture and the secrets, the edge's domain and
-#     certificate lines only for a pass that says "# needs: edge", mode 600;
-#     every fixture with Traefik on says it
+#     certificate lines only for a pass that says "# needs: edge", the
+#     tunnel's token only for one that says "# needs: tunnel", mode 600;
+#     every fixture with Traefik on says the one, the tunnel on the other
+#   * the household's pass (--household): its choices kept, production's
+#     names, certificate, tunnel token and VPN login replaced by the box's,
+#     each key once, its needs read from what it enables
 #   * the install's FAIL lines a problem; an upgrade pass's old version's a
 #     note (old-install-fails.txt), never its verdict
 #   * an upgrade pass: its "# from:" ref, refused when unknown, not behind,
@@ -110,6 +114,28 @@ pass_answers plain "$T/a1"; pass_answers portal "$T/a2"
     && grep -q '^VPN_PROVIDER=' "$T/a2" && grep -q '^STACK_DOMAIN=media.example.com' "$T/a2" \
     && [[ "$(stat -c %a "$T/a1")" == 600 && "$(stat -c %a "$T/a2")" == 600 ]] \
     || fail_ "a pass's answers: fixture + secrets, the edge's lines only where needed, mode 600: $(paste -sd'|' "$T/a1") / $(paste -sd'|' "$T/a2")"; pass
+# the tunnel's line only for a pass that runs the tunnel
+printf '# matrix pass tun — x\n# needs: tunnel\nENABLE_CLOUDFLARED=yes\n' > "$FIX/tun.answers"; TUNNEL=$T/tunnel; echo 'CLOUDFLARE_TUNNEL_TOKEN=test-box-tunnel' > "$TUNNEL"
+pass_answers tun "$T/a3"
+needs_tunnel tun && ! needs_tunnel plain && grep -q '^CLOUDFLARE_TUNNEL_TOKEN=test-box-tunnel' "$T/a3" && ! grep -q CLOUDFLARE "$T/a1" \
+    || fail_ "a tunnel pass: the box's own tunnel token, and only there: $(paste -sd'|' "$T/a3")"; pass
+# the household's own answers: the box's names, certificate, tunnel and VPN login in place of its own (a test box never claims production's)
+printf '# my notes\n# needs: nothing\nSIGNIN=authentik\nENABLE_TRAEFIK="yes"\nENABLE_CLOUDFLARED=yes\nSTACK_DOMAIN=media.mine.example\nTLS_SOURCE=letsencrypt\nCF_DNS_API_TOKEN=prod-token\nCLOUDFLARE_TUNNEL_TOKEN=prod-tunnel\nVPN_PROVIDER=mullvad\nENABLE_JELLYFIN=yes\n' > "$T/house.env"
+household_fixture "$T/house.env" "$FIX/household.answers"
+h=$(cat "$FIX/household.answers")
+[[ "$(sed -n 1p <<<"$h")" == "# matrix pass household — "* ]] && needs_edge household && needs_tunnel household \
+    && grep -q '^ENABLE_JELLYFIN=yes' <<<"$h" && grep -q '^# my notes' <<<"$h" && ! grep -qE '^# needs: nothing' <<<"$h" \
+    && ! grep -qE '^(STACK_DOMAIN|TLS_SOURCE|CF_DNS_API_TOKEN|CLOUDFLARE_TUNNEL_TOKEN|VPN_PROVIDER)=' <<<"$h" \
+    || fail_ "the household's pass: its choices kept, production's names, certificate, tunnel and the VPN login taken out, its needs read from what it enables: $h"; pass
+pass_answers household "$T/a4"
+grep -q '^STACK_DOMAIN=media.example.com' "$T/a4" && grep -q '^CLOUDFLARE_TUNNEL_TOKEN=test-box-tunnel' "$T/a4" && grep -q '^VPN_PROVIDER=nordvpn' "$T/a4" \
+    && [[ "$(grep -c '^VPN_PROVIDER=' "$T/a4")" == 1 && "$(grep -c '^STACK_DOMAIN=' "$T/a4")" == 1 ]] && ! grep -q 'prod-' "$T/a4" \
+    || fail_ "the household's answers: each key once, the box's own values: $(paste -sd'|' "$T/a4")"; pass
+rm -f "$FIX/tun.answers" "$FIX/household.answers"
+# a generated pass that runs the tunnel says so, as one with Traefik says it needs the edge
+for f in "$repo"/scripts/fixtures/matrix/*.answers; do
+    if grep -q '^ENABLE_CLOUDFLARED=yes' "$f"; then grep -q '^# needs: tunnel' "$f" || fail_ "$(basename "$f"): the tunnel on, but no '# needs: tunnel' line"; fi
+done; pass
 for f in "$repo"/scripts/fixtures/matrix/*.answers; do
     n=$(basename "$f" .answers)
     if [[ "$n" == 12-portal ]]; then grep -q '^# needs: edge' "$f" || fail_ "$n: the portal pass says it needs the edge"
