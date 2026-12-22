@@ -348,11 +348,21 @@ out=$( arr_instances() { echo radarr; }; c_state() { echo running; }; svc_cname(
 args="mergerfs -o cache.files=partial,category.create=epmfs,minfreespace=50G /mnt/d1:/mnt/d2 /mnt/pool"
 [[ "$(pool_opt "$args" category.create)|$(pool_opt "$args" cache.files)|$(pool_opt "$args" moveonenospc)" == "epmfs|partial|" ]] || fail_ "a pool's options read"; pass
 [[ "$(pool_branches "$args" | paste -sd' ')" == "/mnt/d1 /mnt/d2" ]] || fail_ "a pool's member drives read"; pass
-out=$( findmnt() { [[ "$*" == *--fstab* ]] && echo 'defaults,nofail' || echo /mnt/pool; }; fstype_of() { echo fuse.mergerfs; }
-       pool_args() { echo "mergerfs -o category.create=epmfs /mnt/d1:/mnt/d2 /mnt/pool"; }; svc_enabled() { [[ "$1" == qbittorrent ]]; }
-       systemctl() { echo "network-online.target"; }; d_fail() { echo "DFAIL $1"; }
-       _doctor_pool 2>&1 )
-[[ "$out" == *"WARN pool /mnt/pool: category.create=epmfs"*"copy"* && "$out" == *"DFAIL pool /mnt/pool: cache.files=off"* \
+pool_doc() { # pool_doc KERNEL DATA_ROOT_ID -> _doctor_pool's verdicts on an epmfs pool, no cache.files, nofail, qBittorrent on
+    ( findmnt() { [[ "$*" == *--fstab* ]] && echo 'defaults,nofail' || echo /mnt/pool; }; fstype_of() { echo fuse.mergerfs; }
+      pool_args() { echo "mergerfs -o category.create=epmfs /mnt/d1:/mnt/d2 /mnt/pool"; }; svc_enabled() { [[ "$1" == qbittorrent ]]; }
+      systemctl() { echo "network-online.target"; }; d_fail() { echo "DFAIL $1"; }
+      uname() { echo "$K"; }; env_get() { [[ "$1" == DATA_ROOT_ID ]] && echo "$ID"; return 0; }
+      K=$1 ID=$2 _doctor_pool 2>&1 )
+}
+out=$(pool_doc 6.1.0-28-amd64 "")
+[[ "$out" == *"WARN pool /mnt/pool: category.create=epmfs"*"copy"* && "$out" == *"DFAIL pool /mnt/pool: cache.files=off on Linux 6.1.0-28-amd64"* \
     && "$out" == *"DFAIL pool /mnt/pool: nothing makes Docker wait for it at boot"* ]] || fail_ "a pool: its policy, its page cache and its boot order judged: $out"; pass
+# since 6.6 the kernel caches a mapped file with cache.files=off (mergerfs's quickstart); a marked data root holds the apps until the pool is there
+out=$(pool_doc 6.12.48+deb13-amd64 f1f1f1f1)
+[[ "$out" == *"OK pool /mnt/pool: cache.files=off on Linux 6.12.48+deb13-amd64"* && "$out" != *DFAIL* \
+    && "$out" == *"OK pool /mnt/pool: may mount after Docker starts — its marker holds every app"* ]] || fail_ "a pool on 6.6+ with off, its data root marked: no failure: $out"; pass
+( uname() { echo 6.6.0; }; kernel_at_least 6 6 ) && ! ( uname() { echo 6.5.13; }; kernel_at_least 6 6 ) && ( uname() { echo 7.0.1; }; kernel_at_least 6 6 ) \
+    && ! ( uname() { echo garbage; }; kernel_at_least 6 6 ) || fail_ "kernel_at_least compares major and minor"; pass
 
 echo "test-library-folders: $checks checks passed"

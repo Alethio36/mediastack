@@ -227,14 +227,18 @@ where the stack made them.
   `category.create=mfs` — most free space, a folder's path cloned onto the
   drive a file is already on, so hardlinks and moves stay on one drive (a
   path-preserving policy keeps titles together but turns many imports into
-  copies); `cache.files=partial` (qBittorrent maps files into memory, and
-  fails without it); a minimum free space per drive; the pool mounted before
-  Docker starts.
+  copies); `cache.files=off` on Linux 6.6 or newer, where the kernel gives a
+  file the page cache when a program maps it, and `auto-full` before 6.6
+  (qBittorrent and Transmission map files into memory, and fail on an older
+  kernel without it) — mergerfs's own quickstart; a minimum free space per
+  drive; the pool mounted before Docker starts, or the data root's marker
+  holding the apps until it is (section 8).
 - **doctor recognises a pool** (its filesystem is `fuse.mergerfs`) and checks:
   the create policy (warned, naming the setting, when it turns hardlinks into
-  copies); `cache.files` (a failure while qBittorrent or Transmission runs);
-  the boot order (a failure: containers restarted by Docker at boot would
-  write into an empty mountpoint); each member drive's free space, by its
+  copies); `cache.files` (a failure while qBittorrent or Transmission runs on
+  a kernel before 6.6); the boot order (a failure only with no marker
+  recorded: containers restarted by Docker at boot would write into an empty
+  mountpoint — a marked data root holds them); each member drive's free space, by its
   marker; the live probe (section 6) on the pool.
 - **The template**: one function writes the stack's tree onto a folder — a new
   drive before it joins the pool — with the media group's ownership and its

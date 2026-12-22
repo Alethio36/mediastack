@@ -398,6 +398,12 @@ pool_member_targets() { # disk_targets' rows for a pooled DATA_ROOT's member dri
     return 0
 }
 
+kernel_at_least() { # kernel_at_least MAJOR MINOR — rc 0 when the running kernel is that version or newer
+    local ma mi
+    IFS=. read -r ma mi _ <<<"$(uname -r)"; mi=${mi%%[!0-9]*}
+    [[ "$ma" =~ ^[0-9]+$ && "$mi" =~ ^[0-9]+$ ]] || return 1
+    (( ma > $1 || (ma == $1 && mi >= $2) ))
+}
 _doctor_pool() { # DATA_ROOT on a mergerfs pool: the settings that keep hardlinks, moves and qBittorrent working, and the boot order
     local mp args create files unit fs
     mp=$(findmnt -rn -o TARGET --target "$(env_get DATA_ROOT)" 2>/dev/null) || return 0
@@ -412,14 +418,19 @@ _doctor_pool() { # DATA_ROOT on a mergerfs pool: the settings that keep hardlink
         *) warn "pool $mp: category.create=$create — the stack's recommendation is mfs (docs/design-libraries.md, section 5)" ;;
     esac
     if [[ "$files" =~ ^(partial|full|auto-full|per-process)$ ]]; then ok "pool $mp: cache.files=$files — download clients can map their files"
+    elif kernel_at_least 6 6; then
+        # since Linux 6.6 FUSE gives a file the page cache when a program maps it (mergerfs's quickstart: off is its choice there)
+        ok "pool $mp: cache.files=${files:-off} on Linux $(uname -r) — the kernel caches a file a download client maps"
     elif svc_enabled qbittorrent || svc_enabled transmission; then
-        d_fail "pool $mp: cache.files=${files:-off}" "qBittorrent and Transmission map files into memory, which a mergerfs pool refuses without a page cache — their downloads fail" "add cache.files=partial to the pool's options in /etc/fstab, then remount it (stop the stack first: ./mediastack.sh down)"
-    else warn "pool $mp: cache.files=${files:-off} — a download client that maps files (qBittorrent, Transmission) would fail on it; partial is the stack's recommendation"; fi
-    # Docker starts the containers at boot: a pool mounted after it, and they write into the empty mountpoint
+        d_fail "pool $mp: cache.files=${files:-off} on Linux $(uname -r)" "qBittorrent and Transmission map files into memory, which a mergerfs pool on a kernel before 6.6 refuses without a page cache — their downloads fail" "add cache.files=auto-full to the pool's options in /etc/fstab, then remount it (stop the stack first: ./mediastack.sh down)"
+    else warn "pool $mp: cache.files=${files:-off} on Linux $(uname -r) — a download client that maps files (qBittorrent, Transmission) would fail on it before kernel 6.6; auto-full is the stack's recommendation there"; fi
+    # Docker starts the containers at boot: a pool mounted after it, and they would write into the empty mountpoint —
+    # unless the data root's marker holds them (section 8: Docker refuses each until it is there, the 5-minute check starts them)
     unit=$(systemd-escape -p --suffix=mount "$mp")
     fs=$(findmnt -rn --fstab -o OPTIONS --target "$mp" 2>/dev/null || true)
     if [[ " $(systemctl show -p After --value docker.service 2>/dev/null) " == *" $unit "* ]]; then ok "pool $mp: mounted before Docker starts (docker.service is after $unit)"
     elif [[ -n "$fs" && ",$fs," != *",nofail,"* && ",$fs," != *",x-systemd.automount,"* && ",$fs," != *",noauto,"* ]]; then ok "pool $mp: an fstab mount at boot, before Docker"
+    elif [[ -n "$(env_get DATA_ROOT_ID)" ]]; then ok "pool $mp: may mount after Docker starts — its marker holds every app that uses it until it is there, and the 5-minute check starts them"
     else
         d_fail "pool $mp: nothing makes Docker wait for it at boot" "Docker restarts the containers as it starts: before the pool, they write into the empty folder under it, on the system disk" "drop nofail/noauto/automount from its fstab line, or: sudo systemctl edit docker.service → [Unit] RequiresMountsFor=$mp"
     fi

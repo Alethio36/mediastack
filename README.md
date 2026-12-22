@@ -600,10 +600,12 @@ them; `wire` then takes it out of the apps. The files are never touched.
 and make the pool `DATA_ROOT` — the whole data root, so downloads, media and
 the bin stay one tree. `doctor` recognises a pool and checks what matters:
 `category.create=mfs` (a path-preserving policy turns imports into copies),
-`cache.files=partial` (qBittorrent and Transmission fail without it), a
-minimum free space per drive, and the pool mounted before Docker starts. A
-pool is not redundancy: SnapRAID beside it is yours to add. Keep
-`CONFIG_ROOT`, the cache and the transcodes off the pool.
+`cache.files` (`off` on Linux 6.6 or newer; before 6.6 qBittorrent and
+Transmission need `auto-full`), a minimum free space per drive, and the boot
+order. A pool is not redundancy: SnapRAID beside it is yours to add. Keep
+`CONFIG_ROOT`, the cache and the transcodes off the pool. The stack does not
+set the pool up; [docs/mergerfs.md](docs/mergerfs.md) is the guide to one that
+works with it.
 
 ## The household
 
