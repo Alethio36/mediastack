@@ -56,6 +56,11 @@ nas:/media /mnt/media nfs4 _netdev,x-systemd.automount,hard,nfsvers=4.2,nofail 0
 nas:/other /mnt/elsewhere nfs4 defaults 0 0
 EOF
 [[ "$(fstab_marked | cut -f1 | tr '\n' ' ')" == "/mnt/media /mnt/smb " ]] || fail_ "marked mounts: $(fstab_marked | cut -f1)"; pass
+# a root whose folder is gone (its share's mount point removed): findmnt fails on it, and nuke must go on (found live, 22 Dec 2026)
+set +e   # errexit must hold inside the subshell: a || after it would turn it off there
+out=$( set -euo pipefail; : > "$T/env-gone"; ENV_FILE=$T/env-gone; env_get() { echo "$T/no/such/mount/data"; }; footprint_unmarked_note; echo "WENT ON" 2>&1 ); rc=$?
+set -e
+[[ "$rc" == 0 && "$out" == *"WENT ON"* ]] || fail_ "a root whose folder is gone must not end the nuke (rc $rc): $out"; pass
 got=$(fp_mounts | cut -f2,3 | tr '\t\n' ': ')
 [[ "$got" == "fstab:/mnt/media fstab:/mnt/smb file:/etc/mediastack-cifs-smb " ]] || fail_ "mount entries: $got"; pass
 

@@ -259,7 +259,9 @@ footprint_unmarked_note() { # entries for the stack's roots that add-mount did n
     local r p
     for r in DATA_ROOT BACKUP_ROOT; do
         [[ -f "$ENV_FILE" ]] || return 0
-        p=$(findmnt -rn -o TARGET --target "$(env_get "$r")" 2>/dev/null | sed -n 1p)
+        # || true: findmnt fails on a root whose folder is gone (its share's mount point removed), and under
+        # pipefail that ended the whole nuke half done (found live, 22 Dec 2026); with_limit: a hung share waits
+        p=$(with_limit findmnt -rn -o TARGET --target "$(env_get "$r")" 2>/dev/null | sed -n 1p) || true
         [[ -n "$p" && "$p" != / ]] || continue
         fstab_marked | cut -f1 | grep -xF -- "$p" >/dev/null && continue
         awk -v p="$p" '$2 == p { f = 1 } END { exit !f }' "$FSTAB" 2>/dev/null \
