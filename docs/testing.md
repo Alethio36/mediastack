@@ -217,7 +217,8 @@ ends — about 9 GiB free on the box while it runs. `nights.log` and `disturbanc
 * **Your own configuration** (`--household ~/answers-household.env`): your
   answers file, kept in your home (mode 600), runs as one more pass, with the
   test box's domain, certificate, tunnel and VPN login in place of yours —
-  the box never claims production's names. The preflight checks it before
+  the box never claims production's names — and the box's folders in place
+  of your roots (it tests your choices; your shares are not on the box). The preflight checks it before
   the run detaches.
 * **It starts only from a clean clone** with no stack container: each pass
   resets the folder to one, so anything else in it would go.

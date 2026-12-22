@@ -76,6 +76,15 @@ Nothing: its token is in `.env`; the tunnel's settings live at Cloudflare.
   while the tunnel is on; turn one off before the other.
 - **Cloudflare sees the traffic**: a tunnel's TLS ends at Cloudflare, which
   then opens its own connection to Traefik.
+- **Names two levels deep need a paid certificate at Cloudflare.** Its free
+  certificate (Universal SSL) covers `example.com` and `*.example.com` only:
+  with `STACK_DOMAIN=media.example.com`, a public hostname such as
+  `jellyfin.media.example.com` is refused at Cloudflare's edge, before the
+  tunnel — the browser shows a TLS error, not the app. Either turn on Total
+  TLS (part of Cloudflare's Advanced Certificate Manager, a paid add-on),
+  or use a `STACK_DOMAIN` that is the zone itself (`example.com`: the
+  stack's names are then one level deep). Your own certificate on Traefik
+  does not help here: the visitor's TLS ends at Cloudflare, not at Traefik.
 
 ## Troubleshooting
 

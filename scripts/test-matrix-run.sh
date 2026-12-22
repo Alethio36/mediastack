@@ -128,12 +128,12 @@ pass_answers tun "$T/a3"
 needs_tunnel tun && ! needs_tunnel plain && grep -q '^CLOUDFLARE_TUNNEL_TOKEN=test-box-tunnel' "$T/a3" && ! grep -q CLOUDFLARE "$T/a1" \
     || fail_ "a tunnel pass: the box's own tunnel token, and only there: $(paste -sd'|' "$T/a3")"; pass
 # the household's own answers: the box's names, certificate, tunnel and VPN login in place of its own (a test box never claims production's)
-printf '# my notes\n# needs: nothing\nSIGNIN=authentik\nENABLE_TRAEFIK="yes"\nENABLE_CLOUDFLARED=yes\nSTACK_DOMAIN=media.mine.example\nTLS_SOURCE=letsencrypt\nCF_DNS_API_TOKEN=prod-token\nCLOUDFLARE_TUNNEL_TOKEN=prod-tunnel\nVPN_PROVIDER=mullvad\nENABLE_JELLYFIN=yes\n' > "$T/house.env"
+printf '# my notes\n# needs: nothing\nSIGNIN=authentik\nENABLE_TRAEFIK="yes"\nENABLE_CLOUDFLARED=yes\nSTACK_DOMAIN=media.mine.example\nTLS_SOURCE=letsencrypt\nCF_DNS_API_TOKEN=prod-token\nCLOUDFLARE_TUNNEL_TOKEN=prod-tunnel\nVPN_PROVIDER=mullvad\nENABLE_JELLYFIN=yes\nDATA_ROOT=/mnt/prod-share/data\nCONFIG_ROOT=/srv/prod-config\n' > "$T/house.env"
 household_fixture "$T/house.env" "$FIX/household.answers"
 h=$(cat "$FIX/household.answers")
 [[ "$(sed -n 1p <<<"$h")" == "# matrix pass household — "* ]] && needs_edge household && needs_tunnel household \
     && grep -q '^ENABLE_JELLYFIN=yes' <<<"$h" && grep -q '^# my notes' <<<"$h" && ! grep -qE '^# needs: nothing' <<<"$h" \
-    && ! grep -qE '^(STACK_DOMAIN|TLS_SOURCE|CF_DNS_API_TOKEN|CLOUDFLARE_TUNNEL_TOKEN|VPN_PROVIDER)=' <<<"$h" \
+    && ! grep -qE '^(STACK_DOMAIN|TLS_SOURCE|CF_DNS_API_TOKEN|CLOUDFLARE_TUNNEL_TOKEN|VPN_PROVIDER|DATA_ROOT|CONFIG_ROOT)=' <<<"$h" \
     || fail_ "the household's pass: its choices kept, production's names, certificate, tunnel and the VPN login taken out, its needs read from what it enables: $h"; pass
 pass_answers household "$T/a4"
 grep -q '^STACK_DOMAIN=media.example.com' "$T/a4" && grep -q '^CLOUDFLARE_TUNNEL_TOKEN=test-box-tunnel' "$T/a4" && grep -q '^VPN_PROVIDER=nordvpn' "$T/a4" \
@@ -145,6 +145,9 @@ grep -qx "CONFIG_ROOT=$LONG_CFG/config" "$T/a5" && grep -qx "BACKUP_ROOT=$LONG_C
     && [[ "$LONG_CFG" == /mnt/msmatrix-* && "$LONG_DATA" == /mnt/msmatrix-* && "$LONG_EXPORT" == /srv/msmatrix-* ]] \
     || fail_ "a long pass's answers: its roots on the run's own disks, never a path of yours: $(paste -sd'|' "$T/a5")"; pass
 ! grep -q ROOT= "$T/a1" || fail_ "a pass without --long: its roots where the answers put them"; pass
+LONG=1 pass_answers household "$T/a6"
+[[ "$(grep -c '^DATA_ROOT=' "$T/a6")" == 1 && "$(grep -c '^CONFIG_ROOT=' "$T/a6")" == 1 ]] && grep -qx "DATA_ROOT=$LONG_DATA/data" "$T/a6" && ! grep -q 'prod-' "$T/a6" \
+    || fail_ "the household's long pass: each root once, the run's own disks, never production's: $(paste -sd'|' "$T/a6")"; pass
 rm -f "$FIX/tun.answers" "$FIX/household.answers"
 # a generated pass that runs the tunnel says so, as one with Traefik says it needs the edge
 for f in "$repo"/scripts/fixtures/matrix/*.answers; do

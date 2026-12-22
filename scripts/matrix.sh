@@ -104,7 +104,7 @@
 # scripts/gen-pairs.sh: every pair of choices together at least once,
 # docs/design-stress.md). --household FILE adds one more: your own answers
 # file, kept outside the repo (mode 600), with the test box's domain,
-# certificate, tunnel and VPN login in place of yours — the configuration
+# certificate, tunnel, VPN login and folders in place of yours — the configuration
 # that will be lived in, checked before the night by the preflight too.
 #
 # Started in your terminal, it checks the first pass's answers with your
@@ -256,8 +256,10 @@ LONG_IMG=/var/tmp/msmatrix LONG_CFG=/mnt/msmatrix-config LONG_EXPORT=/srv/msmatr
 long_answers() { printf 'CONFIG_ROOT=%s/config\nBACKUP_ROOT=%s/backups\nDATA_ROOT=%s/data\n' "$LONG_CFG" "$LONG_CFG" "$LONG_DATA"; }
 
 # the household's own answers as one more pass (--household FILE): the box's names, certificate,
-# tunnel and VPN login in place of its own — a test box never claims production's names
-HOUSEHOLD_OWN='STACK_DOMAIN|TLS_SOURCE|TLS_CERT_FILE|TLS_KEY_FILE|CF_DNS_API_TOKEN|ACME_EMAIL|ACME_ENV|CLOUDFLARE_TUNNEL_TOKEN'
+# tunnel and VPN login in place of its own — a test box never claims production's names — and the
+# box's folders in place of production's: the pass tests the choices, and production's shares are
+# not on the box (a long run's disks are its own: answered twice, the answers were refused)
+HOUSEHOLD_OWN='STACK_DOMAIN|TLS_SOURCE|TLS_CERT_FILE|TLS_KEY_FILE|CF_DNS_API_TOKEN|ACME_EMAIL|ACME_ENV|CLOUDFLARE_TUNNEL_TOKEN|CONFIG_ROOT|DATA_ROOT|CACHE_ROOT|TRANSCODE_ROOT|BACKUP_ROOT'
 household_fixture() { # household_fixture FILE OUT — its lines, the box's own keys taken out; its needs read from what it enables
     local strip=$HOUSEHOLD_OWN k on='=["'"'"']?(yes|y|true)["'"'"']?$'
     for k in $(cat "$SECRETS" ${EDGE:+"$EDGE"} ${TUNNEL:+"$TUNNEL"} | sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p'); do strip+="|$k"; done
