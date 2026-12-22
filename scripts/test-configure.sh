@@ -219,8 +219,13 @@ grep -qE '^  quad9 unsecured +no filtering +Quad9' "$T/out" && grep -qE '^  clou
 grep -q "'mullvad' is no resolver gluetun can ask" "$T/out" && grep -q 'filtering: cloudflare family (malware, adult)' "$T/out" \
     || fail_ "an unknown name refused, the filtering one named: $(cat "$T/out")"; pass
 Q_MODE=quick vpn_ask_dns > "$T/out" 2>&1 && grep -q 'DNS: resolvers: cloudflare family, quad9 unsecured' "$T/out" || fail_ "quick keeps what is set, and says it: $(cat "$T/out")"; pass
+# behind NordVPN, 2 (recursive) is refused, the cure named, and asked again (found live, 22 Dec 2026)
+printf 'COMPOSE_PROFILES=gluetun,sonarr\nVPN_PROVIDER=nordvpn\n' > "$ENV_FILE"
+printf '2\n1\n\n' | Q_TERMINAL=1 vpn_ask_dns > "$T/out" 2>&1
+grep -q 'recursive cannot work behind nordvpn.*choose 1 or 3' "$T/out" && ! grep -q '^UNBOUND_MODE=recursive' "$ENV_FILE" \
+    || fail_ "behind NordVPN, recursive refused and asked again: $(cat "$T/out")"; pass
 # who answers: 2 turns Unbound on, recursive; 3 over TLS, its servers checked; 1 turns it off and asks the resolvers
-printf 'COMPOSE_PROFILES=gluetun,sonarr\n' > "$ENV_FILE"
+printf 'COMPOSE_PROFILES=gluetun,sonarr\nVPN_PROVIDER=mullvad\n' > "$ENV_FILE"
 printf '4\n2\n' | Q_TERMINAL=1 vpn_ask_dns > "$T/out" 2>&1 || fail_ "the DNS choice runs: $(cat "$T/out")"
 [[ "$(env_get COMPOSE_PROFILES)" == gluetun,sonarr,unbound && "$(env_get UNBOUND_MODE)" == recursive ]] && grep -q "'4': 1, 2 or 3" "$T/out" \
     || fail_ "2: Unbound on, recursive (4 refused): $(cat "$ENV_FILE") $(cat "$T/out")"; pass

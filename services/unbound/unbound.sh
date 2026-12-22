@@ -174,6 +174,16 @@ unbound_words() { # -> how the VPN'd apps' names are looked up, for summaries
 }
 
 # ---- the question: how Unbound resolves ----
+# VPN providers whose servers answer plain DNS themselves: a root server's question comes back
+# answered, so recursive resolves nothing behind them (found live 2 Dec 2026: NordVPN). Asked
+# before anything is installed (found again 22 Dec 2026: an answers file left the mode at its
+# default, and the install ran until up refused to start the VPN'd apps).
+UNBOUND_DNS_ANSWERING_PROVIDERS=(nordvpn)
+unbound_recursive_problem() { # -> why recursive cannot work behind this stack's VPN provider ("" when it can, or nothing says it cannot)
+    local prov; prov=$(env_get VPN_PROVIDER)
+    [[ -n "$prov" && " ${UNBOUND_DNS_ANSWERING_PROVIDERS[*]} " == *" ${prov,,} "* ]] || return 0
+    echo "recursive cannot work behind $prov: its servers answer plain DNS themselves, so Unbound never reaches the root — DNS over TLS gets past it (tls, with the servers to ask)"
+}
 unbound_ask() { # unbound_ask — UNBOUND_MODE, and with tls the servers; recorded (full and enable ask; quick keeps what is set)
     local m
     m=$(env_get UNBOUND_MODE)
@@ -183,6 +193,7 @@ docs/privacy.md compares them."
     while true; do
         ask UNBOUND_MODE "How Unbound resolves (recursive/tls)" "$m"
         REPLY_VAL=${REPLY_VAL,,}
+        if [[ "$REPLY_VAL" == recursive && -n "$(unbound_recursive_problem)" ]]; then fail "$(unbound_recursive_problem)"; continue; fi
         [[ "$REPLY_VAL" == recursive || "$REPLY_VAL" == tls ]] && break
         fail "'$REPLY_VAL': recursive or tls"
     done
@@ -202,7 +213,8 @@ unbound_ask_servers() { # UNBOUND_TLS_SERVERS, checked; recorded tidy
 }
 unbound_questions() { # `enable unbound` asks how it resolves; configure asks it in the VPN step (vpn_ask_dns), with gluetun's resolvers
     [[ -n "${Q_FOR:-}" ]] || return 0
-    if q_quick; then q_took "Unbound" "$(unbound_words)"; return 0; fi
+    # quick keeps what is set — but never a mode that cannot work behind the provider: asked then
+    if q_quick && [[ "$(env_get UNBOUND_MODE)" == tls || -z "$(unbound_recursive_problem)" ]]; then q_took "Unbound" "$(unbound_words)"; return 0; fi
     unbound_ask
 }
 unbound_from_answers() { # UNBOUND_MODE and UNBOUND_TLS_SERVERS from the answers file; a blank keeps what is set
@@ -220,6 +232,14 @@ unbound_from_answers() { # UNBOUND_MODE and UNBOUND_TLS_SERVERS from the answers
         env_set UNBOUND_TLS_SERVERS "$v"
     fi
     [[ "$m" != tls || -n "$(env_get UNBOUND_TLS_SERVERS)" ]] || answer_refused "UNBOUND_MODE=tls needs UNBOUND_TLS_SERVERS: address#tls-name, comma-separated"
+    # recursive, written or left at its default: refused where it cannot work, before anything is installed
+    if [[ "${m:-recursive}" == recursive ]]; then
+        p=$(unbound_recursive_problem)
+        if [[ -n "$p" ]]; then
+            if answers_any UNBOUND_MODE; then answer_refused "UNBOUND_MODE=recursive: $p — UNBOUND_MODE=tls and UNBOUND_TLS_SERVERS=address#tls-name,..."
+            else answer_refused "UNBOUND_MODE left blank, so recursive (the default): $p — write UNBOUND_MODE=tls and UNBOUND_TLS_SERVERS=address#tls-name,..."; fi
+        fi
+    fi
 }
 
 # ---- before anything asks it: it resolves (up, a gated start, the supervisor) ----

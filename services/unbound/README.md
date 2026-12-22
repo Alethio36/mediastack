@@ -7,7 +7,9 @@ but the ones you pick see every name. With Unbound, the stack runs its own
 resolver inside the tunnel, in one of two ways:
 
 - **Recursive** (`UNBOUND_MODE=recursive`, the default): needs a VPN
-  provider that lets plain DNS through — NordVPN does not (below). Unbound
+  provider that lets plain DNS through — NordVPN does not (below), and
+  configure refuses recursive behind it (the answers file too), before
+  anything is installed. Unbound
   resolves by itself, asking the root, then the `.com` servers, then the site's own — no
   resolver company sees every name, and each server is told only as much of
   the name as it answers for. Past the tunnel's exit those questions travel

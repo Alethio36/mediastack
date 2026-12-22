@@ -255,6 +255,7 @@ vpn_ask_dns() { # who answers the tunnel's DNS: gluetun's resolvers (asked next)
 docs/privacy.md compares them."
     while true; do
         ask VPN_DNS "DNS (1/2/3)" "$cur"
+        if [[ "$REPLY_VAL" == 2 && -n "$(unbound_recursive_problem)" ]]; then fail "$(unbound_recursive_problem) — choose 1 or 3"; continue; fi
         [[ "$REPLY_VAL" =~ ^[123]$ ]] && break
         fail "'$REPLY_VAL': 1, 2 or 3"
     done

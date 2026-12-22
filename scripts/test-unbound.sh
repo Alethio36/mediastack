@@ -219,5 +219,20 @@ ua() { # ua "KEY=VALUE..." -> its refusals, then UNBOUND_ lines
 [[ "$(ua UNBOUND_TLS_SERVERS=9.9.9.9#dns.quad9.net)" == *"REFUSED UNBOUND_TLS_SERVERS: only with UNBOUND_MODE=tls"* ]] || fail_ "servers with recursive: refused"; pass
 [[ "$(ua UNBOUND_MODE=tls UNBOUND_TLS_SERVERS=10.64.0.1#x.example)" == *"REFUSED UNBOUND_TLS_SERVERS: '10.64.0.1#x.example': 10.64.0.1 is not a public address"* ]] || fail_ "a private server: refused"; pass
 [[ "$(ua UNBOUND_MODE=fast)" == *"REFUSED UNBOUND_MODE=fast: recursive or tls"* ]] || fail_ "a mode it has not: refused"; pass
+# behind a provider that answers plain DNS itself, recursive is refused before anything is installed (found live, 22 Dec 2026)
+ub() { # ub PROVIDER "KEY=VALUE..." -> refusals and UNBOUND_ lines, the mode left unset (a fresh install)
+    local prov=$1; shift
+    ( declare -gA ANSWER=(); local kv; for kv in "$@"; do ANSWER[${kv%%=*}]=${kv#*=}; done
+      answer() { [[ -n "${ANSWER[$1]:-}" ]] && REPLY_VAL=${ANSWER[$1]}; }; answer_refused() { echo "REFUSED $*"; }
+      answers_any() { local k; for k in "$@"; do [[ -n "${ANSWER[$k]+set}" ]] && return 0; done; return 1; }
+      setenv VPN_PROVIDER="$prov"; unbound_from_answers; grep '^UNBOUND' "$ENV_FILE" | paste -sd' ' - )
+}
+[[ "$(ub nordvpn)" == *"REFUSED UNBOUND_MODE left blank, so recursive (the default): recursive cannot work behind nordvpn"*"UNBOUND_MODE=tls and UNBOUND_TLS_SERVERS"* ]] || fail_ "NordVPN, the mode left at its default: refused, the cure named — $(ub nordvpn)"; pass
+[[ "$(ub NordVPN UNBOUND_MODE=recursive)" == *"REFUSED UNBOUND_MODE=recursive: recursive cannot work behind NordVPN"* ]] || fail_ "NordVPN, recursive written: refused, in any case"; pass
+[[ "$(ub nordvpn UNBOUND_MODE=tls UNBOUND_TLS_SERVERS=9.9.9.10#dns10.quad9.net)" != *REFUSED* ]] || fail_ "NordVPN with tls: taken"; pass
+[[ "$(ub mullvad)" != *REFUSED* ]] || fail_ "a provider that lets plain DNS through: recursive taken"; pass
+for p in "${UNBOUND_DNS_ANSWERING_PROVIDERS[@]}"; do [[ -d "services/gluetun/providers/$p" ]] || fail_ "$p: a provider folder of gluetun's"; done; pass
+grep -q 'unbound_recursive_problem' <(awk '/^vpn_ask_dns\(\)/,/^}/' services/gluetun/questions.sh) && grep -q 'unbound_recursive_problem' <(awk '/^unbound_ask\(\)/,/^}/' services/unbound/unbound.sh) \
+    && grep -q 'unbound_recursive_problem' <(awk '/^unbound_questions\(\)/,/^}/' services/unbound/unbound.sh) || fail_ "configure's questions refuse it too: the VPN step, enable unbound, quick"; pass
 
 echo "test-unbound: $checks checks passed"
