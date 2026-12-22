@@ -20,7 +20,7 @@ libraries_load() { # rc 0: INI_ROWS holds the folders (none without the file); r
     local s k p j l droot r at; local -A main=() paths=()
     for k in $(kinds); do main[$(kind_dir "$k")]=$k; done
     main[other]=other
-    droot=$(realpath -m "$(env_get DATA_ROOT)")
+    droot=$(path_resolve "$(env_get DATA_ROOT)")
     for s in $(ini_sections); do
         at="$shown:${INI_LINE[$s]}: [$s]"
         k=$(ini_get "$s" kind); p=$(ini_get "$s" path); j=$(ini_get "$s" jellyfin); l=$(ini_get "$s" label)
@@ -29,10 +29,10 @@ libraries_load() { # rc 0: INI_ROWS holds the folders (none without the file); r
         [[ -z "$l" || "$j" == own || "$k" == music ]] || ini_problem "$at sets a label, but it has no library of its own to name (jellyfin = own, or music)"
         [[ -n "$p" ]] || continue
         [[ "$p" == /* ]] || { ini_problem "$at path = $p — want a full path, from /"; continue; }
-        p=$(realpath -m "$p")
+        p=$(path_resolve "$p")
         [[ "$p" != / ]] || { ini_problem "$at path = / — want a folder of its own"; continue; }
         for r in "${ROOTS[@]}"; do
-            r=$(env_get "$r"); [[ -n "$r" ]] || continue; r=$(realpath -m "$r")
+            r=$(env_get "$r"); [[ -n "$r" ]] || continue; r=$(path_resolve "$r")
             if [[ "$r" == "$droot" && ( "$p" == "$r" || "$p" == "$r"/* ) ]]; then
                 ini_problem "$at path = $p is inside DATA_ROOT — leave path out: the folder is then DATA_ROOT/media/$s, where hardlinks and moves work"
             elif [[ "$p" == "$r" || "$p" == "$r"/* || "$r" == "$p"/* ]]; then
@@ -96,7 +96,7 @@ lib_rows() { # the file's folders (after libraries_load): name TAB kind TAB path
     local s p j l
     for s in $(ini_sections); do
         p=$(ini_get "$s" path); j=$(ini_get "$s" jellyfin); l=$(ini_get "$s" label)
-        [[ -z "$p" ]] || p=$(realpath -m "$p")
+        [[ -z "$p" ]] || p=$(path_resolve "$p")
         printf '%s\t%s\t%s\t%s\t%s\n' "$s" "$(ini_get "$s" kind)" "${p:--}" "${j:--}" "${l:--}"
     done
 }

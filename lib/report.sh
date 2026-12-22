@@ -148,10 +148,11 @@ report_sec_storage() {
     local label path real mounted ro size used avail rows="" line
     while IFS=$'\t' read -r label path; do
         [[ "$label" == "this folder" || "$label" == "Docker's data" ]] && continue
-        real=$(realpath -m "$path")
         mounted=false ro=null size="" used="" avail=""
+        # a share that does not answer is not mounted for the report: resolving it (realpath -m reads each folder) or a look at it would wait
+        real=""; ! path_answers "$path" || real=$(realpath -m "$path")
         # timeout: a hung network share must not hang the report
-        if line=$(timeout 5 df -B1 --output=size,used,avail "$real" 2>/dev/null | tail -1) && [[ -d "$real" ]]; then
+        if [[ -n "$real" ]] && line=$(timeout 5 df -B1 --output=size,used,avail "$real" 2>/dev/null | tail -1) && [[ -d "$real" ]]; then
             mounted=true; read -r size used avail <<<"$line"
             if [[ ",$(host_mount_opts "$real")," == *,ro,* ]]; then ro=true; else ro=false; fi
         fi

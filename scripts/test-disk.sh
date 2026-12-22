@@ -162,4 +162,32 @@ for fn in _doctor_libraries _doctor_recycle _doctor_audit; do
 done; pass
 grep -q 'doctor_hung_probe' <(awk '/^cmd_doctor\(\)/,/^}/' lib/doctor.sh) || fail_ "doctor probes before its sections"; pass
 
+# resolving a path reads every folder of it: realpath -m waited in the kernel on the share inside doctor's own
+# skip of the recycle bin (found live, 22 Dec 2026) — a path in or below a hung one is only tidied (-ms reads nothing)
+rp_standin='realpath() { [[ " $* " == *" -ms "* ]] || echo "realpath $*" >> "$T/resolved"; command realpath "$@"; }'
+rm -f "$T/resolved"
+( eval "$rp_standin"; HUNG_PATHS=(); path_resolve "$HP/x" >/dev/null ); [[ -s "$T/resolved" ]] || fail_ "the stand-in sees a resolve (else the checks below prove nothing)"; pass
+rm -f "$T/resolved"
+( eval "$rp_standin"; HUNG_PATHS=("$HP"); env_get() { case "$1" in DATA_ROOT) echo "$HP" ;; RECYCLE_ROOT) echo "" ;; esac; }
+  [[ "$(path_resolve "$HP//media/../media/")" == "$HP/media" && "$(recycle_root)" == "$HP/recycle" ]] || exit 1
+  recycle_place_problem >/dev/null; path_resolve "$T/other" >/dev/null ) || fail_ "a hung path tidied as spelled"
+[[ "$(cat "$T/resolved")" == "realpath -m -- $T/other" ]] || fail_ "below a hung path nothing is resolved, a path elsewhere still is: $(cat "$T/resolved")"; pass
+( HUNG_PATHS=("$HP"); path_in_hung "$HP/" && path_in_hung "$HP//media/./x" && ! path_in_hung "$HP/../other" ) || fail_ "path_in_hung compares the tidied spelling"; pass
+( HUNG_PATHS=(); realpath() { echo CALLED >> "$T/looked2"; }; path_in_hung "$HP"; [[ ! -e "$T/looked2" ]] ) || fail_ "no hung path: path_in_hung forks nothing (the speed budget)"; pass
+out=$( HUNG_PATHS=(); env_get() { case "$1" in DATA_ROOT) echo "$HP//" ;; esac; }; data_marks_roots() { :; }
+       path_answers() { [[ "$1" != "$HP" ]]; }; doctor_hung_probe >/dev/null 2>&1; echo; echo "HUNG=${HUNG_PATHS[*]}" )
+[[ "$out" == *$'\n'"HUNG=$HP" ]] || fail_ "the probe keeps the tidied spelling: $out"; pass
+rm -f "$T/resolved"
+for fn in _doctor_libraries _doctor_recycle; do
+    ( eval "$rp_standin"; HUNG_PATHS=("$HP"); env_get() { case "$1" in DATA_ROOT) echo "$HP" ;; RECYCLE_ROOT) echo "" ;; esac; }; hr() { :; }; "$fn" >/dev/null 2>&1 )
+done
+[[ ! -e "$T/resolved" ]] || fail_ "doctor's skips resolve nothing on a hung share: $(cat "$T/resolved")"; pass
+rm -f "$T/looked"
+out=$( HUNG_PATHS=("$HP"); footprint_present() { :; }; fstab_marked() { printf '%s\tentry\n' "$HP"; }; findmnt() { echo CALLED >> "$T/looked"; }
+       env_get() { echo "$HP"; }; hr() { :; }; _doctor_footprint 2>&1 )
+[[ ! -e "$T/looked" && "$out" != *"holds none"* ]] || fail_ "a marked mount that does not answer: not looked at, not called empty: $out"; pass
+rm -f "$T/resolved"
+out=$( eval "$rp_standin"; disk_targets() { printf 'DATA_ROOT\t%s\n' "$HP"; }; path_answers() { return 1; }; env_get() { :; }; report_sec_storage )
+[[ ! -e "$T/resolved" && "$(jq -r '.roots[0].mounted, .status' <<<"$out" | paste -sd' ')" == "false fail" ]] || fail_ "the report: a root that does not answer is not mounted, never resolved: $out"; pass
+
 echo "OK disk: $checks checks"

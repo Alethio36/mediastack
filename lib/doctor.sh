@@ -109,6 +109,7 @@ doctor_hung_probe() { # -> HUNG_PATHS: each of the stack's folders that does not
     HUNG_PATHS=()
     while IFS=$'\t' read -r _n p; do
         [[ -n "$p" ]] || continue
+        p=$(realpath -ms -- "$p")   # as spelled, tidied: path_in_hung compares so, and resolving it would wait on it
         path_in_hung "$p" || path_answers "$p" || HUNG_PATHS+=("$p")
     done < <(printf 'data\t%s\n' "$(abspath "$(env_get DATA_ROOT)")"; data_marks_roots)
     (( ${#HUNG_PATHS[@]} == 0 )) || warn "does not answer: ${HUNG_PATHS[*]} — a hung share; every check below that would look at it skips it (the disk check names it)"

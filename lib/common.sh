@@ -682,8 +682,13 @@ path_answers() { # path_answers PATH — rc 0 when a look at it answers within P
     local rc=0; with_limit stat -c %d -- "$1" >/dev/null 2>&1 || rc=$?
     (( rc != 124 && rc != 137 ))
 }
-path_in_hung() { # path_in_hung PATH — rc 0 when PATH is one that did not answer, or below one (a string compare: it looks at nothing)
-    local h; for h in "${HUNG_PATHS[@]}"; do [[ "$1" == "$h" || "$1" == "$h/"* ]] && return 0; done; return 1
+path_in_hung() { # path_in_hung PATH — rc 0 when PATH is one that did not answer, or below one (compared as spelled, tidied by realpath -ms: it reads nothing)
+    (( ${#HUNG_PATHS[@]} )) || return 1
+    local h p; p=$(realpath -ms -- "$1")
+    for h in "${HUNG_PATHS[@]}"; do [[ "$p" == "$h" || "$p" == "$h/"* ]] && return 0; done; return 1
+}
+path_resolve() { # path_resolve PATH — realpath -m, except in or below a path that did not answer: realpath -m reads every folder of the path to follow its links, and waits there in the kernel (found live, 22 Dec 2026); -ms only tidies the spelling
+    if path_in_hung "$1"; then realpath -ms -- "$1"; else realpath -m -- "$1"; fi
 }
 fstype_of() { path_in_hung "$1" && { echo unknown; return 0; }; with_limit findmnt -rn -o FSTYPE --target "$1" 2>/dev/null || echo unknown; }
 fsdev_of()  { path_in_hung "$1" && { echo 0; return 0; }; with_limit stat -c %d "$1" 2>/dev/null || echo 0; }

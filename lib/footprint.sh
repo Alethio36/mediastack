@@ -286,7 +286,8 @@ _doctor_footprint() {
     local r m
     while IFS=$'\t' read -r m _; do   # a marked mount that no longer holds any root
         for r in "${ROOTS[@]}"; do
-            [[ "$(findmnt -rn -o TARGET --target "$(env_get "$r")" 2>/dev/null | sed -n 1p)" == "$m" ]] && continue 2
+            path_in_hung "$m" && continue 2   # it does not answer: what it holds cannot be told, and asking waits
+            [[ "$(with_limit findmnt -rn -o TARGET --target "$(env_get "$r")" 2>/dev/null | sed -n 1p)" == "$m" ]] && continue 2
         done
         info "the mount $m (add-mount) holds none of this stack's folders — remove it if nothing else uses it: README, \"Removing a mount\""
     done < <(fstab_marked)

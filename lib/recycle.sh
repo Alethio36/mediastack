@@ -30,7 +30,7 @@ recycle_on() { [[ "$(env_get RECYCLE_ENABLED)" == true ]]; }
 recycle_root() { # the host folder holding one bin per arr
     local r; r=$(env_get RECYCLE_ROOT)
     [[ -n "$r" ]] || r="$(env_get DATA_ROOT)/recycle"
-    realpath -m "$(abspath "$r")"
+    path_resolve "$(abspath "$r")"
 }
 
 recycle_days() { # RECYCLE_DAYS, validated (0 = the arrs never empty it)
@@ -48,13 +48,13 @@ recycle_check_place() { # recycle_check_place ROOT DATA MEDIA -> rc 1 + the reas
 }
 
 recycle_place_problem() { # this install's placement problem, if any (empty = fine)
-    local d; d=$(realpath -m "$(abspath "$(env_get DATA_ROOT)")")
-    recycle_check_place "$(recycle_root)" "$d" "$(realpath -m "$(abspath "$(manifest_root)")")" || true   # the reason is the output
+    local d; d=$(path_resolve "$(abspath "$(env_get DATA_ROOT)")")
+    recycle_check_place "$(recycle_root)" "$d" "$(path_resolve "$(abspath "$(manifest_root)")")" || true   # the reason is the output
 }
 
 recycle_cpath() { # recycle_cpath <svc> -> the bin's path as that arr sees it; rc 1 when it does not mount DATA_ROOT
     local d rel t
-    d=$(realpath -m "$(abspath "$(env_get DATA_ROOT)")")
+    d=$(path_resolve "$(abspath "$(env_get DATA_ROOT)")")
     rel=$(recycle_root); rel=${rel#"$d"}
     render
     t=$(jq -r --arg s "$1" --arg d "$d" '[.services[$s].volumes // [] | .[]
@@ -69,7 +69,7 @@ recycle_same_fs() { # 0 when the bin and the media share a filesystem (a recycle
 
 recycle_arr_library() { # recycle_arr_library <svc> -> the host folder of that arr's library (its root folder)
     local d t rf
-    d=$(realpath -m "$(abspath "$(env_get DATA_ROOT)")")
+    d=$(path_resolve "$(abspath "$(env_get DATA_ROOT)")")
     render
     t=$(jq -r --arg s "$1" --arg d "$d" '[.services[$s].volumes // [] | .[]
             | select(.type == "bind" and ((.source | rtrimstr("/")) == $d)) | .target | rtrimstr("/")] | first // empty' <<<"$RENDERED_JSON")
