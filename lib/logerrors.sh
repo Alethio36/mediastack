@@ -13,7 +13,8 @@
 #     each waiting for acknowledgement again
 #   * fatal: every night it occurs, acknowledged or not
 #   * warnings (where an app logs a level): never nightly, never acknowledged;
-#     the weekly roll-up lists the kinds first seen that week
+#     the weekly roll-up lists the kinds first seen since the one before (the
+#     first, a week after the first read: everything since)
 # Its state, local/state/log-errors/<svc>.tsv, rides in every restore point:
 # a rollback brings back the acknowledgements as they were, so an error
 # acknowledged since waits again. Read-only on the apps.
@@ -26,6 +27,9 @@ LOGERR_BURST_MIN=20        # ...and by at least this many lines
 LOGERR_MSG_LINES=10        # lines in one message; the rest counted
 LOGERR_WEEK=604800
 LOGERR_FATAL_DEFAULT='\b(fatal|panic)\b'
+# an app with no errors pattern of its own is read by the words; a line that names a level other than an
+# error's (gluetun's "INFO … without giving any error message", a WRN migration notice) is never one
+LOGERR_NOT_ERROR_LEVEL='(^|[] [])(INFO|DEBUG|TRACE|NOTICE|WARN|WARNING|INF|DBG|VRB|WRN|TRC)([] :]|$)'
 
 logerr_file() { echo "$LOGERR_DIR/$1.tsv"; }   # logerr_file SVC
 
@@ -34,7 +38,8 @@ LOGERR_AWK_NORM='
 function norm(s) {
     gsub(/\r/, "", s); gsub(/\033\[[0-9;]*[A-Za-z]/, "", s); gsub(/\t/, " ", s)
     gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^ "'"'"'<>()\[\]]+/, "<url>", s)
-    gsub(/"[^"]*"/, "<q>", s); gsub(/'"'"'[^'"'"']*'"'"'/, "<q>", s)
+    # double quotes only: an apostrophe in prose paired with a later one ate the line (found live, 22 Dec 2026)
+    gsub(/"[^"]*"/, "<q>", s)
     # a path runs on through spaces and brackets (media titles hold both): to a quote, a comma, a semicolon or the end
     gsub(/\/[^"<>,;\[\]]*\/[^"<>,;\[\]]*/, "<path>", s)
     gsub(/[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][-0-9A-Fa-f]*/, "<id>", s)
@@ -52,6 +57,8 @@ logerr_lines() { # logerr_lines SVC < log -> LEVEL TAB LINE for each error (E), 
     wr=$(svc_label "$1" mediastack.warnings)
     log=$(cat)
     errs=$(grep -iE -- "$er" <<<"$log" || true)
+    # the default (no pattern of its own): words, so a line another level names is left out — case-sensitive, a level is written in capitals
+    [[ -n "$(svc_label "$1" mediastack.errors)" || -z "$errs" ]] || errs=$(grep -vE -- "$LOGERR_NOT_ERROR_LEVEL" <<<"$errs" || true)
     [[ -z "$ex" || -z "$errs" ]] || errs=$(grep -viE -- "$ex" <<<"$errs" || true)
     if [[ -n "$errs" ]]; then
         { grep -iE -- "$fr" <<<"$errs" || true; } | sed 's/^/F\t/'
@@ -63,9 +70,9 @@ logerr_lines() { # logerr_lines SVC < log -> LEVEL TAB LINE for each error (E), 
     [[ -z "$warns" ]] || sed 's/^/W\t/' <<<"$warns"
 }
 
-logerr_merge() { # logerr_merge STATE NOW EVENTS < LEVEL TAB LINE -> the new state on stdout; what happened to EVENTS (TYPE NUM LEVEL TONIGHT SIG DETAIL)
+logerr_merge() { # logerr_merge STATE NOW EVENTS [WARN-FROM] < LEVEL TAB LINE (WARN-FROM: a warning first seen after it is the roll-up's) -> the new state on stdout; what happened to EVENTS (TYPE NUM LEVEL TONIGHT SIG DETAIL)
     awk -F'\t' -v OFS='\t' -v now="$2" -v evf="$3" -v keep="$LOGERR_KEEP_DAYS" -v ret="$LOGERR_RETURN_DAYS" \
-        -v kmad="$LOGERR_BURST_MAD" -v kmin="$LOGERR_BURST_MIN" -v week="$LOGERR_WEEK" "$LOGERR_AWK_NORM"'
+        -v kmad="$LOGERR_BURST_MAD" -v kmin="$LOGERR_BURST_MIN" -v wfrom="${4:-0}" "$LOGERR_AWK_NORM"'
 function med(arr, n,    i, j, t, a) { for (i = 1; i <= n; i++) a[i] = arr[i]
     for (i = 2; i <= n; i++) { t = a[i]; for (j = i - 1; j >= 1 && a[j] > t; j--) a[j + 1] = a[j]; a[j + 1] = t }
     return n ? ((n % 2) ? a[(n + 1) / 2] : (a[n / 2] + a[n / 2 + 1]) / 2) : 0 }
@@ -115,7 +122,7 @@ END {
                 if (ev != "") { ack[k] = 0; why[k] = tolower(ev) }
             }
             if (ev == "" && ack[k] == 0) ev = "WAIT"
-        } else if (lvl[k] == "W" && first[k] + 0 >= now - week) ev = "WARNWEEK"
+        } else if (lvl[k] == "W" && first[k] + 0 > wfrom) ev = "WARNWEEK"
         if (ev != "") print ev, num[k], lvl[k], c, sig[k], detail > evf
         if (ack[k] == 1 && lvl[k] == "E" && c) print "ACKSEEN", num[k], lvl[k], c, sig[k], "" > evf
         print num[k], lvl[k], first[k], last[k], ack[k], ackd[k], why[k], out, sig[k], smp[k]
@@ -123,10 +130,14 @@ END {
 }' "$1" -
 }
 
-logerr_lock() { exec 8>>"$LOGERR_DIR/.lock"; flock -w 30 8 || die "log-errors: another run holds its state — try again in a minute"; }
+logerr_lock() { # its state's lock — the repo owner's, made by whoever came first (the scheduled run is root's: found live, 22 Dec 2026)
+    exec 8>>"$LOGERR_DIR/.lock"; repo_owned "$LOGERR_DIR/.lock"
+    flock -w 30 8 || die "log-errors: another run holds its state — try again in a minute"
+}
 
 logerr_collect() { # the scheduled doctor: every running app's log since the last run, merged; -> the events, "SVC TAB event" a line
-    local s cn since now=$EPOCHSECONDS f ev tmp
+    local s cn since now=$EPOCHSECONDS f ev tmp wfrom
+    wfrom=$(state_get logerr-week-from); [[ "$wfrom" =~ ^[0-9]+$ ]] || wfrom=0
     install -d -m 700 "$LOGERR_DIR"; repo_owned "$LOGERR_DIR"
     logerr_lock
     ev=$(mktemp); tmp=$(mktemp "$LOGERR_DIR/.tmp.XXXXXX")
@@ -137,7 +148,7 @@ logerr_collect() { # the scheduled doctor: every running app's log since the las
         f=$(logerr_file "$s"); [[ -f "$f" ]] || printf '#next\t1\n' > "$f"
         since=$(state_get "logerr-at-$s"); [[ "$since" =~ ^[0-9]+$ ]] || since=$(( now - 86400 ))
         : > "$ev"
-        sudo docker logs --since "$since" "$cn" 2>&1 | logerr_lines "$s" | logerr_merge "$f" "$now" "$ev" > "$tmp" || continue
+        sudo docker logs --since "$since" "$cn" 2>&1 | logerr_lines "$s" | logerr_merge "$f" "$now" "$ev" "$wfrom" > "$tmp" || continue
         mv -f "$tmp" "$f"; repo_owned "$f"; tmp=$(mktemp "$LOGERR_DIR/.tmp.XXXXXX")
         state_set "logerr-at-$s" "$now"
         sed "s/^/$s\t/" "$ev"
@@ -188,11 +199,14 @@ logerr_run() { # the scheduled doctor's step: collect, then tell ops what is new
         if leak_gate_closed; then msg+=$'\n'"The leak gate holds the VPN group stopped: errors of the apps that call it are expected until it reopens."; fi
         notify ops "$title" "$(tail -n +2 <<<"$msg")" "$(awk -F'\t' '$2 == "FATAL" { f = 1 } END { print (f ? "failure" : "warning") }' <<<"$events")"
     fi
-    wk=$(state_get logerr-week-at); [[ "$wk" =~ ^[0-9]+$ ]] || wk=0
-    if (( EPOCHSECONDS - wk >= LOGERR_WEEK )); then
+    # the first run starts the week (a fresh install's start-up warnings are not a roll-up of their own); the first
+    # roll-up, a week on, lists every kind seen since — each later one, the kinds first seen since the one before
+    wk=$(state_get logerr-week-at)
+    if [[ ! "$wk" =~ ^[0-9]+$ ]]; then state_set logerr-week-at "$EPOCHSECONDS"
+    elif (( EPOCHSECONDS - wk >= LOGERR_WEEK )); then
         msg=$(logerr_weekly <<<"$events")
         [[ -z "$msg" ]] || notify ops "$(sed -n 1p <<<"$msg")" "$(tail -n +2 <<<"$msg")" info
-        state_set logerr-week-at "$EPOCHSECONDS"
+        state_set logerr-week-at "$EPOCHSECONDS"; state_set logerr-week-from "$EPOCHSECONDS"
     fi
 }
 

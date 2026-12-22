@@ -117,6 +117,7 @@ out=$(jf_inotify_judge 480000 524288 0 2>&1)
 [[ "$out" == *"DFAIL jellyfin holds 480000 of the host's 524288 inotify watches (91%)"*"max_user_watches=960000"* ]] || fail_ "inotify: 90% used is a failure ops hears: $out"; pass
 out=$(jf_inotify_judge 1200 8192 0 2>&1)
 [[ "$out" == *"OK jellyfin's real-time monitor: 1200 of 8192"* ]] || fail_ "inotify: well under the limit: $out"; pass
+grep -q 'max=$(cat /proc/sys/fs/inotify/max_user_watches' services/jellyfin/jellyfin.sh || fail_ "inotify: the limit read from the kernel's file (sysctl is off a user's PATH)"; pass
 out=$(jf_inotify_judge 100 200000 1 2>&1)
 [[ "$out" == *"max_user_watches=524288 "* ]] || fail_ "inotify: never asks for less than 524288: $out"; pass
 

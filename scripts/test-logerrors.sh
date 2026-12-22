@@ -48,7 +48,10 @@ DAY=86400
 
 # ---- a line's shape ----
 [[ "$(norm $'\e[31m[Error] Couldn\'t connect to http://10.0.0.5:9696/api after 30.5s (id 7f3a9c21e4b8d6f0)')" \
-    == "[Error] Couldn<q> after <n>s (id <id>)" || "$(norm "[Error] Timeout to 10.0.0.5:9696 after 30s")" == "[Error] Timeout to <n> after <n>s" ]] || fail_ "a shape"; pass
+    == "[Error] Couldn't connect to <url> after <n>s (id <id>)" ]] || fail_ "a shape: $(norm $'\e[31m[Error] Couldn\'t connect to http://10.0.0.5:9696/api after 30.5s (id 7f3a9c21e4b8d6f0)')"; pass
+# an apostrophe in prose is no quote (found live, 22 Dec 2026: it ate the start of ErsatzTV's lines)
+[[ "$(norm "[22:31:00 WRN] The migration '20250101_Fix_Names' won't run in a transaction. If it's stopped")" == "[<n> WRN] The migration '<id>_Fix_Names' won't run in a transaction. If it's stopped" ]] \
+    || fail_ "apostrophes kept: $(norm "[22:31:00 WRN] The migration '20250101_Fix_Names' won't run in a transaction. If it's stopped")"; pass
 [[ "$(norm "[Error] Timeout to 10.0.0.5:9696 after 30s")" == "$(norm "[Error] Timeout to 192.168.1.9:443 after 5s")" ]] || fail_ "two timeouts are one kind"; pass
 [[ "$(norm "[Error] Import failed, path does not exist: /data/media/tv/Show (2019)/S01E02.mkv")" == "[Error] Import failed, path does not exist: <path>" ]] \
     || fail_ "a path out: $(norm "[Error] Import failed, path does not exist: /data/media/tv/Show (2019)/S01E02.mkv")"; pass
@@ -60,6 +63,16 @@ out=$(logerr_lines sonarr <<<"$LOG")
 [[ "$(grep -c $'^E\t' <<<"$out")" == 1 && "$(grep -c $'^F\t' <<<"$out")" == 1 && "$(grep -c $'^W\t' <<<"$out")" == 1 ]] || fail_ "an error, a fatal, a warning — the exception and a logger's name left out: $out"; pass
 out=$(logerr_lines plain <<<"$LOG")
 [[ "$(grep -c $'^W\t' <<<"$out")" == 0 && "$(grep -c $'^F\t' <<<"$out")" == 1 ]] || fail_ "no pattern: the words, no warnings counted: $out"; pass
+# no pattern: a line another level names is no error, whatever words it holds (found live, 22 Dec 2026)
+G=$'2026-12-22T08:31:00Z INFO [vpn] wireguard setup is complete. It may not work, without giving any error message.
+[00:31:00 WRN] If an unrecoverable error occurs while this runs
+2026-12-22T08:32:00Z ERROR [vpn] cannot connect: error 13
+[00:32:00 ERR] Database error
+plain words: an error happened'
+out=$(logerr_lines plain <<<"$G")
+[[ "$(grep -c $'^E\t' <<<"$out")" == 3 && "$out" != *"wireguard setup"* && "$out" != *"unrecoverable"* ]] || fail_ "INFO and WRN lines left out, ERROR, ERR and plain words kept: $out"; pass
+out=$(logerr_lines sonarr <<<"[Info] Started, no error so far")
+[[ -z "$out" ]] || fail_ "an app with its own pattern: its pattern alone decides: $out"; pass
 
 # ---- one app's nights: merge ----
 F="$LOGERR_DIR/sonarr.tsv"; printf '#next\t1\n' > "$F"; EV="$T/ev"
@@ -130,6 +143,20 @@ rm -f "$T/sent"; ST[logerr-week-at]=$EPOCHSECONDS; logerr_run
 [[ "$(cat "$T/sent")" == "ops|Log errors: 1 new|warning" ]] || fail_ "one message to ops: $(cat "$T/sent")"; pass
 logerr_collect() { :; }; rm -f "$T/sent"; logerr_run
 [[ ! -e "$T/sent" ]] || fail_ "a quiet night sends nothing"; pass
+# the weekly roll-up: the first run starts the week, the first roll-up a week on covers everything since
+logerr_collect() { printf 'sonarr\tWARNWEEK\t2\tW\t3\tSlow <n>\t\n'; }
+unset 'ST[logerr-week-at]' 'ST[logerr-week-from]'; rm -f "$T/sent"; logerr_run
+[[ ! -e "$T/sent" && "${ST[logerr-week-at]}" =~ ^[0-9]+$ && -z "${ST[logerr-week-from]:-}" ]] || fail_ "the first run starts the week, sends nothing: $(cat "$T/sent" 2>/dev/null)"; pass
+ST[logerr-week-at]=$(( EPOCHSECONDS - 8 * DAY )); rm -f "$T/sent"; logerr_run
+[[ "$(cat "$T/sent")" == "ops|Log warnings this week: 1 new kind(s)|info" && "${ST[logerr-week-from]}" =~ ^[0-9]+$ ]] || fail_ "a week on: the roll-up, and the next one from here: $(cat "$T/sent" 2>/dev/null)"; pass
+printf '#next\t2\n1\tW\t%s\t%s\t0\t0\tnew\t\t[Warn] Old\tx\n' "$(( EPOCHSECONDS - 3 * DAY ))" "$EPOCHSECONDS" > "$T/w.tsv"
+: > "$EV"; printf 'W\t[Warn] Old\n' | logerr_merge "$T/w.tsv" "$EPOCHSECONDS" "$EV" "$(( EPOCHSECONDS - DAY ))" >/dev/null
+! grep -q WARNWEEK "$EV" || fail_ "a warning first seen before the last roll-up is not in the next"; pass
+: > "$EV"; printf 'W\t[Warn] Old\n' | logerr_merge "$T/w.tsv" "$EPOCHSECONDS" "$EV" "$(( EPOCHSECONDS - 5 * DAY ))" >/dev/null
+grep -q WARNWEEK "$EV" || fail_ "one first seen after it is"; pass
+# its lock is the repo owner's, whoever made it (found live: the scheduled run is root's)
+repo_owned() { echo "$*" >> "$T/owned"; }; rm -f "$T/owned"; ( logerr_lock ); grep -qx "$LOGERR_DIR/.lock" "$T/owned" || fail_ "the lock handed to the repo owner"; pass
+repo_owned() { :; }
 
 # ---- restore points ----
 mkdir -p "$T/point"; printf '#next\t2\n1\tE\t1\t1\t1\t0\t-\t\tX\tx\n' > "$LOGERR_DIR/radarr.tsv"; touch "$LOGERR_DIR/.lock"

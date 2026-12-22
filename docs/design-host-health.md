@@ -83,7 +83,10 @@ against its own history — the owner's calls, 21 Dec 2026:
   `.errors.except` (routine ones it logs at that level), `.errors.fatal` and
   `mediastack.warnings` — warnings only where an app logs a level (the arrs,
   Jellyfin); elsewhere words cannot tell a warning from prose, so none are
-  counted, and an app with no pattern is read by the words `error`/`fatal`.
+  counted, and an app with no pattern is read by the words `error`/`fatal` —
+  except a line that names another level in capitals (`INFO`, `WRN`,
+  `DEBUG` …): gluetun's "INFO … without giving any error message" is no error
+  (found live, 22 Dec 2026).
 - **Nothing is quiet the first time.** A new kind of error is told the night
   it appears, and every night after, until someone acknowledges it
   (`log-errors ack <app> <number>` — one kind, never a whole app).
@@ -97,8 +100,10 @@ against its own history — the owner's calls, 21 Dec 2026:
   An app that logs routine lines as fatal gets an exception in its label —
   a reviewed change, never an acknowledgement.
 - **Warnings** are never nightly and never acknowledged: the weekly roll-up
-  lists the kinds first seen that week, and counts the acknowledged errors
-  still recurring.
+  lists the kinds first seen since the one before, and counts the
+  acknowledged errors still recurring. The first read starts the week — a
+  fresh install's start-up warnings are not a message of their own — and the
+  first roll-up, a week on, lists everything seen since.
 - **When:** the scheduled doctor (06:00) reads every app's log since its
   last read and sends one message to ops — only when something is new,
   back or waiting; up to 10 lines, the rest counted. A doctor run by hand

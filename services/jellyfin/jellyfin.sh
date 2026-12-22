@@ -896,7 +896,8 @@ jf_inotify_judge() { # jf_inotify_judge USED MAX ERRORS — said: a failure (err
 jellyfin_doctor_inotify() { # doctor: host resources — its folder watches against the host's limit
     svc_enabled jellyfin && [[ "$(c_state "$(svc_cname jellyfin)")" == running ]] || return 0
     local used max
-    used=$(jf_inotify_used); max=$(sysctl -n fs.inotify.max_user_watches 2>/dev/null || true)
+    # the kernel's own file: sysctl is in /usr/sbin, off a user's PATH on Debian (found live, 22 Dec 2026)
+    used=$(jf_inotify_used); max=$(cat /proc/sys/fs/inotify/max_user_watches 2>/dev/null || true)
     [[ "$used" =~ ^[0-9]+$ && "$max" =~ ^[0-9]+$ ]] || { warn "jellyfin's inotify watches could not be counted — its real-time monitor's limit not checked"; return 0; }
     jf_inotify_judge "$used" "$max" "$(jf_inotify_errors)"
 }

@@ -996,7 +996,8 @@ you acknowledge it; an acknowledged one that bursts (far outside its usual
 range since it was acknowledged), creeps (a week at twice the week before)
 or returns (back after 14 days or more), waiting again; fatal, every night
 it occurs. Warnings — where an app logs a level — are never nightly: the
-weekly roll-up lists the kinds first seen that week. The acknowledgements
+weekly roll-up lists the kinds first seen since the one before (the first, a
+week after the first read, everything since). The acknowledgements
 ride in every restore point: a rollback brings them back as they were, so an
 error acknowledged since waits again. Quiet nights send nothing.
 
