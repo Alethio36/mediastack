@@ -285,7 +285,56 @@ ends — about 9 GiB free on the box while it runs. `nights.log` and `disturbanc
   log, the run records, `/etc`'s changes, and on a problem each container's whole log,
   timestamped (`logs/<container>.log.gz`: read it with `zgrep` or `zcat`). `summary.txt` holds no secret; the install logs can — keep the
   folder yours.
+* **The ledger** (`~/matrix-<time>/results.tsv`): a line for every piece of
+  every pass — `install` (with doctor, wire, leak-test and the containers
+  judged after it), `upstream`, `churn`, `nights`, each disturbance
+  (`disturb:<name>`), `nuke` — its verdict (`PASS`, `FAIL`, `NOT-RUN`: a
+  failure before it left it unreached, `N/A`: a disturbance that does not
+  apply to the pass) and the commit it ran on. The newest line of a piece is
+  its verdict. `services.tsv` beside it holds what each pass ran.
+  `summary.txt` ends with what the ledger still owes and the one command that
+  runs only that.
+* **`--rerun DIR`** runs only what that run's ledger owes, and writes its
+  lines into the same ledger: a failed or unreached piece again, after an
+  install (there must be a stack to judge) — its nights and other
+  disturbances not; a failed install, the whole pass. **`--status DIR`** says
+  what the ledger holds and what a rerun would do. **`--disturb A,B`** runs
+  only those disturbances on each pass named with `--only` (no nights): for a
+  fix you are still making, before the ledger's rerun.
 * Its own judges are tested on a throwaway clone (`scripts/test-matrix-run.sh`).
+
+### Fixing during validation
+
+The long run is days. A fix must not make the passes that already passed
+worth nothing — so while validating, **a fix stays inside the area that
+failed**, and the rerun works out from the change what it could have
+disturbed (the files changed between a pass's own commit in the ledger and
+now):
+
+| What the fix changes | What it disturbs | What a rerun does |
+| --- | --- | --- |
+| The harness (`scripts/`), the docs | No pass's stack | Only what failed |
+| A pass's fixture (`scripts/fixtures/matrix/<pass>.answers`) | That pass | Its install and churn again, and what failed |
+| A service's own folder (`services/<svc>/`) | The passes that run it (`services.tsv`) | Their install and churn again, and what failed |
+| Shared code (`lib/`, `mediastack.sh`, the compose files) | Every pass | What failed — and the **final short run** over every pass is owed (said, never started on its own) |
+
+The final short run is the whole set without `--long` (about 9 hours): what
+shared code could have broken shows at install, doctor, wire, the leak test,
+churn and nuke, which a short pass judges; the nights and the disturbances
+already passed on code that differs only where the fix is. The rules:
+
+1. **Fix where the failure is.** A service's bug in its folder; a
+   disturbance's own flaw in `chaos-live.sh`; the matrix's in `matrix.sh`. A
+   shared helper only when the bug is in it — then say so in the commit, and
+   the final short run is owed.
+2. **No refactors, renames or tidying** in shared code until the promote:
+   each one makes the final run owed for no finding. Write it down in the
+   roadmap for after.
+3. **One fix batch, its blast radius named** in the commit message (harness,
+   `<pass>`, `<service>`, or shared), so the rerun's plan holds no surprise —
+   `scripts/matrix.sh --status DIR` before starting it shows what it will run.
+4. **A fix to shared code waits** when it can: batched with the others,
+   so the final short run is owed once, at the end, not after every fix.
 
 What it found on its first night (30 Nov 2026, 22 passes, every one red) is
 in the roadmap ("Finding hidden service dependencies").

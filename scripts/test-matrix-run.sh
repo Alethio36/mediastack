@@ -30,6 +30,14 @@
 #     each named once, the dynamic linker's cache and useradd's backups
 #     (KNOWN_ETC) not; the same
 #     /etc twice: nothing
+#   * the ledger (results.tsv): the newest line of a piece is its verdict;
+#     chaos-live's log read scenario by scenario (PASS, FAIL, N/A when it
+#     skipped itself, NOT-RUN when never reached, FAIL when cut off); what a
+#     changed file can disturb (harness, a pass's fixture, a service, shared);
+#     a rerun's plan: the failed and unreached pieces, the whole pass after a
+#     failed install, install and churn again for the passes that run a
+#     changed service, the final short run owed — never planned — for shared
+#     code, nothing for a harness change
 #
 #   scripts/test-matrix-run.sh     run (exit 1 on the first failed check)
 set -euo pipefail
@@ -240,5 +248,73 @@ trapline=$(grep -E "^trap '.*' EXIT$" "$repo/scripts/matrix.sh")
 [[ "${trapline%%long_disks_down*}" != "$trapline" && "${trapline%%SUDOERS*}" == *long_disks_down* ]] || fail_ "the disks come down before the sudoers drop-in goes: $trapline"; pass
 awk '/^long_disks_up\(\)/,/^}/' "$repo/scripts/matrix.sh" | grep 'if long_disks_left; then' >/dev/null || fail_ "a run before's disks taken down before new ones are made"; pass
 awk '/^die\(\)/,/^}/' "$repo/scripts/matrix.sh" | grep 'progress.log' >/dev/null || fail_ "a stop said in progress.log, where it is watched"; pass
+
+# ---- the ledger and a rerun's plan (docs/testing.md, "Fixing during validation") ----
+T5=$(mktemp -d); OUT=$T5/matrix-20261222-010000
+ledger_add "$T5/r.tsv" 01-a install PASS aaa; ledger_add "$T5/r.tsv" 01-a disturb:nas-hang FAIL aaa
+ledger_add "$T5/r.tsv" 01-a disturb:nas-hang PASS bbb
+[[ "$(sed -n 1p "$T5/r.tsv")" == "$LEDGER_HEAD" && $(wc -l < "$T5/r.tsv") == 4 ]] || fail_ "the ledger: its header once, a line a piece"; pass
+[[ "$(ledger_latest "$T5/r.tsv" | paste -sd'|')" == $'01-a\tinstall\tPASS\taaa|01-a\tdisturb:nas-hang\tPASS\tbbb' ]] \
+    || fail_ "the newest line of a piece is its verdict: $(ledger_latest "$T5/r.tsv")"; pass
+[[ "$(cut -f6 "$T5/r.tsv" | sed -n 2p)" == matrix-20261222-010000 ]] || fail_ "each line names the run it came from"; pass
+
+cat > "$T5/dist.log" <<'LOG'
+== baseline (03:00)
+  .. 40 containers; doctor's FAIL lines kept as the baseline: 0
+== gluetun-restart (03:01)
+PASS gluetun-restart: the VPN'd client back
+== portal-db-hang (03:05)
+  .. no portal — skipped
+== nas-hang (03:06)
+PASS nas-hang: contained
+FAIL nas-hang: doctor hung
+== offline-update (03:20)
+  .. cutting the internet
+LOG
+r=$(disturb_results "$T5/dist.log" gluetun-restart portal-db-hang nas-hang offline-update dns-down | paste -sd'|')
+[[ "$r" == $'gluetun-restart\tPASS|portal-db-hang\tN/A|nas-hang\tFAIL|offline-update\tFAIL|dns-down\tNOT-RUN' ]] \
+    || fail_ "chaos-live's log, scenario by scenario — passed, skipped, failed, cut off, never reached: $r"; pass
+
+[[ "$(change_kind scripts/chaos-live.sh) $(change_kind docs/testing.md) $(change_kind services/sonarr/README.md)" == "harness harness harness" ]] || fail_ "the harness and the docs disturb no pass"; pass
+[[ "$(change_kind scripts/fixtures/matrix/03-arrs.answers)" == pass:03-arrs ]] || fail_ "a fixture: its own pass"; pass
+[[ "$(change_kind services/jellyfin/compose.yml) $(change_kind services/_arr/env.tsv)" == "service:jellyfin service:_arr" ]] || fail_ "a service's folder: that service"; pass
+[[ "$(change_kind lib/doctor.sh) $(change_kind mediastack.sh) $(change_kind docker-compose.yml)" == "shared shared shared" ]] || fail_ "the core: shared"; pass
+pass_runs_service "jellyfin,sonarr" sonarr && ! pass_runs_service "jellyfin,sonarr-anime" sonarr && pass_runs_service "jellyfin,radarr-4k" _arr \
+    && ! pass_runs_service "jellyfin" _arr || fail_ "which passes run a service (_arr: any arr)"; pass
+
+# a rerun's plan against a clone: the run on its first commit, then changes after it
+P=$T5/plan; g init -q "$P"; mkdir -p "$P/services/sonarr" "$P/services/jellyfin" "$P/lib" "$P/scripts"
+echo a > "$P/services/sonarr/compose.yml"; echo a > "$P/services/jellyfin/compose.yml"; echo a > "$P/lib/x.sh"; echo a > "$P/scripts/chaos-live.sh"
+g -C "$P" add -A; g -C "$P" commit -qm one; c1=$(git -C "$P" rev-parse --short HEAD)
+L=$T5/run; mkdir -p "$L"
+printf '01-a\tjellyfin,sonarr\n02-b\tjellyfin\n03-c\tjellyfin\n' > "$L/services.tsv"
+for x in install churn nights disturb:gluetun-restart; do ledger_add "$L/results.tsv" 01-a "$x" PASS "$c1"; done
+ledger_add "$L/results.tsv" 01-a disturb:nas-hang FAIL "$c1"; ledger_add "$L/results.tsv" 01-a disturb:dns-down NOT-RUN "$c1"
+for x in install nights; do ledger_add "$L/results.tsv" 02-b "$x" PASS "$c1"; done
+ledger_add "$L/results.tsv" 03-c install FAIL "$c1"; ledger_add "$L/results.tsv" 03-c disturb:nas-hang NOT-RUN "$c1"
+[[ "$(rerun_plan "$L/results.tsv" "$L/services.tsv" "$P" | paste -sd'|')" == $'01-a\tdisturb:nas-hang disturb:dns-down|03-c\tall' ]] \
+    || fail_ "nothing changed: the failed and unreached disturbances, and the whole pass after a failed install: $(rerun_plan "$L/results.tsv" "$L/services.tsv" "$P")"; pass
+echo b > "$P/scripts/chaos-live.sh"; g -C "$P" commit -qam harness
+[[ "$(rerun_plan "$L/results.tsv" "$L/services.tsv" "$P" | paste -sd'|')" == $'01-a\tdisturb:nas-hang disturb:dns-down|03-c\tall' ]] \
+    || fail_ "a harness change: only what failed"; pass
+echo b > "$P/services/sonarr/compose.yml"; g -C "$P" commit -qam sonarr
+r=$(rerun_plan "$L/results.tsv" "$L/services.tsv" "$P")
+[[ "$(grep -v ^OWED <<<"$r" | paste -sd'|')" == $'01-a\tdisturb:nas-hang disturb:dns-down install churn|03-c\tall' ]] \
+    || fail_ "a service changed: install and churn again for the pass that runs it, none for one that does not: $r"; pass
+grep -q $'^OWED\tservices changed since.*sonarr' <<<"$r" || fail_ "the changed service said: $r"; pass
+! grep -q 'shared code' <<<"$r" || fail_ "a service's change owes no final run: $r"; pass
+echo b > "$P/lib/x.sh"; g -C "$P" commit -qam core
+r=$(rerun_plan "$L/results.tsv" "$L/services.tsv" "$P")
+grep -q $'^OWED\tshared code changed since — the final short run over every pass is owed: lib/x.sh' <<<"$r" || fail_ "shared code: the final short run owed, said: $r"; pass
+[[ "$(grep -vc '^OWED' <<<"$r")" == 2 ]] || fail_ "shared code plans no pass of its own (the final run is started by hand): $r"; pass
+# the rerun's own lines settle what it owed
+for x in install churn disturb:nas-hang disturb:dns-down; do ledger_add "$L/results.tsv" 01-a "$x" PASS "$(git -C "$P" rev-parse --short HEAD)"; done
+r=$(rerun_plan "$L/results.tsv" "$L/services.tsv" "$P")
+! grep -q '^01-a' <<<"$r" || fail_ "a pass rerun on this commit, every piece PASS: owes nothing: $r"; pass
+grep -q '^OWED.*shared code' <<<"$r" || fail_ "the passes not rerun still owe the final run: $r"; pass
+ledger_add "$T5/old.tsv" 01-a install PASS 0000000
+[[ "$(rerun_plan "$T5/old.tsv" /dev/null "$P")" == *"does not know"* ]] || fail_ "a commit the clone does not know: said, owed"; pass
+grep -q -- '--rerun' "$repo/docs/testing.md" && grep -q 'Fixing during validation' "$repo/docs/testing.md" || fail_ "docs/testing.md: the rules for fixing during validation, and --rerun"; pass
+rm -rf "$T5"
 
 echo "test-matrix-run: $checks checks passed"

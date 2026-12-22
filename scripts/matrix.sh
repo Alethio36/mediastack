@@ -82,6 +82,24 @@
 # A failure in either is the pass's problem; its logs are nights.log and
 # disturbances.log. Without --long a pass is what it always was.
 #
+# The ledger (results.tsv in the run's folder): every piece of every pass —
+# install, upstream, churn, nights, each disturbance (disturb:<name>), nuke —
+# a line with its verdict (PASS, FAIL, NOT-RUN: a disturbance a failure before
+# it left unreached, N/A: one that does not apply to the pass) and the commit
+# it ran on; the newest line of a piece is its verdict. A run of days need
+# never be run again for a few failures:
+#   --rerun DIR      only what DIR's ledger owes: each pass's failed and
+#                    unreached pieces (an install again first: there must be a
+#                    stack to judge; nights and other disturbances not), and
+#                    the passes a change since touched — a service's own
+#                    folder: the passes that run it (install and churn again);
+#                    shared code (lib/, the entrypoint, the compose files):
+#                    the final short run over every pass is owed, said, never
+#                    started on its own (docs/testing.md, "Fixing during
+#                    validation"). Its lines go into DIR's ledger too.
+#   --disturb A,B    only those disturbances (implies --long, no nights)
+#   --status DIR     what DIR's ledger says: each pass's pieces, what is owed
+#
 # The passes are the hand-picked ones (01-…) and the generated ones (g01-…,
 # scripts/gen-pairs.sh: every pair of choices together at least once,
 # docs/design-stress.md). --household FILE adds one more: your own answers
@@ -103,6 +121,8 @@
 # last install standing.
 #
 #   scripts/matrix.sh --test-box --secrets FILE [--edge FILE] [--tunnel FILE] [--household FILE] [--long] [--only NAME,...] [--rounds N] [--keep-last]
+#   scripts/matrix.sh --test-box --secrets FILE [--edge FILE] [--household FILE] --rerun DIR    only what DIR still owes
+#   scripts/matrix.sh --status DIR                what a run's ledger says, and what is owed
 #   scripts/matrix.sh --list                      the passes, and what each covers
 set -euo pipefail
 SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -129,7 +149,8 @@ KNOWN_ETC='^/etc/(ld\.so\.cache|(passwd|group|shadow|gshadow|subuid|subgid)-)$'
 # ---- the judges and the reset: functions only up to the guard (scripts/test-matrix-run.sh sources them) ----
 PROBLEMS=() NOTES=()
 say() { if [[ -n "${OUT:-}" ]]; then printf '%s %s\n' "$(date +%T)" "$*" | tee -a "$OUT/progress.log"; else printf '%s %s\n' "$(date +%T)" "$*"; fi; }
-problem() { PROBLEMS+=("$*"); say "  PROBLEM: $*"; }
+declare -A PIECE_BAD=()
+problem() { PROBLEMS+=("$*"); PIECE_BAD[${PIECE:-install}]=1; say "  PROBLEM: $*"; }   # a problem of the pass, and of the piece it is in (the ledger)
 note() { NOTES+=("$*"); say "  NOTE: $*"; }   # in the summary under its pass, never its verdict
 
 clone_dirt() { # what in this folder is not the repo as cloned: untracked, ignored, changed — git's short lines, none for a clean clone
@@ -301,6 +322,80 @@ doctor_record_fails() { # EV TAG T0 -> doctor's failures beyond the known, read 
     jq -r '.checks[] | select(.status == "fail") | "FAIL \(.message)"' "$j" | grep -vE "$KNOWN" || true
 }
 
+# ---- the ledger: one line a piece of a pass (results.tsv) ----
+LEDGER_HEAD=$'pass\tpiece\tverdict\tcommit\twhen\trun'
+ledger_add() { # ledger_add FILE PASS PIECE VERDICT COMMIT — one line, the file made with its header first
+    [[ -s "$1" ]] || printf '%s\n' "$LEDGER_HEAD" > "$1"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$2" "$3" "$4" "$5" "$(date '+%Y-%m-%d %H:%M')" "${OUT##*/}" >> "$1"
+}
+ledger_latest() { # ledger_latest FILE -> PASS TAB PIECE TAB VERDICT TAB COMMIT, the newest line of each piece, in first-seen order
+    awk -F'\t' 'NR > 1 && NF >= 4 { k = $1 "\t" $2; if (!(k in v)) o[++n] = k; v[k] = $3; c[k] = $4 }
+        END { for (i = 1; i <= n; i++) print o[i] "\t" v[o[i]] "\t" c[o[i]] }' "$1"
+}
+disturb_results() { # disturb_results LOG SCENARIO... -> SCENARIO TAB PASS|FAIL|N/A|NOT-RUN for each, from chaos-live's log
+    awk -v want="${*:2}" '
+        BEGIN { n = split(want, w, " "); for (i = 1; i <= n; i++) seen[w[i]] = 0 }
+        /^== / { cur = $2; if (cur in seen) seen[cur] = 1; next }
+        cur != "" && /^FAIL / { f[cur] = 1 }
+        cur != "" && /^PASS / { p[cur] = 1 }
+        cur != "" && /^  \.\. .*skipped/ { s[cur] = 1 }
+        END { for (i = 1; i <= n; i++) { x = w[i]
+                v = (!seen[x] ? "NOT-RUN" : (x in f) ? "FAIL" : (x in p) ? "PASS" : (x in s) ? "N/A" : "FAIL")
+                printf "%s\t%s\n", x, v } }' "$1"
+}
+change_kind() { # change_kind FILE -> harness | pass:NAME | service:NAME | shared — what a changed file can disturb (docs/testing.md, "Fixing during validation")
+    case "$1" in
+        scripts/fixtures/matrix/*.answers) local f=${1##*/}; echo "pass:${f%.answers}" ;;
+        scripts/*|docs/*|*.md|.github/*) echo harness ;;
+        services/*/*) local s=${1#services/}; echo "service:${s%%/*}" ;;
+        *) echo shared ;;
+    esac
+}
+pass_runs_service() { # pass_runs_service PROFILES SERVICE — the pass ran it (_arr: any arr)
+    if [[ "$2" == _arr ]]; then [[ ",$1," =~ ,(sonarr|sonarr-anime|radarr|radarr-4k|lidarr), ]]; else [[ ",$1," == *",$2,"* ]]; fi
+}
+rerun_plan() { # rerun_plan LEDGER SERVICES-TSV [REPO] -> PASS TAB PIECES (space-separated) for each pass owed anything; OWED lines for what no rerun covers
+    local led=$1 svcf=$2 repo=${3:-.} pass piece verdict commit f k s profs
+    local -A plan=() since=()
+    while IFS=$'\t' read -r pass piece verdict commit; do
+        [[ -n "$pass" ]] || continue
+        [[ "$piece" != install || -n "${since[$pass]:-}" ]] || since[$pass]=$commit
+        # a failed install: nothing after it was judged — the whole pass again
+        if [[ "$piece" == install && "$verdict" == FAIL ]]; then plan[$pass]=all; continue; fi
+        [[ "${plan[$pass]:-}" != all ]] || continue
+        case "$verdict" in
+            FAIL|NOT-RUN) [[ " ${plan[$pass]:-} " == *" $piece "* ]] || plan[$pass]+="${plan[$pass]:+ }$piece" ;;
+        esac
+    done < <(ledger_latest "$led")
+    # the passes a change since their run touched
+    local shared="" svcchg=""
+    for pass in "${!since[@]}"; do
+        commit=${since[$pass]}
+        if ! git -C "$repo" cat-file -e "$commit^{commit}" 2>/dev/null; then shared+="$pass ran on $commit, which this clone does not know; "; continue; fi
+        while IFS= read -r f; do
+            [[ -n "$f" ]] || continue
+            k=$(change_kind "$f")
+            case "$k" in
+                harness) ;;
+                pass:*)
+                    if [[ "${k#pass:}" == "$pass" && "${plan[$pass]:-}" != all ]]; then
+                        for piece in install churn; do [[ " ${plan[$pass]:-} " == *" $piece "* ]] || plan[$pass]+="${plan[$pass]:+ }$piece"; done
+                    fi ;;
+                shared) [[ "$shared" == *"$f"* ]] || shared+="$f; " ;;
+                service:*)
+                    s=${k#service:}; profs=$(awk -F'\t' -v p="$pass" '$1 == p { v = $2 } END { print v }' "$svcf" 2>/dev/null)   # its newest
+                    if pass_runs_service "$profs" "$s" && [[ "${plan[$pass]:-}" != all ]]; then
+                        for piece in install churn; do [[ " ${plan[$pass]:-} " == *" $piece "* ]] || plan[$pass]+="${plan[$pass]:+ }$piece"; done
+                        [[ "$svcchg" == *"$s"* ]] || svcchg+="$s "
+                    fi ;;
+            esac
+        done < <(git -C "$repo" diff --name-only "$commit" HEAD 2>/dev/null)
+    done
+    for pass in "${!plan[@]}"; do printf '%s\t%s\n' "$pass" "${plan[$pass]}"; done | sort
+    [[ -z "$svcchg" ]] || printf 'OWED\tservices changed since (their passes: install and churn again): %s\n' "${svcchg% }"
+    [[ -z "$shared" ]] || printf 'OWED\tshared code changed since — the final short run over every pass is owed: %s\n' "${shared%; }"
+}
+
 [[ -z "${MATRIX_SOURCED:-}" ]] || return 0
 
 
@@ -310,7 +405,7 @@ die() { # said where it is watched too: a run in the background stopped with its
     exit 1
 }
 ARGS=("$@")
-TESTBOX=0 LONG=0 SECRETS="" EDGE="" TUNNEL="" HOUSEHOLD="" ONLY="" FIRST="" UNTIL="" STOPRUN=0 KEEP_LAST=0 LIST=0 ROUNDS=1
+TESTBOX=0 LONG=0 SECRETS="" EDGE="" TUNNEL="" HOUSEHOLD="" ONLY="" FIRST="" UNTIL="" STOPRUN=0 KEEP_LAST=0 LIST=0 ROUNDS=1 RERUN="" DISTURB="" STATUS=""
 while (( $# )); do
     case "$1" in
         --test-box)  TESTBOX=1; shift ;;
@@ -326,7 +421,10 @@ while (( $# )); do
         --first)     FIRST=${2:?--first needs pass names}; shift 2 ;;
         --stop)      STOPRUN=1; shift ;;
         --list)      LIST=1; shift ;;
-        *) die "unknown argument: $1 (usage: scripts/matrix.sh --test-box --secrets FILE [--edge FILE] [--tunnel FILE] [--household FILE] [--long] [--only NAME,...] [--first NAME,...] [--rounds N | --until HH:MM] [--keep-last]; --stop; --list)" ;;
+        --rerun)     RERUN=${2:?--rerun needs a run folder}; shift 2 ;;
+        --disturb)   DISTURB=${2:?--disturb needs disturbance names}; LONG=1; shift 2 ;;
+        --status)    STATUS=${2:?--status needs a run folder}; shift 2 ;;
+        *) die "unknown argument: $1 (usage: scripts/matrix.sh --test-box --secrets FILE [--edge FILE] [--tunnel FILE] [--household FILE] [--long] [--only NAME,...] [--first NAME,...] [--disturb NAME,...] [--rounds N | --until HH:MM] [--keep-last]; --rerun DIR; --status DIR; --stop; --list)" ;;
     esac
 done
 
@@ -340,6 +438,33 @@ if (( STOPRUN )); then
     done
     (( found )) || die "no matrix run is running"
     exit 0
+fi
+
+if [[ -n "$STATUS" ]]; then
+    [[ -s "$STATUS/results.tsv" ]] || die "no ledger in $STATUS (results.tsv): a run from before the ledger, or not a run folder"
+    ledger_latest "$STATUS/results.tsv" | awk -F'\t' '{ n[$3]++; if ($3 != "PASS" && $3 != "N/A") printf "  %-8s %-18s %s (on %s)\n", $3, $1, $2, $4 }
+        END { printf "pieces: %d PASS, %d FAIL, %d NOT-RUN, %d N/A\n", n["PASS"], n["FAIL"], n["NOT-RUN"], n["N/A"] }' | sort -r
+    rerun_plan "$STATUS/results.tsv" "$STATUS/services.tsv" "$REPO" | awk -F'\t' '$1 == "OWED" { print "owed: " $2 } $1 != "OWED" { print "a rerun does: " $1 " — " $2 }'
+    exit 0
+fi
+if [[ -n "$RERUN" ]]; then
+    RERUN=$(realpath "$RERUN")
+    [[ -s "$RERUN/results.tsv" ]] || die "no ledger in $RERUN (results.tsv): a run from before the ledger — run the passes again with --only"
+    [[ -z "$ONLY$DISTURB$UNTIL" ]] || die "--rerun takes its passes and pieces from the ledger: not with --only, --disturb or --until"
+    declare -A PLAN=()
+    while IFS=$'\t' read -r p pieces; do
+        if [[ "$p" == OWED ]]; then [[ -n "${MATRIX_CHILD:-}" ]] || echo "matrix: owed, not run by a rerun — $pieces"; continue; fi
+        PLAN[$p]=$pieces
+    done < <(rerun_plan "$RERUN/results.tsv" "$RERUN/services.tsv" "$REPO")
+    (( ${#PLAN[@]} )) || { echo "matrix: $RERUN owes nothing a rerun runs (scripts/matrix.sh --status $RERUN)"; exit 0; }
+    ONLY=$(printf '%s\n' "${!PLAN[@]}" | sort | paste -sd,)
+    # nights or a disturbance owed (or a whole long pass): the long run's disks
+    for p in "${!PLAN[@]}"; do [[ " ${PLAN[$p]} " != *" nights "* && " ${PLAN[$p]} " != *" disturb:"* ]] || LONG=1; done
+    [[ "$LONG" == 1 ]] || ! grep -qE $'\t(nights|disturb:)' "$RERUN/results.tsv" || for p in "${!PLAN[@]}"; do [[ "${PLAN[$p]}" != all ]] || LONG=1; done
+    [[ -n "${MATRIX_CHILD:-}" ]] || for p in $(printf '%s\n' "${!PLAN[@]}" | sort); do echo "matrix: rerun $p — ${PLAN[$p]}"; done
+fi
+if [[ -n "$DISTURB" ]]; then
+    for d in ${DISTURB//,/ }; do grep -qE "^SCENARIOS=\(.*\b$d\b" "$SELF_DIR/chaos-live.sh" "$REPO/scripts/chaos-live.sh" 2>/dev/null || die "--disturb: no disturbance '$d' (scripts/chaos-live.sh)"; done
 fi
 
 mapfile -t PASSES < <(for f in "$FIX"/*.answers; do basename "$f" .answers; done)
@@ -383,12 +508,13 @@ fi
 if [[ -n "$ONLY" ]]; then
     sel=()
     for p in ${ONLY//,/ }; do
+        [[ "$p" != household || -n "$HOUSEHOLD" ]] || die "pass 'household' is your own answers: --household FILE"
         [[ -f "$FIX/$p.answers" ]] || die "no pass '$p' (scripts/matrix.sh --list)"
         [[ -n "$EDGE" ]] || ! needs_edge "$p" || die "pass '$p' needs the portal's domain and certificate: --edge FILE"
         [[ -n "$TUNNEL" ]] || ! needs_tunnel "$p" || die "pass '$p' runs the Cloudflare tunnel: --tunnel FILE"
         sel+=("$p")
     done
-    [[ -z "$HOUSEHOLD" || " ${sel[*]} " == *" household "* ]] || sel+=(household)   # --household: its pass, whatever --only names
+    [[ -z "$HOUSEHOLD" || -n "$RERUN" || " ${sel[*]} " == *" household "* ]] || sel+=(household)   # --household: its pass, whatever --only names
     PASSES=("${sel[@]}")
 elif [[ -z "$EDGE" || -z "$TUNNEL" ]]; then
     sel=() noedge=() notunnel=()
@@ -720,20 +846,36 @@ long_disks_down() { # however the run ends: unmounted, the export, the images an
     return 0
 }
 
-long_pass() { # EV — the long run's part of a pass: two simulated nights, then the disturbances that apply (docs/design-stress.md, section 2)
-    local ev=$1 rc f
+nights_step() { # EV — two simulated nights (docs/design-stress.md, section 2)
+    local ev=$1 rc
     printf '%s\n' "$KNOWN" > "$OUT/known.txt"   # what a fresh install fails by design, as the passes' own judges know it
     say "  nights: two, the clock moved (soak)"
     rc=0; timeout --kill-after=60 "$((LIMIT_NIGHTS * 60))" "$REPO/scripts/soak.sh" --test-box --days 2 --known "$OUT/known.txt" </dev/null > "$ev/nights.log" 2>&1 || rc=$?
     if timed_out "$rc"; then problem "nights: out of time ($LIMIT_NIGHTS min, nights.log)"
     elif (( rc )); then problem "nights: exit $rc — $(grep -E '^(FAIL|PROBLEM|soak:)' "$ev/nights.log" | sed -n '1,3p' | tr '\n' '|') (nights.log)"; fi
-    say "  disturbances (chaos-live)"
-    rc=0; MSMATRIX_CONFIG_DISK=$LONG_CFG MSMATRIX_EXPORT=$LONG_EXPORT timeout --kill-after=60 "$((LIMIT_DISTURB * 60))" "$REPO/scripts/chaos-live.sh" --test-box --unattended </dev/null > "$ev/disturbances.log" 2>&1 || rc=$?
+}
+disturb_step() { # EV SCENARIO... — the disturbances named (all: chaos-live's own list), each its own line in the ledger
+    local ev=$1 rc f sc v; shift
+    printf '%s\n' "$KNOWN" > "$OUT/known.txt"
+    say "  disturbances (chaos-live): $*"
+    rc=0; MSMATRIX_CONFIG_DISK=$LONG_CFG MSMATRIX_EXPORT=$LONG_EXPORT timeout --kill-after=60 "$((LIMIT_DISTURB * 60))" "$REPO/scripts/chaos-live.sh" --test-box --unattended "$@" </dev/null > "$ev/disturbances.log" 2>&1 || rc=$?
     f=$(grep -E '^FAIL ' "$ev/disturbances.log" || true)
     if timed_out "$rc"; then problem "disturbances: out of time ($LIMIT_DISTURB min, disturbances.log)"
     elif [[ -n "$f" ]]; then while IFS= read -r l; do problem "disturbance: ${l#FAIL }"; done <<<"$f"
     elif (( rc )); then problem "disturbances: exit $rc — $(grep -E '^(ERROR|chaos-live:)' "$ev/disturbances.log" | sed -n '1,2p' | tr '\n' '|') (disturbances.log)"; fi
     grep -E '^PASS ' "$ev/disturbances.log" | sed 's/^/    /' >> "$OUT/progress.log" || true
+    while IFS=$'\t' read -r sc v; do record "disturb:$sc" "$v"; done < <(disturb_results "$ev/disturbances.log" "$@")
+}
+disturb_names() { # -> the disturbances this pass runs: --disturb's, a rerun's owed ones, else every one chaos-live has
+    if [[ -n "$DISTURB" ]]; then printf '%s\n' ${DISTURB//,/ }
+    elif [[ -n "$RERUN" && "${PLAN[$p]}" != all ]]; then printf '%s\n' ${PLAN[$p]} | sed -n 's/^disturb://p'
+    else sed -n 's/^SCENARIOS=(\(.*\))$/\1/p' "$REPO/scripts/chaos-live.sh" | tr ' ' '\n'; fi
+}
+want() { [[ -z "$RERUN" || "${PLAN[$p]}" == all || " ${PLAN[$p]} " == *" $1 "* ]]; }   # want PIECE — this pass runs it (a rerun: only what is owed)
+piece() { PIECE=$1; PIECES_RUN+=("$1"); }   # piece NAME — what follows is this piece's, in the ledger
+record() { # record PIECE VERDICT — its line in this run's ledger, and the rerun's source's
+    ledger_add "$OUT/results.tsv" "$p" "$1" "$2" "$(git -C "$REPO" rev-parse --short "$START_SHA")"
+    [[ -z "$RERUN" ]] || ledger_add "$RERUN/results.tsv" "$p" "$1" "$2" "$(git -C "$REPO" rev-parse --short "$START_SHA")"
 }
 
 echo $$ > "$OUT/pid"
@@ -754,7 +896,8 @@ for p in "${PASSES[@]}"; do
     if (( DEADLINE )) && (( $(date +%s) + $(pass_estimate "$p") * 60 > DEADLINE )); then
         ended="$p would not finish by $(date -d "@$DEADLINE" '+%H:%M') (about $(pass_estimate "$p") min) — not started"; break 2
     fi
-    n=$((n + 1)); ev=$OUT/r$round-$p; mkdir -p "$ev"; PROBLEMS=() NOTES=()
+    n=$((n + 1)); ev=$OUT/r$round-$p; mkdir -p "$ev"; PROBLEMS=() NOTES=() PIECES_RUN=() PIECE_BAD=()
+    piece install
     last=0; (( ! DEADLINE && n == total )) && last=1
     if (( DEADLINE )); then say "── [$n] round $round, $p: $(sed -n '1s/^# matrix pass [^ ]* — //p' "$FIX/$p.answers")"
     else say "── [$n/$total] round $round, $p: $(sed -n '1s/^# matrix pass [^ ]* — //p' "$FIX/$p.answers")"; fi
@@ -782,11 +925,23 @@ for p in "${PASSES[@]}"; do
     if [[ -e .env ]]; then
         if [[ -n "$from" ]]; then upgrade_check "$ev" "$from"; judge_stack "$ev" upgrade; else judge_stack "$ev" install; fi
         ms "$LIMIT_STEP" "$ev/status.log" status || true
+        # what the pass runs, for a rerun's question "did a change since touch it?"
+        for led in "$OUT" ${RERUN:+"$RERUN"}; do printf '%s\t%s\n' "$p" "$(env_value COMPOSE_PROFILES)" >> "$led/services.tsv"; done
         read -r -a up_spec <<<"$(sed -n 's/^# upstream: //p' "$FIX/$p.answers")"
-        (( ${#up_spec[@]} == 0 )) || upstream_check "$ev" "${up_spec[@]}"
+        if (( ${#up_spec[@]} )) && want upstream; then piece upstream; upstream_check "$ev" "${up_spec[@]}"; fi
         read -r -a churn_svcs <<<"$(sed -n 's/^# churn: //p' "$FIX/$p.answers")"
-        (( ${#churn_svcs[@]} == 0 )) || churn "$ev" "${churn_svcs[@]}"
-        if (( LONG )); then long_pass "$ev"; fi
+        if (( ${#churn_svcs[@]} )) && want churn; then piece churn; churn "$ev" "${churn_svcs[@]}"; fi
+        if (( LONG )) && [[ -z "$DISTURB" ]] && want nights; then piece nights; nights_step "$ev"; fi
+        if (( LONG )); then
+            mapfile -t dnames < <(disturb_names)
+            if (( ${#dnames[@]} )); then PIECE=disturb; disturb_step "$ev" "${dnames[@]}"; fi
+        fi
+    else
+        # no stack: whatever this pass was to run after the install is owed still
+        [[ -z "$(sed -n 's/^# upstream: //p' "$FIX/$p.answers")" ]] || ! want upstream || record upstream NOT-RUN
+        [[ -z "$(sed -n 's/^# churn: //p' "$FIX/$p.answers")" ]] || ! want churn || record churn NOT-RUN
+        if (( LONG )) && [[ -z "$DISTURB" ]] && want nights; then record nights NOT-RUN; fi
+        if (( LONG )); then while IFS= read -r d; do [[ -z "$d" ]] || record "disturb:$d" NOT-RUN; done < <(disturb_names); fi
     fi
     (( ${#PROBLEMS[@]} == 0 )) || evidence_logs "$ev"
     if [[ -d local/runs ]]; then cp -r local/runs "$ev/runs" 2>/dev/null || true; fi
@@ -794,6 +949,7 @@ for p in "${PASSES[@]}"; do
     if (( last && KEEP_LAST )); then
         say "  kept standing (--keep-last)"
     else
+        piece nuke
         say "  nuke"
         rc=0; printf 'nuke mediastack\n' | timeout --kill-after=60 "$((LIMIT_STEP * 60))" ./mediastack.sh uninstall --nuke > "$ev/nuke.log" 2>&1 || rc=$?
         (( rc == 0 )) || problem "nuke: exit $rc (nuke.log)"
@@ -817,6 +973,7 @@ for p in "${PASSES[@]}"; do
         fi
     fi
 
+    for pc in "${PIECES_RUN[@]}"; do record "$pc" "$([[ -n "${PIECE_BAD[$pc]:-}" ]] && echo FAIL || echo PASS)"; done
     mins=$(( ($(date +%s) - t0 + 59) / 60 )); PASS_MINS[$p]=$mins
     verdict=PASS; (( ${#PROBLEMS[@]} == 0 )) || { verdict=FAIL; overall=1; }
     printf '%s r%d %-28s %3d min\n' "$verdict" "$round" "$p" "$mins" >> "$SUMMARY"
@@ -831,6 +988,17 @@ done
 if (( round > 1 || DEADLINE )); then
     { echo; echo "across rounds:"; tally "$SUMMARY"; [[ -z "$ended" ]] || echo "ended: $ended"; } >> "$SUMMARY.tally"
     cat "$SUMMARY.tally" >> "$SUMMARY"; rm -f "$SUMMARY.tally"
+fi
+# what the ledger still owes, and the one command that runs only that
+led=${RERUN:-$OUT}
+if [[ -s "$led/results.tsv" ]]; then
+    owed=$(rerun_plan "$led/results.tsv" "$led/services.tsv" "$REPO")
+    if [[ -n "$owed" ]]; then
+        { echo; echo "owed ($led/results.tsv):"
+          awk -F'\t' '$1 == "OWED" { print "  " $2 } $1 != "OWED" { print "  " $1 ": " $2 }' <<<"$owed"
+          grep -qv '^OWED' <<<"$owed" && echo "  only those: scripts/matrix.sh --test-box --secrets FILE [--edge FILE] [--tunnel FILE] [--household FILE] --rerun $led"
+        } >> "$SUMMARY"
+    fi
 fi
 rm -f "$OUT/pid" "$OUT/stop"
 say "matrix done — $SUMMARY"
