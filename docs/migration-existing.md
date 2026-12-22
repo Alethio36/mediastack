@@ -8,6 +8,30 @@ app, and each app's user a setting
 ([design-migrate.md](design-migrate.md)). All examples use placeholders;
 substitute your own paths.
 
+## What mediastack expects
+What the stack takes as given about what comes in. Each one is either already
+true of most setups or a one-time change on the old server. `migrate check`
+reads each app's image, mounts and user and says what differs; `doctor`, once
+installed, checks the rest (permissions, where the config lives, Jellyfin's
+libraries).
+
+| | What it expects | Why |
+|---|---|---|
+| **The media** | one root (`DATA_ROOT`), a folder per kind inside `media/` — `movies`, `tv`, `music`, `books` … (your own names allowed: `MEDIA_DIR_*` at `configure`) | every app finds a kind in the same place; the arrs, Jellyfin and the manifest agree on what is where |
+| **Downloads** | `torrent/<category>/` on the same drive as `media/` | imports are hardlinks and moves are instant only within one filesystem |
+| **Paths** | the media's paths kept where you can | a path changed is a new item to Jellyfin (its history reattached only in some cases: [below](#jellyfin-when-its-paths-must-change)) |
+| **Permissions** | the media group-writable, its group shared by the arrs (setgid folders) | an arr that cannot write cannot import, rename or delete |
+| **The config** | on a plain local disk, never a share, a pool or FUSE | the apps' databases (SQLite) corrupt there — `configure` refuses it |
+| **Each app** | in one folder of its own (`CONFIG_ROOT/<service>`), as its image keeps it | copying the folder is what carries an app's history across |
+| **Jellyfin** | the official image's layout (the fix for a linuxserver one: [below](#jellyfin-linuxserver--official-image)) | the database and settings are found where the stack looks |
+| **Jellyfin's art and trickplay** | anywhere in its config — `up` moves them to `DATA_ROOT/jellyfin/` | out of restore points, with the media |
+| **Nothing written beside the media by Jellyfin** | its libraries' "save … with media" settings off | the media is read-only to it (`doctor` names a library with one on) |
+| **The old stack stopped** | before anything is copied, its auto-updater first | two stacks writing to one library lose data |
+
+The stack does not convert another layout or migrate another media server's
+database; what it gives you is the check, this guide, and a clean build as
+the fallback that always works.
+
 ## Before you start: the old server
 Done on the old server, while it still runs — the new one only reads the
 media (its Jellyfin cannot write beside it), so what has to be written there
@@ -27,8 +51,10 @@ is written now. None of it changes how the old server works.
    beside the media, and does not read it there: copied across with the
    config, untick it in each library and run the scheduled task **Migrate
    Trickplay Image Location** first, which moves it into the config — the new
-   server's first `up` moves it on to the data drive. Otherwise the new server
-   makes it again in the background (time, nothing lost).
+   server's first `up` moves it on to the data drive. *Not yet proven:* the
+   task was seen moving trickplay toward the media (16 Dec 2026), not back.
+   Skipped or failed, the new server makes it again in the background (time,
+   nothing lost).
 4. **The layout.** A folder per kind of media (`movies`, `tv`, `music` …):
    the stack's names, or yours set in `MEDIA_DIR_*` at `configure`. Keep the
    media's paths where you can — a path changed is a new item to Jellyfin.

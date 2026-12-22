@@ -26,6 +26,13 @@ for p in /srv/mediastack /mnt/nas/media "$HOME/mediastack-config" "$SCRIPT_DIR/c
 done
 FSTAB=$T/fstab; : > "$FSTAB"
 [[ "$(root_problem /srv no)" == *"system or shared folder"* ]] || fail_ "configure refuses /srv as a root: $(root_problem /srv no)"; pass
+# the databases' root: never where SQLite's locks do not hold — a share, a pool, any FUSE filesystem, CephFS
+for f in nfs nfs4 cifs smb3 ceph fuse.mergerfs fuse.sshfs fuse.rclone fuse.glusterfs; do fs_unsafe_for_db "$f" || fail_ "$f is no place for the databases"; done; pass
+for f in ext4 xfs btrfs zfs tmpfs fuseblk overlay; do ! fs_unsafe_for_db "$f" || fail_ "$f holds the databases"; done; pass
+out=$( fstype_of() { echo fuse.mergerfs; }; mkdir -p "$T/cfgpool"; root_problem "$T/cfgpool" no )
+[[ "$out" == *"is on a mergerfs pool (fuse.mergerfs)"*"plain local disk"* ]] || fail_ "configure refuses a pool for CONFIG_ROOT, naming it: $out"; pass
+out=$( fstype_of() { echo fuse.mergerfs; }; root_problem "$T/cfgpool" yes )
+[[ -z "$out" ]] || fail_ "a pool is fine for a root that holds no database: $out"; pass
 ln -s "$SCRIPT_DIR" "$T/repo-link"
 ( SCRIPT_DIR=$T/repo-link; [[ -n "$(root_unsafe "$(dirname "$(realpath "$T/repo-link")")")" ]] ) \
     || fail_ "a symlinked checkout: the folder holding the real repo is refused too"; pass

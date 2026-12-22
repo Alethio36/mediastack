@@ -264,7 +264,7 @@ svc_label() { [[ "$2" == mediastack.arrtype ]] && { [[ "$1" == radarr ]] && echo
 jf_library_folders TOK >/dev/null 2>&1
 want=$(printf '%s\n' 'GET /Library/VirtualFolders' \
     'POST /Library/VirtualFolders/Paths?refreshLibrary=true {"Name":"Movies","PathInfo":{"Path":"/media/films-nas"}}' \
-    'POST /Library/VirtualFolders?name=Old%20Shows&collectionType=tvshows&paths=%2Fmedia%2Ftv-old&refreshLibrary=true {"LibraryOptions":{}}' \
+    'POST /Library/VirtualFolders?name=Old%20Shows&collectionType=tvshows&paths=%2Fmedia%2Ftv-old&refreshLibrary=true '"$JF_LIB_OPTIONS" \
     'DELETE /Library/VirtualFolders?name=Old%20%28x%29&refreshLibrary=true' \
     'DELETE /Library/VirtualFolders/Paths?name=TV&path=%2Fmedia%2Fold-tv&refreshLibrary=true')
 [[ "$(cat "$T/calls")" == "$want" ]] || fail_ "Jellyfin: joined, its own, a let-go folder out (its library when it was the only one); books not Jellyfin's:"$'\n'"$(cat "$T/calls")"; pass

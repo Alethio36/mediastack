@@ -13,7 +13,7 @@
 #   * doctor: a metadata path set in its dashboard is a failure; a library set
 #     to write beside the read-only media is named; a leftover is named
 #   * doctor: its inotify watches against the host's limit — a failure when its
-#     log says the limit was reached, a warning at 90%, the sysctl line given
+#     log says the limit was reached, or at 90% (ops hears failures), the sysctl line given
 #   * provision: a nested mount's folders it makes are the service's, the
 #     ones between too (Jellyfin's data/ holds its database)
 # Sources the real entrypoint (minus its last line, main "$@"); sudo, Docker
@@ -90,8 +90,16 @@ jf_api() { case "$2" in /System/Configuration) echo "$CFG" ;; /Library/VirtualFo
 jf_code() { echo 200; }
 fresh; rm -rf "$T/config/jellyfin/metadata/library" "$T/config/jellyfin/data/trickplay/cd"
 out=$(jellyfin_doctor_store key 2>&1)
-[[ "$out" == *"OK jellyfin keeps its art on the data drive"* && "$out" == *"Movies: Nfo metadata saver, Save artwork into media folders"* && "$out" != *"Shows:"* ]] \
-    || fail_ "doctor: its art in place, the library that writes beside the media named: $out"; pass
+[[ "$out" == *"OK jellyfin keeps its art on the data drive"* && "$out" == *"Movies: Nfo metadata saver, Save artwork into media folders"* && "$out" != *"Shows:"* \
+    && "$out" != *"no list of metadata savers"* ]] || fail_ "doctor: its art in place, the library that writes beside the media named: $out"; pass
+VF='[{"Name":"Music","LibraryOptions":{"SaveLocalMetadata":false}},{"Name":"Books","LibraryOptions":{"MetadataSavers":null}},{"Name":"Films","LibraryOptions":{"MetadataSavers":[]}}]'
+out=$(jellyfin_doctor_store key 2>&1)
+[[ "$out" == *"no list of metadata savers"*": Music, Books — open each"* ]] || fail_ "doctor: a library with no saver list named (Jellyfin's default decides): $out"; pass
+VF='[{"Name":"Movies","LibraryOptions":{"MetadataSavers":["Nfo"],"SaveLocalMetadata":true,"SaveTrickplayWithMedia":false}},{"Name":"Shows","LibraryOptions":{"MetadataSavers":[],"SaveLocalMetadata":false}}]'
+# wire's libraries say every write beside the media is off
+[[ "$(jq -c '.LibraryOptions | [.MetadataSavers, .SaveLocalMetadata, .SaveTrickplayWithMedia, .SaveSubtitlesWithMedia, .SaveLyricsWithMedia]' <<<"$JF_LIB_OPTIONS")" == '[[],false,false,false,false]' ]] \
+    || fail_ "wire's library options: nothing beside the media, each said"; pass
+grep -q '"$tok" "$JF_LIB_OPTIONS")' services/jellyfin/jellyfin.sh && ! grep -q "'{\"LibraryOptions\":{}}'" services/jellyfin/jellyfin.sh || fail_ "every library wire makes carries them"; pass
 CFG='{"MetadataPath":"/config/elsewhere"}'; VF='[]'
 out=$(jellyfin_doctor_store key 2>&1)
 [[ "$out" == *"DFAIL jellyfin keeps its art at /config/elsewhere"* && "$out" == *"OK jellyfin libraries write nothing beside the media"* ]] || fail_ "doctor: a metadata path of its dashboard: $out"; pass
@@ -106,7 +114,7 @@ D_WHY="" D_FIX=""; d_fail() { echo "DFAIL $1 | $3"; }
 out=$(jf_inotify_judge 596884 524288 1 2>&1)
 [[ "$out" == *"fs.inotify.max_user_watches=1193768 "* ]] || fail_ "inotify: the line asks for twice what it uses: $out"; pass
 out=$(jf_inotify_judge 480000 524288 0 2>&1)
-[[ "$out" == *"WARN jellyfin holds 480000 of the host's 524288 inotify watches (91%)"*"max_user_watches=960000"* ]] || fail_ "inotify: 90% used is a warning: $out"; pass
+[[ "$out" == *"DFAIL jellyfin holds 480000 of the host's 524288 inotify watches (91%)"*"max_user_watches=960000"* ]] || fail_ "inotify: 90% used is a failure ops hears: $out"; pass
 out=$(jf_inotify_judge 1200 8192 0 2>&1)
 [[ "$out" == *"OK jellyfin's real-time monitor: 1200 of 8192"* ]] || fail_ "inotify: well under the limit: $out"; pass
 out=$(jf_inotify_judge 100 200000 1 2>&1)

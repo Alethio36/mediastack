@@ -150,9 +150,10 @@ _doctor_environment() {
         fi
     done
     local fs; fs=$(fstype_of "$(env_get CONFIG_ROOT)")
-    [[ "$fs" =~ ^(nfs|nfs4|cifs|smb3)$ ]] \
-        && d_fail "CONFIG_ROOT on $fs" "SQLite databases corrupt on network shares" "move configs to local disk (see docs/migration-existing.md)" \
-        || ok "CONFIG_ROOT filesystem: $fs"
+    if fs_unsafe_for_db "$fs"; then
+        d_fail "CONFIG_ROOT is on $(fs_kind_words "$fs") ($fs)" "the apps' databases (SQLite) corrupt where file locks are not the kernel's own — a network share, a pool, any FUSE filesystem" \
+            "move it to a plain local disk: ./mediastack.sh configure (it asks, and moves the folders)"
+    else ok "CONFIG_ROOT filesystem: $fs"; fi
     local croot mode; croot=$(env_get CONFIG_ROOT); mode=$(sudo stat -c '%a' "$croot" 2>/dev/null || echo unreadable)
     if [[ "$mode" =~ ^[0-7]*00$ ]]; then ok "CONFIG_ROOT closed to this host's other accounts (mode $mode)"
     else d_fail "CONFIG_ROOT is open to this host's other accounts (mode $mode)" "every app's API keys and databases are inside it — an arr's config.xml is readable to anyone who can reach it" "./mediastack.sh up  # closes it (its owner yours, mode 700)"; fi

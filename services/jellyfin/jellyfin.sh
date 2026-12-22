@@ -378,6 +378,9 @@ jf_server_name() { # the name apps/casting show, set once: only while it is stil
         || wfail "Jellyfin rejected the server name [HTTP $(jf_code)] — set it in Dashboard -> General"
 }
 
+# a library wire makes: nothing of it written beside the media, which is read-only
+# to Jellyfin — each said, never left to its defaults (docs/design-libraries.md, section 1)
+JF_LIB_OPTIONS='{"LibraryOptions":{"MetadataSavers":[],"SaveLocalMetadata":false,"SaveTrickplayWithMedia":false,"SaveSubtitlesWithMedia":false,"SaveLyricsWithMedia":false}}'
 JF_TRANSCODE_PATH=/cache/transcodes   # inside the container; ${TRANSCODE_ROOT}/jellyfin on the host
 jf_transcode_path() { # transcodes belong on the cache volume, not in /config
     # Jellyfin's default is <data>/transcodes = /config/data/transcodes: the
@@ -551,7 +554,7 @@ jf_library_folders() { # jf_library_folders TOKEN — each extra folder of a kin
         lname=$l; [[ "$lname" != - ]] || lname="$(jf_libname "$arr" "$(kind_dir "$k")") ($n)"
         w_would "jellyfin: create the library '$lname' -> $path ([$n], $ctype)" || continue
         enc_n=$(jq -rn --arg v "$lname" '$v|@uri'); enc_p=$(jq -rn --arg v "$path" '$v|@uri')
-        if resp=$(jf_api POST "/Library/VirtualFolders?name=${enc_n}&collectionType=${ctype}&paths=${enc_p}&refreshLibrary=true" "$tok" '{"LibraryOptions":{}}'); then
+        if resp=$(jf_api POST "/Library/VirtualFolders?name=${enc_n}&collectionType=${ctype}&paths=${enc_p}&refreshLibrary=true" "$tok" "$JF_LIB_OPTIONS"); then
             ok "jellyfin: library '$lname' created for [$n]"
         else wfail "jellyfin: library '$lname' rejected [HTTP $(jf_code)]: $(oneline "$resp")"; fi
     done < <(lib_rows)
@@ -673,7 +676,7 @@ jellyfin_wire() { # wire's setup (lib/wire.sh): claimed, signed in (jellyfin_ses
             || { sudo install -d -m 2775 -g mediacenter "$droot/media/$base" && info "created $droot/media/$base (was missing)"; }
         if w_would "create jellyfin library '$lname' -> $path"; then
             enc_n=$(jq -rn --arg v "$lname" '$v|@uri'); enc_p=$(jq -rn --arg v "$path" '$v|@uri')
-            resp=$(jf_api POST "/Library/VirtualFolders?name=${enc_n}&collectionType=${ctype}&paths=${enc_p}&refreshLibrary=true" "$tok" '{"LibraryOptions":{}}') \
+            resp=$(jf_api POST "/Library/VirtualFolders?name=${enc_n}&collectionType=${ctype}&paths=${enc_p}&refreshLibrary=true" "$tok" "$JF_LIB_OPTIONS") \
                 && ok "library '$lname' created" \
                 || wfail "library '$lname' rejected [HTTP $(jf_code)]: $(head -c200 <<<"$resp")"
         fi
@@ -763,7 +766,7 @@ jellyfin_store_move() { # up, after its gate: what its config still holds of the
 }
 
 jellyfin_doctor_store() { # jellyfin_doctor_store KEY — its art where the stack put it, nothing set to write beside the read-only media
-    local mp cfg vf what old new tgt n bad
+    local mp cfg vf what old new tgt n bad undeclared
     while IFS=$'\t' read -r what old new tgt; do
         if sudo test -d "$old" && n=$(dir_entries "$old") && (( n > 0 )); then
             warn "jellyfin: its config still holds its $what ($old) — restore points carry it; ./mediastack.sh up moves it to $new"
@@ -782,11 +785,16 @@ jellyfin_doctor_store() { # jellyfin_doctor_store KEY — its art where the stac
     bad=$(jq -r '.[] | .Name as $n | (.LibraryOptions // {}) |
         [ (if (.MetadataSavers // []) | index("Nfo") then "Nfo metadata saver" else empty end),
           (if .SaveLocalMetadata then "Save artwork into media folders" else empty end),
-          (if .SaveTrickplayWithMedia then "Save trickplay images next to media" else empty end) ]
+          (if .SaveTrickplayWithMedia then "Save trickplay images next to media" else empty end),
+          (if .SaveSubtitlesWithMedia then "Save subtitles with media" else empty end),
+          (if .SaveLyricsWithMedia then "Save lyrics with media" else empty end) ]
         | select(length > 0) | "\($n): \(join(", "))"' <<<"$vf" 2>/dev/null | paste -sd';' | sed 's/;/; /g')
+    # no list of savers: Jellyfin decides which run (wire made libraries with none listed before Dec 2026)
+    undeclared=$(jq -r '[.[] | select((.LibraryOptions // {}).MetadataSavers == null) | .Name] | join(", ")' <<<"$vf" 2>/dev/null)
     if [[ -n "$bad" ]]; then
         warn "jellyfin libraries set to write beside the media, which is read-only to it — every write fails, in its log alone: $bad. Untick them (Dashboard -> Libraries -> the library); its art and trickplay are on the data drive already (services/jellyfin/README.md)"
     else ok "jellyfin libraries write nothing beside the media (read-only to it)"; fi
+    [[ -z "$undeclared" ]] || warn "jellyfin libraries with no list of metadata savers, so Jellyfin's default decides whether it writes .nfo files beside the read-only media: $undeclared — open each one (Dashboard -> Libraries -> the library), untick Nfo under Metadata savers if it is ticked, and save: its choice is then stored"
 }
 
 jellyfin_doctor() { # doctor: apps — claimed, and the stack key works
@@ -880,7 +888,9 @@ jf_inotify_judge() { # jf_inotify_judge USED MAX ERRORS — said: a failure (err
         d_fail "jellyfin: its log says the inotify limit was reached ($errs times in 24 h) — $used of $max watches in use" \
             "past the limit its libraries stop seeing new files until a scheduled scan; a watch per folder, under one per-user limit (fs.inotify.max_user_watches)" "$fix"
     elif (( max > 0 && used * 10 >= max * 9 )); then
-        warn "jellyfin holds $used of the host's $max inotify watches ($(( used * 100 / max ))%) — a few more folders and its libraries stop seeing new files. Raise it: $fix"
+        # a failure, so ops hears it (doctor tells ops its failures): past the limit, nothing says so but its log
+        d_fail "jellyfin holds $used of the host's $max inotify watches ($(( used * 100 / max ))%)" \
+            "a few more folders and its libraries stop seeing new files, said only in its log" "$fix"
     else ok "jellyfin's real-time monitor: $used of $max inotify watches"; fi
 }
 jellyfin_doctor_inotify() { # doctor: host resources — its folder watches against the host's limit

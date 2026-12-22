@@ -1757,7 +1757,10 @@ agreed first:
     the release notes of what moved → apply → the test box → promote). The
     first pins: 20 Dec 2026, every image as pulled that day but
     Audiobookshelf, kept at 2.39.0 (the tested one — 3.0.0, a rewrite of its
-    client, came out that day). Renovate's trial, `SCRIPT_UPDATES=auto` and the
+    client, came out that day). It stays there through the validation runs
+    and the first household (agreed 21 Dec 2026): its move to 3.x is the
+    upgrade path's first real test in production — collect, its release
+    notes, apply, the test box, promote, then the household's own update. Renovate's trial, `SCRIPT_UPDATES=auto` and the
     rings below follow the first household. *As first planned:* the final step, locking in a working
     configuration, with Renovate's report-only trial; see its section. With
     it `SCRIPT_UPDATES=auto` (moved from step 7, 19 Nov 2026): the switch on

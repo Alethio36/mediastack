@@ -109,6 +109,17 @@ _configure_mode() {
 # its old contents moved as answered, its mount recorded (roots_apply). A
 # cancelled questionnaire leaves .env pointing where it did: half a move
 # would point the stack at an empty folder.
+# where SQLite's locks do not hold: a network share, a FUSE filesystem (a mergerfs
+# pool, rclone, sshfs, GlusterFS's client) or CephFS — the apps' databases corrupt there
+fs_unsafe_for_db() { [[ "$1" =~ ^(nfs|nfs4|cifs|smb3|ceph|fuse\..+)$ ]]; }   # fs_unsafe_for_db FSTYPE
+fs_kind_words() { # fs_kind_words FSTYPE -> what it is, in words
+    case "$1" in
+        fuse.mergerfs) echo "a mergerfs pool" ;;
+        fuse.*)        echo "a FUSE filesystem" ;;
+        ceph)          echo "CephFS" ;;
+        *)             echo "a network share" ;;
+    esac
+}
 root_problem() { # root_problem PATH allow_network(yes/no) -> why PATH cannot be this folder ("" when it can)
     local val="$1" allow_net="$2" p="$1" fs
     local why; why=$(root_unsafe "$val"); [[ -z "$why" ]] || { echo "$why"; return 0; }
@@ -128,10 +139,10 @@ root_problem() { # root_problem PATH allow_network(yes/no) -> why PATH cannot be
     # a folder not made yet lives on the filesystem of its nearest existing parent
     while [[ ! -e "$p" ]]; do p=$(dirname "$p"); done
     fs=$(fstype_of "$p")
-    if [[ "$allow_net" == no && "$fs" =~ ^(nfs|nfs4|cifs|smb3)$ ]]; then
-        echo "'$val' is on a network share ($fs). App databases (SQLite)
-  corrupt on network storage — this path must be a local disk. Your media
-  can still live on the NAS via DATA_ROOT."
+    if [[ "$allow_net" == no ]] && fs_unsafe_for_db "$fs"; then
+        echo "'$val' is on $(fs_kind_words "$fs") ($fs). App databases (SQLite)
+  corrupt where file locks are not the kernel's own — this path must be a
+  plain local disk. Your media can still live on the NAS or the pool via DATA_ROOT."
     fi
 }
 
@@ -235,7 +246,8 @@ _configure_roots() {
     # -- roots
     configure_root CONFIG_ROOT "Config directory" \
 "Where every service keeps its settings and databases. A few GB.
-  * MUST be on a local disk (databases corrupt on network shares).
+  * MUST be on a plain local disk (databases corrupt on network shares,
+    pools and other FUSE filesystems).
   * Default keeps it inside this folder — simple, but note: deleting
     this repo folder then deletes your configs, and with the default
     backup folder (also inside it) your backups too." no
