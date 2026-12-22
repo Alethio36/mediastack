@@ -7,6 +7,8 @@
 #   fail  under DISK_FAIL_BYTES free, or under DISK_INODE_FAIL_PCT % of its inodes
 #   warn  under DISK_WARN_PCT % free, unless more than DISK_WARN_ROOM is left
 #         (90% of a 20 TB disk still leaves 2 TB; 95% of a 30 GB one leaves 1.5)
+#   hung  a filesystem that does not answer in DISK_ANSWER_SECS (a share whose
+#         server is gone, mounted hard): a failure, said — never waited on
 #   room  (a warning) where the media live — the data root, a library folder of
 #         its own place — under room for DISK_ROOM_FILES of the library's own
 #         large files: the DISK_ROOM_RANK-th largest in the newest manifest, so
@@ -36,7 +38,12 @@ disk_room_file() { # -> the library's large file's size in bytes (the DISK_ROOM_
 
 disk_existing() { # disk_existing PATH -> PATH, or its nearest folder that exists (a root not made yet lives where it will be)
     local p=$1
-    while [[ -n "$p" && "$p" != / ]] && ! sudo test -e "$p"; do p=$(dirname "$p"); done
+    local rc
+    while [[ -n "$p" && "$p" != / ]]; do
+        rc=0; sudo timeout "$DISK_ANSWER_SECS" test -e "$p" || rc=$?
+        (( rc == 0 || rc == 124 )) && break   # there, or a share that does not answer: judged where it is (df then says so)
+        p=$(dirname "$p")
+    done
     echo "${p:-/}"
 }
 
@@ -53,16 +60,23 @@ disk_targets() { # label<TAB>path for every place the stack writes
 }
 
 disk_h() { numfmt --to=iec-i --suffix=B "$1"; }
-disk_df() { # disk_df PATH -> "mount size avail inodes inodes-free", in bytes (no -P: GNU df refuses it with --output)
-    sudo df -B1 --output=target,size,avail,itotal,iavail "$1" 2>/dev/null | sed -n 2p
+DISK_ANSWER_SECS=10   # a filesystem that does not answer in this long is a share whose server is gone (a hard NFS mount waits forever)
+disk_df() { # disk_df PATH -> "mount size avail inodes inodes-free", in bytes (no -P: GNU df refuses it with --output); exit 124: it does not answer
+    sudo timeout "$DISK_ANSWER_SECS" df -B1 --output=target,size,avail,itotal,iavail "$1" 2>/dev/null | sed -n 2p
 }
 
 disk_report() { # one line per filesystem: level<TAB>mount<TAB>labels<TAB>size<TAB>avail<TAB>inodes<TAB>inodes-free
     local label path out mnt size avail itot ifree level room=-1
     local -A labels=() line=()
     local -a order=()
+    local rc where
     while IFS=$'\t' read -r label path; do
-        out=$(disk_df "$(disk_existing "$path")") || continue
+        where=$(disk_existing "$path")
+        rc=0; out=$(disk_df "$where") || rc=$?
+        if (( rc == 124 )); then   # it does not answer: said, never skipped — and never waited on (found live, 21 Dec 2026: doctor hung on a dead NFS server)
+            printf 'hung\t%s\t%s\t0\t0\t0\t0\n' "$where" "$label"; continue
+        fi
+        (( rc == 0 )) || continue
         read -r mnt size avail itot ifree <<<"$out"
         [[ -n "$mnt" ]] || continue
         if [[ -z "${labels[$mnt]:-}" ]]; then order+=("$mnt"); labels[$mnt]=$label; line[$mnt]="$size $avail $itot $ifree"
@@ -93,6 +107,9 @@ _doctor_disk() { # in doctor's host resources
     while IFS=$'\t' read -r level mnt labels size avail itot ifree; do
         n=$((n + 1)); words=$(disk_words "$size" "$avail" "$itot" "$ifree")
         case "$level" in
+            hung) d_fail "disk $mnt ($labels): does not answer in ${DISK_ANSWER_SECS}s" \
+                     "a share whose server is gone, mounted hard: reads and writes there wait until it is back — nothing the stack does there finishes" \
+                     "bring the server back (a NAS: up, its share exported); the 5-minute check holds what needs it meanwhile" ;;
             fail) d_fail "disk $mnt ($labels): $words" \
                      "below $(disk_h "$DISK_FAIL_BYTES") free, or $DISK_INODE_FAIL_PCT% of inodes, image pulls fail, databases stop writing and restore points refuse" \
                      "free space there (old images: sudo docker image prune -a; old restore points: BACKUP_KEEP_* in .env), or move a root with ./mediastack.sh configure" ;;
@@ -115,6 +132,11 @@ disk_watch() { # nightly (with the manifest): a filesystem running out tells ops
     while IFS=$'\t' read -r level mnt labels size avail itot ifree; do
         key="disk-warned-$(cksum <<<"$mnt" | cut -d' ' -f1)"
         [[ "$level" == ok ]] && { [[ -n "$(state_get "$key")" ]] && rm -f "$STATE_DIR/$key"; continue; }
+        if [[ "$level" == hung ]]; then
+            warn "disk $mnt ($labels): does not answer in ${DISK_ANSWER_SECS}s"
+            notify ops "A share does not answer" "$mnt ($labels) did not answer in ${DISK_ANSWER_SECS}s: its server is gone, and everything that reads or writes there waits. Bring it back. Details: \`./mediastack.sh doctor\`" failure
+            continue
+        fi
         words=$(disk_words "$size" "$avail" "$itot" "$ifree")
         warn "disk $mnt ($labels): $words"
         if [[ "$level" == fail ]]; then

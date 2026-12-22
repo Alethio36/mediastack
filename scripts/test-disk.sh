@@ -88,6 +88,22 @@ rm -f "$T/sent"; rm -rf "$STATE_DIR"; disk_watch > /dev/null; disk_watch > /dev/
 rm -rf "$T/manifest" "$STATE_DIR"; rm -f "$T/sent"; eval "$real_manifest"
 fs media /mnt/media 20000000000000 15000000000000 0 0
 
+# ---- a filesystem that does not answer (a share whose server is gone, mounted hard): said, never waited on ----
+real_df=$(declare -f disk_df)
+disk_df() { [[ "$1" == "$T"/media* ]] && return 124; local f; case "$1" in "$T"/var-docker*) f=docker ;; "$T"/repo*) f=repo ;; *) return 1 ;; esac; cat "$T/fs.$f"; }
+[[ "$(lvl "$T/media")" == hung ]] || fail_ "a share that does not answer is a line of its own, never skipped: $(disk_report)"; pass
+D_FAILS=0; out=$(_doctor_disk); _doctor_disk > /dev/null
+(( D_FAILS == 1 )) && [[ "$out" == *"FAIL disk $T/media (DATA_ROOT): does not answer in 10s"* && "$out" == *"bring the server back"* ]] || fail_ "doctor: a FAIL saying it does not answer: $out"; pass
+rm -f "$T/sent"; rm -rf "$STATE_DIR"; disk_watch > /dev/null; disk_watch > /dev/null
+[[ $(sent) == 2 ]] && grep -q '^ops|A share does not answer|failure$' "$T/sent" || fail_ "nightly: ops told every night: $(cat "$T/sent" 2>/dev/null)"; pass
+eval "$real_df"
+grep -q 'sudo timeout "$DISK_ANSWER_SECS" df ' <(sed -n '/^disk_df() {/,/^}/p' lib/disk.sh) || fail_ "df itself is time-limited: a dead server never hangs it"; pass
+# finding a root's filesystem never waits either: test -e timing out stops the walk there, it never climbs to the local parent
+sudo() { [[ "$1 $3 $4" == "timeout test -e" && "$5" == /mnt/dead* ]] && return 124; "$@"; }
+[[ "$(disk_existing /mnt/dead/media/x)" == /mnt/dead/media/x ]] || fail_ "a root that does not answer is judged where it is, not on the disk under it: $(disk_existing /mnt/dead/media/x)"; pass
+sudo() { "$@"; }
+rm -f "$T/sent"; rm -rf "$STATE_DIR"
+
 # ---- doctor ----
 fs repo /srv 100000000000 $(( 1 * G )) 1000000 900000
 D_FAILS=0; out=$(_doctor_disk); _doctor_disk > /dev/null

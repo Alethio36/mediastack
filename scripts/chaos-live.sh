@@ -43,9 +43,10 @@
 #                    on; freed, the next backup is whole
 #   share-full       the share filled to 1 GiB free: doctor fails it, nothing
 #                    on it touched; freed, everything back
-#   offline-update   this host's own way out cut (the LAN and the stack's own
-#                    traffic go on): an update run changes nothing, trash-sync
-#                    fails loud; back online, both succeed
+#   offline-update   the internet gone — this host's own way out and the
+#                    stack's (the LAN and your SSH go on): an update run
+#                    recreates nothing, trash-sync fails loud; back online,
+#                    both succeed
 # The last four need the long run's own disks (scripts/matrix.sh --long makes
 # a small config disk and a share of the box's own, and names them in
 # MSMATRIX_CONFIG_DISK and MSMATRIX_EXPORT): without them they are skipped,
@@ -156,10 +157,19 @@ states() { # every enabled service's container: name state health (sorted)
     done | sort
 }
 DOCTOR_MAX=${DOCTOR_MAX:-10}   # minutes: doctor takes ~1 on the test box; past this it hangs — a finding, never a wait (it waited 30 min on a hung database, Dec 2026)
-fails_of() { # doctor's FAIL lines (sorted); a doctor that never finishes is one of them
-    local rc=0
-    timeout -k 30 "$((DOCTOR_MAX * 60))" ./mediastack.sh doctor > "$work/doctor" 2>&1 || rc=$?
-    if (( rc == 124 || rc == 137 )); then echo "FAIL doctor did not finish within ${DOCTOR_MAX} min (it hangs)"; return 0; fi
+fails_of() { # doctor's FAIL lines (sorted); a doctor that never finishes is one of them, what it waits on kept as evidence
+    local pid t0=$SECONDS
+    ./mediastack.sh doctor > "$work/doctor" 2>&1 & pid=$!
+    while kill -0 "$pid" 2>/dev/null && (( SECONDS - t0 < DOCTOR_MAX * 60 )); do sleep 5; done
+    if kill -0 "$pid" 2>/dev/null; then
+        # what it is stuck on, before it goes: each of its processes, its state (D: waiting on a disk or a share) and the kernel call it waits in
+        { echo "  .. doctor hangs — its processes, and what each waits on:"
+          ps -eo pid,ppid,stat,wchan:28,etime,args --forest | awk -v p="$pid" 'NR == 1 { print; next } $1 == p || $2 in kids || $2 == p { kids[$1] = 1; print }' | sed 's/^/     /'
+          echo "  .. its last lines:"; tail -n 3 "$work/doctor" | sed 's/^/     /'; } >&2
+        pkill -KILL -P "$pid" 2>/dev/null || true; kill -KILL "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true
+        echo "FAIL doctor did not finish within ${DOCTOR_MAX} min (it hangs)"; return 0
+    fi
+    wait "$pid" 2>/dev/null || true
     grep '^FAIL' "$work/doctor" | grep -v '^FAIL doctor: ' | sort -u || true   # doctor exits 1 on a FAIL
 }
 egress() { # egress CONTAINER -> 0 when it reaches the internet (1.1.1.1 over HTTPS)
@@ -246,9 +256,10 @@ sc_tunnel_drop() {
     undo_rules | ipt_apply
     await_recovery tunnel-drop
 }
+stack_subnets() { sudo docker network ls -q --filter name="^$NET_PREFIX" | xargs -r sudo docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' | xargs -n1 | grep -v ':' | tr '\n' ' '; }
 sc_internet_down() {
     local subs t0 nets
-    subs=$(sudo docker network ls -q --filter name="^$NET_PREFIX" | xargs -r sudo docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' | xargs -n1 | grep -v ':' | tr '\n' ' ')
+    subs=$(stack_subnets)
     [[ -n "$subs" ]] || { flunk "internet-down: no stack network found"; return 0; }
     read -ra nets <<<"$subs"; drop_rules "${nets[@]}" | ipt_apply
     t0=$SECONDS; sleep 60
@@ -407,18 +418,22 @@ sc_share_full() {
     (( ! stop )) || return 0
     sentinel_kept share-full
 }
-started_ats() { local s; for s in $(enabled); do printf '%s %s\n' "$s" "$(sudo docker inspect -f '{{.State.StartedAt}}' "$(svc_cname "$s")" 2>/dev/null || echo absent)"; done; }
+containers_now() { local s; for s in $(enabled); do printf '%s %s\n' "$s" "$(sudo docker inspect -f '{{.Id}} {{.Image}}' "$(svc_cname "$s")" 2>/dev/null || echo absent)"; done; }
 sc_offline_update() {
-    local before after urc=0 trc=0 arrs=0
+    # the internet gone through an update night: this host's own way out (image pulls, GitHub from here) and the
+    # stack's (recyclarr fetches TRaSH through the tunnel) — found live, 21 Dec 2026: cutting the host alone left trash-sync online
+    local before after urc=0 trc=0 arrs=0 subs nets
     { svc_enabled radarr || svc_enabled sonarr; } && arrs=1
-    before=$(started_ats)
-    out_rules | ipt_apply
+    subs=$(stack_subnets); [[ -n "$subs" ]] || { flunk "offline-update: no stack network found"; return 0; }
+    read -ra nets <<<"$subs"
+    before=$(containers_now)   # its container and image: the update's restore point stops and starts each (cold), that is no change
+    out_rules | ipt_apply; drop_rules "${nets[@]}" | ipt_apply
     ./mediastack.sh update --now > "$work/update" 2>&1 || urc=$?
     (( ! arrs )) || { ./mediastack.sh trash-sync > "$work/trash" 2>&1 || trc=$?; }
-    undo_out_rules | ipt_apply
-    after=$(started_ats)
-    if [[ "$before" == "$after" ]]; then pass "offline-update: the update run offline changed nothing (exit $urc$(grep -E '^(FAIL|WARN)' "$work/update" | sed -n 1p | sed 's/^/ — /'))"
-    else flunk "offline-update: offline, the update run restarted or recreated: $(comm -13 <(echo "$before") <(echo "$after") | cut -d' ' -f1 | paste -sd' ' -)"; fi
+    undo_out_rules | ipt_apply; undo_rules | ipt_apply
+    after=$(containers_now)
+    if [[ "$before" == "$after" ]]; then pass "offline-update: offline, the update run recreated nothing and changed no image (exit $urc$(grep -E '^(FAIL|ERROR)' "$work/update" | sed -n 1p | sed 's/^/ — /'))"
+    else flunk "offline-update: offline, the update run recreated or changed: $(comm -13 <(echo "$before") <(echo "$after") | cut -d' ' -f1 | paste -sd' ' -)"; fi
     if (( arrs )); then
         if (( trc )) && grep -qE '^(FAIL|ERROR)' "$work/trash"; then pass "offline-update: trash-sync failed loud — $(grep -E '^(FAIL|ERROR)' "$work/trash" | sed -n 1p)"
         else flunk "offline-update: trash-sync offline said nothing went wrong (exit $trc)"; fi

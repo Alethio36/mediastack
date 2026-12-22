@@ -75,13 +75,14 @@ FS=nfs4; fstype_of() { echo "$FS"; }
 # sudo: the probe run for real (it reports this test's own user: "squash" unless PROBE says otherwise);
 # find answers the folders given in ROOTDIRS and records how it was asked
 sudo() {
-    case "$1" in
-        sh) if [[ -n "${PROBE+x}" ]]; then printf '%s' "$PROBE"; else "$@"; fi ;;
-        timeout) echo "$*" > "$T/nfs/find"; printf '%s' "${ROOTDIRS:-}" ;;
+    case "$1 ${3:-}" in
+        "timeout sh") shift 2; if [[ -n "${PROBE+x}" ]]; then printf '%s' "$PROBE"; else "$@"; fi ;;   # the probe, time-limited (a share that does not answer)
+        timeout*) echo "$*" > "$T/nfs/find"; printf '%s' "${ROOTDIRS:-}" ;;
     esac
 }
 nfs() { ( set -Eeuo pipefail; trap on_err ERR; _doctor_data_nfs ) > "$T/nfs/out" 2>&1; }
 FS=ext4; nfs && [[ ! -s "$T/nfs/out" ]] || fail_ "not on NFS: nothing said: $(cat "$T/nfs/out")"; pass
+grep -q "sudo timeout 10 sh -c ': >" <(sed -n '/^_doctor_data_nfs() {/,/^}/p' lib/doctor.sh) || fail_ "the probe's write is time-limited: a share whose server is gone never hangs doctor"; pass
 FS=nfs4; nfs || fail_ "the real probe: runs: $(cat "$T/nfs/out")"
 if [[ "$(id -u)" == 0 ]]; then me='with no root squash: root here writes there as root'; else me="with root squash: root here becomes user $(id -u) there"; fi
 grep -qF "$me" "$T/nfs/out" && [[ -z "$(ls -A "$T/nfs/data")" ]] \

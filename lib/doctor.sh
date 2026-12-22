@@ -367,7 +367,7 @@ _doctor_data_nfs() {
     fs=$(fstype_of "$droot")
     [[ "$fs" == nfs || "$fs" == nfs4 ]] || return 0
     # whose a file made through sudo becomes: made and removed at once
-    own=$(sudo sh -c ': > "$1" 2>/dev/null && stat -c %u "$1"; rm -f "$1"' _ "$droot/.mediastack-squash-probe.$$" 2>/dev/null) || own=""
+    own=$(sudo timeout 10 sh -c ': > "$1" 2>/dev/null && stat -c %u "$1"; rm -f "$1"' _ "$droot/.mediastack-squash-probe.$$" 2>/dev/null) || own=""   # a share that does not answer: no verdict, never a wait
     if [[ "$own" == 0 ]]; then
         squash=0
         info "DATA_ROOT is on NFS ($fs) with no root squash: root here writes there as root — a sudo mv leaves root's folders, and this host can fix them"

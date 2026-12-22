@@ -82,7 +82,18 @@ the other), empties them between passes and removes them, the export and an
 NFS server it installed however the run ends: never a disk or a NAS of yours.
 Beside 8b, doctor's space check learned the media's own measure: where the
 media live, a warning under room for three of the library's large files (the
-tenth largest in the newest manifest), whatever the percentage. Building
+tenth largest in the newest manifest), whatever the percentage.
+
+*First live run of part 3 (21 Dec 2026):* 8a and 8b passed as written; row 6
+found the hang it was built to find — doctor waited forever on the dead
+share. Its space check now gives every filesystem 10 seconds to answer and
+names one that does not as a FAIL ("does not answer"), the NFS squash probe's
+write is time-limited too, and chaos-live records doctor's stuck processes
+(what each waits on) should anything else still wait. Row 10's first cut
+blocked only the host: recyclarr reaches GitHub through the tunnel, so
+trash-sync stayed online — it now cuts the stack's way out too, and judges
+the update by container and image, not by restarts (its restore point stops
+and starts each, cold, by design). Building
 them found doctor dying, not reporting, when the data root's marker is gone:
 it now fails naming it and goes on.*
 
