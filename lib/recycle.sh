@@ -214,6 +214,7 @@ recycle_watch() { # nightly (with the manifest): warn and notify ops when the bi
 # ------------------------------------------------------------------ doctor --
 _doctor_recycle() {
     hr "doctor: recycle bin"
+    if path_in_hung "$(recycle_root)"; then info "skipped: the recycle bin's drive does not answer — a hung share (its FAIL is above)"; return 0; fi
     if ! recycle_on; then
         info "off (RECYCLE_ENABLED=false) — files an arr deletes are gone at once"
         return 0

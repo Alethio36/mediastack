@@ -28,7 +28,7 @@ HOST_TEMP_WARN_C=85        # a sensor that names no limits of its own
 HOST_TEMP_FAIL_C=95
 
 host_kernel_log() { sudo journalctl -k -b -q --no-pager -o cat 2>/dev/null; }   # this boot's kernel messages
-host_mount_opts() { findmnt -no OPTIONS --target "$1" 2>/dev/null; }            # host_mount_opts PATH -> its filesystem's mount options
+host_mount_opts() { path_in_hung "$1" && return 0; with_limit findmnt -no OPTIONS --target "$1" 2>/dev/null; }   # host_mount_opts PATH -> its filesystem's mount options (a path that did not answer: none)
 host_ntp() { timedatectl show -p NTPSynchronized --value 2>/dev/null; }          # -> yes | no | "" (unreadable)
 host_failed_units() { systemctl --failed --no-legend --plain 2>/dev/null | awk '{ print $1 }'; }
 host_unit_failed() { systemctl is-failed --quiet "$1" 2>/dev/null; }   # host_unit_failed UNIT -> rc 0 when it is failed now

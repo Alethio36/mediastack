@@ -65,7 +65,8 @@ smart_root_disks() { # the physical disks under the stack's folders -> NAME<TAB>
     local -A labels=()
     for r in "${ROOTS[@]}"; do
         p=${Q_ROOT[$r]:-$(env_get "$r")}; [[ -n "$p" ]] || continue   # configure's new answer first
-        src=$(findmnt -no SOURCE --target "$(smart_existing "$p")" 2>/dev/null | sed -n 1p) || src=""
+        if path_in_hung "$p"; then printf -- '-\t%s: does not answer — a hung share, not read\n' "$(l=${r%_ROOT}; echo "${l,,}")"; continue; fi
+        src=$(with_limit findmnt -no SOURCE --target "$(smart_existing "$p")" 2>/dev/null | sed -n 1p) || src=""
         src=${src%%\[*}   # btrfs: /dev/sda1[/@]
         l=${r%_ROOT}; l=${l,,}
         if [[ "$src" != /dev/* ]]; then printf -- '-\t%s: on %s — not a disk read here (a share'"'"'s disks are its own to watch; a pool'"'"'s: choose them by ID)\n' "$l" "${src:-?}"; continue; fi
@@ -401,7 +402,8 @@ smart_apply() { # SMART_DISKS not off: smartmontools and the timer; off: neither
 smart_testing_under() { # smart_testing_under PATH -> rc 0 when a self-test runs now on a disk under PATH (the checksums read elsewhere that night)
     smart_on && smart_installed || return 1
     local src d
-    src=$(findmnt -no SOURCE --target "$(smart_existing "$1")" 2>/dev/null | sed -n 1p) || return 1
+    path_in_hung "$1" && return 1
+    src=$(with_limit findmnt -no SOURCE --target "$(smart_existing "$1")" 2>/dev/null | sed -n 1p) || return 1
     src=${src%%\[*}
     [[ "$src" == /dev/* ]] || return 1
     for d in $(lsblk -nrso NAME,TYPE "$src" 2>/dev/null | awk '$2 == "disk" { print $1 }'); do

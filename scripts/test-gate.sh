@@ -280,6 +280,14 @@ stopped_start > /dev/null 2>&1 || fail_ "held by the gate: not a failure (the ga
 VSG_RC=1; printf 'backup\ngluetun qbittorrent\n' > "$STOP_MARKER"
 stopped_start > /dev/null 2>&1 && fail_ "a group that failed to start: a failure"; pass
 [[ -e "$STOP_MARKER" ]] || fail_ "and the marker stays for the boot guard"; pass
+# gluetun not healthy (offline): the copy is done — the group is the 5-minute check's, and no marker keeps that
+# check away (found live, 22 Dec 2026: an update offline left them down until someone ran up)
+VSG_RC=0; printf 'backup\ngluetun jellyfin qbittorrent sonarr\n' > "$STOP_MARKER"; : > "$UP_LOG"; : > "$NOTES"
+( wait_verdict() { echo "wait $*" >> "$UP_LOG"; VERDICT_WHY[gluetun]="not healthy after 400s"; return 1; }; stopped_start ) > /dev/null 2>&1 \
+    || fail_ "gluetun not healthy after a backup: not a failure (the 5-minute check starts the group)"; pass
+[[ "$(paste -sd'|' "$UP_LOG")" == "DC up -d --no-recreate gluetun jellyfin|wait --recover gluetun" ]] || fail_ "everything else started, the group not forced: $(paste -sd'|' "$UP_LOG")"; pass
+[[ ! -e "$STOP_MARKER" ]] || fail_ "and the marker goes: the 5-minute check reads it as a copy still running"; pass
+grep -q "^ops|VPN'd services wait for gluetun|warning$" "$NOTES" || fail_ "ops told the group waits for gluetun: $(cat "$NOTES")"; pass
 
 # ---- leak_test_run: dependents re-joined only once gluetun's own checks passed ----
 # shellcheck source=services/gluetun/vpn.sh

@@ -667,8 +667,26 @@ root_unsafe() { # root_unsafe PATH -> why PATH can never be a mediastack root ("
     [[ "$repo/" == "$p/"* ]] && { echo "'$p' holds this repo folder ($repo) — nuke would delete the repo with it: give it a folder of its own"; return 0; }
     return 0
 }
-fstype_of() { findmnt -rn -o FSTYPE --target "$1" 2>/dev/null || echo unknown; }
-fsdev_of()  { stat -c %d "$1" 2>/dev/null || echo 0; }
+# ---- a path that may not answer: a hung share (a hard NFS mount whose server is gone) ----
+# Anything that looks at such a path waits in the kernel, unkillable but by a
+# fatal signal — bash's own [[ -e ]] included. doctor probes each of the
+# stack's folders once, with a time limit (path_answers), and every check
+# after it skips the ones that did not answer (path_in_hung) instead of
+# waiting forever (found live, 22 Dec 2026: doctor stuck in findmnt --target).
+PATH_WAIT=5
+HUNG_PATHS=()
+with_limit() { # with_limit CMD ARG... — CMD, stopped after PATH_WAIT seconds and killed 2 later (a look that waits in the kernel stops only so); a function of that name (a test's stand-in) runs as it is
+    if declare -F "$1" >/dev/null; then "$@"; else timeout -k 2 "$PATH_WAIT" "$@"; fi
+}
+path_answers() { # path_answers PATH — rc 0 when a look at it answers within PATH_WAIT seconds; 1 when it does not
+    local rc=0; with_limit stat -c %d -- "$1" >/dev/null 2>&1 || rc=$?
+    (( rc != 124 && rc != 137 ))
+}
+path_in_hung() { # path_in_hung PATH — rc 0 when PATH is one that did not answer, or below one (a string compare: it looks at nothing)
+    local h; for h in "${HUNG_PATHS[@]}"; do [[ "$1" == "$h" || "$1" == "$h/"* ]] && return 0; done; return 1
+}
+fstype_of() { path_in_hung "$1" && { echo unknown; return 0; }; with_limit findmnt -rn -o FSTYPE --target "$1" 2>/dev/null || echo unknown; }
+fsdev_of()  { path_in_hung "$1" && { echo 0; return 0; }; with_limit stat -c %d "$1" 2>/dev/null || echo 0; }
 fs_source_of() { # the device behind a path; a btrfs subvolume ("/dev/sda2[/@x]") counts as its filesystem
     local src; src=$(timeout 5 findmnt -rn -o SOURCE --target "$1" 2>/dev/null | sed -n 1p) || true
     echo "${src%%\[*}"

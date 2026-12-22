@@ -142,4 +142,24 @@ out=$( sudo() { return 1; }; set -o pipefail; disk_used -k /c ) || fail_ "disk_u
 grep -q 'need=$(disk_used -k "$croot")' lib/backup.sh && ! grep -qE '\$\(sudo du -s[a-z]* "\$croot"' lib/backup.sh \
     || fail_ "a restore point measures the configs with disk_used"; pass
 
+# ---- a share that does not answer: doctor probes once, then every check skips it (found live, 22 Dec 2026) ----
+HP="$T/hung-share"; mkdir -p "$HP/media"
+( HUNG_PATHS=("$HP")
+  path_in_hung "$HP" && path_in_hung "$HP/media/movies" && ! path_in_hung "$T/other" && ! path_in_hung "${HP}2" ) || fail_ "path_in_hung: the path and below it, never a neighbour"; pass
+( HUNG_PATHS=("$HP"); findmnt() { echo CALLED >> "$T/looked"; }; stat() { echo CALLED >> "$T/looked"; }
+  [[ "$(fstype_of "$HP/media")|$(fsdev_of "$HP")|$(host_mount_opts "$HP")" == "unknown|0|" ]] && [[ ! -e "$T/looked" ]] ) \
+    || fail_ "a path that did not answer: fstype_of, fsdev_of and host_mount_opts look at nothing"; pass
+grep -q 'with_limit stat -c %d -- "$1"' <(awk '/^path_answers\(\)/,/^}/' lib/common.sh) && grep -q 'timeout -k 2 "$PATH_WAIT" "$@"' <(awk '/^with_limit\(\)/,/^}/' lib/common.sh) \
+    || fail_ "the probe is time-limited, killed if it will not stop"; pass
+( PATH_WAIT=1; s=$SECONDS; rc=0; : "$PATH_WAIT"; with_limit sleep 30 || rc=$?; (( rc == 124 && SECONDS - s < 5 )) ) || fail_ "a look that waits is stopped at its limit"; pass
+( stat() { echo stand-in; }; [[ "$(with_limit stat x)" == stand-in ]] ) || fail_ "a test's stand-in runs as it is"; pass
+out=$( HUNG_PATHS=(); env_get() { case "$1" in DATA_ROOT) echo "$HP" ;; esac; }; data_marks_roots() { printf 'lib-x\t%s\n' "$T/other"; }
+       path_answers() { [[ "$1" != "$HP" ]]; }; doctor_hung_probe 2>&1; echo "HUNG=${HUNG_PATHS[*]}" )
+[[ "$out" == *"does not answer: $HP"* && "$out" == *"HUNG=$HP" ]] || fail_ "doctor's probe: the one that did not answer named and kept, the rest not: $out"; pass
+for fn in _doctor_libraries _doctor_recycle _doctor_audit; do
+    out=$( HUNG_PATHS=("$HP"); env_get() { case "$1" in DATA_ROOT) echo "$HP" ;; RECYCLE_ROOT) echo "" ;; esac; }; hr() { :; }; "$fn" 2>&1 )
+    [[ "$out" == *"skipped"*"does not answer"* ]] || fail_ "$fn skips a data root that does not answer: $out"
+done; pass
+grep -q 'doctor_hung_probe' <(awk '/^cmd_doctor\(\)/,/^}/' lib/doctor.sh) || fail_ "doctor probes before its sections"; pass
+
 echo "OK disk: $checks checks"

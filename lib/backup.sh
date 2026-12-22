@@ -382,7 +382,15 @@ stopped_start() { # start what STOP_MARKER names; the marker goes only once they
     # update after it saw nothing to prove)
     if (( ${#rest[@]} )); then DC up -d --no-recreate "${rest[@]}" >/dev/null 2>&1 || return 1; fi   # gate-ok: starts what it stopped, recreates nothing
     if (( ${#group[@]} )); then
-        wait_verdict --recover gluetun || { fail "$what: gluetun ${VERDICT_WHY[gluetun]} — the VPN'd services were not started"; return 1; }
+        if ! wait_verdict --recover gluetun; then
+            # the copy is done: what is left is the VPN group, and starting it is the 5-minute check's job — through
+            # the leak gate, once gluetun is healthy. Kept, the marker read to that check as a copy still running, and
+            # it never started them (found live, 22 Dec 2026: an update offline left them down until someone ran up)
+            warn "$what: gluetun ${VERDICT_WHY[gluetun]} — the VPN'd services (${group[*]}) are left to the 5-minute check, which starts them once it is healthy"
+            notify ops "VPN'd services wait for gluetun" "After the $what, gluetun ${VERDICT_WHY[gluetun]}: ${group[*]} start on their own once it is healthy (the 5-minute check, through the leak gate). Nothing to do unless it stays so — then: \`./mediastack.sh doctor\`" warning
+            sudo rm -f "$STOP_MARKER"
+            return 0
+        fi
         vpn_start_group --no-recreate "${group[@]}" || rc=$?
         (( rc != 1 )) || return 1   # 3: held by the gate, which told ops and owns them now
     fi

@@ -643,6 +643,7 @@ audit_report_format() { # stdin: log lines; $1: path filter (case-insensitive te
 # ------------------------------------------------------------------ doctor --
 _doctor_audit() {
     hr "doctor: deletion attribution"
+    if path_in_hung "$(manifest_root)"; then info "skipped: the media's drive does not answer — a hung share (its FAIL is above)"; return 0; fi
     if [[ "$(env_get AUDIT_ENABLED)" != true ]]; then
         local left="" p
         for p in "${AUDIT_FOOTPRINT[@]}"; do sudo test -e "$p" && left+="$p "; done

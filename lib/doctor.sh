@@ -104,6 +104,16 @@ doctor_record_write() { # doctor_record_write COMPLETE(true|false) — the recor
 # disk with a little less free space is the same problem, not a new one.
 DOCTOR_REMIND_EVERY=$(( 7 * 86400 ))
 doctor_fingerprint() { (( D_FAILS )) || return 0; printf '%s\n' "${D_FAIL_LINES[@]}" | tr -d '0-9' | sort | cksum | cut -d' ' -f1; }
+doctor_hung_probe() { # -> HUNG_PATHS: each of the stack's folders that does not answer within PATH_WAIT seconds
+    local _n p
+    HUNG_PATHS=()
+    while IFS=$'\t' read -r _n p; do
+        [[ -n "$p" ]] || continue
+        path_in_hung "$p" || path_answers "$p" || HUNG_PATHS+=("$p")
+    done < <(printf 'data\t%s\n' "$(abspath "$(env_get DATA_ROOT)")"; data_marks_roots)
+    (( ${#HUNG_PATHS[@]} == 0 )) || warn "does not answer: ${HUNG_PATHS[*]} — a hung share; every check below that would look at it skips it (the disk check names it)"
+}
+
 doctor_tell_ops() {
     local fp told at now=$EPOCHSECONDS list
     fp=$(doctor_fingerprint); told=$(state_get doctor-told); at=$(state_get doctor-told-at)
@@ -347,7 +357,7 @@ _doctor_permissions() {
     done
     jellysearch_doctor_read
     # artifact sweep
-    [[ $(sudo find "$(env_get DATA_ROOT)" -maxdepth 2 -name '*{*}*' 2>/dev/null | wc -l) -gt 0 ]] \
+    ! path_in_hung "$(env_get DATA_ROOT)" && [[ $(sudo find "$(env_get DATA_ROOT)" -maxdepth 2 -name '*{*}*' 2>/dev/null | wc -l) -gt 0 ]] \
         && warn "literal '{...}' directories under DATA_ROOT — junk from an old installer; safe to remove"
     [[ $(sudo find "$croot" -maxdepth 1 -name '*.pre-restore.*' 2>/dev/null | wc -l) -gt 0 ]] \
         && warn "old *.pre-restore.* trees under CONFIG_ROOT — remove once you trust the restore"
@@ -364,7 +374,7 @@ _doctor_permissions() {
 _doctor_data_nfs() {
     local droot gid fs own squash dirs n
     droot=$(env_get DATA_ROOT); gid=$(env_get MEDIA_GROUP_GID)
-    [[ -n "$droot" && -d "$droot" ]] || return 0
+    [[ -n "$droot" ]] && ! path_in_hung "$droot" && [[ -d "$droot" ]] || return 0
     fs=$(fstype_of "$droot")
     [[ "$fs" == nfs || "$fs" == nfs4 ]] || return 0
     # whose a file made through sudo becomes: made and removed at once
@@ -799,6 +809,7 @@ cmd_doctor() { # doctor [--scheduled] — the timer's run tells ops and succeeds
     local sec
     doctor_record_begin doctor "$@"
     c_inspect_all   # in the parent scope: a daemon failure dies here, not inside a section's $( )
+    doctor_hung_probe   # a folder of the stack's that does not answer: every check after skips it, never waits on it
     if [[ -n "$(stack_down_since)" ]]; then
         warn "the stack was stopped with 'down' ($(stack_down_since)): its containers are absent on purpose and scheduled jobs are paused — ./mediastack.sh up resumes both"
     fi

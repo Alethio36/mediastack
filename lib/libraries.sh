@@ -391,7 +391,8 @@ pool_branches() { # pool_branches ARGS -> each member drive's folder, a glob exp
     local IFS=:; for b in $w; do b=${b%%=*}; compgen -G "$b" || echo "$b"; done
 }
 pool_member_targets() { # disk_targets' rows for a pooled DATA_ROOT's member drives
-    local mp args b; mp=$(findmnt -rn -o TARGET --target "$(env_get DATA_ROOT)" 2>/dev/null) || return 0
+    local mp args b; path_in_hung "$(env_get DATA_ROOT)" && return 0
+    mp=$(with_limit findmnt -rn -o TARGET --target "$(env_get DATA_ROOT)" 2>/dev/null) || return 0
     [[ "$(fstype_of "$mp")" == fuse.mergerfs ]] || return 0
     args=$(pool_args "$mp") || return 0
     while IFS= read -r b; do [[ -n "$b" ]] && printf 'pool member %s\t%s\n' "$b" "$b"; done < <(pool_branches "$args")
@@ -406,7 +407,7 @@ kernel_at_least() { # kernel_at_least MAJOR MINOR — rc 0 when the running kern
 }
 _doctor_pool() { # DATA_ROOT on a mergerfs pool: the settings that keep hardlinks, moves and qBittorrent working, and the boot order
     local mp args create files unit fs
-    mp=$(findmnt -rn -o TARGET --target "$(env_get DATA_ROOT)" 2>/dev/null) || return 0
+    mp=$(with_limit findmnt -rn -o TARGET --target "$(env_get DATA_ROOT)" 2>/dev/null) || return 0
     [[ "$(fstype_of "$mp")" == fuse.mergerfs ]] || return 0
     if ! args=$(pool_args "$mp"); then
         warn "DATA_ROOT is on a mergerfs pool ($mp), but no mergerfs process names it — its settings could not be read"; return 0
@@ -457,6 +458,7 @@ lib_probe() { # lib_probe ARR DIR... -> per folder (as ARR sees it): DIR TAB lin
 
 _doctor_libraries() {
     hr "doctor: library folders"
+    if path_in_hung "$(env_get DATA_ROOT)"; then info "skipped: the data root does not answer — a hung share (its FAIL is above); the folders and the hardlink probe are checked once it is back"; return 0; fi
     local e top owner="" n k p _j _l why s dirs line d l v mnt
     if ! libraries_load; then
         d_fail "custom/libraries.ini has $(( ${#INI_PROBLEMS[@]} )) problem(s)" "$(printf '%s; ' "${INI_PROBLEMS[@]}")" "fix them (docs/design-libraries.md, section 4) — up refuses to start until then"
@@ -474,12 +476,13 @@ _doctor_libraries() {
         [[ -n "$n" ]] || continue
         path_of[$n]=$p; kinds_of[$n]=$k
         if [[ "$p" == - ]]; then ok "[$n] ($k): DATA_ROOT/media/$n, on the data drive"; continue; fi
+        if path_in_hung "$p"; then d_fail "[$n] ($k): $p does not answer — a hung share" "everything that looks at it waits; its apps cannot read or write there" "bring the share back (its NAS, its network); if it is gone for good: sudo umount -l $p"; continue; fi
         if why=$(data_mark_verify "$p" "folder:$n" "$(state_get "$(lib_id_key "$n")")"); then
             [[ -n "$(state_get "$(lib_id_key "$n")")" ]] && ok "[$n] ($k): $p carries its marker" || info "[$n] ($k): $p — not marked yet: the next up marks it"
         else
             d_fail "[$n] ($k): $p — $(head -n1 <<<"$why")" "the apps writing there would write to whatever is under it" "mount it, then: ./mediastack.sh up (a new drive that is the right one: ./mediastack.sh configure marks it)"
         fi
-        mnt=$(findmnt -rn -o TARGET --target "$p" 2>/dev/null || true)
+        mnt=$(with_limit findmnt -rn -o TARGET --target "$p" 2>/dev/null || true)
         if [[ "$(fstype_of "$p")" =~ ^(nfs|nfs4|cifs|smb3)$ ]] && ! fstab_marked | cut -f1 | grep -xF -- "$mnt" >/dev/null; then
             warn "[$n]: $p is on a share add-mount did not set up ($mnt) — without its automount and its locked empty folder, a share down at boot leaves the apps writing to the system disk (./mediastack.sh add-mount)"
         fi
