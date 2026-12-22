@@ -295,6 +295,15 @@ ends — about 9 GiB free on the box while it runs. `nights.log` and `disturbanc
   its verdict. `services.tsv` beside it holds what each pass ran.
   `summary.txt` ends with what the ledger still owes and the one command that
   runs only that.
+* **`--notify FILE`** tells a Discord channel how the run goes: started,
+  each pass's verdict (a failed one with its first problems), and the end
+  with what is owed — so a failure is seen the hour it happens, and its fix
+  made while the other passes run. FILE is mode 600 with one line,
+  `DISCORD_WEBHOOK=https://discord.com/api/webhooks/…`; the webhook reaches
+  curl in a config it reads, never a command line. The start's message is
+  sent from your terminal, so a webhook that refuses stops the run before
+  anything starts; later, a refused post is said in `progress.log` and the
+  run goes on.
 * **`--rerun DIR`** runs only what that run's ledger owes, and writes its
   lines into the same ledger: a failed or unreached piece again, after an
   install (there must be a stack to judge) — its nights and other

@@ -82,6 +82,14 @@
 # A failure in either is the pass's problem; its logs are nights.log and
 # disturbances.log. Without --long a pass is what it always was.
 #
+# --notify FILE tells a Discord channel how the run goes: started, each pass's
+# verdict (a failed one with its problems), and the end with what is owed. FILE
+# is mode 600 with one line, DISCORD_WEBHOOK=https://discord.com/api/webhooks/…
+# — the webhook never reaches a command line. The start's message is sent from
+# your terminal: a webhook that refuses stops the run there. Later, a post that
+# fails is said in progress.log, and the run goes on (the passes are judged,
+# not the posts).
+#
 # The ledger (results.tsv in the run's folder): every piece of every pass —
 # install, upstream, churn, nights, each disturbance (disturb:<name>), nuke —
 # a line with its verdict (PASS, FAIL, NOT-RUN: a disturbance a failure before
@@ -122,6 +130,7 @@
 #
 #   scripts/matrix.sh --test-box --secrets FILE [--edge FILE] [--tunnel FILE] [--household FILE] [--long] [--only NAME,...] [--rounds N] [--keep-last]
 #   scripts/matrix.sh --test-box --secrets FILE [--edge FILE] [--household FILE] --rerun DIR    only what DIR still owes
+#   ... [--notify FILE]                           each pass's verdict to a Discord channel
 #   scripts/matrix.sh --status DIR                what a run's ledger says, and what is owed
 #   scripts/matrix.sh --list                      the passes, and what each covers
 set -euo pipefail
@@ -398,16 +407,41 @@ rerun_plan() { # rerun_plan LEDGER SERVICES-TSV [REPO] -> PASS TAB PIECES (space
     [[ -z "$shared" ]] || printf 'OWED\tshared code changed since — the final short run over every pass is owed: %s\n' "${shared%; }"
 }
 
+# ---- the run told to a Discord channel (--notify FILE) ----
+NOTIFY_URL=""
+notify_load() { # notify_load FILE -> NOTIFY_URL, the webhook (rc 1 + why when the file is not one)
+    local u; u=$(sed -n 's/^DISCORD_WEBHOOK=//p' "$1" | sed -n 1p | sed 's/^"//; s/"$//')
+    [[ "$u" =~ ^https://(discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)/api/webhooks/[0-9]+/[A-Za-z0-9_-]+$ ]] \
+        || { echo "$1 has no DISCORD_WEBHOOK=https://discord.com/api/webhooks/<id>/<token> line"; return 1; }
+    NOTIFY_URL=$u
+}
+notify_body() { # notify_body TEXT -> Discord's JSON: its 2000-character limit kept, mentions never pinged
+    jq -cn --arg t "$1" '{content: (if ($t | length) > 1990 then $t[0:1985] + " …" else $t end), allowed_mentions: {parse: []}}'
+}
+notify_post() { # notify_post TEXT -> rc 0 when Discord took it; the HTTP code on stdout. The webhook goes to curl in a config it reads, never its arguments
+    [[ -n "$NOTIFY_URL" ]] || return 0
+    local code
+    code=$(notify_body "$1" | curl -sS -m 20 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- \
+        -K <(printf 'url = "%s"\n' "$NOTIFY_URL") 2>/dev/null) || true
+    echo "${code:-000}"
+    [[ "$code" =~ ^2 ]]
+}
+notify_run() { # notify_run TEXT — a failed post said in progress.log; the run goes on
+    [[ -n "$NOTIFY_URL" ]] || return 0
+    local code; code=$(notify_post "$1") || say "notify: Discord did not take the message (HTTP $code) — the run goes on"
+}
+
 [[ -z "${MATRIX_SOURCED:-}" ]] || return 0
 
 
 die() { # said where it is watched too: a run in the background stopped with its reason in run.log alone (found live, 22 Dec 2026)
     echo "matrix: $*" >&2
     if [[ -n "${OUT:-}" && -d "$OUT" ]]; then printf '%s matrix: STOPPED — %s (run.log has the rest)\n' "$(date +%T)" "$*" >> "$OUT/progress.log"; fi
+    if [[ -n "${MATRIX_CHILD:-}" ]]; then notify_post "matrix on $(hostname -s): STOPPED — $*" >/dev/null || true; fi
     exit 1
 }
 ARGS=("$@")
-TESTBOX=0 LONG=0 SECRETS="" EDGE="" TUNNEL="" HOUSEHOLD="" ONLY="" FIRST="" UNTIL="" STOPRUN=0 KEEP_LAST=0 LIST=0 ROUNDS=1 RERUN="" DISTURB="" STATUS=""
+TESTBOX=0 LONG=0 SECRETS="" EDGE="" TUNNEL="" HOUSEHOLD="" ONLY="" FIRST="" UNTIL="" STOPRUN=0 KEEP_LAST=0 LIST=0 ROUNDS=1 RERUN="" DISTURB="" STATUS="" NOTIFY=""
 while (( $# )); do
     case "$1" in
         --test-box)  TESTBOX=1; shift ;;
@@ -426,6 +460,7 @@ while (( $# )); do
         --rerun)     RERUN=${2:?--rerun needs a run folder}; shift 2 ;;
         --disturb)   DISTURB=${2:?--disturb needs disturbance names}; LONG=1; shift 2 ;;
         --status)    STATUS=${2:?--status needs a run folder}; shift 2 ;;
+        --notify)    NOTIFY=${2:?--notify needs a file}; shift 2 ;;
         *) die "unknown argument: $1 (usage: scripts/matrix.sh --test-box --secrets FILE [--edge FILE] [--tunnel FILE] [--household FILE] [--long] [--only NAME,...] [--first NAME,...] [--disturb NAME,...] [--rounds N | --until HH:MM] [--keep-last]; --rerun DIR; --status DIR; --stop; --list)" ;;
     esac
 done
@@ -495,6 +530,12 @@ if [[ -n "$TUNNEL" ]]; then
     [[ -r "$TUNNEL" ]] || die "tunnel file not readable: $TUNNEL"
     [[ "$(stat -c %a "$TUNNEL")" == 600 ]] || die "$TUNNEL must be yours alone: chmod 600 $TUNNEL"
     grep -q '^CLOUDFLARE_TUNNEL_TOKEN=.' "$TUNNEL" || die "$TUNNEL has no CLOUDFLARE_TUNNEL_TOKEN line (a tunnel of the test box's own, never production's)"
+fi
+if [[ -n "$NOTIFY" ]]; then
+    [[ -r "$NOTIFY" ]] || die "notify file not readable: $NOTIFY"
+    [[ "$(stat -c %a "$NOTIFY")" == 600 ]] || die "$NOTIFY must be yours alone: chmod 600 $NOTIFY"
+    why=$(notify_load "$NOTIFY") || die "$why"
+    notify_load "$NOTIFY"
 fi
 if [[ -n "$HOUSEHOLD" && -z "${MATRIX_CHILD:-}" ]]; then
     [[ -r "$HOUSEHOLD" ]] || die "household answers file not readable: $HOUSEHOLD"
@@ -596,6 +637,13 @@ if [[ -z "${MATRIX_CHILD:-}" ]]; then
         # and yours: the configuration that will be lived in, checked before the night, not at its end
         if [[ -n "$HOUSEHOLD" && "${PASSES[0]}" != household ]]; then preflight household; fi
     else echo "matrix: no Docker yet — the preflight is the first install's: a refused answers file stops the run there"; fi
+    # the channel told the run starts, from here: a webhook that refuses stops it before anything runs
+    if [[ -n "$NOTIFY" ]]; then
+        command -v curl >/dev/null || { echo "matrix: installing curl for --notify"; sudo apt-get install -y -qq curl >/dev/null || die "could not install curl"; }
+        code=$(notify_post "matrix on $(hostname -s): starting — ${#PASSES[@]} pass(es)$( (( LONG )) && echo ', long')$([[ -n "$RERUN" ]] && echo ", a rerun of ${RERUN##*/}"), at $(git rev-parse --short HEAD)") \
+            || die "Discord refused the start message (HTTP $code): check the webhook in $NOTIFY — nothing was started"
+        echo "matrix: Discord took the start message"
+    fi
     # sudo without a password for this run only: a ticket is tied to this
     # terminal and would not reach the detached run, nor last the night
     trap 'sudo -n rm -f "$SUDOERS" "$SUDOERS.tmp" 2>/dev/null || true; [[ -z "${hfix:-}" ]] || rm -rf "$hfix"' EXIT
@@ -982,6 +1030,7 @@ for p in "${PASSES[@]}"; do
     (( ${#PROBLEMS[@]} == 0 )) || printf '       %s\n' "${PROBLEMS[@]}" >> "$SUMMARY"
     (( ${#NOTES[@]} == 0 )) || printf '       note: %s\n' "${NOTES[@]}" >> "$SUMMARY"
     say "── $p: $verdict (${#PROBLEMS[@]} problem(s), $mins min)"
+    notify_run "$verdict $n/$total $p ($mins min)$( (( ${#PROBLEMS[@]} )) && printf '\n- %s' "${PROBLEMS[@]:0:5}")$( (( ${#PROBLEMS[@]} > 5 )) && printf '\n… %d more in summary.txt' $(( ${#PROBLEMS[@]} - 5 )))"
     (( ! stop )) || break 2
 done
 done
@@ -1003,6 +1052,11 @@ if [[ -s "$led/results.tsv" ]]; then
     fi
 fi
 rm -f "$OUT/pid" "$OUT/stop"
+owed=$(sed -n '/^owed /,$p' "$SUMMARY" | sed -n '2,8p')
+notify_run "matrix on $(hostname -s): done — $(grep -c '^PASS ' "$SUMMARY" || true) PASS, $(grep -c '^FAIL ' "$SUMMARY" || true) FAIL$([[ -n "$ended" ]] && echo " ($ended)")${owed:+
+owed:
+$owed}
+$SUMMARY"
 say "matrix done — $SUMMARY"
 echo; cat "$SUMMARY"
 exit $overall

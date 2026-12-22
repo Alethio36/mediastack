@@ -30,6 +30,10 @@
 #     each named once, the dynamic linker's cache and useradd's backups
 #     (KNOWN_ETC) not; the same
 #     /etc twice: nothing
+#   * --notify: the webhook file read and refused by its form; Discord's
+#     body (2000 characters, no mention pinged); the webhook handed to curl in
+#     a config it reads, never in its arguments; a refused post said in
+#     progress.log and the run goes on; no webhook, no post
 #   * the ledger (results.tsv): the newest line of a piece is its verdict;
 #     chaos-live's log read scenario by scenario (PASS, FAIL, N/A when it
 #     skipped itself, NOT-RUN when never reached, FAIL when cut off); what a
@@ -319,5 +323,36 @@ ledger_add "$T5/old.tsv" 01-a install PASS 0000000
 [[ "$(rerun_plan "$T5/old.tsv" /dev/null "$P")" == *"does not know"* ]] || fail_ "a commit the clone does not know: said, owed"; pass
 grep -q -- '--rerun' "$repo/docs/testing.md" && grep -q 'Fixing during validation' "$repo/docs/testing.md" || fail_ "docs/testing.md: the rules for fixing during validation, and --rerun"; pass
 rm -rf "$T5"
+
+# ---- --notify: the run told to a Discord channel ----
+T6=$(mktemp -d); OUT=$T6; : > "$OUT/progress.log"
+hook='https://discord.com/api/webhooks/123456789/AbC_d-ef'
+printf 'DISCORD_WEBHOOK="%s"\n' "$hook" > "$T6/n.env"
+( notify_load "$T6/n.env" && [[ "$NOTIFY_URL" == "$hook" ]] ) || fail_ "the webhook file read, quotes or not"; pass
+for bad in 'DISCORD_WEBHOOK=http://discord.com/api/webhooks/1/x' 'DISCORD_WEBHOOK=https://evil.example/api/webhooks/1/x' 'WEBHOOK=https://discord.com/api/webhooks/1/x' 'DISCORD_WEBHOOK=https://discord.com/api/webhooks/1/x y'; do
+    printf '%s\n' "$bad" > "$T6/bad.env"
+    why=$(notify_load "$T6/bad.env") && fail_ "not a webhook, refused: $bad"
+    [[ "$why" == *"DISCORD_WEBHOOK=https://discord.com/api/webhooks/"* && "$why" != *evil* ]] || fail_ "the refusal says the form, never echoes the value: $why"
+done; pass
+b=$(notify_body "$(printf 'x%.0s' {1..2500})")
+(( $(jq -r '.content | length' <<<"$b") <= 2000 )) && [[ "$(jq -c '.allowed_mentions' <<<"$b")" == '{"parse":[]}' ]] || fail_ "Discord's body: under its limit, no mention pinged"; pass
+curl() { # a stand-in: its arguments and the config it was handed kept, the body read, a code answered
+    local a k=""; printf '%s\n' "$@" > "$T6/args"; while (( $# )); do [[ "$1" == -K ]] && k=$2; shift; done
+    cat "$k" > "$T6/config"; cat > "$T6/body"; printf '%s' "${CURL_CODE:-204}"
+}
+rm -f "$T6/args"
+( NOTIFY_URL=""; notify_post "nothing" >/dev/null ) && [[ ! -e "$T6/args" ]] || fail_ "no webhook: no post, rc 0"; pass
+code=$( NOTIFY_URL=$hook; notify_post 'PASS 1/2 01-a (20 min)' ) || fail_ "a 204 is taken"
+[[ "$code" == 204 ]] && ! grep -qF "$hook" "$T6/args" && grep -qF "url = \"$hook\"" "$T6/config" && [[ "$(jq -r .content "$T6/body")" == 'PASS 1/2 01-a (20 min)' ]] \
+    || fail_ "the webhook in curl's config, never its arguments; the text the body: $(paste -sd' ' "$T6/args")"; pass
+code=$( NOTIFY_URL=$hook CURL_CODE=404; notify_post x ) && fail_ "a 404 is not taken"
+[[ "$code" == 404 ]] || fail_ "the refusing code said: $code"; pass
+( NOTIFY_URL=$hook CURL_CODE=500; notify_run "x" ) || fail_ "a refused post: the run goes on"
+grep -q 'notify: Discord did not take the message (HTTP 500)' "$OUT/progress.log" || fail_ "a refused post said in progress.log"; pass
+! grep -qF "$hook" "$OUT/progress.log" || fail_ "the webhook never in progress.log"; pass
+unset -f curl
+awk '/^die\(\)/,/^}/' "$repo/scripts/matrix.sh" | grep 'notify_post' >/dev/null || fail_ "a stop told to the channel too"; pass
+grep -q 'Discord refused the start message' "$repo/scripts/matrix.sh" || fail_ "a webhook that refuses stops the run before it starts"; pass
+rm -rf "$T6"
 
 echo "test-matrix-run: $checks checks passed"
