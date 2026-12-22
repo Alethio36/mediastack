@@ -39,6 +39,75 @@ ops through Apprise. This design adds to that; nothing is replaced.
 | Restarts rising | container restart counts against the previous run (section 6) | a container that crash-looped between runs: warn |
 | Memory against limits | `docker stats --no-stream` | a container near its limit: warn — the next OOM kill, before it happens |
 
+### Each app (built 21 Dec 2026, lib/apphealth.sh)
+
+The host's numbers say *that* memory is low or a core is busy; these say
+*which app*, and whether it is getting worse — what one reading at 06:00
+cannot: a transcode at that minute looks like a runaway, a slow leak looks fine.
+
+- **Sampled every 15 minutes**, by the 5-minute check's timer (no timer of its
+  own): each running app's CPU (% of one core), memory and process count, one
+  `docker stats` call (about 2 seconds), kept 48 hours in
+  `local/apphealth/samples.tsv`. Each app's config and cache folders are sized
+  once a day by doctor (transcodes left out), kept 30 days.
+- **Judged by doctor** — growth by `scripts/drift-report.sh`, the soak runs'
+  judge (medians of the thirds rising, by more than the series' own swing: a
+  sawtooth and a start-up pass, a leak fails):
+
+| Finding | Judged | Verdict |
+|---|---|---|
+| memory growing with no levelling off | 48 h, from 24 h of samples; > 5 % a day, or its own limit within 7 days | FAIL (ops) — a leak ends when the host runs out, or its limit kills it mid-use |
+| processes growing the same way | as memory | FAIL (ops) |
+| a CPU held at ≥ 90 % of a core | every sample of the last 3 hours | FAIL (ops) — longer than a film's transcode, shorter than a stuck night |
+| a config or cache folder growing | 30 days, from 5 days | warn — the disk check names the filesystem once it runs low |
+| who holds the memory | the newest sample | info, every run: "memory low" above it has its names |
+
+- **No limits by default.** A transcode or a library scan spikes for good
+  reason, and one number cannot fit every host: a hard limit kills the app
+  mid-stream. One app's limit is yours to set (README, "One app's memory
+  limit"); the check below then watches it, and the report carries it.
+- **The report** carries each app's newest sample (`app_health`), the
+  numbers only — the judgements are doctor's.
+
+### Each app's errors (built 21 Dec 2026, lib/logerrors.sh)
+
+A count of error lines a day is mostly noise: a healthy app logs its routine
+failures every day, and a threshold either cries every night or misses the
+one that matters. So the lines are read as **kinds**, and each kind is judged
+against its own history — the owner's calls, 21 Dec 2026:
+
+- **A kind** is a line reduced to its shape: numbers, ids, addresses, paths
+  and quoted text taken out (`Couldn't connect to <url> after <n>s`). It
+  gets a number within its app, kept for good, never given twice.
+- **Which lines.** An app's labels: `mediastack.errors` (its error lines),
+  `.errors.except` (routine ones it logs at that level), `.errors.fatal` and
+  `mediastack.warnings` — warnings only where an app logs a level (the arrs,
+  Jellyfin); elsewhere words cannot tell a warning from prose, so none are
+  counted, and an app with no pattern is read by the words `error`/`fatal`.
+- **Nothing is quiet the first time.** A new kind of error is told the night
+  it appears, and every night after, until someone acknowledges it
+  (`log-errors ack <app> <number>` — one kind, never a whole app).
+- **Acknowledged** means "this rate is normal": from then it is judged
+  against its own days since — a **burst** (above its median by four median
+  absolute deviations and by at least 20 lines, from 7 days of history), a
+  **creep** (the last 7 days' median at least twice the 7 before, and 5 a day
+  more), a **return** (back after 14 days or more). Each waits for
+  acknowledgement again.
+- **Fatal** is told every night it occurs; acknowledging it changes nothing.
+  An app that logs routine lines as fatal gets an exception in its label —
+  a reviewed change, never an acknowledgement.
+- **Warnings** are never nightly and never acknowledged: the weekly roll-up
+  lists the kinds first seen that week, and counts the acknowledged errors
+  still recurring.
+- **When:** the scheduled doctor (06:00) reads every app's log since its
+  last read and sends one message to ops — only when something is new,
+  back or waiting; up to 10 lines, the rest counted. A doctor run by hand
+  reads the state, never the logs.
+- **Kept** in `local/state/log-errors/<app>.tsv` — 28 days of counts per kind
+  — and in every restore point: a rollback brings the acknowledgements back
+  as they were then, so what was acknowledged since waits again.
+- **The report** carries the counts per app (`log_errors`), never a line.
+
 ## 3. Temperature (no package)
 
 - Read from `/sys/class/hwmon` and `/sys/class/thermal`; each sensor judged

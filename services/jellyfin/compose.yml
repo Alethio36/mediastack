@@ -51,6 +51,10 @@ services:
       mediastack.links: "livetv"
       mediastack.managed: "true"
       mediastack.port: "8096"
+      # its console lines carry a level (Serilog: [INF] [WRN] [ERR] [FTL]): what doctor counts, by kind (lib/logerrors.sh)
+      mediastack.errors: '\[(ERR|FTL)\]'
+      mediastack.errors.fatal: '\[FTL\]'
+      mediastack.warnings: '\[WRN\]'
       traefik.enable: "true"
       traefik.http.routers.jellyfin.rule: "Host(`${JELLYFIN_HOST:-jellyfin}.${STACK_DOMAIN:-unset.invalid}`)"
       traefik.http.routers.jellyfin.entrypoints: "websecure"

@@ -116,6 +116,21 @@
             "ms": { "type": "integer" } } }] }
       } } }
     } },
+    "app_health": { "allOf": [{ "$ref": "#/$defs/section" }], "properties": {
+      "items": { "type": "array", "items": { "type": "object", "required": ["name", "cpu_pct", "memory_bytes", "pids", "memory_limit_bytes"], "properties": {
+        "name": { "type": "string" },
+        "cpu_pct": { "type": ["number", "null"] },
+        "memory_bytes": { "type": ["integer", "null"] },
+        "pids": { "type": ["integer", "null"] },
+        "memory_limit_bytes": { "type": ["integer", "null"] } } } } } },
+    "log_errors": { "allOf": [{ "$ref": "#/$defs/section" }], "properties": {
+      "items": { "type": "array", "items": { "type": "object", "required": ["name", "waiting", "acknowledged", "back_again", "fatal_24h", "new_24h"], "properties": {
+        "name": { "type": "string" },
+        "waiting": { "type": "integer" },
+        "acknowledged": { "type": "integer" },
+        "back_again": { "type": "integer" },
+        "fatal_24h": { "type": "integer" },
+        "new_24h": { "type": "integer" } } } } } },
     "doctor": { "allOf": [{ "$ref": "#/$defs/section" }], "properties": {
       "complete": { "type": "boolean" },
       "counts": { "type": "object", "properties": {

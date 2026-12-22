@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2034  # globals set here are read by the sourced libraries
+# test-logerrors.sh — the apps' errors by kind (lib/logerrors.sh,
+# docs/design-host-health.md "Each app's errors"):
+#   * a line's shape: numbers, ids, addresses, paths, quoted text and colour
+#     codes out — a thousand timeouts are one kind
+#   * the labels decide: an arr's [Error] and [Fatal] and [Warn], an
+#     exception left out, a logger name holding "error" not counted, an app
+#     with no warning pattern counts none
+#   * numbers within an app, never given twice (a lost "#next" line too)
+#   * a new kind told, and waiting every night until acknowledged; fatal every
+#     night, acknowledged or not; warnings never nightly, in the weekly roll-up
+#   * acknowledged: a burst, a creep and a return each wait again; normal
+#     days and a rate within its swing stay quiet; judged from the
+#     acknowledgement on
+#   * ack and unack: one kind of one app; a number not there changes nothing
+#   * the message: by weight (fatal, back, new, waiting), 10 lines, the rest
+#     counted; nothing on a quiet night
+#   * restore points carry the state; a rollback brings an app's back
+#   * the report and doctor: counts, never lines
+# Sources the real entrypoint (minus its last line, main "$@"); Docker,
+# notify and the state are stubs, the files live in the scratch directory.
+#
+#   scripts/test-logerrors.sh     run (exit 1 on the first failed check)
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+# shellcheck source=scripts/testhead.sh
+source scripts/testhead.sh
+
+LOGERR_DIR="$T/le"; mkdir -p "$LOGERR_DIR"
+declare -A ST=()
+state_get() { echo "${ST[$1]:-}"; }
+state_set() { ST[$1]=$2; }
+repo_owned() { :; }
+sudo() { "$@"; }
+leak_gate_closed() { return 1; }
+svc_label() { # the arrs' labels as their compose files say; "plain": none
+    case "$1:$2" in
+        sonarr:mediastack.errors) echo '\[(Error|Fatal)\]' ;;
+        sonarr:mediastack.errors.fatal) echo '\[Fatal\]' ;;
+        sonarr:mediastack.warnings) echo '\[Warn\]' ;;
+        sonarr:mediastack.errors.except) echo 'Indexer is disabled' ;;
+    esac
+}
+norm() { awk "$LOGERR_AWK_NORM"' { print norm($0) }' <<<"$1"; }
+DAY=86400
+
+# ---- a line's shape ----
+[[ "$(norm $'\e[31m[Error] Couldn\'t connect to http://10.0.0.5:9696/api after 30.5s (id 7f3a9c21e4b8d6f0)')" \
+    == "[Error] Couldn<q> after <n>s (id <id>)" || "$(norm "[Error] Timeout to 10.0.0.5:9696 after 30s")" == "[Error] Timeout to <n> after <n>s" ]] || fail_ "a shape"; pass
+[[ "$(norm "[Error] Timeout to 10.0.0.5:9696 after 30s")" == "$(norm "[Error] Timeout to 192.168.1.9:443 after 5s")" ]] || fail_ "two timeouts are one kind"; pass
+[[ "$(norm "[Error] Import failed, path does not exist: /data/media/tv/Show (2019)/S01E02.mkv")" == "[Error] Import failed, path does not exist: <path>" ]] \
+    || fail_ "a path out: $(norm "[Error] Import failed, path does not exist: /data/media/tv/Show (2019)/S01E02.mkv")"; pass
+[[ "$(norm "[Error] Series \"Some Title\" not found (8a1b2c3d-1111-2222-3333-444455556666)")" == "[Error] Series <q> not found (<id>)" ]] || fail_ "quoted text and a GUID out"; pass
+
+# ---- which lines, by the labels ----
+LOG=$'[Info] Bootstrap: Starting\n[Error] DownloadClient: Timeout to 10.0.0.1:8080\n[Error] Indexer is disabled for 5 minutes\n[Fatal] Database is locked\n[Warn] Disk space low on 10 folders\n[Info] ErrorHandlerMiddleware: loaded'
+out=$(logerr_lines sonarr <<<"$LOG")
+[[ "$(grep -c $'^E\t' <<<"$out")" == 1 && "$(grep -c $'^F\t' <<<"$out")" == 1 && "$(grep -c $'^W\t' <<<"$out")" == 1 ]] || fail_ "an error, a fatal, a warning — the exception and a logger's name left out: $out"; pass
+out=$(logerr_lines plain <<<"$LOG")
+[[ "$(grep -c $'^W\t' <<<"$out")" == 0 && "$(grep -c $'^F\t' <<<"$out")" == 1 ]] || fail_ "no pattern: the words, no warnings counted: $out"; pass
+
+# ---- one app's nights: merge ----
+F="$LOGERR_DIR/sonarr.tsv"; printf '#next\t1\n' > "$F"; EV="$T/ev"
+night() { # night DAY < lines — one night's read, DAY nights after T0
+    : > "$EV"; logerr_lines sonarr | logerr_merge "$F" "$(( T0 + $1 * DAY ))" "$EV" > "$F.new"; mv "$F.new" "$F"
+}
+lines() { local i; for (( i = 1; i <= $1; i++ )); do printf '%s\n' "${2//@/$i}"; done; }   # lines N TEMPLATE — N lines, @ the line's number
+ack() { ( LOGERR_NOW=$(( T0 + $1 * DAY + 3600 )); logerr_set ack sonarr "$2" ) >/dev/null 2>&1; }   # ack DAY NUM — acknowledged that night
+T0=$(( (EPOCHSECONDS / DAY - 40) * DAY + 6 * 3600 ))
+printf '%s\n' "[Error] Timeout to 10.0.0.1:8080" "[Error] Timeout to 10.0.0.2:8080" "[Fatal] Database is locked" "[Warn] Slow query 120ms" | night 0
+[[ "$(awk -F'\t' '$1=="NEW"' "$EV" | wc -l)" == 1 && "$(awk -F'\t' '$1=="NEW" { print $4 }' "$EV")" == 2 ]] || fail_ "a new kind, its two lines counted: $(cat "$EV")"; pass
+grep -qP '^FATAL\t\d+\tF\t1\t' "$EV" && grep -qP '^WARNWEEK\t' "$EV" || fail_ "fatal told, a warning for the week: $(cat "$EV")"; pass
+num=$(awk -F'\t' '$1=="NEW" { print $2 }' "$EV")
+night 1 </dev/null
+grep -qP "^WAIT\t$num\tE\t0\t" "$EV" || fail_ "unacknowledged: waiting the next night, seen or not: $(cat "$EV")"; pass
+echo "[Fatal] Database is locked" | night 2
+grep -qP '^FATAL\t' "$EV" || fail_ "fatal every night it occurs"; pass
+ack 2 "$num"
+awk -F'\t' -v n="$num" '$1 == n { exit !($5 == 1) }' "$F" || fail_ "ack marked it"; pass
+for d in 3 4 5 6 7 8 9 10 11; do lines $(( 8 + d % 4 )) "[Error] Timeout to 10.0.0.@:8080" | night "$d"
+    ! grep -qP "^(WAIT|SPIKE|CREEP|RETURN)\t$num\t" "$EV" || fail_ "acknowledged: normal days are quiet (night $d): $(cat "$EV")"; done; pass
+grep -qP "^ACKSEEN\t$num\t" "$EV" || fail_ "acknowledged and seen: counted for the weekly roll-up"; pass
+lines 14 "[Error] Timeout to 10.0.0.@:8080" | night 12
+! grep -qP "^SPIKE\t" "$EV" || fail_ "a day within its swing is no burst: $(cat "$EV")"; pass
+lines 120 "[Error] Timeout to 10.0.0.@:8080" | night 13
+grep -qP "^SPIKE\t$num\tE\t120\t.*\tusually ~" "$EV" || fail_ "a burst waits again, its usual rate said: $(cat "$EV")"; pass
+awk -F'\t' -v n="$num" '$1 == n { exit !($5 == 0 && $7 == "spike") }' "$F" || fail_ "a burst: waiting, because of a spike"; pass
+# a return: acknowledged, gone 16 days, back
+ack 13 "$num"
+echo "[Error] Timeout to 10.0.0.1:8080" | night 29
+grep -qP "^RETURN\t$num\t.*\t16 days gone$" "$EV" || fail_ "back after 14 days: a return: $(cat "$EV")"; pass
+# a creep: a fresh kind, acknowledged, two weeks at ~10 then a week at ~25
+printf '#next\t1\n' > "$F"; T0=$(( (EPOCHSECONDS / DAY - 25) * DAY + 6 * 3600 ))
+echo "[Error] Slow sync of library 1" | night 0; n2=$(awk -F'\t' '$1=="NEW" { print $2 }' "$EV")
+ack 0 "$n2"
+for d in $(seq 1 14); do lines 10 "[Error] Slow sync of library @" | night "$d"; done
+! grep -qP "^CREEP\t" "$EV" || fail_ "steady: no creep"; pass
+creep=0; for d in $(seq 15 21); do lines 25 "[Error] Slow sync of library @" | night "$d"; grep -qP "^CREEP\t$n2\t" "$EV" && creep=1; done
+(( creep )) || fail_ "a week at more than twice the week before: a creep"; pass
+
+# ---- numbers ----
+printf '7\tE\t%s\t%s\t1\t0\t-\t\t[Error] Old one\tx\n' "$EPOCHSECONDS" "$EPOCHSECONDS" > "$F"   # its "#next" line lost
+: > "$EV"; printf 'E\t[Error] Brand new\n' | logerr_merge "$F" "$EPOCHSECONDS" "$EV" > "$F.new"; mv "$F.new" "$F"
+grep -qP '^NEW\t8\t' "$EV" && grep -qxP '#next\t9' "$F" || fail_ "a number is never given twice: $(cat "$EV")"; pass
+
+# ---- ack, unack ----
+out=$( ( logerr_set ack sonarr 99 ) 2>&1 ) && fail_ "a number not there refuses"
+[[ "$out" == *"has no #99 — nothing changed"* ]] || fail_ "a number not there: said: $out"; pass
+out=$( ( logerr_set ack ghost 1 ) 2>&1 ) && fail_ "an app with nothing recorded refuses"
+[[ "$out" == *"no errors recorded for 'ghost'"*"sonarr"* ]] || fail_ "an app not there: the ones with errors named: $out"; pass
+( logerr_set unack sonarr 8 ) >/dev/null 2>&1; awk -F'\t' '$1 == 8 { exit !($5 == 0 && $7 == "unacknowledged") }' "$F" || fail_ "unack: waiting again"; pass
+
+# ---- the message ----
+msg=$(printf 'sonarr\tNEW\t3\tE\t41\tTimeout <n>\t\nradarr\tSPIKE\t1\tE\t210\tImport failed <path>\tusually ~12 a day\njellyfin\tFATAL\t2\tF\t1\tDatabase locked\t\nsonarr\tWAIT\t5\tE\t0\tOld\t\n' | logerr_message)
+[[ "$(sed -n 1p <<<"$msg")" == "Log errors: 1 fatal, 1 back again, 1 new, 1 waiting" ]] || fail_ "the title counts: $msg"; pass
+[[ "$(sed -n 2p <<<"$msg")" == "jellyfin #2 FATAL ×1 — Database locked" && "$(sed -n 3p <<<"$msg")" == *"radarr #1 SPIKE ×210 (usually ~12 a day)"* ]] || fail_ "fatal first, then what came back: $msg"; pass
+[[ "$msg" == *"log-errors ack <app> <number>"* && "$msg" == *"Fatal is told every night"* ]] || fail_ "how to acknowledge, and that fatal is not silenced: $msg"; pass
+big=$(for i in $(seq 14); do printf 'sonarr\tNEW\t%s\tE\t1\tK%s\t\n' "$i" "$i"; done | logerr_message)
+[[ "$(grep -c '^sonarr #' <<<"$big")" == 10 && "$big" == *"…and 4 more: ./mediastack.sh log-errors"* ]] || fail_ "10 lines, the rest counted: $big"; pass
+[[ -z "$(printf 'sonarr\tACKSEEN\t1\tE\t9\tX\t\nsonarr\tWARNWEEK\t2\tW\t3\tY\t\n' | logerr_message)" ]] || fail_ "nothing new or waiting: no message"; pass
+wk=$(printf 'sonarr\tACKSEEN\t1\tE\t9\tX\t\nsonarr\tWARNWEEK\t2\tW\t3\tSlow <n>\t\n' | logerr_weekly)
+[[ "$wk" == "Log warnings this week: 1 new kind(s)"*"sonarr #2"*"Slow <n>"*"still recurring"*"sonarr 1"* ]] || fail_ "the weekly roll-up: new warnings, acknowledged errors recurring: $wk"; pass
+
+# ---- the night's run: one message to ops ----
+notify() { printf '%s|%s|%s\n' "$1" "$2" "$4" >> "$T/sent"; }
+logerr_collect() { printf 'sonarr\tNEW\t3\tE\t41\tTimeout <n>\t\n'; }
+rm -f "$T/sent"; ST[logerr-week-at]=$EPOCHSECONDS; logerr_run
+[[ "$(cat "$T/sent")" == "ops|Log errors: 1 new|warning" ]] || fail_ "one message to ops: $(cat "$T/sent")"; pass
+logerr_collect() { :; }; rm -f "$T/sent"; logerr_run
+[[ ! -e "$T/sent" ]] || fail_ "a quiet night sends nothing"; pass
+
+# ---- restore points ----
+mkdir -p "$T/point"; printf '#next\t2\n1\tE\t1\t1\t1\t0\t-\t\tX\tx\n' > "$LOGERR_DIR/radarr.tsv"; touch "$LOGERR_DIR/.lock"
+logerr_point_save "$T/point"
+[[ "$(tar -tzf "$T/point/log-errors.tar.gz" | sort | paste -sd' ')" == "./ ./radarr.tsv ./sonarr.tsv" ]] || fail_ "the point holds every app's state, no lock: $(tar -tzf "$T/point/log-errors.tar.gz" | paste -sd' ')"; pass
+sed -i 's/^1\tE\t1\t1\t1/1\tE\t1\t1\t0/' "$LOGERR_DIR/radarr.tsv"
+logerr_point_restore "$T/point" radarr >/dev/null
+awk -F'\t' '$1 == 1 { exit !($5 == 1) }' "$LOGERR_DIR/radarr.tsv" || fail_ "a rollback brings the app's acknowledgements back as they were"; pass
+logerr_point_restore "$T/point" ghost >/dev/null; [[ ! -e "$LOGERR_DIR/ghost.tsv" ]] || fail_ "an app the point has none for: nothing made"; pass
+grep -q 'logerr_point_save "$dest"' lib/backup.sh && grep -q 'logerr_point_restore "$broot/$from" "$m"' lib/backup.sh || fail_ "the backups and restore carry it"; pass
+
+# ---- the report and doctor ----
+rep=$(report_sec_log_errors)
+jq -e '.status == "warn" and ([.items[] | select(.name == "sonarr")][0] | .waiting >= 1 and (has("sample") | not))' <<<"$rep" >/dev/null || fail_ "the report: counts per app, never a line: $rep"; pass
+jq -e '.properties.log_errors' docs/report.schema.json >/dev/null && [[ " ${REPORT_SECTIONS[*]} " == *" log_errors "* ]] || fail_ "the schema and the report name the section"; pass
+out=$(_doctor_log_errors 2>&1)
+[[ "$out" == *"sonarr: "*"waiting for acknowledgement"* ]] || fail_ "doctor says what waits: $out"; pass
+grep -q 'if (( scheduled )); then logerr_run' lib/doctor.sh || fail_ "only the scheduled doctor reads the logs"; pass
+for s in sonarr sonarr-anime radarr radarr-4k lidarr prowlarr jellyfin; do grep -q 'mediastack.warnings:' "services/$s/compose.yml" || fail_ "$s carries its level patterns"; done; pass
+
+echo "test-logerrors: $checks checks passed"

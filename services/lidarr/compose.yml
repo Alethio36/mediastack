@@ -29,6 +29,10 @@ services:
       mediastack.managed: "true"
       mediastack.logins: "arr"   # the one login the arrs share (arr_logins, services/_arr/arr.sh)
       mediastack.desc: "music automation"
+      # its console lines carry a level (Servarr: [Info] [Warn] [Error] [Fatal]): what doctor counts, by kind (lib/logerrors.sh)
+      mediastack.errors: '\[(Error|Fatal)\]'
+      mediastack.errors.fatal: '\[Fatal\]'
+      mediastack.warnings: '\[Warn\]'
       mediastack.vpn: "true"
       mediastack.vpntoggle: "true"
       mediastack.config: "true"

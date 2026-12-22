@@ -29,6 +29,10 @@ services:
       mediastack.jflibrary: "Anime"
       mediastack.trashprofile: "anime"
       mediastack.desc: "second Sonarr just for anime (own library + rules)"
+      # its console lines carry a level (Servarr: [Info] [Warn] [Error] [Fatal]): what doctor counts, by kind (lib/logerrors.sh)
+      mediastack.errors: '\[(Error|Fatal)\]'
+      mediastack.errors.fatal: '\[Fatal\]'
+      mediastack.warnings: '\[Warn\]'
       mediastack.vpn: "true"
       mediastack.vpntoggle: "true"
       mediastack.config: "true"

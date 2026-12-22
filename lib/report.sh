@@ -343,7 +343,7 @@ report_sec_maintenance() {
          failed_timers: ($failed | tonumber)}'
 }
 
-REPORT_SECTIONS=(mediastack host storage smart containers applications doctor updates maintenance)
+REPORT_SECTIONS=(mediastack host storage smart containers applications app_health log_errors doctor updates maintenance)
 
 report_build() { # -> the whole report on stdout
     local t0 s out env secs=""
@@ -386,6 +386,11 @@ report_metrics() { # stdin: a report -> Prometheus text
         ((.containers.items // [])[] as $c | (
             g("container_up"; (if $c.state == "running" then 1 else 0 end); lab("name"; $c.name)),
             g("container_restarts"; $c.restarts; lab("name"; $c.name)))),
+        ((.app_health.items // [])[] as $h | (
+            g("app_cpu_percent"; $h.cpu_pct; lab("name"; $h.name)), g("app_memory_bytes"; $h.memory_bytes; lab("name"; $h.name)),
+            g("app_pids"; $h.pids; lab("name"; $h.name)))),
+        ((.log_errors.items // [])[] as $e | (
+            g("log_errors_waiting"; $e.waiting; lab("name"; $e.name)), g("log_errors_fatal_24h"; $e.fatal_24h; lab("name"; $e.name)))),
         ((.applications.items // [])[] as $a |
             g("app_answering"; (if $a.answering == null then null elif $a.answering then 1 else 0 end); lab("name"; $a.name))),
         (.doctor.counts // {} | to_entries[] | g("doctor_findings"; .value; lab("status"; .key))),

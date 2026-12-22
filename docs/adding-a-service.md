@@ -145,8 +145,10 @@ by hand).
 | `mediastack.shard` | `name` | - | a member of this service's shard: backed up, updated and stopped with it (authentik's database, worker, outposts) |
 | `mediastack.shard.readonly` | `true` | - | (a shard member) it writes nothing of the shard's — every mount read-only — so it may run as its own user (Traefik's pages) |
 | `mediastack.health` | `enum:image` | extras | its image ships its healthcheck: `doctor` fails it the day an image drops one |
-| `mediastack.errors` | `regex` | extras | what counts as an error line for `doctor`'s log check (case-insensitive); default: a line with the word `error` or `fatal`. Set it for an app whose logs carry a level, so a logger name holding the word is not counted |
+| `mediastack.errors` | `regex` | extras | what counts as an error line for `doctor`'s log check and `log-errors` (case-insensitive); default: a line with the word `error` or `fatal`. Set it for an app whose logs carry a level, so a logger name holding the word is not counted |
 | `mediastack.errors.except` | `regex` | extras | lines the errors pattern matches that are routine for this app (Kavita logs its startup migrations at `[Fatal]`) |
+| `mediastack.errors.fatal` | `regex` | extras | the error lines that are fatal (`log-errors`: told every night they occur, acknowledged or not); default: a line with the word `fatal` or `panic` |
+| `mediastack.warnings` | `regex` | extras | what counts as a warning line, for an app whose logs carry a level (`log-errors`: the weekly roll-up); default: none — warnings are not told apart by their words |
 | `mediastack.arrtype` | `enum:sonarr\|radarr\|lidarr` | - | (the arrs) which arr this instance is: every per-type fact comes from its row in `ARR_META` (services/_arr/arr.sh) |
 | `mediastack.rootfolder` | `path` | - | (the arrs) its root folder inside the container (`wire arr` registers it; Seerr and Jellyfin's libraries follow it); its folder named by the kind's setting |
 | `mediastack.category` | `text` | - | (an importer) its download category and folder under `torrent/`: the category of a kind it writes |

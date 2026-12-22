@@ -30,6 +30,10 @@ services:
       mediastack.jflibrary: "Movies (4K)"
       mediastack.trashprofile: "uhd"
       mediastack.desc: "second Radarr just for 4K movies (own library + rules)"
+      # its console lines carry a level (Servarr: [Info] [Warn] [Error] [Fatal]): what doctor counts, by kind (lib/logerrors.sh)
+      mediastack.errors: '\[(Error|Fatal)\]'
+      mediastack.errors.fatal: '\[Fatal\]'
+      mediastack.warnings: '\[Warn\]'
       mediastack.vpn: "true"
       mediastack.vpntoggle: "true"
       mediastack.config: "true"

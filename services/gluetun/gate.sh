@@ -277,6 +277,7 @@ cmd_vpn_watch() { # the 5-minute check (mediastack-leakcheck.timer); --full: the
     # its own news went to ops (leak_verdict, one message per change): a
     # failed unit would only tell it again, so only a check that could not run fails
     libraries_watch   # a data drive or library share gone: every service mounting it held stopped; back: started (lib/libraries.sh)
+    health_sample || warn "vpn-watch: the apps' health sample could not be taken — tried again next run"   # every 15 minutes (lib/apphealth.sh)
     vpn_supervise "$full" || die "vpn-watch: the VPN'd services could not be started — see above"
 }
 

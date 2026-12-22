@@ -100,6 +100,10 @@ source "$SCRIPT_DIR/lib/migrate.sh"
 source "$SCRIPT_DIR/lib/checksum.sh"
 # shellcheck source=lib/hosthealth.sh
 source "$SCRIPT_DIR/lib/hosthealth.sh"
+# shellcheck source=lib/apphealth.sh
+source "$SCRIPT_DIR/lib/apphealth.sh"
+# shellcheck source=lib/logerrors.sh
+source "$SCRIPT_DIR/lib/logerrors.sh"
 # shellcheck source=lib/smart.sh
 source "$SCRIPT_DIR/lib/smart.sh"
 # shellcheck source=lib/report.sh
@@ -1671,6 +1675,7 @@ VERBS=(
     "trash-sync~trash-sync [--dry-run]~allow=--dry-run~Connect~Sync TRaSH Guides quality profiles to the arrs (--dry-run previews drift).~lock"
     "support~support [--note TEXT] [--logs SVC,...] [--custom] [--host-events]~free~Check~One text file to send to whoever helps you: the system, settings (no secrets), the stack, reachability, doctor, wire --verify and recent runs — redacted, checked, never sent by itself (--logs, --custom, --host-events add more).~read"
     "doctor~doctor [--scheduled]~allow=--scheduled~Check~Full health/permission/port/backup audit; every failure states its fix (--scheduled: the timer's run — problems go to ops, the run itself succeeds).~read"
+    "log-errors~log-errors [list | show <app> <number> | ack <app> <number>... | unack <app> <number>...]~free~Check~The apps' errors by kind: what waits for acknowledgement, one kind's line and days, acknowledge or put back.~read"
     "audit~audit [status|on|off|report [--since DATE] [--path TEXT]]~free~Check~Deletion attribution (opt-in): who deleted or renamed media; 'report' reads the history, 'status' proves it live.~own"
     "crowdsec~crowdsec [decisions|unban <address>]~max=2~Check~CrowdSec at the edge: the addresses it has stopped (decisions), or let one through again (unban) — someone of yours locked out.~read"
     "leak-test~leak-test [--killswitch|--local]~allow=--killswitch,--local max=1~Check~Prove no VPN'd service can leak; a leak stops them (--killswitch: disruptive proof; --local: no outside party).~lock"

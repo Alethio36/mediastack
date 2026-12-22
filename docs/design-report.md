@@ -62,6 +62,8 @@ apt …) and its own `status`. A section that cannot be read is
 | `storage` | per root (config, data, backup, each extra library): `expected`, `mounted`, read-only, total, used, `available_bytes` (not total − used: reserved blocks) |
 | `smart` | per disk (named `disk1` …, in a stable order of doctor's keys, never by serial or path): verdict, temperature, counts, NVMe wear, the last short test, long-test coverage — from doctor's last reading, never a new one |
 | `containers` | every container the stack expects, found or not (`"state": "missing"`), state, health, restarts (since the container was made), image, memory and its limit |
+| `app_health` | per running app, its newest sample (every 15 minutes): `cpu_pct` (of one core), `memory_bytes`, `pids`, `memory_limit_bytes` — numbers only; doctor's section holds the judgements (docs/design-host-health.md, "Each app") |
+| `log_errors` | per app with errors read: kinds `waiting` for acknowledgement (`back_again`: a burst, creep or return among them), `acknowledged`, `fatal_24h`, `new_24h` — counts only, never the lines (they can hold paths and names) |
 | `applications` | per enabled app: its own healthcheck — a running container is not an answering app — and `edge`, the probe through the edge (`null` in the draft: it comes before the schema is frozen) |
 | `doctor` | its last run: complete or not, counts, its fails and warnings (section, status, message; `id` once a check has one) |
 | `updates` | system updates waiting (security ones counted), reboot required, mediastack's own update |

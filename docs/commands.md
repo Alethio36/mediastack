@@ -898,9 +898,13 @@ the NAS), and the folders that are root's and closed to the media group,
 named with that fix; and each folder held to a marker (the data root, a
 library folder of its own place, a folder of yours): what it is on, its
 marker, the services that need it — a FAIL for one mounting it without its
-marker, which Docker would start on an empty folder. Run it whenever something seems
+marker, which Docker would start on an empty folder. It judges each app over time too: CPU, memory and processes sampled every
+15 minutes for two days — a leak, a process leak or a core held for 3 hours a
+FAIL, a config or cache folder growing a warning, and who holds the memory —
+and the apps' errors by kind (`log-errors`). Run it whenever something seems
 off. The timer runs it daily (`DOCTOR_SCHEDULE`): ops hears its problems when
-they change, and once a week while they stand.
+they change, and once a week while they stand; that run also reads every
+app's log and tells ops what is new, back again or waiting (`log-errors`).
 
 Every run also keeps what it found as data: `local/runs/<record>.json`
 beside its run record, and `local/doctor-latest.json`, a copy of the
@@ -978,6 +982,38 @@ numbers in Prometheus's text format in `local/metrics.prom`.
 ```
 ./mediastack.sh report set
 ./mediastack.sh report show | jq .storage
+```
+
+### log-errors
+`log-errors [list | show <app> <number> | ack <app> <number>... | unack <app> <number>...]`
+
+The apps' error lines, by kind (docs/design-host-health.md, "Each app's
+errors"). Each line is reduced to its shape — numbers, ids, addresses, paths
+and quoted text taken out — and each kind gets a number within its app, kept
+for good. The scheduled doctor (06:00) reads every app's log since its last
+run and tells ops, in one message: a new kind of error, every night until
+you acknowledge it; an acknowledged one that bursts (far outside its usual
+range since it was acknowledged), creeps (a week at twice the week before)
+or returns (back after 14 days or more), waiting again; fatal, every night
+it occurs. Warnings — where an app logs a level — are never nightly: the
+weekly roll-up lists the kinds first seen that week. The acknowledgements
+ride in every restore point: a rollback brings them back as they were, so an
+error acknowledged since waits again. Quiet nights send nothing.
+
+- `list` (the default) — every kind of error and fatal, by app: waiting (and
+  why: new, a burst, a creep, a return), acknowledged, when last seen.
+- `show <app> <number>` — one kind: its shape, a line as the app wrote it,
+  first and last seen, its count each day.
+- `ack <app> <number>...` — acknowledged: quiet unless it bursts, creeps or
+  returns (judged against its days from now). A fatal kind is still told every
+  night it occurs.
+- `unack <app> <number>...` — waiting again, in the next nightly message.
+
+**Examples**
+```
+./mediastack.sh log-errors
+./mediastack.sh log-errors show sonarr 3
+./mediastack.sh log-errors ack sonarr 3 7
 ```
 
 ### audit

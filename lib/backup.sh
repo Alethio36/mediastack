@@ -309,6 +309,7 @@ backup_snapshot() { # backup_snapshot CROOT DEST — runs with the stack stopped
     done
     { sudo cp "$ENV_FILE" "$dest/env" && sudo chmod 600 "$dest/env"; } || { fail "could not copy .env into the restore point"; return 1; }
     if [[ -s "$PINS_FILE" ]]; then sudo cp "$PINS_FILE" "$dest/pins.yml" || { fail "could not copy the pins into the restore point"; return 1; }; fi
+    logerr_point_save "$dest" || { fail "could not copy the acknowledged log errors into the restore point"; rc=$BACKUP_PARTIAL; }
     if [[ -d "$CUSTOM_DIR" ]]; then
         sudo tar -C "$SCRIPT_DIR" -czf "$dest/custom.tar.gz" custom || { fail "tar failed for custom/"; rc=$BACKUP_PARTIAL; }
     fi
@@ -509,6 +510,7 @@ preupdate_backup() {
     done
     sudo cp "$ENV_FILE" "$dest/env"; sudo chmod 600 "$dest/env"
     if [[ -s "$PINS_FILE" ]]; then sudo cp "$PINS_FILE" "$dest/pins.yml"; fi
+    logerr_point_save "$dest" || rc=1
     point_private "$dest" || die "could not make the pre-update point private — nothing updated."
     ( cd "$dest" && sudo sh -c 'sha256sum * > SHA256SUMS' )
     if (( rc == 0 )); then sudo mv "$dest" "${dest%.partial}"; ok "Pre-update restore point complete: ${dest%.partial}"
@@ -698,6 +700,8 @@ cmd_restore() {
             [[ -d "$croot/$s" ]] && sudo mv "$croot/$s" "$croot/$s.pre-restore.$ts"
             sudo tar -C "$croot" -xzf "$broot/$from/$s.tar.gz"
             ok "$s config restored (previous kept at $s.pre-restore.$ts)"
+            # its errors' acknowledgements as they were then: one acknowledged since waits again (lib/logerrors.sh)
+            for m in $(svc_shard "$s"); do logerr_point_restore "$broot/$from" "$m"; done
         fi
         for m in $(svc_shard "$s"); do
             ref=$(awk -v s="$m" '$1==s{print $2}' "$broot/$from/images.lock" 2>/dev/null || true)

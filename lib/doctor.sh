@@ -650,25 +650,7 @@ log_errors() { # log_errors <svc> < log -> lines matching its error pattern and 
 
 _doctor_runtime_audit() {
     hr "doctor: runtime audit"
-    # per-container error volume, last 24h — noisy logs surface real problems;
-    # a shard's members too (a database or worker failing behind a healthy
-    # primary), each counted by its own pattern (mediastack.errors)
-    local noisy=0 cnt
-    # shellcheck disable=SC2046  # a word list of services
-    for s in $(svc_shard $(svc_enabled_managed)); do
-        cn=$(svc_cname "$s")
-        [[ "$(c_state "$cn")" == running ]] || continue
-        cnt=$(sudo docker logs --since 24h "$cn" 2>&1 | log_errors "$s")
-        if (( cnt > 25 )); then
-            if leak_gate_closed; then
-                warn "$s: $cnt error lines in 24h — the leak gate holds the VPN group stopped: a service that calls it logs errors until it reopens (inspect: ./mediastack.sh logs $s)"
-            else
-                warn "$s: $cnt error lines in 24h — inspect: ./mediastack.sh logs $s"
-            fi
-            noisy=$((noisy+1))
-        fi
-    done
-    (( noisy == 0 )) && ok "log noise: every container under the error threshold (25/24h), shard members included"
+    # the apps' error lines: by kind, not count — the next section (lib/logerrors.sh)
     # effective UID: the process must actually run as the UID .env assigns —
     # PUID images silently ignore bad values, this catches that
     local expect uids drift=0
@@ -730,7 +712,7 @@ _doctor_accounts() { # the account model: no two services that do the same job, 
     return 0
 }
 
-DOCTOR_SECTIONS=(applied env environment containers ports exposure permissions resources host temperature smart storage neighbours vpn_backups apps own runtime_audit accounts notify report ingress guard brand audit recycle libraries runs footprint upstream)
+DOCTOR_SECTIONS=(applied env environment containers ports exposure permissions resources host temperature apphealth smart storage neighbours vpn_backups apps own runtime_audit log_errors accounts notify report ingress guard brand audit recycle libraries runs footprint upstream)
 
 _doctor_applied() { # the code on disk is the version whose upgrade steps ran (lib/lifecycle.sh, applied_gap)
     hr "doctor: the version applied"
@@ -825,6 +807,8 @@ cmd_doctor() { # doctor [--scheduled] — the timer's run tells ops and succeeds
             "a leak-test proved a problem; gluetun stays up for inspection, and the services that call the group log errors until it reopens" \
             "./mediastack.sh leak-test   (find it), fix it, then: ./mediastack.sh up"
     fi
+    # the night's run reads each app's log first: ops hears what is new or back (lib/logerrors.sh), the section below shows it
+    if (( scheduled )); then logerr_run || warn "log errors: tonight's read failed — tried again tomorrow"; fi
     for sec in "${DOCTOR_SECTIONS[@]}"; do "_doctor_$sec" || true; done
     echo
     DOCTOR_SECTION=ops

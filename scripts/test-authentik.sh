@@ -146,8 +146,8 @@ real='{"event": "Task failed", "level": "error", "logger": "authentik.tasks"}'
 for m in authentik-worker authentik-ldap authentik-db; do
     grep -q 'mediastack.errors:' <<<"$(sed -n "/^  $m:/,/^  [a-z-]*:\$/p" services/authentik/compose.yml)" || fail_ "$m declares no mediastack.errors"; pass
 done
-grep -q 'for s in $(svc_shard $(svc_enabled_managed)); do' <(awk '/^_doctor_runtime_audit\(\)/,/^}/' lib/doctor.sh) \
-    || fail_ "doctor's log-noise check covers shard members"; pass
+grep -q 'for s in $(svc_shard $(svc_enabled_managed)); do' <(awk '/^logerr_collect\(\)/,/^}/' lib/logerrors.sh) \
+    || fail_ "the night's read of the apps' errors covers shard members"; pass
 re=$(sed -n "/^  authentik-db:/,/^  [a-z-]*:\$/p" services/authentik/compose.yml | sed -n "s/^ *mediastack\.errors: '\(.*\)'\$/\1/p")
 RENDERED_JSON=$(jq -n --arg re "$re" '{services:{"authentik-db":{labels:{"mediastack.errors":$re}}}}')
 pg='2026-10-08 03:09:53.702 PDT [1] LOG:  database system is ready to accept connections

@@ -78,6 +78,10 @@ jobs:
         run: scripts/test-jf-ready.sh
       - name: Jellyfin's art and trickplay move to the data drive, never into the media; its watches against the host's limit (scripts/test-jf-store.sh)
         run: scripts/test-jf-store.sh
+      - name: each app's CPU, memory and processes over two days — a leak, a process leak, a core held named (scripts/test-apphealth.sh)
+        run: scripts/test-apphealth.sh
+      - name: the apps' errors by kind — new until acknowledged, a burst, a creep, a return; fatal every night; in every restore point (scripts/test-logerrors.sh)
+        run: scripts/test-logerrors.sh
       - name: every service renders on its own with what it pulls in, not only everything at once (scripts/test-matrix.sh)
         run: scripts/test-matrix.sh
       - name: LazyLibrarian's download client follows the stack's choice (scripts/test-ll-client.sh)

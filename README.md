@@ -52,6 +52,7 @@ nothing is exposed to the internet — the hostnames resolve to your LAN.
   * [Where things live](#where-things-live)
 * [Extending it](#extending-it)
   * [Adding your own services](#adding-your-own-services)
+  * [One app's memory limit](#one-apps-memory-limit)
 * [Project](#project)
   * [Status](#status)
   * [Docs](#docs)
@@ -892,6 +893,24 @@ issues — open one with the *Submit a service* template and paste your
 folder; the recipe the maintainer follows is
 [docs/contributing-a-service.md](docs/contributing-a-service.md).
 
+### One app's memory limit
+
+The stack sets no limits: a transcode or a library scan spikes for good
+reason, and one number cannot fit every host. `doctor` watches each app's
+memory over two days instead and names a leak, and names who holds the most
+when memory runs low. To cap one app yourself, in `custom/override.yml`:
+
+```yaml
+services:
+  sonarr:
+    mem_limit: 1g
+```
+
+then `./mediastack.sh up`. Past its limit the kernel kills the app and Docker
+starts it again — so leave room above its normal use (`doctor` shows each
+app's memory). With a limit set, `doctor` warns when the app nears it and
+judges a leak against it.
+
 ## Project
 
 ### Status
@@ -929,7 +948,9 @@ extra library folders per kind of media, each drive marked and watched ·
 `upgrade` from any version, with a restore point and the way back printed ·
 the media's checksums, read back a slice a night against bitrot · the host's
 health in `doctor` — memory, OOM kills, a disk gone read-only, the clock,
-failed units, a pending reboot, temperatures — and each disk's SMART verdict
+failed units, a pending reboot, temperatures; each app's CPU, memory and
+processes over two days, a leak or a stuck core named; the apps' errors by
+kind, a new one told until acknowledged (`log-errors`) — and each disk's SMART verdict
 and self-tests, opt-in · doctor's findings kept as data · the report: this
 install's health as JSON for a dashboard or a watchdog (a draft) · upstream
 mode: reached through a proxy elsewhere over your own tunnel, with its
