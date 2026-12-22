@@ -92,10 +92,13 @@
         "com.centurylinklabs.watchtower.enable": "false",
         "mediastack.config": "true",
         "mediastack.desc": "VPN gateway — all download traffic exits through this tunnel",
+        "mediastack.errors": "^[0-9TZ:.+-]+ (ERROR|FATAL) ",
+        "mediastack.errors.fatal": "^[0-9TZ:.+-]+ FATAL ",
         "mediastack.managed": "true",
         "mediastack.networks.fixed": "true",
         "mediastack.preset": "standard",
         "mediastack.vpn": "false",
+        "mediastack.warnings": "^[0-9TZ:.+-]+ WARN ",
         "mediastack.zone": "backend"
       },
       "networks": {

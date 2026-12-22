@@ -175,6 +175,13 @@ jq -e '.properties.log_errors' docs/report.schema.json >/dev/null && [[ " ${REPO
 out=$(_doctor_log_errors 2>&1)
 [[ "$out" == *"sonarr: "*"waiting for acknowledgement"* ]] || fail_ "doctor says what waits: $out"; pass
 grep -q 'if (( scheduled )); then logerr_run' lib/doctor.sh || fail_ "only the scheduled doctor reads the logs"; pass
-for s in sonarr sonarr-anime radarr radarr-4k lidarr prowlarr jellyfin; do grep -q 'mediastack.warnings:' "services/$s/compose.yml" || fail_ "$s carries its level patterns"; done; pass
+for s in sonarr sonarr-anime radarr radarr-4k lidarr prowlarr jellyfin ersatztv gluetun; do grep -q 'mediastack.warnings:' "services/$s/compose.yml" || fail_ "$s carries its level patterns"; done; pass
+# their real lines (seen live, 22 Dec 2026): a message's later lines carry no level and never count
+pat() { sed -n "s/^ *mediastack.$2: '\(.*\)'\$/\1/p" "services/$1/compose.yml"; }
+E=$'[00:00:23 WRN] The migration operation \'PRAGMA foreign_keys = 0;\n\' from migration \'Fix_Names\' cannot be executed in a transaction. If an unrecoverable error occurs\n[00:01:00 ERR] Playout build failed\n[00:02:00 FTL] Host terminated'
+[[ "$(grep -ciE -- "$(pat ersatztv errors)" <<<"$E")" == 2 && "$(grep -ciE -- "$(pat ersatztv errors.fatal)" <<<"$E")" == 1 && "$(grep -ciE -- "$(pat ersatztv warnings)" <<<"$E")" == 1 ]] \
+    || fail_ "ErsatzTV: its ERR and FTL lines, its WRN, never a continuation"; pass
+G=$'2026-12-22T08:31:00Z INFO [vpn] wireguard setup is complete, without giving any error message\n2026-12-22T08:32:00Z WARN [dns] slow\n2026-12-22T08:33:00Z ERROR [vpn] cannot connect'
+[[ "$(grep -ciE -- "$(pat gluetun errors)" <<<"$G")" == 1 && "$(grep -ciE -- "$(pat gluetun warnings)" <<<"$G")" == 1 ]] || fail_ "gluetun: ERROR and WARN by its level word, never an INFO line's words"; pass
 
 echo "test-logerrors: $checks checks passed"

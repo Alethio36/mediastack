@@ -83,6 +83,10 @@ services:
       # the services in its namespace have no address of their own: their
       # routes reach them at gluetun's (Traefik's routes file, edge_routes_gen)
       mediastack.desc: "VPN gateway — all download traffic exits through this tunnel"
+      # its lines start "<time> LEVEL" (INFO WARN ERROR); "INFO … without giving any error message" is none (seen live, 22 Dec 2026)
+      mediastack.errors: '^[0-9TZ:.+-]+ (ERROR|FATAL) '
+      mediastack.errors.fatal: '^[0-9TZ:.+-]+ FATAL '
+      mediastack.warnings: '^[0-9TZ:.+-]+ WARN '
       mediastack.preset: "standard"
       mediastack.vpn: "false"      # gluetun IS the vpn, not behind it
       mediastack.config: "true"

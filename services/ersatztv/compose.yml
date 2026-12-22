@@ -37,6 +37,10 @@ services:
       traefik.http.routers.ersatztv.middlewares: "mediastack-gate@file"
       traefik.http.services.ersatztv.loadbalancer.server.port: "8409"
       mediastack.desc: "virtual live-TV channels from your library"
+      # its lines start "[hh:mm:ss LVL]" (INF WRN ERR FTL); a message's later lines carry none — anchored, never counted (seen live, 22 Dec 2026)
+      mediastack.errors: '^\[[0-9:.]+ (ERR|FTL)\]'
+      mediastack.errors.fatal: '^\[[0-9:.]+ FTL\]'
+      mediastack.warnings: '^\[[0-9:.]+ WRN\]'
       mediastack.vpn: "false"
       mediastack.config: "true"
       mediastack.subdomain: "tv"
