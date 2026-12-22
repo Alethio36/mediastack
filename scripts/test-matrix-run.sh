@@ -235,4 +235,10 @@ printf '10:00:01 OK All 4 steps done.\n' > "$T4/install.log"; rm -f "$T4/old-ins
   [[ ${#PROBLEMS[@]} == 0 && ${#NOTES[@]} == 0 && ! -e "$T4/old-install-fails.txt" ]] ) || fail_ "a clean old install: no note, no file"; pass
 rm -rf "$T4"
 
+# ---- the long run's disks (found live, 22 Dec 2026) ----
+trapline=$(grep -E "^trap '.*' EXIT$" "$repo/scripts/matrix.sh")
+[[ "${trapline%%long_disks_down*}" != "$trapline" && "${trapline%%SUDOERS*}" == *long_disks_down* ]] || fail_ "the disks come down before the sudoers drop-in goes: $trapline"; pass
+awk '/^long_disks_up\(\)/,/^}/' "$repo/scripts/matrix.sh" | grep 'if long_disks_left; then' >/dev/null || fail_ "a run before's disks taken down before new ones are made"; pass
+awk '/^die\(\)/,/^}/' "$repo/scripts/matrix.sh" | grep 'progress.log' >/dev/null || fail_ "a stop said in progress.log, where it is watched"; pass
+
 echo "test-matrix-run: $checks checks passed"

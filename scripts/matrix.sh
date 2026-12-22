@@ -304,7 +304,11 @@ doctor_record_fails() { # EV TAG T0 -> doctor's failures beyond the known, read 
 [[ -z "${MATRIX_SOURCED:-}" ]] || return 0
 
 
-die() { echo "matrix: $*" >&2; exit 1; }
+die() { # said where it is watched too: a run in the background stopped with its reason in run.log alone (found live, 22 Dec 2026)
+    echo "matrix: $*" >&2
+    if [[ -n "${OUT:-}" && -d "$OUT" ]]; then printf '%s matrix: STOPPED — %s (run.log has the rest)\n' "$(date +%T)" "$*" >> "$OUT/progress.log"; fi
+    exit 1
+}
 ARGS=("$@")
 TESTBOX=0 LONG=0 SECRETS="" EDGE="" TUNNEL="" HOUSEHOLD="" ONLY="" FIRST="" UNTIL="" STOPRUN=0 KEEP_LAST=0 LIST=0 ROUNDS=1
 while (( $# )); do
@@ -496,7 +500,9 @@ OUT=${MATRIX_OUT:?}
 SUMMARY=$OUT/summary.txt
 sudo -n true 2>/dev/null || die "sudo asks: the sudoers drop-in ($SUDOERS) is missing"
 ANS=""   # the pass's answers file (the VPN's secret in it): gone however the run ends
-trap 'sudo -n rm -f "$SUDOERS" 2>/dev/null || true; [[ -z "$ANS" ]] || rm -f "$ANS"; (( ! LONG )) || long_disks_down' EXIT
+# the long run's disks first, while sudo still asks nothing: with the drop-in gone first, a run in the
+# background (no terminal) could not take them down, and the next run found them mounted (found live, 22 Dec 2026)
+trap '(( ! LONG )) || long_disks_down; sudo -n rm -f "$SUDOERS" 2>/dev/null || true; [[ -z "$ANS" ]] || rm -f "$ANS"' EXIT
 trap 'exit 130' INT TERM
 
 # each step's time limit, in minutes: a hang is a problem, not a lost night
@@ -677,8 +683,18 @@ upstream_cache_check() { # EV DOMAIN — the cache: a token required, one fetch 
     rm -f "$ev"/upstream-cache-*.bin
 }
 
+long_disks_left() { # a run before left its disks: mounted, exported, or their images still there
+    findmnt -rn "$LONG_CFG" >/dev/null 2>&1 || findmnt -rn "$LONG_EXPORT" >/dev/null 2>&1 || findmnt -rn "$LONG_DATA" >/dev/null 2>&1 \
+        || [[ -e /etc/exports.d/msmatrix.exports || -e "$LONG_IMG" ]]
+}
 long_disks_up() { # the small disks, the export, the mount; the NFS server installed when it was not (and purged at the end)
     local n
+    # a run that stopped before taking them down: never made again on top (mkfs refuses an image in use, and the run stopped)
+    if long_disks_left; then
+        say "matrix: a run before left its disks mounted — taken down first"
+        long_disks_down
+        ! long_disks_left || { echo "the long run's disks of a run before could not be taken down: findmnt | grep msmatrix" >&2; return 1; }
+    fi
     sudo mkdir -p "$LONG_IMG" "$LONG_CFG" "$LONG_EXPORT" "$LONG_DATA"
     for n in config share; do
         sudo truncate -s "$LONG_SIZE" "$LONG_IMG/$n.img" && sudo mkfs.ext4 -q -F "$LONG_IMG/$n.img" || return 1
