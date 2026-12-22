@@ -33,9 +33,14 @@ services:
       - ${CONFIG_ROOT}/jellyfin:/config
       - ${CACHE_ROOT}/jellyfin:/cache
       - ${TRANSCODE_ROOT}/jellyfin:/cache/transcodes   # wire jellyfin sets this path; see TRANSCODE_ROOT
-      # Optional: relocate the (large) metadata tree. Copy the existing
-      # directory to the new location BEFORE enabling, or artwork re-downloads.
-      # - ${JELLYFIN_METADATA_DIR}:/config/data/metadata
+      # its art and trickplay on the data drive, beside the media and never
+      # in it: large, fetched or made again, and kept out of restore points
+      # (services/jellyfin/README.md). up moves an older install's copies there.
+      - ${DATA_ROOT}/jellyfin/metadata:/config/metadata
+      - ${DATA_ROOT}/jellyfin/trickplay:/config/data/trickplay
+      # read-only: the arrs own the media, and Jellyfin is the stack's most
+      # exposed app — taken over, it reaches its own files, never the library
+      # (docs/design-libraries.md, section 1)
       - ${DATA_ROOT}/media:/media:ro
     # Hardware transcode (if the host has a GPU/iGPU):
     # devices:
@@ -68,6 +73,7 @@ services:
       mediastack.user_facing: "true"
       mediastack.cache: "true"
       mediastack.transcode: "true"
+      mediastack.datadirs: "jellyfin/metadata jellyfin/trickplay"   # its art and trickplay (the mounts above): made before it starts — Docker never makes them
       mediastack.subdomain: "jellyfin"
       mediastack.auth: "native"   # handles its own login
       mediastack.tier: "frontend"   # who may open it (access tier jellyfin): its LDAP sign-in and card follow the rule

@@ -8,6 +8,36 @@ app, and each app's user a setting
 ([design-migrate.md](design-migrate.md)). All examples use placeholders;
 substitute your own paths.
 
+## Before you start: the old server
+Done on the old server, while it still runs — the new one only reads the
+media (its Jellyfin cannot write beside it), so what has to be written there
+is written now. None of it changes how the old server works.
+
+1. **A safety net.** A snapshot of the media and of the old config (a ZFS
+   snapshot on a NAS, or each app's config folder copied with the app
+   stopped), and each arr's own backup (System → Backup → Backup Now: a zip).
+2. **Decide Jellyfin's way across.** Copying its config (section 5) keeps
+   everything — watched history, its art, trickplay, collections — with no
+   rescan, as long as the media keeps its paths. A fresh Jellyfin instead:
+   its metadata files written beside the media first save it fetching
+   everything again ([Jellyfin: when its paths must change](#jellyfin-when-its-paths-must-change),
+   steps 2 and 4).
+3. **Trickplay saved next to the media?** (a library's *Save trickplay images
+   next to media*.) The new server keeps trickplay on the data drive, never
+   beside the media, and does not read it there: copied across with the
+   config, untick it in each library and run the scheduled task **Migrate
+   Trickplay Image Location** first, which moves it into the config — the new
+   server's first `up` moves it on to the data drive. Otherwise the new server
+   makes it again in the background (time, nothing lost).
+4. **The layout.** A folder per kind of media (`movies`, `tv`, `music` …):
+   the stack's names, or yours set in `MEDIA_DIR_*` at `configure`. Keep the
+   media's paths where you can — a path changed is a new item to Jellyfin.
+5. **Permissions.** Group-writable media, owned by a group the arrs share
+   (step 4 of the Jellyfin section below counts what is not).
+6. **Stop the old writers last** — the arrs, the download clients, and any
+   auto-updater first (Watchtower), so nothing restarts them — just before
+   copying anything.
+
 **Check first.** `./mediastack.sh migrate discover --from HOST:/old/stack`
 then `./mediastack.sh migrate check` read your old stack and say, app by
 app, whether its folder can be copied as it is, or what to do first or after
@@ -123,6 +153,11 @@ and in Libraries → **NFO Settings**: *Save image paths within nfo files*
 **none** (watched state is carried another way, and a copy in the files only
 goes stale).
 
+These are the old server's settings only. On the new one the media is
+read-only to Jellyfin — every write beside it would fail, said only in its
+log — so untick them there (a copied config brings them along; `doctor`
+names each library with one on). It reads the files either way.
+
 Ticking these writes nothing for what you already have: Jellyfin writes a
 metadata file only when it downloads metadata or someone edits the item. A
 library scanned with them on from the start has them; count what is missing
@@ -134,10 +169,10 @@ while IFS= read -r f; do [ -e "${f%.*}.nfo" ] || [ -e "$(dirname "$f")/movie.nfo
 Do not refresh with *Replace all metadata* to fill the gap: it fetches
 everything from the internet again and overwrites your own edits.
 
-**3. Trickplay.** If it is on: tick **Save trickplay images next to media**,
-then run the scheduled task **Migrate Trickplay Image Location** — it moves
-what exists, nothing is made again. If it is off, leave it off: the new
-server makes it in the background, beside the media.
+**3. Trickplay.** The new server keeps it on the data drive
+(`DATA_ROOT/jellyfin/trickplay`), never beside the media, and makes it again
+in the background for every new item — a path change included. Nothing to do
+here; time, not anything lost.
 
 **4. Can the old server write beside the media?** A folder it cannot write
 gets no metadata file, and only Jellyfin's log says so. The usual cause is a
@@ -170,7 +205,7 @@ old item left behind only on the new item's first save.
 |---|---|
 | Watched, favourite, play position | Kept for movies (by IMDb or TMDb ID) and for series with a TVDb, IMDb or custom ID. **Lost for a series with only a TMDb ID** — series never match on TMDb. Kept for 90 days after the old item goes. |
 | Date added | Kept, from the metadata file's `<dateadded>` |
-| Trickplay beside the media | Found and reused (order above) |
+| Trickplay | Made again in the background (the new server keeps it on the data drive) |
 | Playlists and collections | **Their entries are lost** — re-added by hand or through the API |
 | Intro Skipper's segments, chapter images, per-item display settings | Lost; segments and chapter images are made again |
 

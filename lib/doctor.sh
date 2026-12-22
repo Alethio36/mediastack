@@ -398,6 +398,7 @@ _doctor_resources() {
     [[ "$tfs" =~ ^(nfs|nfs4|cifs|smb3)$ ]] \
         && warn "TRANSCODE_ROOT is on a network share ($tfs) — transcodes cross the wire twice per segment; playback will stutter. Move it to local disk or a tmpfs: ./mediastack.sh configure"
     jellyfin_doctor_transcodes "$croot"
+    jellyfin_doctor_inotify   # its real-time monitor against the host's watch limit (services/jellyfin)
     local memfree l1 l5 l15 cores
     memfree=$(awk '/MemAvailable/{printf "%.1f", $2/1048576}' /proc/meminfo)
     read -r l1 l5 l15 _ < /proc/loadavg; cores=$(nproc)

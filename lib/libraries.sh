@@ -372,7 +372,7 @@ lib_wire_load() { # wire: the file read, or said and nothing done with it
 }
 
 # ---- doctor: the folders, the pool, and hardlinks and moves proven ----
-LIB_RESERVED=(media torrent usenet recycle intake .staging "$DATA_MARK")   # the stack's names at the top of DATA_ROOT (docs/design-libraries.md, section 1); the rest is yours
+LIB_RESERVED=(media torrent usenet recycle intake .staging jellyfin "$DATA_MARK")   # the stack's names at the top of DATA_ROOT (docs/design-libraries.md, section 1); the rest is yours
 
 # a pool (mergerfs): its settings read from its process — FUSE shows none of them in the mount table
 pool_args() { # pool_args MOUNTPOINT -> the mergerfs command line that mounts it; rc 1 when none does

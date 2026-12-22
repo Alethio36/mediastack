@@ -37,7 +37,7 @@ CGROUP_FILE=/proc/self/cgroup                     # scheduled_run reads it (a te
 STATE_DIR="$LOCAL_DIR/state"                      # pending work: one file per marker (state_get/state_set)
 ENV_BACKUP_DIR="$LOCAL_DIR/env-backups"           # .env before each schema migration
 ENV_BACKUP_KEEP=10                                # the oldest (your original) + the newest 9
-SCRIPT_SCHEMA=69
+SCRIPT_SCHEMA=70
 
 # Libraries — sourced, never executed (mode 644); every source line lives
 # here so the load order is visible in one place. Each lib says at its top
@@ -805,8 +805,11 @@ provision() {
             # with this loop's input stream inside the live provision run (the
             # two-call form skipped existing paths correctly in isolation, but
             # not in situ). Path and uid pass as argv; the body is single-quoted
-            # (no interpolation), so the front-door audit stays green.
-            sudo sh -c 'test -e "$1" && exit 0; mkdir -p "$1" && { [ -z "$2" ] || chown "$2:mediacenter" "$1"; }' \
+            # (no interpolation), so the front-door audit stays green. Each
+            # folder it makes is the service's, not the stub alone: Jellyfin's
+            # /config/data/trickplay on a fresh config made data/ root's, and
+            # its database lives there.
+            sudo sh -c 'test -e "$1" && exit 0; a=$1; while [ ! -e "$a" ]; do a=$(dirname "$a"); done; mkdir -p "$1" || exit 1; [ -n "$2" ] || exit 0; d=$1; while [ "$d" != "$a" ]; do chown "$2:mediacenter" "$d" || exit 1; d=$(dirname "$d"); done' \
                 _ "$stub" "$uid" </dev/null
         done < <(jq -r --arg s "$s" '
             (.services[$s].volumes // []) | map(select(.type=="bind")) as $v
@@ -979,6 +982,8 @@ cmd_up()   {
     [[ -z "$re" ]] || interrupt_gate "up (it recreates $(paste -sd' ' <<<"$re"))" $re \
         || die "up: nothing was restarted — run it again once they have finished, or go ahead anyway: ./mediastack.sh up --now"
     uid_handover
+    # by name, not its provision hook: it speaks (minutes, once) and stops Jellyfin, which only up's gate may
+    jellyfin_store_move
     state_del "$EDGE_PAGES_STATE"   # up ends whatever an update or restore that stopped left the edge pages saying
     traefik_ensure
     # by name, not a <service>_provision hook: it speaks (the release step) and

@@ -303,6 +303,22 @@ migrate_env_58_to_59() {
 }
 migrate_env_59_to_60() { :; } # UPDATE_DEFER_SKIP_MAX and JELLYFIN_PLUGIN_UPDATES added: their defaults (2; mediastack) stand for existing installs
 migrate_env_60_to_61() { :; } # SYSTEM_UPDATES, SYSTEM_UPDATES_ORIGINS and SYSTEM_REBOOT added: off, security, off — nothing changes on an existing host
+migrate_env_69_to_70() {
+    # Jellyfin's art and trickplay moved to the data drive (DATA_ROOT/jellyfin/,
+    # services/jellyfin/README.md): up moves them out of its config. The old
+    # setting named a folder for a mount at /config/data/metadata — the
+    # linuxserver image's path; this image never used it, its art stayed in its
+    # config. Named, never carried over silently.
+    local old f
+    old=$(grep -E '^JELLYFIN_METADATA_DIR=' "$ENV_FILE" | tail -n1 | cut -d= -f2- || true)
+    [[ -z "$old" ]] || warn "migration: JELLYFIN_METADATA_DIR=$old removed — Jellyfin's art is on the data drive now (DATA_ROOT/jellyfin/metadata; up moves it there). Jellyfin never used that folder: what is in it is older copies"
+    while IFS= read -r f; do
+        [[ -n "$f" ]] || continue
+        warn "migration: ${f#"$SCRIPT_DIR"/} still mounts \${JELLYFIN_METADATA_DIR} — remove that line (a setting gone: compose refuses an empty path)"
+    done <<<"$(grep -rlF 'JELLYFIN_METADATA_DIR' "$CUSTOM_DIR" 2>/dev/null || true)"
+    env_del JELLYFIN_METADATA_DIR
+    info "New: Jellyfin's art and trickplay live on the data drive (DATA_ROOT/jellyfin/), out of restore points — the next up moves them out of its config (minutes, once)"
+}
 migrate_env_68_to_69() {
     # Jellyfin's stream guard (services/traefik/guard.sh): on — its media through the edge only for a signed-in app
     grep -qE '^JELLYFIN_STREAM_GUARD=' "$ENV_FILE" || env_set JELLYFIN_STREAM_GUARD yes

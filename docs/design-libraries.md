@@ -66,6 +66,8 @@ DATA_ROOT/                     the media root — one drive, or a pool. Apps see
   usenet/                      reserved: a usenet client's downloads, someday
   recycle/<arr>/               the arrs' bin (RECYCLE_ROOT, default here)
   intake/books/                LazyLibrarian's drop folder
+  jellyfin/metadata/           Jellyfin's art, read-write to it alone (below)
+  jellyfin/trickplay/          Jellyfin's seek-bar previews, the same
   .staging/                    reserved: a tool that writes then moves into place
   .mediastack-data             this drive's marker (section 3)
 
@@ -81,8 +83,23 @@ CONFIG_ROOT/  CACHE_ROOT/  TRANSCODE_ROOT/  BACKUP_ROOT/   — never on a pool (
   mount. A second mount inside it breaks both hardlinks and renames, even on
   the same disk: the kernel refuses them between mount points. The download
   clients mount `torrent/` alone (they move only within it), as today.
+- **The players read; the arrs write.** Jellyfin, ErsatzTV, Navidrome and
+  Kavita mount the media read-only (Audiobookshelf writes its audiobooks' and
+  podcasts' folders: it downloads podcasts itself). For Jellyfin this is the
+  security boundary, not tidiness: it is the most exposed app — the
+  household's, reached from the internet — and its record holds flaws that let
+  a signed-in account, or a crafted video file, run code on the server
+  (FFmpeg argument injection before 10.10.7 and again before 10.11.7, a
+  subtitle-upload path traversal before 10.11.7, a decoder flaw shown on
+  10.11.9). Taken over with a read-write library, every film could be deleted
+  or encrypted; read-only, it reaches its own files. Its art and trickplay
+  still belong with the media — large, made again, worthless without it — so
+  they get folders of their own beside `media/` (`jellyfin/`), read-write to it
+  alone, and no restore point carries them (services/jellyfin/README.md).
+  Nothing of Jellyfin's is written into `media/`: no `.nfo`, no artwork, no
+  trickplay; the arrs' own metadata files stay theirs to turn on.
 - **Reserved names.** The stack owns `media/`, `torrent/`, `usenet/`,
-  `recycle/`, `intake/`, `.staging/` and `.mediastack-data` at the top of
+  `recycle/`, `intake/`, `jellyfin/`, `.staging/` and `.mediastack-data` at the top of
   `DATA_ROOT`. Anything else there is the owner's and never touched; doctor
   names it as the owner's, once. A future use adds a reserved name to this
   list, never takes one of the owner's.
@@ -262,8 +279,8 @@ mergerfs does, not what its options say. Today's only check —
   removed item's history (kept 90 days, by its IMDb/TMDb ID, a series' by
   TVDb/IMDb/custom only) on a new item's first save, never later. One scan
   sees both folders, so it depends on the order it walks them: not
-  guaranteed. The removed item's trickplay folder beside the media is
-  deleted with it, and is made again. WatchState is the backstop; a
+  guaranteed. The removed item's trickplay is deleted with it, and is
+  made again. WatchState is the backstop; a
   `wire`-time check (the move's titles, their state before and after) is
   for step 13.
 - **Retiring a folder**: move its titles out in each arr; remove its section;

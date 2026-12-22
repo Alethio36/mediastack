@@ -724,6 +724,71 @@ sc_rotate_jellyfin() { # PASS — the Jellyfin admin (Seerr/Wizarr unaffected)
         ok "Jellyfin admin password rotated and verified"
 }
 
+# ---- its art and trickplay on the data drive (compose.yml), never in the library ----
+# Large, fetched or made again, they live under DATA_ROOT/jellyfin/ — on the
+# same drive as the media, out of every restore point. Jellyfin writes there,
+# and only there: the media stays read-only to it (docs/design-libraries.md,
+# section 1). An install from before kept them in its config: up moves them.
+jellyfin_store_pairs() { # -> WHAT TAB IN-CONFIG TAB ON-DATA-DRIVE TAB CONTAINER-PATH, one line each
+    local croot droot; croot=$(env_get CONFIG_ROOT); droot=$(env_get DATA_ROOT)
+    printf 'art\t%s\t%s\t%s\n' "$croot/jellyfin/metadata" "$droot/jellyfin/metadata" /config/metadata
+    printf 'trickplay\t%s\t%s\t%s\n' "$croot/jellyfin/data/trickplay" "$droot/jellyfin/trickplay" /config/data/trickplay
+}
+jellyfin_store_mounted() { # jellyfin_store_mounted CONTAINER-PATH -> the host folder its container has there now ("" = no container, or none there)
+    c_inspect_all
+    jq -r --arg n "/$(svc_cname jellyfin)" --arg t "$1" '.[] | select(.Name == $n) | .Mounts[] | select(.Destination == $t) | .Source' <<<"$INSPECT_JSON" 2>/dev/null | sed -n 1p
+}
+jellyfin_store_move() { # up, after its gate: what its config still holds of them, onto the data drive — copied, checked, then removed (a failed copy removes nothing)
+    svc_enabled jellyfin || return 0
+    local what old new tgt n size left stopped=0
+    while IFS=$'\t' read -r what old new tgt; do
+        sudo test -d "$old" || continue
+        n=$(dir_entries "$old") || die "jellyfin: its $what in its config ($old) cannot be read ($n) — nothing was moved. Check the disk, then run ./mediastack.sh up again."
+        (( n > 0 )) || continue
+        sudo test -d "$new" || die "jellyfin: $new is missing — the folder its $what moves to (provision makes it). Nothing was moved."
+        # the running Jellyfin still uses this copy: it stops first (it is recreated next — up's gate asked)
+        if (( ! stopped )) && [[ "$(jellyfin_store_mounted "$tgt")" != "$new" && "$(c_state "$(svc_cname jellyfin)")" == running ]]; then
+            DC stop jellyfin >/dev/null; INSPECT_JSON=""; stopped=1   # gate-ok: up's gate asked — up recreates it next (its mounts changed)
+        fi
+        size=$(sudo du -sh "$old" 2>/dev/null | cut -f1)
+        info "jellyfin: moving its $what (${size:-?}) from its config to the data drive ($new) — once; a large library takes minutes"
+        # what is there already is kept: a restore point from before brings back older copies, never newer ones
+        sudo rsync -a --ignore-existing "$old"/ "$new"/ \
+            || die "jellyfin: copying its $what to $new failed — nothing was removed, Jellyfin keeps it in its config. A share root cannot write (root squash): ./mediastack.sh doctor names it."
+        left=$(sudo rsync -a -n --ignore-existing --itemize-changes "$old"/ "$new"/ 2>&1 | grep -E '^[<>ch]' || true)
+        [[ -z "$left" ]] || die "jellyfin: after the copy, $(wc -l <<<"$left") entries of its $what are still missing from $new (first: $(sed -n 1p <<<"$left")) — nothing was removed. Compare the two by hand before running up again."
+        sudo find "$old" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+        ok "jellyfin: its $what is on the data drive now ($new, ${size:-?}) — restore points no longer carry it"
+    done < <(jellyfin_store_pairs)
+}
+
+jellyfin_doctor_store() { # jellyfin_doctor_store KEY — its art where the stack put it, nothing set to write beside the read-only media
+    local mp cfg vf what old new tgt n bad
+    while IFS=$'\t' read -r what old new tgt; do
+        if sudo test -d "$old" && n=$(dir_entries "$old") && (( n > 0 )); then
+            warn "jellyfin: its config still holds its $what ($old) — restore points carry it; ./mediastack.sh up moves it to $new"
+        fi
+    done < <(jellyfin_store_pairs)
+    cfg=$(jf_api GET /System/Configuration "$1" 2>/dev/null) || { warn "jellyfin's settings unreadable [HTTP $(jf_code)] — where it keeps its art not checked"; cfg=""; }
+    if [[ -n "$cfg" ]]; then
+        mp=$(jq -r '.MetadataPath // ""' <<<"$cfg")
+        if [[ -z "$mp" || "${mp%/}" == /config/metadata ]]; then ok "jellyfin keeps its art on the data drive (DATA_ROOT/jellyfin/metadata)"
+        else d_fail "jellyfin keeps its art at $mp, not on the data drive" \
+                 "a path set in its dashboard: that folder is inside its config (every restore point carries it) or nowhere the stack made" \
+                 "Dashboard -> General -> Paths: clear Metadata path, save, restart it (sudo docker restart $(svc_cname jellyfin))"; fi   # gate-ok: a command shown, not run. cache-ok: the same
+    fi
+    vf=$(jf_api GET /Library/VirtualFolders "$1" 2>/dev/null) || return 0
+    # the media is read-only to it: each of these fails on every item, in its log alone
+    bad=$(jq -r '.[] | .Name as $n | (.LibraryOptions // {}) |
+        [ (if (.MetadataSavers // []) | index("Nfo") then "Nfo metadata saver" else empty end),
+          (if .SaveLocalMetadata then "Save artwork into media folders" else empty end),
+          (if .SaveTrickplayWithMedia then "Save trickplay images next to media" else empty end) ]
+        | select(length > 0) | "\($n): \(join(", "))"' <<<"$vf" 2>/dev/null | paste -sd';' | sed 's/;/; /g')
+    if [[ -n "$bad" ]]; then
+        warn "jellyfin libraries set to write beside the media, which is read-only to it — every write fails, in its log alone: $bad. Untick them (Dashboard -> Libraries -> the library); its art and trickplay are on the data drive already (services/jellyfin/README.md)"
+    else ok "jellyfin libraries write nothing beside the media (read-only to it)"; fi
+}
+
 jellyfin_doctor() { # doctor: apps — claimed, and the stack key works
     local jpub
     jpub=$(scurl -s -m 10 "$(jf_url)/System/Info/Public" 2>/dev/null || true)
@@ -744,6 +809,7 @@ jellyfin_doctor() { # doctor: apps — claimed, and the stack key works
         esac
         jellyfin_doctor_proxies "$jkey"
         jellyfin_doctor_plugins "$jkey"
+        jellyfin_doctor_store "$jkey"
     fi
 }
 
@@ -789,6 +855,40 @@ jellyfin_doctor_proxies() { # jellyfin_doctor_proxies KEY — behind the edge (T
                    "./mediastack.sh wire jellyfin  # adds it to Known proxies (one jellyfin restart)" ;;
         *)     warn "jellyfin's network settings have no KnownProxies — check Dashboard -> Networking -> Known proxies holds $addr" ;;
     esac
+}
+
+# ---- its real-time monitor: one inotify watch per folder, under one per-user limit ----
+# A library past the limit stops seeing new files in its folders, said only in
+# its log (found on a large library: 596,884 watches wanted, 524,288 allowed).
+# The limit is the host's (fs.inotify.max_user_watches): doctor says how far it
+# is used and gives the line — mediastack never changes the host's kernel settings.
+jf_inotify_used() { # -> the inotify watches Jellyfin's user holds now ("" = no user, or unreadable)
+    local uid; uid=$(env_get JELLYFIN_UID); [[ -n "$uid" ]] || return 0
+    # shellcheck disable=SC2016  # the root shell expands these
+    sudo sh -c 'n=0; for p in /proc/[0-9]*; do [ "$(stat -c %u "$p" 2>/dev/null)" = "$1" ] || continue
+        for f in "$p"/fd/*; do [ "$(readlink "$f" 2>/dev/null)" = "anon_inode:inotify" ] || continue
+            c=$(grep -c "^inotify" "$p/fdinfo/${f##*/}" 2>/dev/null); n=$((n + ${c:-0})); done; done; echo "$n"' _ "$uid" 2>/dev/null || true
+}
+jf_inotify_errors() { # -> how many times in 24 h its log says a limit was reached
+    sudo docker logs --since 24h "$(svc_cname jellyfin)" 2>&1 | grep -cE 'number of inotify (watches|instances) has been reached' || true
+}
+jf_inotify_judge() { # jf_inotify_judge USED MAX ERRORS — said: a failure (errors in its log), a warning (90% used), else fine
+    local used=$1 max=$2 errs=$3 want fix
+    want=$(( used * 2 > 524288 ? used * 2 : 524288 ))
+    fix="echo fs.inotify.max_user_watches=$want | sudo tee /etc/sysctl.d/90-inotify.conf && sudo sysctl --system   # then restart it: sudo docker restart $(svc_cname jellyfin)"   # gate-ok: a command shown, not run. cache-ok: the same
+    if (( errs > 0 )); then
+        d_fail "jellyfin: its log says the inotify limit was reached ($errs times in 24 h) — $used of $max watches in use" \
+            "past the limit its libraries stop seeing new files until a scheduled scan; a watch per folder, under one per-user limit (fs.inotify.max_user_watches)" "$fix"
+    elif (( max > 0 && used * 10 >= max * 9 )); then
+        warn "jellyfin holds $used of the host's $max inotify watches ($(( used * 100 / max ))%) — a few more folders and its libraries stop seeing new files. Raise it: $fix"
+    else ok "jellyfin's real-time monitor: $used of $max inotify watches"; fi
+}
+jellyfin_doctor_inotify() { # doctor: host resources — its folder watches against the host's limit
+    svc_enabled jellyfin && [[ "$(c_state "$(svc_cname jellyfin)")" == running ]] || return 0
+    local used max
+    used=$(jf_inotify_used); max=$(sysctl -n fs.inotify.max_user_watches 2>/dev/null || true)
+    [[ "$used" =~ ^[0-9]+$ && "$max" =~ ^[0-9]+$ ]] || { warn "jellyfin's inotify watches could not be counted — its real-time monitor's limit not checked"; return 0; }
+    jf_inotify_judge "$used" "$max" "$(jf_inotify_errors)"
 }
 
 jellyfin_doctor_transcodes() { # jellyfin_doctor_transcodes <CONFIG_ROOT> (doctor: host resources)

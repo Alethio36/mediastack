@@ -248,6 +248,8 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - {type: bind, source: "/srv/fixture-data/jellyfin/metadata", target: "/config/metadata", bind: {create_host_path: false}}
+      - {type: bind, source: "/srv/fixture-data/jellyfin/trickplay", target: "/config/data/trickplay", bind: {create_host_path: false}}
       - {type: bind, source: "/srv/fixture-data/media", target: "/media", read_only: true, bind: {create_host_path: false}}
   jellysearch:
     networks: [mediastack-frontend, mediastack-search]

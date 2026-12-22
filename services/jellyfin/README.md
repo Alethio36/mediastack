@@ -193,15 +193,54 @@ container runs as its own user with no new privileges and no raw sockets.
 
 | What | Where | In a restore point |
 |---|---|---|
-| its database, users, settings, plugins, metadata and artwork | `config/jellyfin/` | yes (transcodes left out) |
+| its database, users, settings, plugins | `config/jellyfin/` | yes (transcodes left out) |
+| its metadata and art (posters, backdrops, logos, people) | `data/jellyfin/metadata/` | no — on the data drive, with the media |
+| its trickplay (the seek-bar previews) | `data/jellyfin/trickplay/` | no — on the data drive, made again |
 | its image cache | `cache/jellyfin/` | no — rebuilt |
 | transcode segments | `transcodes/jellyfin/` | no |
 | the media | `data/media/`, read-only to it | no — the data tree |
 | who the stack turned off (so only they are turned on again) | `local/jellyfin-people` | no |
 
-A large metadata tree can move off the config disk: `JELLYFIN_METADATA_DIR`,
-and its mount line in `custom/override.yml` — copy the folder there first, or
-the artwork downloads again.
+## Its art, metadata files and trickplay
+
+**Jellyfin manages the art**: it fetches posters, backdrops, logos and the
+rest, and you choose or upload your own in its dashboard, as anywhere. What
+the stack decides is where they are kept: on the data drive, beside the media
+and never in it.
+
+- **`DATA_ROOT/jellyfin/metadata/` and `DATA_ROOT/jellyfin/trickplay/`** —
+  Jellyfin's own folders, read-write to it alone. Both are large (a big
+  library's art runs to around 10 GB, and trickplay grows with every video) and both can be made
+  again, so no restore point carries them: each one is a whole copy of every
+  config, kept up to 20 times, and the same art in each would multiply it.
+  They live and die with the media instead — back up the data drive (a NAS's
+  snapshots) and they are backed up with it. Its database stays in its config,
+  on a local disk: SQLite on a share is not safe.
+- **The media stays read-only to it** (`/media`). The arrs own the library;
+  Jellyfin is the stack's most exposed app — the household's, from the
+  internet — and its record has flaws that let a signed-in account run code on
+  the server. Taken over, it reaches its own folders, never the library
+  ([design-libraries, section 1](../../docs/design-libraries.md)).
+- **So nothing is written beside the media.** Leave these off in each
+  library: the **Nfo** metadata saver, **Save artwork into media folders**,
+  **Save trickplay images next to media** — each write would fail, said only
+  in its log (`doctor` names a library with one on). Metadata files (`.nfo`)
+  are a portable copy of what its database already holds, and the database is
+  in every restore point. Moving from a server that wrote them: Jellyfin reads
+  them, see [migration-existing](../../docs/migration-existing.md).
+- **An install from before** kept both in its config: the next `up` moves
+  them to the data drive — copied, checked, then removed from the config;
+  Jellyfin stops for it once (its gate asks first). A restore point from
+  before brings them back into the config; the next `up` merges them, keeping
+  the newer copies. `doctor` names what is still there.
+- **Back to an older restore point**: art Jellyfin changed since shows the
+  newer version or none until it refreshes the item — nothing else is lost.
+- **Its metadata path** (Dashboard → General → Paths) stays empty: a path set
+  there is a folder the stack does not keep, and `doctor` says so.
+- **Real-time monitoring** keeps one watch per folder, under the host's
+  per-user limit (`fs.inotify.max_user_watches`). Past it, its libraries stop
+  seeing new files until a scheduled scan, said only in its log: `doctor`
+  counts its watches against the limit and gives the line to raise it.
 
 ## Known gaps
 

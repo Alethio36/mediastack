@@ -3367,8 +3367,9 @@ all built; what each still leaves open is noted below.
   * *Alternative on record:* the arrs write `.nfo` files and artwork beside
     the media (their Kodi/Emby metadata), Jellyfin reads them with its
     internet fetchers off. Thinner metadata (cast and people), nothing for
-    media no arr manages, and it competes with `JELLYFIN_WRITE_METADATA` for
-    the same files — decide the two together.
+    media no arr manages. Jellyfin itself never writes beside the media (it
+    is read-only to it: docs/design-libraries.md, section 1), so nothing
+    competes for those files.
   * Not chosen: Jellyfin inside gluetun's namespace — playback would then die
     with the tunnel, and a leak-test stop would take streaming down.
   *Nov 9 2026:* the design stands, as a user switch (`METADATA_VIA_VPN=on|off`, configure and the answers file; doctor checks either way); after the MVP.

@@ -801,6 +801,7 @@
         "mediastack.auth": "native",
         "mediastack.cache": "true",
         "mediastack.config": "true",
+        "mediastack.datadirs": "jellyfin/metadata jellyfin/trickplay",
         "mediastack.desc": "the media server your users watch",
         "mediastack.guide": "Watch films and shows: here in your browser, or in the Jellyfin app on your phone, tablet, TV, Fire TV or Roku (give it the address above as its server).",
         "mediastack.guide.order": "10",
@@ -860,6 +861,16 @@
         {
           "source": "@REPO@/services/jellyfin/transcodes/jellyfin",
           "target": "/cache/transcodes",
+          "type": "bind"
+        },
+        {
+          "source": "@REPO@/services/jellyfin/data/jellyfin/metadata",
+          "target": "/config/metadata",
+          "type": "bind"
+        },
+        {
+          "source": "@REPO@/services/jellyfin/data/jellyfin/trickplay",
+          "target": "/config/data/trickplay",
           "type": "bind"
         },
         {

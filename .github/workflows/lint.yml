@@ -76,6 +76,8 @@ jobs:
         run: scripts/test-jf-proxies.sh
       - name: Jellyfin is ready only after its real server started (scripts/test-jf-ready.sh)
         run: scripts/test-jf-ready.sh
+      - name: Jellyfin's art and trickplay move to the data drive, never into the media; its watches against the host's limit (scripts/test-jf-store.sh)
+        run: scripts/test-jf-store.sh
       - name: every service renders on its own with what it pulls in, not only everything at once (scripts/test-matrix.sh)
         run: scripts/test-matrix.sh
       - name: LazyLibrarian's download client follows the stack's choice (scripts/test-ll-client.sh)
