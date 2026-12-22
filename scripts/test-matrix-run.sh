@@ -30,6 +30,10 @@
 #     each named once, the dynamic linker's cache and useradd's backups
 #     (KNOWN_ETC) not; the same
 #     /etc twice: nothing
+#   * --stop --now: the run's whole session stopped (a step under timeout is
+#     a process group of its own), then the stack nuked and the folder reset
+#     to the run's start (written beside its pid); the disks' teardown reachable
+#     before the run's own code; a signal told to the channel
 #   * --notify: the webhook file read and refused by its form; Discord's
 #     body (2000 characters, no mention pinged); the webhook handed to curl in
 #     a config it reads, never in its arguments; a refused post said in
@@ -354,5 +358,19 @@ unset -f curl
 awk '/^die\(\)/,/^}/' "$repo/scripts/matrix.sh" | grep 'notify_post' >/dev/null || fail_ "a stop told to the channel too"; pass
 grep -q 'Discord refused the start message' "$repo/scripts/matrix.sh" || fail_ "a webhook that refuses stops the run before it starts"; pass
 rm -rf "$T6"
+
+# ---- --stop --now (found live, 22 Dec 2026: a kill by process group left the step under timeout running) ----
+m=$repo/scripts/matrix.sh
+sn=$(awk '/^stop_now\(\)/,/^}/' "$m")
+grep -q 'pkill -TERM -s "$sid"' <<<"$sn" && grep -q 'pgrep -s "$sid"' <<<"$sn" && grep -q 'pkill -KILL -s "$sid"' <<<"$sn" \
+    || fail_ "--stop --now ends the run's whole session (TERM, waited for, then KILL), never a process group"; pass
+[[ "$(grep -n 'long_disks_down$\|long_disks_down;' <<<"$sn" | wc -l)" -ge 1 ]] && (( $(grep -n '^long_disks_down()' "$m" | cut -d: -f1) < $(grep -n 'MATRIX_SOURCED:-}" ]] || return 0' "$m" | cut -d: -f1) )) \
+    || fail_ "a killed run's disks taken down by --stop --now, its teardown defined before --stop runs"; pass
+o=$(awk '/uninstall --nuke/ { print "nuke" } /reset_folder/ { print "reset" } /stack_containers\)" \]\] \|\| die/ { print "check" }' <<<"$sn" | paste -sd' ')
+[[ "$o" == "nuke reset check" ]] || fail_ "then the stack nuked, the folder reset, the box checked — in that order: $o"; pass
+grep -q 'read -r START_SHA START_BRANCH < "$d/start"' <<<"$sn" && grep -q "printf '%s\\\\t%s\\\\n' \"\$START_SHA\" \"\$START_BRANCH\" > \"\$OUT/start\"" "$m" \
+    || fail_ "the folder reset to the run's own start, written beside its pid"; pass
+grep -qE "^trap 'notify_post .*STOPPED.*exit 130' INT TERM" "$m" || fail_ "a run stopped by a signal tells the channel"; pass
+grep -q 'if (( STOPNOW )); then stop_now "$d"' "$m" && grep -q -- '--now goes with --stop' "$m" || fail_ "--now only with --stop"; pass
 
 echo "test-matrix-run: $checks checks passed"

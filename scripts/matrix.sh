@@ -43,7 +43,11 @@
 # time this run, else the longest so far, else 45 minutes): the box is clean
 # when you come back. --first NAME,... runs those passes first in every round
 # (what the batch under test touches: its evidence arrives first).
-# scripts/matrix.sh --stop ends a running one after its current pass. The
+# scripts/matrix.sh --stop ends a running one after its current pass; --stop --now
+# ends it at once and leaves the box clean: the run and every step it started
+# stopped (its own session: a step under timeout is in a process group of its
+# own), its exit taking down its disks and its sudoers drop-in, then the stack
+# nuked and the folder reset to the run's start. The
 # summary ends with each pass's tally across rounds ("2 of 3 PASS").
 # Every pass leaves its evidence in ~/matrix-<time>/<pass>/: the logs of the
 # steps above, the run records (local/runs, secrets scrubbed), and on a
@@ -431,6 +435,14 @@ notify_run() { # notify_run TEXT — a failed post said in progress.log; the run
     local code; code=$(notify_post "$1") || say "notify: Discord did not take the message (HTTP $code) — the run goes on"
 }
 
+long_disks_down() { # however the run ends: unmounted, the export, the images and the folders gone, the server as it was found
+    sudo umount -l "$LONG_DATA" 2>/dev/null; sudo rm -f /etc/exports.d/msmatrix.exports; sudo exportfs -ra 2>/dev/null
+    sudo umount -l "$LONG_EXPORT" 2>/dev/null; sudo umount -l "$LONG_CFG" 2>/dev/null
+    sudo rm -rf "$LONG_IMG"; sudo rmdir "$LONG_CFG" "$LONG_EXPORT" "$LONG_DATA" 2>/dev/null
+    if [[ -e "$OUT/.nfs-installed" ]]; then sudo apt-get purge -y -qq nfs-kernel-server >/dev/null 2>&1; rm -f "$OUT/.nfs-installed"; fi
+    return 0
+}
+
 [[ -z "${MATRIX_SOURCED:-}" ]] || return 0
 
 
@@ -441,7 +453,7 @@ die() { # said where it is watched too: a run in the background stopped with its
     exit 1
 }
 ARGS=("$@")
-TESTBOX=0 LONG=0 SECRETS="" EDGE="" TUNNEL="" HOUSEHOLD="" ONLY="" FIRST="" UNTIL="" STOPRUN=0 KEEP_LAST=0 LIST=0 ROUNDS=1 RERUN="" DISTURB="" STATUS="" NOTIFY=""
+TESTBOX=0 LONG=0 SECRETS="" EDGE="" TUNNEL="" HOUSEHOLD="" ONLY="" FIRST="" UNTIL="" STOPRUN=0 KEEP_LAST=0 LIST=0 ROUNDS=1 RERUN="" DISTURB="" STATUS="" NOTIFY="" STOPNOW=0
 while (( $# )); do
     case "$1" in
         --test-box)  TESTBOX=1; shift ;;
@@ -456,6 +468,7 @@ while (( $# )); do
         --until)     UNTIL=${2:?--until needs a time, HH:MM}; shift 2 ;;
         --first)     FIRST=${2:?--first needs pass names}; shift 2 ;;
         --stop)      STOPRUN=1; shift ;;
+        --now)       STOPNOW=1; shift ;;
         --list)      LIST=1; shift ;;
         --rerun)     RERUN=${2:?--rerun needs a run folder}; shift 2 ;;
         --disturb)   DISTURB=${2:?--disturb needs disturbance names}; LONG=1; shift 2 ;;
@@ -465,17 +478,46 @@ while (( $# )); do
     esac
 done
 
+stop_now() { # stop_now RUN-DIR — the run and every step of it ended, then the box as the run found it
+    local d=${1%/} sid t
+    sid=$(cat "$d/pid")
+    sudo -v || die "sudo is needed to stop it"
+    echo "matrix: stopping $d now"
+    # its whole session: the run is its leader (setsid), and a step under timeout has a process group of its own
+    sudo pkill -TERM -s "$sid" 2>/dev/null || true
+    for t in $(seq 1 24); do pgrep -s "$sid" >/dev/null || break; sleep 5; done
+    if pgrep -s "$sid" >/dev/null; then
+        echo "matrix: still running after 2 minutes — killed; its exit did not run, so its disks are taken down here"
+        sudo pkill -KILL -s "$sid" 2>/dev/null || true; sleep 2
+        OUT=$d; long_disks_down; sudo rm -f "$SUDOERS"
+    fi
+    printf '%s matrix: STOPPED — --stop --now\n' "$(date +%T)" >> "$d/progress.log"
+    # the stack it left: nuked as a pass is, then the folder back at the run's start
+    if [[ -e "$REPO/.env" || -n "$(stack_containers)" ]]; then
+        echo "matrix: nuking the stack the pass left"
+        printf 'nuke mediastack\n' | timeout --kill-after=60 1800 ./mediastack.sh uninstall --nuke </dev/null > "$d/stop-nuke.log" 2>&1 \
+            || die "the nuke failed ($d/stop-nuke.log) — the box is not clean: look before the next run"
+    fi
+    [[ -s "$d/start" ]] || die "$d/start is missing (a run from before it was written): reset the folder by hand — docs/testing.md"
+    IFS=$'\t' read -r START_SHA START_BRANCH < "$d/start"
+    reset_folder || die "the folder could not be reset to $START_SHA: $(clone_dirt | sed -n '1,3p' | paste -sd' ')"
+    [[ -z "$(stack_containers)" ]] || die "a stack container is still there: sudo docker ps -a"
+    echo "matrix: stopped — the box is clean (no stack, the folder at $(git -C "$REPO" rev-parse --short HEAD), its disks and sudoers drop-in gone)"
+}
 if (( STOPRUN )); then
     # the running one: its pid file, its process alive; the stop file is read after each pass
     found=0
     for d in "$HOME"/matrix-2*/; do
         [[ -f "$d/pid" ]] && kill -0 "$(cat "$d/pid")" 2>/dev/null || continue
-        touch "$d/stop"; found=1
-        echo "matrix: ${d%/} stops after its current pass (tail -f ${d}progress.log)"
+        found=1
+        if (( STOPNOW )); then stop_now "$d"; continue; fi
+        touch "$d/stop"
+        echo "matrix: ${d%/} stops after its current pass (tail -f ${d}progress.log; at once: --stop --now)"
     done
     (( found )) || die "no matrix run is running"
     exit 0
 fi
+(( ! STOPNOW )) || die "--now goes with --stop"
 
 if [[ -n "$STATUS" ]]; then
     [[ -s "$STATUS/results.tsv" ]] || die "no ledger in $STATUS (results.tsv): a run from before the ledger, or not a run folder"
@@ -679,7 +721,7 @@ ANS=""   # the pass's answers file (the VPN's secret in it): gone however the ru
 # the long run's disks first, while sudo still asks nothing: with the drop-in gone first, a run in the
 # background (no terminal) could not take them down, and the next run found them mounted (found live, 22 Dec 2026)
 trap '(( ! LONG )) || long_disks_down; sudo -n rm -f "$SUDOERS" 2>/dev/null || true; [[ -z "$ANS" ]] || rm -f "$ANS"' EXIT
-trap 'exit 130' INT TERM
+trap 'notify_post "matrix on $(hostname -s): STOPPED — a signal (--stop --now, or a kill)" >/dev/null || true; exit 130' INT TERM
 
 # each step's time limit, in minutes: a hang is a problem, not a lost night
 LIMIT_INSTALL=90 LIMIT_STEP=30 LIMIT_ENABLE=45 LIMIT_NIGHTS=120 LIMIT_DISTURB=180
@@ -888,13 +930,6 @@ long_disks_up() { # the small disks, the export, the mount; the NFS server insta
 long_disks_wipe() { # before each pass: the last pass's stack gone from them, its marker too (the next install starts from an empty share)
     sudo find "$LONG_CFG" "$LONG_DATA" -mindepth 1 -maxdepth 1 ! -name lost+found -exec rm -rf {} +
 }
-long_disks_down() { # however the run ends: unmounted, the export, the images and the folders gone, the server as it was found
-    sudo umount -l "$LONG_DATA" 2>/dev/null; sudo rm -f /etc/exports.d/msmatrix.exports; sudo exportfs -ra 2>/dev/null
-    sudo umount -l "$LONG_EXPORT" 2>/dev/null; sudo umount -l "$LONG_CFG" 2>/dev/null
-    sudo rm -rf "$LONG_IMG"; sudo rmdir "$LONG_CFG" "$LONG_EXPORT" "$LONG_DATA" 2>/dev/null
-    if [[ -e "$OUT/.nfs-installed" ]]; then sudo apt-get purge -y -qq nfs-kernel-server >/dev/null 2>&1; rm -f "$OUT/.nfs-installed"; fi
-    return 0
-}
 
 nights_step() { # EV — two simulated nights (docs/design-stress.md, section 2)
     local ev=$1 rc
@@ -929,6 +964,7 @@ record() { # record PIECE VERDICT — its line in this run's ledger, and the rer
 }
 
 echo $$ > "$OUT/pid"
+printf '%s\t%s\n' "$START_SHA" "$START_BRANCH" > "$OUT/start"   # where --stop --now resets the folder to
 if (( LONG )); then
     say "matrix: the long run's own disks — a $LONG_SIZE config disk, a $LONG_SIZE share exported over NFS to this host (never yours)"
     long_disks_up || die "the long run's own disks could not be made (above) — nothing was installed"

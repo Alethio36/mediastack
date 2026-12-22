@@ -183,6 +183,7 @@ scripts/matrix.sh --test-box --secrets ~/matrix-secrets.env --edge ~/matrix-edge
 tail -n 5 ~/matrix-*/progress.log        # where it is, from any session
 cat ~/matrix-*/summary.txt               # the verdict, when it is done
 scripts/matrix.sh --stop                 # end it after the current pass
+scripts/matrix.sh --stop --now           # end it at once: the box left clean (stack nuked, folder reset)
 ```
 
 * **Two kinds of pass.** The hand-picked ones (`01-…`), each a household a
