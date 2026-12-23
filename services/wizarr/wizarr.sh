@@ -70,7 +70,7 @@ wizarr_wire() { # wire's setup (lib/wire.sh): its API key verified, or asked for
         wizarr_key_ask refused; return 0
     fi
     if (( WIRE_DRY )); then
-        w_would "store + verify a wizarr API key (pasted by you after wizarr's one-time UI first-run)" || true
+        w_pending_you "a wizarr API key, pasted after its one-time first-run page: ./mediastack.sh wire wizarr (at a terminal)"
         wire_halt; return 0
     fi
     if [[ ! -t 0 ]]; then

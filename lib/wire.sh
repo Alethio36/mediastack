@@ -10,6 +10,7 @@
 # (labels + .env), apply only the delta. Safe to re-run forever.
 WIRE_DRY=0
 WIRE_CHANGES=0
+WIRE_PENDING_YOU=0   # steps only a person can take (a key pasted after an app's own first-run page): said by --verify, never drift
 WIRE_FAILS=0
 # The order is the services' own: each folder's wire.tsv says what it needs,
 # wants and offers (lib/wirefile.sh), and wire takes a turn per family in the
@@ -135,6 +136,13 @@ w_would() { # w_would "description" -> 0 if execution should proceed
     WIRE_CHANGES=$((WIRE_CHANGES+1))
     if (( WIRE_DRY )); then echo "  would: $1"; return 1; fi
     info "$1"
+}
+
+w_pending_you() { # w_pending_you "description" — a step only you can take, not yet taken: --verify and --dry-run say it, never as drift
+    # (wire cannot do it, so it is no difference wire would put right: every check after an install failed on
+    # Wizarr's key, the person's one-time step — found by the matrix, 22 Dec 2026)
+    WIRE_PENDING_YOU=$((WIRE_PENDING_YOU+1))
+    echo "  pending you: $1"
 }
 
 api_unanswered() { # api_unanswered METHOD SECONDS -> why a call that timed out failed: unanswered, which a write may survive
@@ -448,7 +456,8 @@ cmd_wire() {
         elif (( WIRE_CHANGES )); then
             fail "wire --verify: $WIRE_CHANGES drift item(s) — see the would: lines above. Apply: ./mediastack.sh wire"; exit 1
         fi
-        ok "wire --verify: no drift"
+        if (( WIRE_PENDING_YOU )); then ok "wire --verify: no drift — $WIRE_PENDING_YOU step(s) only you can take, pending (above)"
+        else ok "wire --verify: no drift"; fi
     elif (( WIRE_DRY )); then
         info "dry-run complete: $WIRE_CHANGES change(s) would be applied. Run without --dry-run to apply."
         if (( WIRE_PENDS )); then info "note: the previews marked as pending above resolve mid-run — the real run creates what they wait on first."; fi

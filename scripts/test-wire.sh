@@ -756,4 +756,13 @@ w=$( st=""; state_get() { echo "$st"; }; state_set() { st=$2; }; state_del() { s
      SEERR_WAITS=""; seerr_waits_note radarr; b=$st; seerr_waits_note sonarr; echo "$a|$b|$st" )
 [[ "$w" == "radarr sonarr|sonarr|" ]] || fail_ "each arr's wait added and taken out on its own: $w"; pass
 
+# ---- a step only a person can take: said by --verify, never drift (the matrix, 22 Dec 2026: Wizarr's key) ----
+o=$( WIRE_CHANGES=0 WIRE_PENDING_YOU=0 WIRE_DRY=1; w_pending_you "a key, pasted"; echo "changes=$WIRE_CHANGES pending=$WIRE_PENDING_YOU" )
+[[ "$o" == *"  pending you: a key, pasted"*"changes=0 pending=1" ]] || fail_ "a pending step is counted apart from drift: $o"; pass
+awk '/^wizarr_wire\(\)/,/^}/' services/wizarr/wizarr.sh | grep -A1 'if (( WIRE_DRY )); then' | grep 'w_pending_you' >/dev/null \
+    || fail_ "Wizarr's key, never pasted yet: pending you, not drift"; pass
+awk '/^wizarr_wire\(\)/,/^}/' services/wizarr/wizarr.sh | grep 'w_would "replace the stored wizarr API key' >/dev/null \
+    || fail_ "a stored key Wizarr refuses is still drift"; pass
+grep -q 'step(s) only you can take, pending' lib/wire.sh || fail_ "--verify's verdict says the pending steps"; pass
+
 echo "OK wire: $checks checks"
