@@ -415,7 +415,7 @@ it sits.
   file whose contents changed while its size and time did not is named to
   ops and by `doctor`. `manifest checksums accept <text>` — the files found
   changed whose path holds the text: their contents now are right
-  ([disaster-recovery.md](disaster-recovery.md#checksums--is-each-file-still-what-it-was)).
+  ([backups.md](backups.md#checksums--is-each-file-still-what-it-was)).
 
 **Examples**
 ```
@@ -447,7 +447,7 @@ values too (named, never printed); what you chose there stays as it is. Then
 ./mediastack.sh restore --service jellyfin --from 20261128-050000
 ./mediastack.sh restore --all
 ```
-A whole new box: [disaster-recovery.md](disaster-recovery.md).
+Which command for which mishap: [backups.md](backups.md#which-one-you-want). A whole new box: [disaster-recovery.md](disaster-recovery.md).
 
 ### rollback
 `rollback <svc> [--from TS] [--yes]`
@@ -498,7 +498,7 @@ version (it changes only what differs, so versions skipped since the last
 upgrade are caught up too: there is no need to upgrade one version at a
 time). Its last lines are the way back — the commands that
 return the code, `.env`, the configs and the pins to the old version
-([disaster-recovery.md](disaster-recovery.md#undoing-an-upgrade)). With no
+([backups.md](backups.md#undoing-an-upgrade)). With no
 room for the point it stops before applying anything, and says how to go
 back or carry on. A stack stopped with `down` stays stopped: it says what
 `up` would change.

@@ -435,7 +435,9 @@ Media and downloads are never in them: back the data tree up your own way.
 ./mediastack.sh restore --all --from <TS>         # the whole stack, from a point backup list names
 ```
 
-A whole machine lost: [docs/disaster-recovery.md](docs/disaster-recovery.md).
+How they work, what a point holds and leaves out, and which command fits
+which mishap: [docs/backups.md](docs/backups.md). A whole machine lost:
+[docs/disaster-recovery.md](docs/disaster-recovery.md).
 
 ### Notifications (Apprise)
 
@@ -977,6 +979,7 @@ what would reopen it, in [docs/watchlist.md](docs/watchlist.md).
 * [docs/adding-a-service.md](docs/adding-a-service.md) — extend the stack
 * [docs/contributing-a-service.md](docs/contributing-a-service.md) — adding a service to mediastack itself, in order: evaluate, folder, hooks, tests, prove it live
 * [docs/migration-existing.md](docs/migration-existing.md) — adopt an existing deployment
+* [docs/backups.md](docs/backups.md) — restore points, restores and rollbacks: what a point holds, when one is taken, which command for which mishap, the media manifest and checksums
 * [docs/disaster-recovery.md](docs/disaster-recovery.md) — full rebuild from a restore point
 * [docs/troubleshooting.md](docs/troubleshooting.md) — problems that look like the stack but aren't (e.g. Android phones blocked from the LAN)
 * [docs/roadmap.md](docs/roadmap.md) — project goals, architecture rules, and open work
