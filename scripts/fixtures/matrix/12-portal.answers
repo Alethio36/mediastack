@@ -1,4 +1,4 @@
-# matrix pass 12-portal — the portal and Traefik with a real certificate: sign-in through authentik (Jellyfin's LDAP, Kavita, Audiobookshelf and Cleanuparr by OIDC, Navidrome's household gate), the arrs behind the gate
+# matrix pass 12-portal — the portal and Traefik with a real certificate: sign-in through authentik (Jellyfin's LDAP, Kavita, Audiobookshelf and Cleanuparr by OIDC, Navidrome's household gate), the arrs behind the gate; Unbound over DNS over TLS as the VPN'd apps' resolver (the one pass with Unbound: 22 Dec 2026)
 # (scripts/matrix.sh adds the VPN lines from your secrets file, and the domain and certificate from --edge; every other answer takes its recommendation)
 # needs: edge
 # churn: kavita audiobookshelf
@@ -35,4 +35,7 @@ ENABLE_SONARR=yes
 ENABLE_SONARR_ANIME=no
 ENABLE_TRAEFIK=yes
 ENABLE_TRANSMISSION=no
+ENABLE_UNBOUND=yes
+UNBOUND_MODE=tls
+UNBOUND_TLS_SERVERS=9.9.9.10#dns10.quad9.net,149.112.121.10#private.canadianshield.cira.ca
 ENABLE_WATCHSTATE=no

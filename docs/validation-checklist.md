@@ -36,6 +36,12 @@ Each line is **what to do → what must happen**.
 ## Reaching it
 - [ ] From outside the house (a phone on mobile data) → the portal by its name, a valid certificate.
 - [ ] The Cloudflare tunnel, if used → the same from outside; `doctor` shows it connected.
+- [ ] The Cloudflare tunnel, end to end, without Total TLS (a stack two levels deep, `media.example.com`:
+      services/cloudflared/README.md) → in the tunnel's dashboard, a public hostname one level deep
+      (`mstest.example.com`) → service `https://traefik:443`, its *Origin Server Name* and *HTTP Host Header*
+      both `jellyfin.media.example.com`; from a phone on mobile data, `https://mstest.example.com` shows
+      Jellyfin's sign-in (Cloudflare → the tunnel → Traefik by the right name → Jellyfin). Jellyfin, not a
+      gated app: the portal's redirects carry the real name. Delete the hostname after.
 - [ ] NPM, if used → each proxy host answers with its certificate.
 - [ ] Upstream, if used → reached through the VPS; the visitor's real address in the logs.
 
