@@ -501,7 +501,9 @@ crowdsec_doctor() { # doctor (while it runs): its plugin loaded, Traefik fetchin
     if [[ -z "$lp" ]]; then
         d_fail "crowdsec: Traefik is not registered with it" "its decisions reach no one: nobody is stopped" "./mediastack.sh up"
     else
-        age=$(( $(date +%s) - $(date -d "$lp" +%s 2>/dev/null || echo 0) ))
+        # by CrowdSec's own clock, as its last_pull is: a host clock moved (the soak's), or wrong, is no age of Traefik's fetches
+        local now; now=$(sudo docker exec "$c" date +%s 2>/dev/null) || now=$(date +%s)
+        age=$(( now - $(date -d "$lp" +%s 2>/dev/null || echo 0) ))
         if (( age <= CROWDSEC_PULL_MAX )); then ok "crowdsec: Traefik fetched its decisions ${age}s ago"
         else d_fail "crowdsec: Traefik last fetched its decisions ${age}s ago" "Traefik is not reaching it (its key refused, or the link down): nobody new is stopped" "./mediastack.sh logs traefik   # its crowdsec lines; then: ./mediastack.sh up"; fi
     fi

@@ -242,4 +242,11 @@ out=$( svc_exists() { :; }; svc_enabled() { [[ "$1" == npm || "$1" == jellyfin ]
 [[ "$out" == *"'crowdsec' needs 'traefik', and 'traefik' and 'npm' do the same job two ways"* && "$out" != *VPN_GEN_RAN* ]] \
     || fail_ "enable crowdsec beside NPM: refused before anything changes, naming what it brings and what that conflicts with: $out"; pass
 
+# ---- doctor: Traefik's last fetch, aged by CrowdSec's own clock (the soak moves the host's: the matrix, 22 Dec 2026) ----
+out=$( docker() { case "$*" in *"bouncers list"*) echo '[{"name":"traefik","last_pull":"2020-01-01T00:00:00Z"}]' ;; *" date +%s") date -d 2020-01-01T00:00:30Z +%s ;; esac; return 0; }
+       crowdsec_live() { :; }; d_fail() { echo "FAIL $1"; }; ok() { echo "OK $*"; }; warn() { :; }; info() { :; }; host_pkg_installed() { return 1; }
+       crowdsec_doctor 2>&1 || true )
+grep -q 'OK crowdsec: Traefik fetched its decisions 30s ago' <<<"$out" && ! grep -q 'last fetched its decisions' <<<"$out" \
+    || fail_ "the age of Traefik's last fetch by CrowdSec's clock, not the host's: $out"; pass
+
 echo "test-crowdsec: $checks checks passed"

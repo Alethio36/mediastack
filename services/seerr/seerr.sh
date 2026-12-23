@@ -365,8 +365,11 @@ seerr_people_follow() { # lib/people.sh: portal admins are Seerr admins, made ah
     portal=$(signin_people) || { wfail "authentik: its people are unreadable — Seerr's admins not checked: $(oneline "$portal")"; return 0; }
     why=$(people_rule_ready) || { wfail "$why — Seerr's admin rights left as they are"; return 0; }
     users=$(api GET "$base/user?take=1000" "$key") || { wfail "seerr: its users are unreadable: $(oneline "$users")"; return 0; }
-    # ahead: each active portal admin Jellyfin knows, with no account here
-    if jf=$(api GET "$base/settings/jellyfin/users" "$key"); then
+    # ahead: each active portal admin Jellyfin knows, with no account here — read through Jellyfin, so
+    # not while it is down (a share gone holds it): doctor says why it is, not a Seerr failure (the matrix, 22 Dec 2026)
+    if [[ "$(c_state "$(svc_cname jellyfin)")" != running ]]; then
+        info "seerr: Jellyfin is not running — accounts made ahead wait for it (the next sync)"
+    elif jf=$(api GET "$base/settings/jellyfin/users" "$key"); then
         ids=$(jq -c --argjson s "$users" --argjson j "$jf" --arg g "$PORTAL_ADMIN" "[.results[]? | select($PORTAL_PERSON_JQ)"'
             | select(.is_active == true and ([.groups_obj[]?.name] | index($g) != null)) | (.username | ascii_downcase) as $n
             | select([$s.results[]? | (.jellyfinUsername // "") | ascii_downcase] | index($n) == null)

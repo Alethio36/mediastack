@@ -23,6 +23,7 @@ source scripts/testhead.sh
 ENV_FILE=$T/.env; printf 'SEERR_API_KEY=K\n' > "$ENV_FILE"
 STATE_DIR=$T/state; mkdir -p "$STATE_DIR"
 seerr_url() { echo http://seerr; }
+JF_STATE=running; svc_cname() { echo "mediastack-$1"; }; c_state() { echo "$JF_STATE"; }
 NO_GROUPS=0
 ak_group_pk() { (( NO_GROUPS )) || echo pk; }
 signin_people() { jq -cn --slurpfile p "$T/portal.ndjson" '{results: $p}'; }
@@ -101,6 +102,11 @@ printf 'SEERR_API_KEY=K\n' > "$ENV_FILE"
 
 # joined to people-sync: its label, and wire starts following it (with the portal)
 grep -q 'mediastack.people: "follow"' services/seerr/compose.yml || fail_ "Seerr follows the portal (its label)"; pass
+# Jellyfin down (a share gone holds it): accounts made ahead wait, no failure — doctor says why it is down (the matrix, 22 Dec 2026)
+JF_STATE=exited; run
+(( WIRE_FAILS == 0 )) && grep -q 'Jellyfin is not running — accounts made ahead wait' "$T/out" && ! grep -q 'settings/jellyfin/users' "$T/calls" \
+    || fail_ "Jellyfin down: nothing asked of it, no failure: $WIRE_FAILS $(cat "$T/out")"; pass
+JF_STATE=running
 awk '/^seerr_wire_done\(\)/,/^}/' services/seerr/seerr.sh | grep -xF '    if signin_is authentik; then people_follow_on seerr; seerr_people_follow; ok "seerr: admin rights follow the portal'"'"'s $PORTAL_ADMIN group — any change is above"; fi' >/dev/null \
     || fail_ "wire seerr starts following and syncs (with the portal), and says so"; pass
 

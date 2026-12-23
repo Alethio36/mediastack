@@ -80,6 +80,12 @@ notify() { # notify TAG TITLE BODY [TYPE] — never blocks, never fails the call
     hub_enabled 2>/dev/null || return 0
     hub_running 2>/dev/null || return 0
     ans=$(hub_send "$tag" "$title" "$body" "$type") || true   # unreachable: judged just below
+    # a hub with no endpoints at all (a choice: the hub with no URLs) is no failed send — nothing is
+    # sent anywhere, as chosen; doctor says so as such (found by the matrix, 22 Dec 2026). `notify test` still fails loud
+    if [[ "${ans%%$'\t'*}" == 404 && "${ans#*$'\t'}" == *"no configuration found"* ]]; then
+        notify_event "$tag" "$title" "$body" "$type" "the hub holds no endpoints"
+        return 0
+    fi
     why=$(hub_outcome "${ans%%$'\t'*}" "${ans#*$'\t'}")
     notify_record "$tag" "$why"
     notify_event "$tag" "$title" "$body" "$type" "$why"

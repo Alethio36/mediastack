@@ -208,6 +208,13 @@ CODE=424; rm -f "$T/out"; notify users "t" "b"; notify users "t" "b"
 [[ "$(state_get notify-users-fail)" == *"HTTP 424"* && -z "$(state_get notify-users-ok)" ]] || fail_ "a 424 is not delivered: $(state_get notify-users-fail)"; pass
 [[ "$(grep -c WARN "$T/out")" == 1 ]] || fail_ "one warning per run, not one per send"; pass
 [[ "$(hub_outcome 204 '')" == *"notify set"* ]] || fail_ "204: nothing set up for the stream — say how to fix it"; pass
+# a hub with no endpoints at all (the hub with no URLs, a choice): no failed send — doctor says nothing was sent (the matrix, 22 Dec 2026)
+state_del notify-ops-ok; state_del notify-ops-fail; scurl() { printf '{"error": "There was no configuration found"}\n404'; }
+notify ops "t" "b" > "$T/o" 2>&1
+[[ -z "$(state_get notify-ops-fail)" && -z "$(state_get notify-ops-ok)" ]] && ! grep -q WARN "$T/o" || fail_ "a hub with no endpoints: neither failed nor delivered: $(state_get notify-ops-fail) $(cat "$T/o")"; pass
+scurl() { printf '{"error": "not found"}\n404'; }; notify ops "t" "b" > /dev/null 2>&1
+[[ -n "$(state_get notify-ops-fail)" ]] || fail_ "another 404 (a wrong key, a hub gone): still a failure"; pass
+scurl() { printf 'body\n%s' "$CODE"; }; state_del notify-ops-fail
 CODE=200; state_del notify-ops-ok; svc_enabled() { return 1; }; notify ops t b
 [[ -z "$(state_get notify-ops-ok)" ]] || fail_ "the hub off: nothing sent, nothing recorded"; pass
 
