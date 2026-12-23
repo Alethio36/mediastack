@@ -368,6 +368,8 @@ grep -q 'pkill -TERM -s "$sid"' <<<"$sn" && grep -q 'pgrep -s "$sid"' <<<"$sn" &
     || fail_ "a killed run's disks taken down by --stop --now, its teardown defined before --stop runs"; pass
 o=$(awk '/uninstall --nuke/ { print "nuke" } /reset_folder/ { print "reset" } /stack_containers\)" \]\] \|\| die/ { print "check" }' <<<"$sn" | paste -sd' ')
 [[ "$o" == "nuke reset check" ]] || fail_ "then the stack nuked, the folder reset, the box checked — in that order: $o"; pass
+n=$(grep -E "printf 'nuke mediastack\\\\n' \\|.*uninstall --nuke" <<<"$sn")
+[[ -n "$n" && "$n" != *"</dev/null"* ]] || fail_ "the nuke's confirmation comes from the pipe — nothing on its line takes stdin's place: $n"; pass
 grep -q 'read -r START_SHA START_BRANCH < "$d/start"' <<<"$sn" && grep -q "printf '%s\\\\t%s\\\\n' \"\$START_SHA\" \"\$START_BRANCH\" > \"\$OUT/start\"" "$m" \
     || fail_ "the folder reset to the run's own start, written beside its pid"; pass
 grep -qE "^trap 'notify_post .*STOPPED.*exit 130' INT TERM" "$m" || fail_ "a run stopped by a signal tells the channel"; pass

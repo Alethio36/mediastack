@@ -495,7 +495,8 @@ stop_now() { # stop_now RUN-DIR — the run and every step of it ended, then the
     # the stack it left: nuked as a pass is, then the folder back at the run's start
     if [[ -e "$REPO/.env" || -n "$(stack_containers)" ]]; then
         echo "matrix: nuking the stack the pass left"
-        printf 'nuke mediastack\n' | timeout --kill-after=60 1800 ./mediastack.sh uninstall --nuke </dev/null > "$d/stop-nuke.log" 2>&1 \
+        # its confirmation from the pipe — a </dev/null here took its place, and the nuke read nothing (found live, 22 Dec 2026)
+        printf 'nuke mediastack\n' | timeout --kill-after=60 1800 ./mediastack.sh uninstall --nuke > "$d/stop-nuke.log" 2>&1 \
             || die "the nuke failed ($d/stop-nuke.log) — the box is not clean: look before the next run"
     fi
     [[ -s "$d/start" ]] || die "$d/start is missing (a run from before it was written): reset the folder by hand — docs/testing.md"
