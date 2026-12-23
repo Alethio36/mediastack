@@ -506,9 +506,17 @@ out=$(eg 1 1)
 out=$(eg 0 0)
 [[ "$out" == *"both work now"* && "$out" == *"came back right after"* ]] || fail_ "both working by then: it came back, said so: $out"; pass
 # doctor and leak-test take their tunnel checks through vpn_try
-grep -q 'vpn_try out sudo docker exec "$gcn" wget -q --spider --timeout=8 "$VPN_EGRESS_URL"' <(declare -f gluetun_doctor) \
+grep -q 'vpn_try out gluetun_probe "$gcn" wget -q --spider --timeout=8 "$VPN_EGRESS_URL"' <(declare -f gluetun_doctor) \
     && grep -q 'tunnel egress intermittent' <(declare -f gluetun_doctor) || fail_ "doctor's egress: 3 tries, a later success a warning"; pass
 # the packet size is gluetun's own again: the 1400 pin rested on a wrong diagnosis (failures went on with it, 13 Dec 2026)
 ! grep -q 'WIREGUARD_MTU' services/gluetun/compose.yml || fail_ "gluetun's packet size is not pinned"; pass
+
+# a probe into gluetun that goes out is bounded from the host: wget's --timeout misses its name lookup, and doctor
+# hung 4 minutes a try while the tunnel was down behind Unbound (found by the matrix, 22 Dec 2026)
+mkdir -p "$T/slowbin"; printf '#!/bin/sh\nsleep 30\n' > "$T/slowbin/sudo"; chmod +x "$T/slowbin/sudo"
+rc=0; t0=$SECONDS
+( unset -f sudo; PATH=$T/slowbin:$PATH; VPN_PROBE_LIMIT=1; gluetun_probe c-gluetun wget -q --spider --timeout=8 https://github.com ) || rc=$?
+(( rc == 124 && SECONDS - t0 < 10 )) || fail_ "a probe that does not answer is stopped at its limit (rc $rc, $((SECONDS - t0)) s)"; pass
+! grep -nE 'sudo docker exec "\$(gcn|\(svc_cname gluetun\))" (wget|nslookup)' services/gluetun/*.sh || fail_ "every probe into gluetun that goes out is bounded (gluetun_probe)"; pass
 
 echo "test-leak: $checks checks passed"

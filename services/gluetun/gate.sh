@@ -144,6 +144,32 @@ leak_gate_up() { # up's gate: the full leak-test before the VPN group starts; a 
 LEAK_PROVEN=leak-proven   # local/state: "<container id> <started at>" of the gluetun last proven
 gluetun_instance() { local cn; cn=$(svc_cname gluetun); echo "$(c_id "$cn") $(c_get "$cn" '.State.StartedAt')"; }
 leak_proof_record() { INSPECT_JSON=""; state_set "$LEAK_PROVEN" "$(gluetun_instance)"; }
+# ---- gluetun's DNS: up after its tunnel ----
+# gluetun points its namespace's resolv.conf at its own resolver only once its DNS is up — after the
+# tunnel, and after its blocklists are fetched (over 2 minutes once). Checked before that, the leak test
+# found the namespace asking elsewhere and closed the gate for good: no leak, only too early, and nobody
+# came to open it (found by the matrix, 22 Dec 2026: a restarted gluetun, its group held all along). So a
+# young gluetun's DNS is waited for — its group held meanwhile, never started — and judged a leak only past
+# GLUETUN_DNS_SETTLE: then the leak test's FAIL stands, the gate closed, as before.
+GLUETUN_DNS_SETTLE=600   # seconds from gluetun's start its DNS may still be coming up
+VPN_DNS_WAIT=60          # seconds a start waits for it (the 5-minute check holds the stack's lock meanwhile: test-gate keeps it short)
+gluetun_dns_up() { # rc 0 when the namespace asks gluetun's own resolver
+    sudo docker exec "$(svc_cname gluetun)" sh -c 'grep -q "^nameserver 127.0.0.1" /etc/resolv.conf' 2>/dev/null   # addr-ok: gluetun's own resolver
+}
+gluetun_age() { # -> seconds since gluetun started (a large number when unreadable: judged as settled)
+    local s; s=$(date -d "$(c_get "$(svc_cname gluetun)" .State.StartedAt)" +%s 2>/dev/null) || { echo 999999; return 0; }
+    echo $(( $(date +%s) - s ))
+}
+gluetun_dns_wait() { # gluetun_dns_wait SECONDS — rc 0: its DNS is up, or gluetun is past settling (the leak test judges); rc 1: young and not up yet
+    local t0=$SECONDS
+    while :; do
+        gluetun_dns_up && return 0
+        (( $(gluetun_age) >= GLUETUN_DNS_SETTLE )) && return 0
+        (( SECONDS - t0 < $1 )) || return 1
+        sleep 5
+    done
+}
+
 gluetun_proven() { local p; p=$(state_get "$LEAK_PROVEN"); [[ -n "$p" && "$p" == "$(gluetun_instance)" ]]; }
 
 # ---- gluetun recreated: its group stops first ----
@@ -206,6 +232,10 @@ vpn_start_group() { # vpn_start_group [--no-recreate] SVC... — start these VPN
         return 3
     fi
     vpn_tunnel_ensure || return 1
+    if ! gluetun_dns_wait "$VPN_DNS_WAIT"; then
+        warn "gluetun's DNS is not up yet ($(gluetun_age)s since it started) — not starting: $* (the 5-minute check starts them once it is)"
+        return 3
+    fi
     if gluetun_proven; then lonly=1; fi
     hr "Leak gate: $( (( lonly )) && echo "local checks (gluetun proven since it started)" || echo "full checks (gluetun started since it was last proven)") before starting $*"
     leak_test_run 0 "$lonly" || rc=$?
@@ -254,6 +284,11 @@ vpn_supervise() { # vpn_supervise [full] — local or full checks (as gluetun's 
     if (( ${#missing[@]} )); then
         vpn_start_group --no-recreate "${missing[@]}" || rc=$?
         (( rc != 1 )) || return 1
+        return 0
+    fi
+    # all running: their checks wait for gluetun's DNS as a start does (a check before it is up is no leak, only too early)
+    if ! gluetun_dns_wait "$VPN_DNS_WAIT"; then
+        info "vpn-watch: gluetun's DNS is not up yet ($(gluetun_age)s since it started) — checked again in 5 minutes"
         return 0
     fi
     if [[ "$full" != full ]] && gluetun_proven; then lonly=1; fi

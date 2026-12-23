@@ -187,7 +187,7 @@ lt_tunnel_ip() { # lt_tunnel_ip GLUETUN HOSTID_OK — the exit address (Mullvad'
     local gcn=$1 hok=$2 out ip org m
     # tried VPN_TRIES times: a VPN server's path dropping for a while is not
     # an unproven tunnel (the install matrix, 13 Dec 2026 — services/gluetun/vpn.sh)
-    vpn_try out sudo docker exec "$gcn" wget -qO- --timeout=10 https://am.i.mullvad.net/json \
+    vpn_try out gluetun_probe "$gcn" wget -qO- --timeout=10 https://am.i.mullvad.net/json \
         || { lt_unproven "tunnel address: Mullvad's checker did not answer through the tunnel in $VPN_TRIES tries ($(oneline "${out:-no reply within 10 s}"))"; return 0; }
     (( VPN_TRIED == 1 )) || warn "tunnel address: Mullvad's checker answered on try $VPN_TRIED of $VPN_TRIES (the VPN server's path dropping for a while)"
     ip=$(jq -r '.ip // empty' <<<"$out" 2>/dev/null || true); org=$(jq -r '.organization // "?"' <<<"$out" 2>/dev/null || true)
@@ -205,7 +205,7 @@ lt_tunnel_ip() { # lt_tunnel_ip GLUETUN HOSTID_OK — the exit address (Mullvad'
 
 lt_udp_identity() { # lt_udp_identity GLUETUN HOSTID_OK — Google's resolver, asked over plain UDP, names the subnet the query came from
     local gcn=$1 hok=$2 out net m
-    out=$(sudo docker exec "$gcn" nslookup -type=txt o-o.myaddr.l.google.com 8.8.8.8 2>&1 || true)
+    out=$(gluetun_probe "$gcn" nslookup -type=txt o-o.myaddr.l.google.com 8.8.8.8 2>&1 || true)
     net=$(grep -oE 'edns0-client-subnet [0-9.]+/[0-9]+' <<<"$out" | awk 'NR == 1 { print $2 }' || true)
     [[ -n "$net" ]] || { lt_unproven "UDP exit: Google's resolver reported no client subnet ($(oneline "$out"))"; return 0; }
     (( hok )) || { lt_unproven "UDP exit $net not compared: $HOSTID_WHY"; return 0; }
@@ -301,11 +301,11 @@ lt_dns_lan_path() { # lt_dns_lan_path GLUETUN — the namespace must route the h
 
 lt_dns_resolvers() { # lt_dns_resolvers GLUETUN HOSTID_OK — bash.ws's extended test: ten never-seen names, every resolver that asked
     local gcn=$1 hok=$2 id i out json n bad who
-    id=$(sudo docker exec "$gcn" wget -qO- --timeout=10 https://bash.ws/id 2>&1 || true)
+    id=$(gluetun_probe "$gcn" wget -qO- --timeout=10 https://bash.ws/id 2>&1 || true)
     [[ "$id" =~ ^[0-9a-f]+$ ]] || { lt_unproven "DNS resolvers: bash.ws gave no test id ($(oneline "$id"))"; return 0; }
     # never-seen names: no cache can answer, so every resolver in the path shows
-    for i in 1 2 3 4 5 6 7 8 9 10; do sudo docker exec "$gcn" nslookup "$i.$id.bash.ws" >/dev/null 2>&1 || true; done
-    out=$(sudo docker exec "$gcn" wget -qO- --timeout=10 "https://bash.ws/dnsleak/test/$id?json" 2>&1 || true)
+    for i in 1 2 3 4 5 6 7 8 9 10; do gluetun_probe "$gcn" nslookup "$i.$id.bash.ws" >/dev/null 2>&1 || true; done
+    out=$(gluetun_probe "$gcn" wget -qO- --timeout=10 "https://bash.ws/dnsleak/test/$id?json" 2>&1 || true)
     json=$(jq -c '[.[] | select(.type == "dns")]' <<<"$out" 2>/dev/null || echo '[]')
     n=$(jq 'length' <<<"$json")
     (( n > 0 )) || { lt_unproven "DNS resolvers: bash.ws saw no resolver ($(oneline "$out"))"; return 0; }
@@ -544,8 +544,8 @@ lt_dns_host_path() { # lt_dns_host_path GLUETUN — a name nobody knows, looked 
         lt_unproven "DNS outside the tunnel: the capture did not start ($(oneline "$(cat "$err")"))"
         wait "$pid" 2>/dev/null || true; rm -f "$cap" "$err"; return 0
     fi
-    sudo docker exec "$gcn" nslookup "$name" >/dev/null 2>&1 || true
-    sudo docker exec "$gcn" nslookup "$name.example.com" >/dev/null 2>&1 || true
+    gluetun_probe "$gcn" nslookup "$name" >/dev/null 2>&1 || true
+    gluetun_probe "$gcn" nslookup "$name.example.com" >/dev/null 2>&1 || true
     wait "$pid" 2>/dev/null || true
     n=$(grep -c -- "$name" "$cap" || true)
     if (( n > 0 )); then lt_fail "DNS outside the tunnel: a lookup inside the namespace left the host as a query ($(oneline "$(grep -- "$name" "$cap" | sed -n 1p)"))"
@@ -568,7 +568,7 @@ lt_control_server() { # lt_control_server GLUETUN — gluetun's control API: ref
         elif grep -qi 'refused' <<<"$r"; then lt_pass "control server: refused from the stack network (bound to gluetun's own localhost)"   # addr-ok: a message, no address
         else lt_unproven "control server: the probe from the stack network ended unclear ($(oneline "$r"))"; fi
     fi
-    out=$(sudo docker exec "$gcn" wget -qS -O /dev/null --timeout=5 http://127.0.0.1:8008/v1/vpn/status 2>&1 || true)   # addr-ok: gluetun's control server, probed from inside its namespace
+    out=$(gluetun_probe "$gcn" wget -qS -O /dev/null --timeout=5 http://127.0.0.1:8008/v1/vpn/status 2>&1 || true)   # addr-ok: gluetun's control server, probed from inside its namespace
     if grep -q ' 401' <<<"$out"; then lt_pass "control server: asks for credentials from inside the namespace (401)"
     elif grep -q ' 200' <<<"$out"; then lt_fail "control server: answers WITHOUT credentials from inside the namespace (HTTP 200) — gluetun's auth default changed"
     else lt_unproven "control server: no readable answer from inside the namespace ($(oneline "$out"))"; fi
@@ -594,7 +594,7 @@ lt_ipv6() { # lt_ipv6 GLUETUN [LOCAL] — the namespace has no IPv6 at all; wher
         info "IPv6: this host has no IPv6 route — no IPv6 to leak out of it (egress not tried)"; return 0
     fi
     # ipv6.google.com has only an IPv6 address: reaching it from the namespace means IPv6 gets out
-    if sudo docker exec "$gcn" wget -q -T 8 -O /dev/null https://ipv6.google.com >/dev/null 2>&1; then
+    if gluetun_probe "$gcn" wget -q -T 8 -O /dev/null https://ipv6.google.com >/dev/null 2>&1; then
         lt_fail "IPv6 egress SUCCEEDED inside the tunnel's namespace — IPv6 leaks past the VPN"
     else
         lt_pass "IPv6: the host has it, the tunnel's namespace has none"

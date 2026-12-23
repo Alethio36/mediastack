@@ -652,13 +652,20 @@ vpn_try() { # vpn_try VAR CMD... — CMD until it succeeds, up to VPN_TRIES time
     return "$_rc"
 }
 
+# A probe into gluetun that goes out (wget, nslookup) is bounded from here: wget's own --timeout does
+# not cover its name lookup, and with Unbound as gluetun's DNS and the tunnel down, one 8-second probe
+# waited over 4 minutes — doctor hung while the tunnel was down (found by the matrix, 22 Dec 2026)
+VPN_PROBE_LIMIT=20   # seconds
+gluetun_probe() { # gluetun_probe CONTAINER CMD... — docker exec into gluetun, stopped after VPN_PROBE_LIMIT seconds (rc 124); a test's sudo stand-in runs as it is
+    if declare -F sudo >/dev/null; then sudo docker exec "$@"; else timeout -k 2 "$VPN_PROBE_LIMIT" sudo docker exec "$@"; fi
+}
 VPN_EGRESS_IP_URL=https://1.1.1.1   # addr-ok: Cloudflare answers HTTPS at its resolver's address — a connection that needs no DNS
 vpn_egress_why() { # GLUETUN URL ITS-ANSWER — no egress, said with which part failed: a name looked up alone, a connection by address alone
     local gcn=$1 url=$2 ans=$3 host mtu dns=0 conn=0 what why fix
     host=${url#*://}; host=${host%%/*}
     mtu=$(sudo docker exec "$gcn" cat /sys/class/net/tun0/mtu 2>/dev/null) || mtu="unreadable"
-    sudo docker exec "$gcn" nslookup "$host" 127.0.0.1 >/dev/null 2>&1 && dns=1   # addr-ok: gluetun's own resolver, asked from inside its namespace
-    sudo docker exec "$gcn" wget -q --spider --timeout=8 "$VPN_EGRESS_IP_URL" >/dev/null 2>&1 && conn=1
+    gluetun_probe "$gcn" nslookup "$host" 127.0.0.1 >/dev/null 2>&1 && dns=1   # addr-ok: gluetun's own resolver, asked from inside its namespace
+    gluetun_probe "$gcn" wget -q --spider --timeout=8 "$VPN_EGRESS_IP_URL" >/dev/null 2>&1 && conn=1
     case "$dns$conn" in
         01) what="DNS fails, a connection by address works"
             why="names do not resolve through the tunnel — gluetun's DNS (its resolvers, asked through the tunnel) is failing; the tunnel itself carries — downloads are dead (not leaking — kill-switch)"
@@ -702,12 +709,12 @@ gluetun_doctor() { # doctor: every VPN'd service joined to the live tunnel, and 
         # egress first (what the apps need), then who the internet sees: an
         # address-lookup service failing is not the tunnel failing
         local gcn out ip; gcn=$(svc_cname gluetun)
-        if ! vpn_try out sudo docker exec "$gcn" wget -q --spider --timeout=8 "$VPN_EGRESS_URL"; then
+        if ! vpn_try out gluetun_probe "$gcn" wget -q --spider --timeout=8 "$VPN_EGRESS_URL"; then
             vpn_egress_why "$gcn" "$VPN_EGRESS_URL" "${out:-no reply within 8 s}"
         else
             (( VPN_TRIED == 1 )) || warn "tunnel egress intermittent: $((VPN_TRIED - 1)) of $VPN_TRIED tries failed — the VPN server's path dropping for a while; if it keeps happening, another server: VPN_SERVER_* (services/gluetun/README.md)"
             vpn_pf_doctor
-            vpn_try out sudo docker exec "$gcn" wget -qO- --timeout=8 https://am.i.mullvad.net/json || true
+            vpn_try out gluetun_probe "$gcn" wget -qO- --timeout=8 https://am.i.mullvad.net/json || true
             ip=$(jq -r '.ip // empty' <<<"$out" 2>/dev/null || true)
             if [[ -n "$ip" ]]; then ok "tunnel egress works; public IP $ip ($(jq -r '.organization // "?"' <<<"$out"))"
             else warn "tunnel egress works; its public IP is unknown — Mullvad's checker: $(oneline "${out:-no answer}")"; fi
@@ -732,7 +739,7 @@ vpn_egress_ready() { # vpn_egress_ready SVC -> 0 when SVC may go out; else a FAI
     [[ "$(jq -r --arg s "$who" '.services[$s].network_mode // ""' <<<"$RENDERED_JSON")" == service:gluetun ]] || return 0
     gcn=$(svc_cname gluetun); t0=$(date +%s)
     while (( $(date +%s) - t0 < VPN_EGRESS_WAIT )); do
-        if out=$(sudo docker exec "$gcn" wget -q --spider --timeout=8 "$VPN_EGRESS_URL" 2>&1); then
+        if out=$(gluetun_probe "$gcn" wget -q --spider --timeout=8 "$VPN_EGRESS_URL" 2>&1); then
             good=$((good + 1)); (( good >= 2 )) && return 0
         else
             good=0

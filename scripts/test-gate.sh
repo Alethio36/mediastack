@@ -219,6 +219,8 @@ GSTART="2026-11-03T11:00:00Z"
 gluetun_proven && fail_ "gluetun restarted (same container, new start): no longer proven"; pass
 
 # ---- a gated start of group members ----
+DNS_DOWN=""; GAGE=9999; VPN_DNS_WAIT=0
+gluetun_dns_up() { [[ -z "$DNS_DOWN" ]]; }; gluetun_age() { echo "$GAGE"; }
 leak_test_run() { echo "test local=$2" >> "$LEAK_LOG"; return "$GATE_RC"; }
 DC() { echo "DC $*" >> "$UP_LOG"; }
 vpn_reattach_guard() { echo "guard" >> "$UP_LOG"; }
@@ -239,6 +241,16 @@ GATE_RC=1; RUNNING=""; : > "$LEAK_LOG"; : > "$UP_LOG"
 rc=0; vpn_start_group qbittorrent > /dev/null 2>&1 || rc=$?
 (( rc == 3 )) && ! grep -q "DC up" "$UP_LOG" && leak_gate_closed || fail_ "a FAIL: the gate closes, nothing starts (rc $rc; $(paste -sd'|' "$UP_LOG"))"; pass
 state_del "$LEAK_GATE"; GATE_RC=0
+# gluetun's DNS not up yet: a young gluetun is waited for, its group held — never a leak (the matrix, 22 Dec 2026)
+DNS_DOWN=1; GAGE=120; : > "$LEAK_LOG"; : > "$UP_LOG"
+rc=0; vpn_start_group qbittorrent > /dev/null 2>&1 || rc=$?
+(( rc == 3 )) && [[ ! -s "$LEAK_LOG" ]] && ! grep -q "DC up" "$UP_LOG" && ! leak_gate_closed || fail_ "a young gluetun's DNS not up: held, nothing tested, the gate left open (rc $rc)"; pass
+GAGE=$GLUETUN_DNS_SETTLE; : > "$LEAK_LOG"
+vpn_start_group qbittorrent > /dev/null 2>&1 || true
+grep -q "^test local=" "$LEAK_LOG" || fail_ "past settling, its DNS still not up: the leak test judges (its FAIL closes the gate)"; pass
+DNS_DOWN=""; GAGE=9999; state_del "$LEAK_GATE"; GATE_RC=0
+(( VPN_WATCH_WAIT + $(sed -n 's/^VPN_DNS_WAIT=\([0-9]*\).*/\1/p' services/gluetun/gate.sh) <= MAINT_SHORT_WAIT )) \
+    || fail_ "the 5-minute check's waits, gluetun's and its DNS's, stay inside what a command you start waits for the lock"; pass
 
 # ---- the supervisor ----
 RUNNING="gluetun jellyfin"; : > "$LEAK_LOG"; : > "$UP_LOG"
@@ -249,6 +261,10 @@ vpn_supervise > /dev/null 2>&1
 ! grep -q "DC up" "$UP_LOG" && grep -qx "test local=1" "$LEAK_LOG" || fail_ "all running, gluetun proven: the local checks only, nothing started ($(paste -sd'|' "$UP_LOG"))"; pass
 grep -qx "wait --recover gluetun" "$UP_LOG" && [[ "$(cat "$T/waitmax")" == "$VPN_WATCH_WAIT" ]] && (( VPN_WATCH_WAIT * 2 <= MAINT_SHORT_WAIT )) \
     || fail_ "the check waits for gluetun briefly, holding the lock: a command you start (up to ${MAINT_SHORT_WAIT}s) still gets it (waited up to $(cat "$T/waitmax")s)"; pass
+DNS_DOWN=1; GAGE=120; : > "$LEAK_LOG"; : > "$UP_LOG"
+vpn_supervise > /dev/null 2>&1
+[[ ! -s "$LEAK_LOG" ]] && ! leak_gate_closed || fail_ "all running, a young gluetun's DNS not up: no check yet, the gate left open"; pass
+DNS_DOWN=""; GAGE=9999
 RUNNING="jellyfin"; : > "$LEAK_LOG"; : > "$UP_LOG"
 vpn_supervise > /dev/null 2>&1
 [[ ! -s "$LEAK_LOG" ]] && ! grep -q "DC up" "$UP_LOG" || fail_ "gluetun not running: nothing tested, nothing started (Docker restarts it)"; pass
