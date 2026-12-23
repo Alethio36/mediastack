@@ -944,7 +944,7 @@ disturb_step() { # EV SCENARIO... — the disturbances named (all: chaos-live's 
     local ev=$1 rc f sc v; shift
     printf '%s\n' "$KNOWN" > "$OUT/known.txt"
     say "  disturbances (chaos-live): $*"
-    rc=0; MSMATRIX_CONFIG_DISK=$LONG_CFG MSMATRIX_EXPORT=$LONG_EXPORT timeout --kill-after=60 "$((LIMIT_DISTURB * 60))" "$REPO/scripts/chaos-live.sh" --test-box --unattended "$@" </dev/null > "$ev/disturbances.log" 2>&1 || rc=$?
+    rc=0; MSMATRIX_CONFIG_DISK=$LONG_CFG MSMATRIX_EXPORT=$LONG_EXPORT MSMATRIX_EVIDENCE=$ev timeout --kill-after=60 "$((LIMIT_DISTURB * 60))" "$REPO/scripts/chaos-live.sh" --test-box --unattended "$@" </dev/null > "$ev/disturbances.log" 2>&1 || rc=$?
     f=$(grep -E '^FAIL ' "$ev/disturbances.log" || true)
     if timed_out "$rc"; then problem "disturbances: out of time ($LIMIT_DISTURB min, disturbances.log)"
     elif [[ -n "$f" ]]; then while IFS= read -r l; do problem "disturbance: ${l#FAIL }"; done <<<"$f"
@@ -1030,7 +1030,12 @@ for p in "${PASSES[@]}"; do
         if (( LONG )) && [[ -z "$DISTURB" ]] && want nights; then record nights NOT-RUN; fi
         if (( LONG )); then while IFS= read -r d; do [[ -z "$d" ]] || record "disturb:$d" NOT-RUN; done < <(disturb_names); fi
     fi
-    (( ${#PROBLEMS[@]} == 0 )) || evidence_logs "$ev"
+    if (( ${#PROBLEMS[@]} )); then
+        evidence_logs "$ev"
+        # what the containers' logs miss: the stack's own units (the VPN watch, people-sync, backup, doctor's timer)
+        # shellcheck disable=SC2024  # the file is the operator's, written as them; only the journal needs root
+        sudo journalctl -u 'mediastack-*' --since "@$t0" --no-pager -o short-iso > "$ev/journal.log" 2>&1 || true
+    fi
     if [[ -d local/runs ]]; then cp -r local/runs "$ev/runs" 2>/dev/null || true; fi
 
     if (( last && KEEP_LAST )); then

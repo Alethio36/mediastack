@@ -64,4 +64,21 @@ for s in "${scen[@]}"; do
     grep -q "^sc_${s//-/_}() {" scripts/chaos-live.sh || fail_ "scenario $s has no sc_${s//-/_}"; pass
 done
 
+# a scenario that does not recover (the matrix, 22 Dec 2026: one stuck scenario cost a pass 8 of its 14): the moment kept,
+# then — unattended only — the stack put back with up and the rest run, each line saying so; by hand, the box left as it is
+ar=$(awk '/^await_recovery\(\)/,/^}/' scripts/chaos-live.sh)
+o=$(awk '/snapshot "\$name"/ { print "snapshot" } /reset_stack "\$name"/ { print "reset" } /box is left as it is for you/ { print "left" }' <<<"$ar" | paste -sd' ')
+[[ "$o" == "snapshot reset left" ]] && grep -q 'if (( UNATTENDED )); then reset_stack' <<<"$ar" || fail_ "not recovered: snapshotted first, then reset unattended or left by hand: $o"; pass
+sn=$(awk '/^snapshot\(\)/,/^}/' scripts/chaos-live.sh)
+grep -q 'mediastack.sh support --note' <<<"$sn" && grep -q "journalctl -u 'mediastack-\*' --since \"@\$SCEN_T0\"" <<<"$sn" && grep -q 'EVIDENCE/support-\$1.txt' <<<"$sn" \
+    || fail_ "the moment it failed: a support bundle and mediastack's journal since the scenario began, into the evidence folder"; pass
+rs=$(awk '/^reset_stack\(\)/,/^}/' scripts/chaos-live.sh)
+grep -q 'mediastack.sh up' <<<"$rs" && grep -q 'RESET_AT=\$1' <<<"$rs" && grep -q 'stop=1' <<<"$rs" && grep -q 'up did not put the stack back either' <<<"$rs" \
+    || fail_ "the reset: up, then back at the baseline (the rest run) or a finding of its own and a stop"; pass
+grep -q 'pass() { echo "PASS \$\*\${RESET_AT:+ (after the reset at \$RESET_AT)}"; }' scripts/chaos-live.sh \
+    && grep -q 'flunk() { echo "FAIL \$\*\${RESET_AT:+ (after the reset at \$RESET_AT)}"' scripts/chaos-live.sh || fail_ "after a reset, every line says so"; pass
+grep -q 'SCEN_T0=\$EPOCHSECONDS' <(sed -n '/^for s in "\${want\[@\]}"; do/,/^done/p' scripts/chaos-live.sh) || fail_ "each scenario's start kept, for its journal"; pass
+grep -q 'MSMATRIX_EVIDENCE=\$ev' scripts/matrix.sh && grep -q "journalctl -u 'mediastack-\*' --since \"@\$t0\"" scripts/matrix.sh \
+    || fail_ "the matrix: its pass folder given to chaos-live, and the pass's journal kept on a problem"; pass
+
 echo "OK chaos-live: $checks checks"

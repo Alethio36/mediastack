@@ -58,7 +58,10 @@
 # undoes what the stack should undo itself.
 #
 #   scripts/chaos-live.sh --test-box [--unattended] [SCENARIO...]   run (all by default); exit 1 if any failed
-#                                    (--unattended: no terminal — the install matrix's long run)
+#                                    (--unattended: no terminal — the install matrix's long run; a scenario
+#                                    that does not recover is snapshotted (a support bundle, mediastack's
+#                                    journal), then the stack is put back with up and the rest run, each line
+#                                    saying so — by hand, the box is left as it is and the rest skipped)
 #   scripts/chaos-live.sh --rules SRC...             print the firewall commands a drop of SRC uses
 # Run it on the box, from the repo, in a terminal (tmux: it takes 30-60 min).
 set -eEuo pipefail
@@ -142,9 +145,10 @@ trap 'exit 130' INT TERM
 undo_rules | ipt_apply   # a run stopped hard (the box lost power) left its chain: gone before anything
 undo_out_rules | ipt_apply
 
-fails=0 stop=0
-pass() { echo "PASS $*"; }
-flunk() { echo "FAIL $*"; fails=$((fails + 1)); }
+fails=0 stop=0 RESET_AT="" SCEN_T0=$EPOCHSECONDS
+# after a reset (unattended), every later line says so: read it as run on a stack put back by `up`
+pass() { echo "PASS $*${RESET_AT:+ (after the reset at $RESET_AT)}"; }
+flunk() { echo "FAIL $*${RESET_AT:+ (after the reset at $RESET_AT)}"; fails=$((fails + 1)); }
 note() { echo "  .. $*"; }
 stamp() { date +%H:%M:%S; }
 
@@ -225,8 +229,32 @@ await_recovery() { # await_recovery SCENARIO — no command of ours: polled unti
         sleep 30
     done
     flunk "$name: not recovered on its own after ${RECOVER_MIN} min — $why"
-    note "what it needs is the finding; the box is left as it is for you to look at, and the next scenarios are skipped"
-    stop=1   # the scenarios are called plainly (set -e holds in them): a finding is a flag, never a return code
+    snapshot "$name"
+    # the scenarios are called plainly (set -e holds in them): a finding is a flag, never a return code
+    if (( UNATTENDED )); then reset_stack "$name"
+    else note "what it needs is the finding; the box is left as it is for you to look at, and the next scenarios are skipped"; stop=1; fi
+}
+EVIDENCE=${MSMATRIX_EVIDENCE:-$work}   # the matrix's pass folder; by hand, this run's own
+snapshot() { # snapshot SCENARIO — the moment it failed, before anything is put back: a support bundle and mediastack's units' journal since it began
+    local b
+    if timeout -k 30 600 ./mediastack.sh support --note "chaos-live: $1 did not recover" </dev/null > "$work/support.out" 2>&1 \
+        && b=$(ls -t local/support/support-*.txt 2>/dev/null | sed -n 1p) && [[ -n "$b" ]]; then
+        cp "$b" "$EVIDENCE/support-$1.txt" && note "the moment it failed: $EVIDENCE/support-$1.txt"
+    else note "no support bundle for $1: $(grep -E '^(FAIL|ERROR)' "$work/support.out" | sed -n 1p)"; fi
+    # shellcheck disable=SC2024  # the file is the operator's, written as them; only the journal needs root
+    sudo journalctl -u 'mediastack-*' --since "@$SCEN_T0" --no-pager -o short-iso > "$EVIDENCE/journal-$1.log" 2>&1 || true
+}
+reset_stack() { # reset_stack SCENARIO — unattended: the stack put back the way a person would (up), then the next scenarios; it cannot be: stop
+    note "unattended: putting the stack back with up — the scenarios after this run on it, and say so"
+    timeout -k 60 1800 ./mediastack.sh up </dev/null > "$work/reset-up" 2>&1 || note "up: $(grep -E '^(FAIL|ERROR)' "$work/reset-up" | sed -n 1p)"
+    local t0=$SECONDS why=""
+    while (( SECONDS - t0 < RECOVER_MIN * 60 )); do
+        if recovered; then note "the stack is back at its baseline after up ($(( (SECONDS - t0) / 60 ))m)"; RESET_AT=$1; return 0; fi
+        sleep 30
+    done
+    flunk "$1: up did not put the stack back either, after ${RECOVER_MIN} min — $why"
+    note "what it needs is the finding; the box is left as it is, and the next scenarios are skipped"
+    stop=1
 }
 reported() { # reported SCENARIO — doctor, while it is broken, shows a FAIL the baseline did not
     local extra; extra=$(comm -13 <(echo "$baseline_fails") <(fails_of))
@@ -454,6 +482,7 @@ grep -q ' unhealthy$' <<<"$baseline_states" && { echo "ERROR a container is unhe
 note "$(wc -l <<<"$baseline_states") containers; doctor's FAIL lines kept as the baseline: $(grep -c . <<<"$baseline_fails" || true)"
 for s in "${want[@]}"; do
     echo "== $s ($(stamp))"
+    SCEN_T0=$EPOCHSECONDS
     "sc_${s//-/_}"
     (( ! stop )) || { echo; echo "chaos-live: stopped at $s — $fails failure(s)"; exit 1; }
 done
