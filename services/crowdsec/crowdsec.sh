@@ -497,7 +497,15 @@ crowdsec_doctor() { # doctor (while it runs): its plugin loaded, Traefik fetchin
     if ! list=$(sudo docker exec "$c" cscli bouncers list -o json 2>/dev/null); then
         d_fail "crowdsec: does not answer (cscli)" "its decisions reach Traefik no more" "./mediastack.sh logs crowdsec"; return 0
     fi
-    lp=$(jq -r '[.[]? | select(.name == "traefik") | .last_pull // empty][0] // empty' <<<"$list")
+    # Traefik's newest fetch, under "traefik" or any "traefik@<address>": CrowdSec registers the same key from a new
+    # address (Traefik's, after Docker restarts it) as an entry of its own, and the first one's last_pull stops there
+    # (found by the matrix, 22 Dec 2026: doctor failed a Traefik fetching every minute; upstream crowdsec#3422)
+    local p e best=0
+    while IFS= read -r p; do
+        [[ -n "$p" ]] || continue
+        e=$(date -d "$p" +%s 2>/dev/null) || continue
+        (( e > best )) && { best=$e; lp=$p; }
+    done < <(jq -r '.[]? | select(.name == "traefik" or (.name | startswith("traefik@"))) | .last_pull // empty' <<<"$list")
     if [[ -z "$lp" ]]; then
         d_fail "crowdsec: Traefik is not registered with it" "its decisions reach no one: nobody is stopped" "./mediastack.sh up"
     else

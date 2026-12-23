@@ -249,4 +249,13 @@ out=$( docker() { case "$*" in *"bouncers list"*) echo '[{"name":"traefik","last
 grep -q 'OK crowdsec: Traefik fetched its decisions 30s ago' <<<"$out" && ! grep -q 'last fetched its decisions' <<<"$out" \
     || fail_ "the age of Traefik's last fetch by CrowdSec's clock, not the host's: $out"; pass
 
+# Traefik's newest fetch across "traefik" and "traefik@<address>": CrowdSec makes an entry of its own for the same key
+# from Traefik's new address after a Docker restart, and the first one's last_pull stops (the matrix, 22 Dec 2026)
+out=$( docker() { case "$*" in
+           *"bouncers list"*) echo '[{"name":"traefik","last_pull":"2020-01-01T00:00:00Z"},{"name":"other","last_pull":"2020-01-01T00:15:00Z"},{"name":"traefik@172.20.0.9","last_pull":"2020-01-01T00:14:50Z"}]' ;;
+           *" date +%s") date -d 2020-01-01T00:15:00Z +%s ;; esac; return 0; }
+       crowdsec_live() { :; }; d_fail() { echo "FAIL $1"; }; ok() { echo "OK $*"; }; warn() { :; }; info() { :; }; host_pkg_installed() { return 1; }
+       crowdsec_doctor 2>&1 || true )
+grep -q 'OK crowdsec: Traefik fetched its decisions 10s ago' <<<"$out" || fail_ "the newest fetch of traefik and traefik@<address>, never another bouncer's: $out"; pass
+
 echo "test-crowdsec: $checks checks passed"
