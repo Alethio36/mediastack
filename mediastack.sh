@@ -543,8 +543,8 @@ resolve_deps() { # expand a service set to include all transitive dependencies
 }
 
 # ---------------------------------------------------------------- mounts --
-require_mounts() {
-    local root path expect actual
+require_mounts() { # require_mounts [held-ok] — every root where it belongs, or die; held-ok: a data folder the 5-minute check holds (its services stopped) is said and passed — for a job that writes none of them (a backup)
+    local held_ok=${1:-} root path expect actual
     for root in "${ROOTS[@]}"; do
         path=$(env_get "$root"); expect=$(env_get "${root}_SOURCE")
         # a relative root means .env was copied by hand: compose resolves it
@@ -554,7 +554,11 @@ require_mounts() {
   Run: ./mediastack.sh configure   (it stores absolute paths; Enter keeps every other answer)"
         if [[ "$root" == DATA_ROOT && -n "$(env_get DATA_ROOT_ID)" ]]; then
             # told by its marker, not its device name (lib/datamark.sh)
-            local why; why=$(data_root_verify) || die "DATA_ROOT ($path): $why"
+            local why
+            if ! why=$(data_root_verify); then
+                [[ "$held_ok" == held-ok ]] && lib_folder_held DATA_ROOT || die "DATA_ROOT ($path): $why"
+                warn "DATA_ROOT ($path): $(head -n1 <<<"$why") — what mounts it stays held; this goes on without it"
+            fi
             continue
         fi
         [[ -z "$path" || -z "$expect" ]] && continue
@@ -566,7 +570,7 @@ require_mounts() {
   The share is not mounted — starting now would write to the wrong disk.
   Fix: 'sudo mount $path' (or check the NAS), then retry."
     done
-    libraries_mounts_check   # and each library folder of its own place in use (lib/libraries.sh)
+    libraries_mounts_check "$held_ok"   # and each library folder of its own place in use (lib/libraries.sh)
 }
 
 # ----------------------------------------------------------- help / menu --

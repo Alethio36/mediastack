@@ -52,6 +52,16 @@ out=$(err require_mounts)
 [[ "$out" == *"has no marker"*"not mounted there"* ]] || fail_ "no marker: refused as an unmounted drive: $out"; pass
 out=$(err data_root_mark)
 [[ "$out" == *"has no marker"* && ! -e "$T/data/.mediastack-data" ]] || fail_ "up never marks a folder over a recorded id: $out"; pass
+# held-ok (a backup): the 5-minute check holding DATA_ROOT, its marker's absence is said and passed; not held, still refused
+# (the matrix, 23 Dec 2026: a backup at a NAS's reboot refused whole, though it copies no media)
+out=$(err require_mounts held-ok)
+[[ "$out" == *"has no marker"* ]] || fail_ "held-ok, the folder not held: still refused: $out"; pass
+state_set "$LIB_HELD" "DATA_ROOT"$'\t'"jellyfin sonarr"
+out=$( (require_mounts held-ok) </dev/null 2>&1 ) || fail_ "held-ok, DATA_ROOT held: passed: $out"
+[[ "$out" == *"DATA_ROOT ("*"has no marker"*"what mounts it stays held; this goes on without it"* ]] || fail_ "held-ok: the missing share said: $out"; pass
+out=$(err require_mounts)
+[[ "$out" == *"has no marker"* ]] || fail_ "held, but no held-ok (up, update, restore): still refused"; pass
+state_del "$LIB_HELD"
 sed "s/^id=.*/id=0123456789abcdef/" "$T/mark.keep" > "$T/data/.mediastack-data"
 out=$(err require_mounts)
 [[ "$out" == *"another drive's marker (id 0123456789abcdef; this install's is $id)"* ]] || fail_ "another drive: refused, naming both ids: $out"; pass

@@ -296,6 +296,9 @@ lib_mount_services() { # lib_mount_services HOST-DIR [all] -> the running servic
     return 0
 }
 libraries_held() { state_get "$LIB_HELD" | cut -f2 | tr ' ' '\n' | awk 'NF' | sort -u; }   # the services the check holds stopped
+lib_folder_held() { # lib_folder_held NAME — rc 0 when the 5-minute check holds the folder NAME (DATA_ROOT, [n], "<svc>'s folder"): its services stopped
+    awk -F'\t' -v n="$1" '$1 == n { f = 1 } END { exit !f }' <<<"$(state_get "$LIB_HELD")"
+}
 
 libraries_watch() { # the 5-minute check (vpn-watch): a data drive or library share gone — every service mounting it held stopped, ops told once; back: they start again
     local n p role want why held svcs running refused cause fix line rows=() s back=() start=() vpn=() still
@@ -514,19 +517,25 @@ _doctor_libraries() {
     done
 }
 
-libraries_mounts_check() { # require_mounts: each folder of its own place in use carries its marker (none recorded yet: it is there) — or die: a start, an update or a restore would write to the system disk
-    local n p want why
+libraries_mounts_check() { # libraries_mounts_check [held-ok] — require_mounts: each folder of its own place in use carries its marker (none recorded yet: it is there) — or die: a start, an update or a restore would write to the system disk; held-ok: one the 5-minute check holds is said and passed
+    local held_ok=${1:-} n p want why
     while IFS=$'\t' read -r n _ p; do
         [[ -n "$n" && "$p" != - ]] || continue
         want=$(state_get "$(lib_id_key "$n")")
         if [[ -n "$want" ]]; then
-            why=$(data_mark_verify "$p" "folder:$n" "$want") || die "library folder [$n] ($p): $why"
+            if ! why=$(data_mark_verify "$p" "folder:$n" "$want"); then
+                [[ "$held_ok" == held-ok ]] && lib_folder_held "[$n]" || die "library folder [$n] ($p): $why"
+                warn "library folder [$n] ($p): $(head -n1 <<<"$why") — what mounts it stays held; this goes on without it"
+            fi
         else
             timeout 5 sudo test -d "$p" || die "library folder [$n] ($p) is not there (or did not answer in 5 seconds) — mount its share or drive, then retry."
         fi
     done < <(state_get "$LIB_ACTIVE")
     while IFS=$'\t' read -r p want n; do
-        why=$(data_mark_verify "$p" "own:$n" "$want") || die "$n's folder ($p): $why"
+        if ! why=$(data_mark_verify "$p" "own:$n" "$want"); then
+            [[ "$held_ok" == held-ok ]] && lib_folder_held "$n's folder" || die "$n's folder ($p): $why"
+            warn "$n's folder ($p): $(head -n1 <<<"$why") — $n stays held; this goes on without it"
+        fi
     done < <(own_folder_rows)
     return 0
 }

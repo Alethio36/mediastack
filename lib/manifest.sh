@@ -221,7 +221,16 @@ manifest_notify_loss() { # manifest_notify_loss COMPARE-OUTPUT PREV-TS [FROM TO]
 }
 
 manifest_take() { # manifest_take [--accept]
-    load_env; require_mounts
+    load_env
+    # the share gone or hung: nothing to record today — an empty folder would read as every title lost. Said, never a
+    # failure: doctor and the 5-minute check report the share and tell ops (the matrix, 23 Dec 2026: the unit failed,
+    # and stayed failed until the next day's run)
+    local why
+    if [[ -n "$(env_get DATA_ROOT_ID)" ]] && ! why=$(data_root_verify); then
+        warn "manifest: skipped — DATA_ROOT ($(env_get DATA_ROOT)): $(head -n1 <<<"$why") The next one runs on schedule."
+        return 0
+    fi
+    require_mounts
     disk_watch   # first: a full disk can stop the manifest itself (lib/disk.sh)
     local dir latest new ts out cmp
     dir=$(manifest_dir); guard_gitignored "$dir" "Manifest folder" "a snapshot lists your whole library"

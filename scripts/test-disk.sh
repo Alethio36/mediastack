@@ -132,6 +132,9 @@ D_FAILS=0; _doctor_disk > /dev/null; (( D_FAILS == 1 )) || fail_ "doctor: a spac
 rm -f "$T/sent"; disk_watch > /dev/null; grep -q '^ops|The disk check could not run|failure$' "$T/sent" || fail_ "nightly: ops hears the check did not run"; pass
 SCRIPT_DIR=$SCRIPT_DIR_REAL
 awk '/^manifest_take\(\)/ { f = 1 } f && /^    disk_watch/ { ok = 1 } f && /scan/ { exit } END { exit !ok }' lib/manifest.sh || fail_ "the nightly manifest checks the disks first"; pass
+# a backup at a share's outage: the lock first, then the folder held as the 5-minute check would, then the mounts held-ok (the matrix, 23 Dec 2026)
+o=$(awk '/^backup_take\(\)/ { f = 1 } f && /maint_lock backup/ { print "lock" } f && /^    libraries_watch$/ { print "held" } f && /require_mounts held-ok/ { print "mounts"; exit }' lib/backup.sh | paste -sd' ')
+[[ "$o" == "lock held mounts" ]] || fail_ "backup: the lock, the hold, then the mounts held-ok — in that order: $o"; pass
 
 # disk_used: a file vanishing mid-count (du exits 1, still totals) is no error; no total is "" (13 Dec 2026: a live -wal stopped wire)
 out=$( sudo() { shift; echo "du: cannot access 'x.db-wal': No such file or directory" >&2; printf '4242\t/c\n'; return 1; }; set -o pipefail; disk_used -k /c ) \

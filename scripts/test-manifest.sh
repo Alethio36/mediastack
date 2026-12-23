@@ -42,6 +42,13 @@ mk $'tv/Weird\tShow/Season 01/ep\\one\nline.mkv' 777
 
 snap
 [[ $RC == 0 && $(count) == 1 && -z "$NOTES" ]] || fail_ "baseline: rc=$RC count=$(count) notes=$NOTES"; pass
+# the share gone (its marker missing): today's skipped, said, never a failure — an empty folder read as every title lost (the matrix, 23 Dec 2026)
+printf 'DATA_ROOT_ID=0123456789abcdef\n' >> "$ENV_FILE"
+data_root_verify() { echo "it has no marker (.mediastack-data): its drive or share is not mounted there"; return 1; }
+snap
+[[ $RC == 0 && $(count) == 1 && -z "$NOTES" && "$OUT" == *"manifest: skipped — DATA_ROOT"*"has no marker"*"next one runs on schedule"* ]] \
+    || fail_ "the share gone: skipped, rc 0, nothing recorded, nobody told twice: rc=$RC count=$(count) $OUT"; pass
+unset -f data_root_verify; sed -i '/^DATA_ROOT_ID=/d' "$ENV_FILE"
 
 a=$T/a.gz; b=$T/b.gz; manifest_scan "$a"; manifest_scan "$b"
 cmp -s "$a" "$b" || fail_ "identical trees must give byte-identical snapshots"; pass

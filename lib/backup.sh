@@ -139,9 +139,16 @@ gluetun_recreates() {
 # upgrade's version is applied), migrate (an import), rotate (before rotate-secrets) — an optional note, and one "svc version digest" line per container.
 # Information only: retention, restore and the skip rule never read it.
 backup_take() { # backup_take KIND NOTE — a full cold restore point into the GFS pool
-    load_env; require_mounts
+    load_env
     render   # once, here: point_record and backup_snapshot call service helpers in $( ) subshells
     maint_lock backup 0
+    # a data folder gone (a NAS rebooting at backup time): held now, as the 5-minute check would — its services stopped,
+    # ops told once — and the point taken all the same: a backup copies configs, never the media. Its cold stop takes only
+    # what runs, so what is held stays held (found by the matrix, 23 Dec 2026: the backup refused whole on the missing
+    # share, and held the lock the 5-minute check needed to stop the services writing to the empty folder)
+    libraries_watch
+    render
+    require_mounts held-ok
     local broot croot dest need have
     broot=$(env_get BACKUP_ROOT); croot=$(env_get CONFIG_ROOT)
     need=$(disk_used -k "$croot")
