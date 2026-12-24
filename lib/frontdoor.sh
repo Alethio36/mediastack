@@ -304,7 +304,9 @@ fd_sudo_target_lock() { # 2-3: the script and its libraries unwritable by that u
     #    owner), group/other read-only. With a distinct olivetin user this makes
     #    the script unwritable by the front door — asserted next.
     sudo chmod 755 "$script"
-    sudo chmod 644 "$SCRIPT_DIR"/lib/*.sh          # sourced as root; must not be writable
+    # go-w, not 644: a mode git tracks (lib/report-heartbeat.sh is 755, its unit
+    # runs it) changed here leaves the tree dirty, and upgrade refuses it
+    sudo chmod go-w "$SCRIPT_DIR"/lib/*.sh         # sourced as root; must not be writable
 
     # 3. THE load-bearing check: prove olivetin cannot rewrite what it can run as
     #    root. If it can, the whole model is void — fail loud, change nothing.

@@ -56,6 +56,17 @@ done
 [[ "$DAYS" =~ ^[1-9][0-9]?$ ]] || die "--days takes 1-99 (got: $DAYS)"
 [[ -z "$KNOWN" || -r "$KNOWN" ]] || die "known file not readable: $KNOWN"
 
+trash_unset() { # trash_unset ENVFILE -> 0 when an arr trash-sync manages is on (arrtype sonarr or radarr) and trash-sync never ran
+    local f n
+    grep -q '^TRASH_PROFILE_' "$1" && return 1
+    for f in services/*/compose.yml custom/services/*/compose.yml; do
+        [[ -e "$f" ]] && grep -qE 'mediastack\.arrtype: *"?(sonarr|radarr)"?' "$f" || continue
+        n=$(basename "$(dirname "$f")" | tr 'a-z-' 'A-Z_')
+        grep -qxE "ENABLE_$n=\"?yes\"?" "$1" && return 0
+    done
+    return 1
+}
+
 # the night jobs with timers (lib/backup.sh apply_timer), and the record of
 # this host's own address (gate.sh: daily) — refreshed on each simulated day,
 # as its timer would, or leak-test would judge it days old under the moved clock
@@ -103,7 +114,7 @@ fi
 command -v faketime >/dev/null || die "faketime is missing: sudo apt install faketime"
 command -v jq >/dev/null || die "jq is missing"
 [[ -f .env ]] || die "no .env — run it from a configured stack's folder"
-grep -q '^TRASH_PROFILE_' .env || die "trash-sync was never run here: every simulated update night would skip it.
+! trash_unset .env || die "trash-sync was never run here: every simulated update night would skip it.
   Run it once first: ./mediastack.sh trash-sync"
 sudo -v || die "sudo is needed"
 ( while kill -0 $$ 2>/dev/null; do sudo -n -v 2>/dev/null; sleep 60; done ) </dev/null >/dev/null 2>&1 &

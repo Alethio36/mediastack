@@ -57,7 +57,8 @@
 # trap: its firewall rules removed, a paused container unpaused) — it never
 # undoes what the stack should undo itself.
 #
-#   scripts/chaos-live.sh --test-box [--unattended] [SCENARIO...]   run (all by default); exit 1 if any failed
+#   scripts/chaos-live.sh --test-box [--unattended] [--known FILE] [SCENARIO...]   run (all by default); exit 1 if any failed
+#   (--known: doctor FAIL patterns, one ERE a line, never counted against a scenario — the matrix passes its own)
 #                                    (--unattended: no terminal — the install matrix's long run; a scenario
 #                                    that does not recover is snapshotted (a support bundle, mediastack's
 #                                    journal), then the stack is put back with up and the rest run, each line
@@ -110,7 +111,16 @@ if [[ "${1:-}" == --rules ]]; then shift; drop_rules "$@"; exit 0; fi
 if [[ "${1:-}" == --out-rules ]]; then out_rules; exit 0; fi
 [[ "${1:-}" == --test-box ]] || { echo "ERROR it breaks the stack on purpose: --test-box (a box you can revert)" >&2; exit 2; }
 shift
-UNATTENDED=0; [[ "${1:-}" == --unattended ]] && { UNATTENDED=1; shift; }
+UNATTENDED=0 KNOWN_PATS=""
+while [[ "${1:-}" == --* ]]; do
+    case "$1" in
+        --unattended) UNATTENDED=1; shift ;;
+        # doctor's FAIL lines a fresh install has by design (the matrix's own list): never a scenario's doing
+        --known) [[ -r "${2:-}" ]] || { echo "ERROR --known needs a readable file (got: ${2:-none})" >&2; exit 2; }
+                 KNOWN_PATS=$(grep -vE '^[[:space:]]*(#|$)' "$2" || true); shift 2 ;;
+        *) echo "ERROR unknown option: $1" >&2; exit 2 ;;
+    esac
+done
 want=("$@"); (( ${#want[@]} )) || want=("${SCENARIOS[@]}")
 for s in "${want[@]}"; do [[ " ${SCENARIOS[*]} " == *" $s "* ]] || { echo "ERROR no scenario '$s' (${SCENARIOS[*]})" >&2; exit 2; }; done
 (( UNATTENDED )) || [[ -t 0 ]] || { echo "ERROR run it in a terminal (or --unattended, as the matrix's long run does)" >&2; exit 2; }
@@ -161,6 +171,7 @@ states() { # every enabled service's container: name state health (sorted)
     done | sort
 }
 DOCTOR_MAX=${DOCTOR_MAX:-10}   # minutes: doctor takes ~1 on the test box; past this it hangs — a finding, never a wait (it waited 30 min on a hung database, Dec 2026)
+known_out() { if [[ -n "$KNOWN_PATS" ]]; then grep -vE -f <(printf '%s\n' "$KNOWN_PATS"); else cat; fi; }   # stdin less the --known lines
 fails_of() { # doctor's FAIL lines (sorted); a doctor that never finishes is one of them, what it waits on kept as evidence
     local pid t0=$SECONDS
     ./mediastack.sh doctor > "$work/doctor" 2>&1 & pid=$!
@@ -174,7 +185,7 @@ fails_of() { # doctor's FAIL lines (sorted); a doctor that never finishes is one
         echo "FAIL doctor did not finish within ${DOCTOR_MAX} min (it hangs)"; return 0
     fi
     wait "$pid" 2>/dev/null || true
-    grep '^FAIL' "$work/doctor" | grep -v '^FAIL doctor: ' | sort -u || true   # doctor exits 1 on a FAIL
+    grep '^FAIL' "$work/doctor" | grep -v '^FAIL doctor: ' | known_out | sort -u || true   # doctor exits 1 on a FAIL
 }
 egress() { # egress CONTAINER -> 0 when it reaches the internet (1.1.1.1 over HTTPS)
     sudo docker exec "$1" sh -c 'if command -v curl >/dev/null; then curl -sk -m 8 -o /dev/null https://1.1.1.1; else wget -q -T 8 -O /dev/null --no-check-certificate https://1.1.1.1; fi' >/dev/null 2>&1
@@ -292,7 +303,9 @@ sc_internet_down() {
     read -ra nets <<<"$subs"; drop_rules "${nets[@]}" | ipt_apply
     t0=$SECONDS; sleep 60
     reported internet-down
-    if gate_refuses > "$work/gate"; then pass "internet-down: every gated tool still refuses a signed-out visit"
+    # the gate is the portal's: with none, each tool's own login guards it, and its page answers 200 with its sign-in form
+    if ! signin_is authentik; then note "internet-down: no portal — the gate check skipped (each tool's own login guards it)"
+    elif gate_refuses > "$work/gate"; then pass "internet-down: every gated tool still refuses a signed-out visit"
     else flunk "internet-down: the gate let one through — $(cat "$work/gate")"; fi
     while (( SECONDS - t0 < OUTAGE_MIN * 60 )); do sleep 20; done
     undo_rules | ipt_apply

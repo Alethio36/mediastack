@@ -81,4 +81,24 @@ grep -q 'SCEN_T0=\$EPOCHSECONDS' <(sed -n '/^for s in "\${want\[@\]}"; do/,/^don
 grep -q 'MSMATRIX_EVIDENCE=\$ev' scripts/matrix.sh && grep -q "journalctl -u 'mediastack-\*' --since \"@\$t0\"" scripts/matrix.sh \
     || fail_ "the matrix: its pass folder given to chaos-live, and the pass's journal kept on a problem"; pass
 
+# the matrix's known list reaches it: a fresh install's by-design FAIL lines never count against a scenario
+# (the matrix, 23 Dec 2026: radarr-4k's "No indexers available" after gluetun-restart failed a pass)
+rc=0; PATH="$T/bin:$PATH" scripts/chaos-live.sh --test-box --unattended --known "$T/no-such-file" gluetun-restart > "$T/out" 2>&1 < /dev/null || rc=$?
+[[ "$rc" == 2 && "$(cat "$T/out")" == *"--known needs a readable file"* && ! -e "$T/sudo" ]] || fail_ "--known unreadable: refused, nothing run: rc=$rc $(cat "$T/out")"; pass
+eval "$(awk '/^known_out\(\)/,/\}$/' scripts/chaos-live.sh | sed -n 1p)"
+in=$'FAIL radarr-4k: No indexers available with RSS sync enabled\nFAIL jellyfin: not answering'
+KNOWN_PATS='No indexers (available|enabled)|^FAIL doctor: [0-9]+ problem'
+[[ "$(known_out <<<"$in")" == "FAIL jellyfin: not answering" ]] || fail_ "a known line left out, the rest kept: $(known_out <<<"$in")"; pass
+# shellcheck disable=SC2034  # read by known_out, eval'd above
+KNOWN_PATS=""
+[[ "$(known_out <<<"$in")" == "$in" ]] || fail_ "no --known: every line kept"; pass
+grep -q '| known_out | sort -u' <(sed -n '/^fails_of() {/,/^}/p' scripts/chaos-live.sh) || fail_ "doctor's lines pass through known_out, baseline and after alike"; pass
+grep -q 'chaos-live.sh" --test-box --unattended --known "\$OUT/known.txt"' scripts/matrix.sh || fail_ "the matrix passes its known list to chaos-live"; pass
+
+# the gate check is the portal's: with SIGNIN=none a tool's own sign-in page answers 200 (13-upstream, 23 Dec 2026: OliveTin)
+idn=$(sed -n '/^sc_internet_down() {/,/^}/p' scripts/chaos-live.sh)
+o=$(awk '/signin_is authentik/ { print "portal?" } /gate_refuses/ { print "gate" }' <<<"$idn" | paste -sd' ')
+[[ "$o" == "portal? gate" ]] && grep -q 'if ! signin_is authentik; then note' <<<"$idn" || fail_ "internet-down: the gate checked only with the portal on, a note otherwise: $o"; pass
+grep -q 'signin_is authentik ||' <(sed -n '/^sc_portal_db_hang() {/,/^}/p' scripts/chaos-live.sh) || fail_ "portal-db-hang: skipped without the portal"; pass
+
 echo "OK chaos-live: $checks checks"

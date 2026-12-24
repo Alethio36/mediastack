@@ -185,6 +185,14 @@ reset_folder() { # the repo as cloned, where the run started: what the pass made
 }
 
 upgrade_from() { sed -n 's/^# from: //p' "$FIX/$1.answers" | sed -n 1p; }   # upgrade_from PASS -> the ref its stack is first installed at (none: an ordinary pass)
+upgrade_restore_list() { sed -n 's/^# restore: //p' "$FIX/$1.answers" | paste -sd' '; }   # PASS -> the paths its notes restore
+upgrade_restore() { # PASS — what the upgrade notes ask of an install at the old version, first: its fixture's "# restore: PATH..." checked
+    # out as git has them (the old version's own flaw, which the version under test fixes, never holds back the promote that ships the fix)
+    local -a paths; read -ra paths <<<"$(upgrade_restore_list "$1")"
+    (( ${#paths[@]} )) || return 0
+    say "  as the upgrade notes ask first: git checkout -- ${paths[*]}"
+    git -C "$REPO" checkout -q -- "${paths[@]}"
+}
 
 upgrade_ref_problem() { # upgrade_ref_problem REF -> why an upgrade pass cannot start from REF, nothing when it can; rc 2: REF is this very version
     local sha
@@ -795,8 +803,13 @@ churn() { # EV SVC... — each disabled, then enabled again
 upgrade_check() { # EV REF — upgrade from the old version to the one under test, then back on the run's own branch
     local ev=$1 ref=$2 rc f want got
     say "  upgrade: $ref ($(git rev-parse --short "$ref")) to $(git rev-parse --short "$START_SHA"), $(git rev-list --count "$ref..$START_SHA") commit(s)"
+    upgrade_restore "$p" || problem "upgrade: the paths its notes restore could not be checked out ($(upgrade_restore_list "$p"))"
     rc=0; ms "$LIMIT_INSTALL" "$ev/upgrade.log" upgrade || rc=$?
     if timed_out "$rc"; then problem "upgrade: out of time ($LIMIT_INSTALL min)"; elif (( rc )); then problem "upgrade: exit $rc (upgrade.log)"; fi
+    # upgrade refuses a tracked file changed: which, and how (a mode is as much a change as content: 23 Dec 2026)
+    f=$(git status --porcelain -uno 2>/dev/null)
+    [[ -z "$f" ]] || { problem "upgrade: tracked files changed in the folder: $(awk '{ print $NF }' <<<"$f" | paste -sd' ')"
+                       { echo "#### the folder's tracked files, as upgrade left them"; echo "$f"; git diff --summary; } >> "$ev/upgrade.log" 2>&1; }
     grep -q 'Upgrade applied:' "$ev/upgrade.log" || problem "upgrade: not applied to the running stack (upgrade.log)"
     f=$(unknown_fails "$ev/upgrade.log"); [[ -z "$f" ]] || problem "upgrade: $(wc -l <<<"$f") FAIL line(s): $(head -3 <<<"$f" | tr '\n' '|')"
     [[ "$(git rev-parse HEAD)" == "$START_SHA" ]] || problem "upgrade: HEAD is $(git rev-parse --short HEAD), not the version under test"
@@ -944,7 +957,7 @@ disturb_step() { # EV SCENARIO... — the disturbances named (all: chaos-live's 
     local ev=$1 rc f sc v; shift
     printf '%s\n' "$KNOWN" > "$OUT/known.txt"
     say "  disturbances (chaos-live): $*"
-    rc=0; MSMATRIX_CONFIG_DISK=$LONG_CFG MSMATRIX_EXPORT=$LONG_EXPORT MSMATRIX_EVIDENCE=$ev timeout --kill-after=60 "$((LIMIT_DISTURB * 60))" "$REPO/scripts/chaos-live.sh" --test-box --unattended "$@" </dev/null > "$ev/disturbances.log" 2>&1 || rc=$?
+    rc=0; MSMATRIX_CONFIG_DISK=$LONG_CFG MSMATRIX_EXPORT=$LONG_EXPORT MSMATRIX_EVIDENCE=$ev timeout --kill-after=60 "$((LIMIT_DISTURB * 60))" "$REPO/scripts/chaos-live.sh" --test-box --unattended --known "$OUT/known.txt" "$@" </dev/null > "$ev/disturbances.log" 2>&1 || rc=$?
     f=$(grep -E '^FAIL ' "$ev/disturbances.log" || true)
     if timed_out "$rc"; then problem "disturbances: out of time ($LIMIT_DISTURB min, disturbances.log)"
     elif [[ -n "$f" ]]; then while IFS= read -r l; do problem "disturbance: ${l#FAIL }"; done <<<"$f"

@@ -3,6 +3,25 @@
 Problems that look like the stack is broken but aren't. Each entry: what you
 see, why, and the fix.
 
+## `upgrade` says "Working tree has local changes to tracked files"
+
+**What you see.** `./mediastack.sh upgrade` stops before pulling, and
+`git status` names `lib/report-heartbeat.sh` as modified, though you never
+edited it. `git diff` shows only `old mode 100755` / `new mode 100644`.
+
+**Why.** Earlier versions locked the panel's libraries down with
+`chmod 644 lib/*.sh`, which also took the execute bit off the heartbeat's
+script. Git tracks that bit, so it sees a changed file, and `upgrade` refuses
+a folder with changed tracked files. With the report on, the heartbeat also
+fails to run (`Permission denied`). Newer versions only take away the
+group's and others' write (`chmod go-w`), so this happens once.
+
+**Fix.** In the stack's folder:
+```
+git checkout -- lib/report-heartbeat.sh
+./mediastack.sh upgrade
+```
+
 ## Android phone can't open the stack by its LAN address
 
 **What you see.** On an Android phone on your home Wi-Fi, every browser fails

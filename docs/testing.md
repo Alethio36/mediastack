@@ -250,7 +250,12 @@ ends — about 9 GiB free on the box while it runs. `nights.log` and `disturbanc
   until a promote ships their fix — then `./mediastack.sh upgrade`. Its pull comes
   from the run's own branch (the old version is checked out on a branch of
   its own that follows it), never the network: the version under test
-  exactly. Judged: exit 0, applied to the running stack, no FAIL beyond the
+  exactly. A fixture's `# restore: PATH...` is what the upgrade notes ask
+  of an install at REF first (`git checkout -- PATH`, as its users will):
+  REF's own flaw never holds back the promote that fixes it; the line goes
+  once REF has the fix. Any tracked file still changed after the upgrade is
+  a problem, named, with `git status` and `git diff --summary` in
+  `upgrade.log` (upgrade refuses such a folder). Judged: exit 0, applied to the running stack, no FAIL beyond the
   known, HEAD the version under test, `.env` at its schema, the version
   applied recorded; then doctor, `wire --verify`, the leak test and the
   containers as after an install. A REF unknown or not behind this version

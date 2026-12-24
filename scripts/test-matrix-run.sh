@@ -233,6 +233,15 @@ reset_folder || fail_ "the reset after an upgrade pass: $(clone_where | paste -s
 START_SHA=$(git rev-parse v-old)
 reset_folder && fail_ "a folder at another commit than the run's start: not reset (rc 1)"; pass
 START_SHA=$(git rev-parse main)
+# what the upgrade notes ask first (a fixture's "# restore: PATH"): the file as git has it, its mode too; none: nothing done
+echo h > hb.sh; chmod 755 hb.sh; g add hb.sh; g commit -qm hb; START_SHA=$(git rev-parse HEAD)
+printf '# matrix pass up — x\n# from: v-old\n# restore: hb.sh\nSIGNIN=none\n' > "$FIX/up.answers"
+chmod 644 hb.sh; [[ -n "$(git status --porcelain -uno)" ]] || fail_ "a mode changed: git sees it"
+o=$(upgrade_restore up) || fail_ "upgrade_restore: rc $?"
+[[ -z "$(git status --porcelain -uno)" && -x hb.sh && "$o" == *"git checkout -- hb.sh"* ]] || fail_ "the restore: the mode back, said: $o $(git status --porcelain -uno)"; pass
+[[ -z "$(upgrade_restore plain)" ]] || fail_ "no '# restore:': nothing done"; pass
+grep -q 'upgrade_restore "\$p" || problem' <(sed -n '/^upgrade_check() {/,/^}/p' "$repo/scripts/matrix.sh") || fail_ "upgrade_check restores first, a failure its problem"; pass
+grep -q "tracked files changed in the folder" <(sed -n '/^upgrade_check() {/,/^}/p' "$repo/scripts/matrix.sh") || fail_ "upgrade_check names the tracked files it found changed"; pass
 for f in "$repo"/scripts/fixtures/matrix/*.answers; do
     r=$(sed -n 's/^# from: //p' "$f")
     [[ -z "$r" ]] || [[ "$r" == origin/stable ]] || fail_ "$(basename "$f"): an upgrade pass starts from stable, what its users run (got $r)"

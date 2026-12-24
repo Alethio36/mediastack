@@ -154,6 +154,12 @@ for u in $(grep -rhoE 'mediastack-[a-z@-]+\.(service|timer)' lib services medias
     grep -qxF "$u" <<<"$UNITS_LISTED" || fail_ "$u is written but uninstall never removes it (lib/footprint.sh)"; pass
 done
 
+# no mode set by number on the repo's own files: git tracks the execute bit, a
+# changed one leaves the tree dirty and upgrade refuses it (chmod 644 lib/*.sh
+# took report-heartbeat.sh's — the matrix's upgrade pass, 23 Dec 2026)
+bad=$(grep -nE 'chmod [0-7]{3,4} "?\$SCRIPT_DIR"?/' mediastack.sh lib/*.sh services/*/*.sh || true)
+[[ -z "$bad" ]] || fail_ "a tracked file's mode set by number (use go-w): $bad"; pass
+
 # every apt run goes through host_apt, which waits for the host's own apt run
 # to let go of its lock (unattended-upgrades held it as nuke ran — the matrix, 16 Dec 2026)
 bad=$(grep -nE '(^|[;&|{]|\)|then|do)[[:space:]]*sudo apt-get ' mediastack.sh lib/*.sh services/*/*.sh | grep -v '^lib/common.sh:[0-9]*:host_apt()' || true)   # as a command, not in a message

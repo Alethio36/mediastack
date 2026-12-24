@@ -3,6 +3,9 @@
 # (the answers are 12-portal's: the old version must take them — keep them to keys it knows)
 # needs: edge
 # from: origin/stable
+# (restore: stable's panel set lib/*.sh to 644, taking report-heartbeat.sh's execute bit, and upgrade refuses the changed file —
+#  troubleshooting.md's fix, done as its users will; drop this line once stable has the go-w fix)
+# restore: lib/report-heartbeat.sh
 CONFIGURE_MODE=quick
 START=yes
 SIGNIN=authentik

@@ -176,4 +176,17 @@ out=$(update_trash_sync; echo "SYNC=$UPDATE_SYNC")
 [[ "$out" == *SYNCED*"SYNC=done"* ]] || fail_ "a profile chosen: it syncs — $out"; pass
 popd >/dev/null; rm -rf "$TD"
 
+# soak asks for trash-sync's profiles only where trash-sync has an arr to
+# manage: a stack of readers or live TV has none (the matrix, 23 Dec 2026)
+eval "$(awk '/^trash_unset\(\) \{/,/^}/' scripts/soak.sh)"
+declare -F trash_unset >/dev/null || fail_ "soak.sh defines trash_unset"; pass
+printf 'ENABLE_LAZYLIBRARIAN=yes\nENABLE_LIDARR=yes\nENABLE_SONARR=no\n' > "$T/se"
+! trash_unset "$T/se" || fail_ "no sonarr or radarr on: soak does not ask for trash-sync"; pass
+printf 'ENABLE_RADARR_4K=yes\n' > "$T/se"
+trash_unset "$T/se" || fail_ "radarr-4k on, no profile: soak asks for trash-sync first"; pass
+printf 'ENABLE_SONARR_ANIME="yes"\n' > "$T/se"
+trash_unset "$T/se" || fail_ "sonarr-anime on (quoted): soak asks for trash-sync first"; pass
+printf 'ENABLE_SONARR=yes\nTRASH_PROFILE_SONARR=1080p\n' > "$T/se"
+! trash_unset "$T/se" || fail_ "trash-sync run: soak goes on"; pass
+
 echo "test-night-jobs: $checks checks passed"
