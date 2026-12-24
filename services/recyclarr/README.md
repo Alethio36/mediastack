@@ -33,8 +33,10 @@ The ones that run it; every option is in
   Hand edits to them are undone at the next sync — your changes belong in
   `custom/trash-overrides.yml`.
 - **With the scheduled updates**: each update run ends with a `trash-sync`.
-- **Inside gluetun's network**, joining the running tunnel without restarting
-  it, so the guides are fetched through the VPN.
+- **Inside gluetun's network** while there is a VPN, joining the running
+  tunnel without restarting it, so the guides are fetched through the VPN; on
+  the backend when the household runs without one (`VPN=off`,
+  docs/vpn-membership.md).
 
 ## What stays yours
 

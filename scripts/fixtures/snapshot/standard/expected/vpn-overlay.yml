@@ -208,6 +208,18 @@ services:
         bind:
           create_host_path: false
       - {type: bind, source: "/srv/fixture-data/torrent", target: "/data/torrent", bind: {create_host_path: false}}
+  flaresolverr:
+    network_mode: "service:gluetun"
+    depends_on:
+      gluetun:
+        condition: service_healthy
+    restart: "no"
+  recyclarr:
+    network_mode: "service:gluetun"
+    depends_on:
+      gluetun:
+        condition: service_healthy
+    restart: "no"
   authentik:
     networks: [mediastack-backend, mediastack-authentik-db]
   authentik-db:
@@ -291,7 +303,3 @@ services:
     networks: [mediastack-backend, mediastack-frontend]
   wizarr:
     networks: [mediastack-frontend]
-  flaresolverr:
-    restart: "no"
-  recyclarr:
-    restart: "no"

@@ -10,8 +10,10 @@ browser, waits out the challenge, and hands Prowlarr the result.
 ./mediastack.sh enable flaresolverr
 ```
 
-It has no page of its own and publishes no port: it runs inside gluetun's
-network (behind the VPN, always), and only Prowlarr talks to it.
+It has no page of its own and publishes no port, and only Prowlarr talks to
+it. It runs where the stack's VPN is: inside gluetun's network while there is
+a VPN, on the backend when the household runs without one (`VPN=off`,
+docs/vpn-membership.md).
 
 **Then tag the indexers that need it**: in Prowlarr, give each
 Cloudflare-protected indexer the tag `flared`. Only those go through

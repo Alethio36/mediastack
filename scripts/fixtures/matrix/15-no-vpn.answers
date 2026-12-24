@@ -1,0 +1,37 @@
+# matrix pass 15-no-vpn — a household with no VPN at all: qBittorrent, the arrs, Prowlarr with FlareSolverr and trash-sync, everything outside
+# (the VPN lines scripts/matrix.sh adds from your secrets file go unused here: no VPN; every other answer takes its recommendation)
+# churn: radarr
+CONFIGURE_MODE=quick
+START=yes
+SIGNIN=none
+DOWNLOAD_CLIENT=qbittorrent
+VPN=off
+ENABLE_APPRISE=no
+ENABLE_AUDIOBOOKSHELF=no
+ENABLE_BAZARR=no
+ENABLE_CLEANUPARR=no
+ENABLE_CLOUDFLARED=no
+ENABLE_DELUGE=no
+ENABLE_DISPATCHARR=no
+ENABLE_ERSATZTV=no
+ENABLE_FLARESOLVERR=yes
+ENABLE_GLUETUN=no
+ENABLE_JELLYFIN=yes
+ENABLE_JELLYSEARCH=no
+ENABLE_KAVITA=no
+ENABLE_LAZYLIBRARIAN=no
+ENABLE_LIDARR=no
+ENABLE_MEILISEARCH=no
+ENABLE_NAVIDROME=no
+ENABLE_NPM=no
+ENABLE_PIHOLE=no
+ENABLE_PROWLARR=yes
+ENABLE_QBITTORRENT=yes
+ENABLE_RADARR=yes
+ENABLE_RADARR_4K=no
+ENABLE_SEERR=no
+ENABLE_SONARR=yes
+ENABLE_SONARR_ANIME=no
+ENABLE_TRAEFIK=no
+ENABLE_TRANSMISSION=no
+ENABLE_WATCHSTATE=no

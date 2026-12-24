@@ -145,7 +145,9 @@ paste.
 * A VPN subscription from one of the providers in
   `services/gluetun/providers/` — every provider gluetun knows, over WireGuard
   where it has it, OpenVPN otherwise (only NordVPN is tested live so far) — or
-  your own WireGuard or OpenVPN config (`custom`)
+  your own WireGuard or OpenVPN config (`custom`). Recommended, not required:
+  a household can run with no VPN at all (`VPN=off`, configure asks;
+  [docs/vpn-membership.md](docs/vpn-membership.md), "No VPN at all")
 * Optional, for HTTPS hostnames: a domain with DNS on Cloudflare, or a
   certificate of your own for it
 * Optional, for people outside your home: a router you can forward ports
@@ -742,7 +744,7 @@ with the exact values to paste: [services/wizarr/README.md](services/wizarr/READ
   telling any one outside party both of your addresses. A check it cannot run
   is UNPROVEN, never a pass. A proven leak stops the VPN'd services until
   `up` proves gluetun again. Membership is operator-selectable with the
-  `vpn` command and audited by the tooling — see
+  `vpn` command and audited by the tooling, down to no VPN at all — see
   [docs/vpn-membership.md](docs/vpn-membership.md); what leaves your box, and
   to whom: [docs/privacy.md](docs/privacy.md).
 * **No telemetry by default.** Every app that reports usage, errors or its

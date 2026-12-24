@@ -775,6 +775,7 @@ judge_stack() { # EV TAG — doctor, wire --verify (and after the install or the
     fi
     [[ "$tag" == install || "$tag" == upgrade ]] || return 0
     say "  leak-test"
+    if grep -qx 'VPN=off' "$REPO/.env" 2>/dev/null; then note "leak-test: no VPN (VPN=off) — nothing to test"; say "  containers"; containers_judge "$ev"; return 0; fi
     rc=0; ms "$LIMIT_STEP" "$ev/leak-test.log" leak-test || rc=$?
     { (( rc == 0 )) && grep -q 'OK leak-test passed' "$ev/leak-test.log"; } || problem "leak-test: not every check proven (exit $rc, leak-test.log)"
     say "  containers"

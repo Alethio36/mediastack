@@ -125,6 +125,18 @@ services:
     labels:
       mediastack.vpn: "true"
     restart: "no"
+  flaresolverr:
+    network_mode: "service:gluetun"
+    depends_on:
+      gluetun:
+        condition: service_healthy
+    restart: "no"
+  recyclarr:
+    network_mode: "service:gluetun"
+    depends_on:
+      gluetun:
+        condition: service_healthy
+    restart: "no"
   authentik:
     networks: [mediastack-backend, mediastack-authentik-db]
   authentik-db:
@@ -165,7 +177,3 @@ services:
     networks: [mediastack-backend, mediastack-frontend]
   wizarr:
     networks: [mediastack-frontend]
-  flaresolverr:
-    restart: "no"
-  recyclarr:
-    restart: "no"

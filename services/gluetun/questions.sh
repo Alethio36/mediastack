@@ -216,6 +216,45 @@ gluetun_vpn_from_answers() { # the VPN from the answers file; a blank keeps what
     q_answered "VPN" "$prov ($t$( [[ "$t" == openvpn && -n "$protos" ]] && echo " over $(env_get OPENVPN_PROTOCOL)" )), its login set, $(vpn_servers_words "$prov")$(vpn_pf_words "$prov")"
 }
 
+vpn_mode_question() { # vpn_mode_question SVC... -> VPN_SEL: the services chosen, gluetun added when the answer is a VPN — asked (before what they need is resolved) only when services that run behind a VPN are chosen without gluetun
+    VPN_SEL="$*"
+    local want sel=" $* "
+    if answer VPN; then
+        if [[ "$REPLY_VAL" == off ]]; then
+            [[ "$sel" == *" gluetun "* ]] && { answer_refused "VPN=off, but gluetun is enabled (ENABLE_GLUETUN) — answer one of them the other way"; return 0; }
+            vpn_mode_set off; q_answered "VPN" "off — no VPN: every service outside it, downloads on your home address"
+            return 0
+        fi
+        vpn_mode_set on; q_answered "VPN" on
+    fi
+    [[ "$sel" == *" gluetun "* ]] && { vpn_mode_set on; return 0; }
+    vpn_off && { info "VPN: none (VPN=off, as before) — downloads use your home address"; return 0; }
+    want=$(vpn_wanted "$(tr ' ' ',' <<<"$*")" | paste -sd' ' -)
+    [[ -n "$want" ]] || return 0
+    # gluetun answered no, in the file or on the command line: adding it would overrule that
+    if answers_enable_any; then
+        answer_refused "gluetun is not enabled, but these run behind the VPN: $want — answer VPN=off to run without one (downloads then use your home address), or ENABLE_GLUETUN=yes"
+        return 0
+    fi
+    if q_quick; then
+        VPN_SEL+=" gluetun"; vpn_mode_set on
+        q_took "VPN" "on — gluetun added ($want run behind it)"; return 0
+    fi
+    if answers_checking; then q_unasked "VPN" "VPN=on|off, or ENABLE_GLUETUN"; return 0; fi
+    explain "A VPN, or none" \
+"These run behind a VPN by default, but no VPN (gluetun) is chosen:
+  $want
+With a VPN, trackers, indexers and download peers see the VPN's address.
+Without one they see your home address — your internet provider's terms, and
+your country's laws, are then yours to weigh."
+    if confirm "Run without a VPN?"; then
+        vpn_mode_set off; ok "VPN: none — every service outside it (VPN=off; to add one later: ./mediastack.sh configure)"
+    else
+        VPN_SEL+=" gluetun"; vpn_mode_set on
+        ok "VPN: gluetun added — its provider is asked next"
+    fi
+}
+
 gluetun_vpn_questions() { # configure's VPN step — only when something runs in the VPN
     svc_enabled gluetun || return 0
     local cur curt prov t

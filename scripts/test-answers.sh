@@ -118,6 +118,18 @@ refused 'SIGNIN=none\nNORDVPN_TOKEN=TOKEN\nENABLE_TRAEFIK=y\nENABLE_NPM=y\nSTACK
 refused 'SIGNIN=none\nNORDVPN_TOKEN=TOKEN\nDOWNLOAD_CLIENT=deluge\n' "DOWNLOAD_CLIENT=deluge is not among the download clients that run"; pass
 refused 'SIGNIN=none\nENABLE_SONARR=y\nVPN_PROVIDER=mullvad\nNORDVPN_TOKEN=TOKEN\n' "NORDVPN_TOKEN is for another VPN provider — VPN_PROVIDER is mullvad"; pass
 refused 'SIGNIN=none\nENABLE_SONARR=y\nVPN_PROVIDER=mullvad\n' "the VPN (mullvad, wireguard) needs WIREGUARD_PRIVATE_KEY"; pass
+# ---- a VPN, or none (VPN=off): never gluetun left out alone (services/gluetun/questions.sh) ----
+# what runs behind the VPN, from the fragments (their docker compose render, stood in for)
+vpn_side_rows() { printf 'flaresolverr\tfollow\ttrue\nprowlarr\ttoggle\ttrue\nradarr\ttoggle\ttrue\nunbound\ttunnel\ttrue\n'; }
+refused 'SIGNIN=none\nENABLE_RADARR=y\nENABLE_PROWLARR=y\nENABLE_GLUETUN=n\nENABLE_QBITTORRENT=n\nENABLE_SONARR=n\n' \
+    "gluetun is not enabled, but these run behind the VPN: prowlarr radarr — answer VPN=off to run without one"; pass
+refused 'SIGNIN=none\nENABLE_RADARR=y\nENABLE_GLUETUN=y\nNORDVPN_TOKEN=TOKEN\nVPN=off\n' "VPN=off, but gluetun is enabled (ENABLE_GLUETUN)"; pass
+fresh; answers 'SIGNIN=none\nENABLE_RADARR=y\nENABLE_PROWLARR=y\nENABLE_QBITTORRENT=y\nENABLE_GLUETUN=n\nVPN=off\n'; filed "$T/a.env" '' --fresh
+(( RC == 0 )) && [[ "$(envv VPN)" == off && ",$(envv COMPOSE_PROFILES)," != *",gluetun,"* ]] && has "VPN: off — no VPN" \
+    || fail_ "VPN=off: taken, gluetun left out (qBittorrent no longer brings it), said in the summary: $RC $(envv VPN) $(envv COMPOSE_PROFILES) $(cat "$T/out")"; pass
+fresh; answers 'SIGNIN=none\nENABLE_JELLYFIN=y\nENABLE_SEERR=y\nENABLE_GLUETUN=n\nENABLE_PROWLARR=n\nENABLE_QBITTORRENT=n\nENABLE_RADARR=n\nENABLE_SONARR=n\n'; filed "$T/a.env" '' --fresh
+(( RC == 0 )) && [[ "$(envv VPN)" == on ]] && ! has "VPN=off" || fail_ "nothing behind a VPN, no gluetun: nothing asked or refused: $(cat "$T/out")"; pass
+unset -f vpn_side_rows
 refused 'SIGNIN=none\nENABLE_SONARR=y\nVPN_PROVIDER=mullvad\nWIREGUARD_PRIVATE_KEY=wOEI9rqqbDwnN8/Bpp22sVz48T71vJ4fYmFWujulwUU=\n' "the VPN (mullvad, wireguard) needs WIREGUARD_ADDRESSES"; pass
 refused 'SIGNIN=none\nENABLE_SONARR=y\nVPN_PROVIDER=windscribe\nVPN_SERVER_COUNTRIES=Sweden\n' "VPN_SERVER_COUNTRIES: windscribe does not choose servers by country"; pass
 refused 'SIGNIN=none\nENABLE_SONARR=y\nVPN_PROVIDER=mullvad\nWIREGUARD_PRIVATE_KEY=nope\n' "WIREGUARD_PRIVATE_KEY: that is not a WireGuard key"; pass

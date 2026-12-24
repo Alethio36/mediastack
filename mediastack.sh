@@ -37,7 +37,7 @@ CGROUP_FILE=/proc/self/cgroup                     # scheduled_run reads it (a te
 STATE_DIR="$LOCAL_DIR/state"                      # pending work: one file per marker (state_get/state_set)
 ENV_BACKUP_DIR="$LOCAL_DIR/env-backups"           # .env before each schema migration
 ENV_BACKUP_KEEP=10                                # the oldest (your original) + the newest 9
-SCRIPT_SCHEMA=70
+SCRIPT_SCHEMA=71
 
 # Libraries — sourced, never executed (mode 644); every source line lives
 # here so the load order is visible in one place. Each lib says at its top
@@ -522,14 +522,15 @@ svc_deps()     { # direct dependencies: depends_on + shared network namespace
     render
     # a shard member is never a dependency of its own: it comes with its
     # primary's profile, so it is not a service to enable
-    jq -r --arg s "$1" '.services as $all | $all[$s]
-        | (((.depends_on // {}) | keys[]?) | select(($all[.].labels["mediastack.shard"] // "") == "")),
-          (if ((.network_mode // "") | startswith("service:"))
-           then (.network_mode | ltrimstr("service:")) else empty end)' \
-        <<<"$RENDERED_JSON" | sort -u
+    # no VPN (VPN=off): nothing needs gluetun, whatever an older overlay says (resolve_deps works it out once: SVC_DEPS_NOVPN)
+    jq -r --arg s "$1" --arg novpn "${SVC_DEPS_NOVPN-$(vpn_off && echo 1)}" '.services as $all | $all[$s]
+        | [(((.depends_on // {}) | keys[]?) | select(($all[.].labels["mediastack.shard"] // "") == "")),
+           (if ((.network_mode // "") | startswith("service:"))
+            then (.network_mode | ltrimstr("service:")) else empty end)]
+        | unique[] | select(. != "gluetun" or $novpn != "1")' <<<"$RENDERED_JSON"
 }
 resolve_deps() { # expand a service set to include all transitive dependencies
-    local set=" $* " grew=1 s d
+    local set=" $* " grew=1 s d SVC_DEPS_NOVPN; SVC_DEPS_NOVPN=$(vpn_off && echo 1)
     while (( grew )); do
         grew=0
         for s in $set; do
@@ -1003,11 +1004,10 @@ cmd_up()   {
     network_ensure
     # two phases: everything outside the VPN group (gluetun with it) first,
     # then the group — only once its own leak-test has proven gluetun
-    local group=() rest=()
+    local group=() rest=() vp
+    vp=$(vpn_mode_problem)   # the VPN chosen (or none, VPN=off) and what runs behind it agree (services/gluetun/vpn.sh)
+    [[ -z "$vp" ]] || die "The VPN and the services disagree: $vp"
     mapfile -t group < <(vpn_group)
-    if (( ${#group[@]} )); then
-        svc_enabled gluetun || die "VPN'd services are enabled (${group[*]}) but gluetun is not — enable gluetun, or move them out of the VPN (./mediastack.sh vpn)"
-    fi
     pull_missing || die "Pulling the images failed $PULL_TRIES times — the registry's message is above. Nothing was started. Try again shortly: ./mediastack.sh up"
     if svc_enabled gluetun; then vpn_provider_ready up; fi   # the provider, its keys, and an image that knows it — before gluetun starts on a guess
     if (( ${#group[@]} )); then

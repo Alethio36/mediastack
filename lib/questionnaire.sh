@@ -414,6 +414,9 @@ _configure_services() {
         services_ask
     fi
     [[ -n "$sel" ]] || die "No services selected — nothing to run."
+    # a VPN or none, before what the services need is resolved: answered off, nothing brings gluetun back (services/gluetun/questions.sh)
+    # shellcheck disable=SC2086  # a word list of services
+    vpn_mode_question $sel; sel=$VPN_SEL
     # shellcheck disable=SC2086  # a word list of services
     if answer SIGNIN; then ACCOUNTS_NOTE=" (from the answers file)" accounts_record "$REPLY_VAL" "$cur_list" $sel; else accounts_choose "$cur_list" $sel; fi
     sel=$ACCOUNTS_SEL

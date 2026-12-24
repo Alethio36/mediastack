@@ -49,6 +49,8 @@ a=$(answers_of "signin=none edge=tunnel vpn=none client=none media=none arrs=non
 grep -qx '# needs: tunnel' <<<"$a" && ! grep -q '# needs: edge' <<<"$a" && grep -qx 'ENABLE_CLOUDFLARED=yes' <<<"$a" && grep -qx 'ENABLE_GLUETUN=no' <<<"$a" \
     && grep -qx 'DOWNLOAD_CLIENT=' <<<"$a" && ! grep -q '^# churn' <<<"$a" \
     || fail_ "a tunnel pass with nothing else: $(paste -sd'|' <<<"$a")"; pass
+grep -qx 'VPN=off' <<<"$a" || fail_ "no VPN in a pass is VPN=off, never gluetun left out alone (configure refuses that): $(paste -sd'|' <<<"$a")"; pass
+! grep -q "^VPN=" <<<"$(answers_of "signin=none edge=traefik vpn=gluetun client=qbittorrent media=jellyfin arrs=base livetv=none readers=off dns=none" 0 g97)" || fail_ "a pass with the VPN says nothing of VPN= (on is the default)"; pass
 
 # a table that leaves a choice no value: refused, naming it
 printf 'signin=none|dns=none\tx\nsignin=none|dns=pihole\ty\n' > "$T/forbidden"

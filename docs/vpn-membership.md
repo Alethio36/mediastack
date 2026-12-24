@@ -30,13 +30,40 @@ off); and posting through the tunnel tied the address your downloads use to
 your notification account. The tunnel never hid what a notification says —
 the service you notify reads it either way; for that, point the `ops` stream
 at an endpoint you host yourself. `vpn apprise on` moves it back in.
-* **Pinned inside, not toggleable:** FlareSolverr and Recyclarr. Both are
-  reached by their consumers *inside* the namespace (Prowlarr → FlareSolverr;
-  Recyclarr → the arrs on `localhost`), so moving them out would break those
-  references. They are deliberately excluded from the toggle. Unbound too,
-  for another reason: it is part of the tunnel (gluetun asks it on
-  loopback), and starts with gluetun, before the leak gate
-  (services/unbound/README.md).
+* **Following the stack's VPN, no switch of their own:** FlareSolverr and
+  Recyclarr (`mediastack.vpnfollow`). They are helpers of what runs behind
+  the VPN: inside gluetun's namespace while there is a VPN, on the backend
+  when there is none (`VPN=off`). Their callers reach them by `svc_addr`
+  either way (Prowlarr → FlareSolverr; Recyclarr → the arrs).
+* **Pinned inside, not toggleable:** Unbound: it is part of the tunnel
+  (gluetun asks it on loopback), and starts with gluetun, before the leak
+  gate (services/unbound/README.md). Without a VPN it does not run.
+
+## No VPN at all
+
+A household may run without a VPN: `VPN=off`. Every service is then
+outside it, gluetun is not enabled, and trackers, indexers and download
+peers see this home's address. Your internet provider's terms, and your
+country's laws, are yours to weigh.
+
+It is chosen, never assumed:
+
+* **configure** asks when services that run behind a VPN are chosen without
+  gluetun: run without one (`VPN=off`), or add gluetun. Quick mode adds
+  gluetun (the recommended answer).
+* **An answers file** says `VPN=off`. One that leaves gluetun out without it
+  is refused at the answers check, naming the services, before anything is
+  installed.
+* **`up`** refuses `VPN=off` with gluetun (or Unbound, part of its tunnel)
+  enabled, and a VPN with gluetun missing while services run behind it.
+
+With `VPN=off`: `vpn` lists nothing to switch and refuses `vpn <service> on`
+(to use a VPN: configure, which enables gluetun); `leak-test` says there is
+no tunnel to test; doctor says once that there is no VPN; the download
+clients' transfers are not bound to `tun0` (there is none), and a `tun0`
+bind the stack set before is taken off. Going back to a VPN later is
+configure's VPN question again: what moves sides has its callers re-pointed
+at the next `up`.
 
 ## The command
 

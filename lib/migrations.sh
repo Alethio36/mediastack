@@ -303,6 +303,7 @@ migrate_env_58_to_59() {
 }
 migrate_env_59_to_60() { :; } # UPDATE_DEFER_SKIP_MAX and JELLYFIN_PLUGIN_UPDATES added: their defaults (2; mediastack) stand for existing installs
 migrate_env_60_to_61() { :; } # SYSTEM_UPDATES, SYSTEM_UPDATES_ORIGINS and SYSTEM_REBOOT added: off, security, off — nothing changes on an existing host
+migrate_env_70_to_71() { :; } # VPN added: on — an install that has a VPN keeps it; one without has its services refused at up until configure settles it (as before)
 migrate_env_69_to_70() {
     # Jellyfin's art and trickplay moved to the data drive (DATA_ROOT/jellyfin/,
     # services/jellyfin/README.md): up moves them out of its config. The old

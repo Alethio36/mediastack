@@ -400,3 +400,47 @@ RENDERED_JSON=""; out=$( ( vpn_gen ) 2>&1 ) && t_fail "a VPN switch with a host 
 [[ "$out" == *"myapp carries no mediastack.subdomain label"* ]] || t_fail "a host port and no address: said: $out"
 rm -rf custom/services; env_set COMPOSE_PROFILES "$prof"; RENDERED_JSON=""; vpn_gen
 echo "OK a service of yours: its folder read, extra ports with their protocol, TCP ones only behind the VPN (UDP said), a header-trusting one on this host only, a helper with no address"
+
+echo ":: 16. no VPN at all (VPN=off): every service outside, the helpers follow, the choices held to each other"
+prof=$(env_get COMPOSE_PROFILES)
+all_svc=$(jq -r '.services | keys | join(",")' <<<"$RENDERED_JSON")
+# with a VPN, as shipped: the helpers in gluetun's namespace, from the overlay (their fragments name no network)
+for f in services/flaresolverr/compose.yml services/recyclarr/compose.yml; do
+    grep -q 'network_mode' "$f" && t_fail "$f names its network itself — where it runs is the overlay's (mediastack.vpnfollow)"
+done
+RENDERED_JSON=""; vpn_gen "$all_svc"; RENDERED_JSON=""; render
+for s in flaresolverr recyclarr radarr qbittorrent; do
+    [[ "$(jq -r --arg s "$s" '.services[$s].network_mode // ""' <<<"$RENDERED_JSON")" == service:gluetun ]] \
+        || t_fail "with a VPN: $s is not in gluetun's namespace"
+done
+[[ "$(svc_host flaresolverr)" == gluetun ]] || t_fail "with a VPN: Prowlarr would not reach FlareSolverr at gluetun ($(svc_host flaresolverr))"
+# without one: nobody in gluetun's namespace, every helper and switch on its networks, addresses by name
+env_set VPN off; env_set COMPOSE_PROFILES "$(tr ',' '\n' <<<"$all_svc" | grep -vxE 'gluetun|unbound' | paste -sd, -)"
+RENDERED_JSON=""; out=$(vpn_gen 2>&1) || t_fail "VPN=off: vpn_gen refused: $out"
+[[ "$out" != *"OUTSIDE the VPN"* ]] || t_fail "VPN=off: the torrent clients' outside warning still said on every up: $out"
+renders "" || t_fail "VPN=off: the stack does not render"
+RENDERED_JSON=""; render
+ns=$(jq -r '[.services | to_entries[] | select((.value.network_mode // "") == "service:gluetun" and .key != "unbound") | .key] | join(" ")' <<<"$RENDERED_JSON")
+[[ -z "$ns" ]] || t_fail "VPN=off: still in gluetun's namespace: $ns"
+for s in flaresolverr recyclarr; do
+    [[ "$(jq -r --arg s "$s" '.services[$s].networks | keys | join(",")' <<<"$RENDERED_JSON")" == *backend* ]] \
+        || t_fail "VPN=off: $s is not on the backend"
+done
+[[ "$(svc_host flaresolverr)" == flaresolverr && "$(svc_host radarr)" == radarr ]] || t_fail "VPN=off: addresses do not follow: $(svc_host flaresolverr) $(svc_host radarr)"
+svc_in_vpn qbittorrent && t_fail "VPN=off: qBittorrent counted behind the VPN"
+env_set QBITTORRENT_VPN true; svc_in_vpn qbittorrent && t_fail "VPN=off: an old per-service override put qBittorrent behind a VPN there is none of"; env_del QBITTORRENT_VPN
+[[ -z "$(vpn_mode_problem)" ]] || t_fail "VPN=off without gluetun: refused: $(vpn_mode_problem)"
+[[ "$(vpn_mode_problem "$prof,gluetun")" == *"VPN=off, but gluetun is enabled"* ]] || t_fail "VPN=off with gluetun: not refused"
+[[ "$(vpn_mode_problem "radarr,unbound")" == *"unbound is enabled"*"part of the VPN's tunnel"* ]] || t_fail "VPN=off with Unbound: not refused: $(vpn_mode_problem "radarr,unbound")"
+out=$( (cmd_vpn radarr on) 2>&1 ) && t_fail "VPN=off: vpn radarr on was taken"
+[[ "$out" == *"runs without a VPN (VPN=off)"* ]] || t_fail "VPN=off: vpn radarr on refused without the reason: $out"
+# a VPN, but gluetun left out while services run behind it: refused, naming them and the three ways out
+env_set VPN on
+p=$(vpn_mode_problem "radarr,prowlarr,jellyfin")
+[[ "$p" == *"gluetun is not enabled: prowlarr radarr"* && "$p" == *"VPN=off"* && "$p" == *"./mediastack.sh vpn"* ]] || t_fail "VPN on, gluetun missing: $p"
+[[ -z "$(vpn_mode_problem "jellyfin,seerr")" ]] || t_fail "VPN on, nothing behind it, no gluetun: refused: $(vpn_mode_problem "jellyfin,seerr")"
+env_set RADARR_VPN false; env_set PROWLARR_VPN false
+[[ -z "$(vpn_mode_problem "radarr,prowlarr")" ]] || t_fail "VPN on, each moved out by hand, no gluetun: refused: $(vpn_mode_problem "radarr,prowlarr")"
+env_del RADARR_VPN; env_del PROWLARR_VPN
+env_set COMPOSE_PROFILES "$prof"; RENDERED_JSON=""; vpn_gen
+echo "OK VPN=off: nobody behind gluetun, FlareSolverr and Recyclarr on the backend, addresses by name, overrides moot, vpn on refused; gluetun or Unbound with it refused; a VPN without gluetun refused by name"

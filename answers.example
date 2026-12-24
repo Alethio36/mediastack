@@ -205,6 +205,10 @@ BACKUP_ROOT=
 #   qbittorrent | deluge | transmission — recommended: the first one enabled, in the default priority order
 DOWNLOAD_CLIENT=
 
+# whether the stack has a VPN: on (gluetun; who runs behind it, ./mediastack.sh vpn), or off — no VPN, every service outside it, downloads on your home address (configure asks when services that run behind one are chosen without gluetun)
+#   on | off — recommended: on
+VPN=
+
 # when automatic updates run (systemd OnCalendar; empty = no timer)
 #   a systemd OnCalendar expression, e.g. *-*-* 03:30 (check: systemd-analyze calendar '...') (or never) — recommended: Tue 04:00
 UPDATE_SCHEDULE=

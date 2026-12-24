@@ -169,6 +169,8 @@ cmd_leak_test() {
         --local) lonly=1 ;;
         *) die "usage: leak-test [--killswitch|--local]" ;;
     esac; done
+    # no tunnel to test, by the household's choice — said so, never called a pass
+    if vpn_off; then info "leak-test: this stack runs without a VPN (VPN=off) — there is no tunnel to test: every service uses this home's address"; return 0; fi
     leak_test_run "$killswitch" "$lonly" || rc=$?
     leak_verdict "$rc"
     echo
@@ -351,6 +353,55 @@ is_torrent_client() { [[ "$(svc_label "$1" mediastack.torrent)" == true ]]; }
 
 vpn_onoff() { [[ "$1" == true ]] && echo "on" || echo "off"; }   # membership -> on/off
 
+# ---- running without a VPN (VPN=off) ----
+# A household may run with no VPN at all: every service outside, gluetun not
+# enabled. Chosen once, in configure (its VPN question, or VPN=off in the
+# answers file), never assumed: VPN=on with gluetun off and services behind it
+# is refused, by name. docs/vpn-membership.md, "No VPN at all".
+vpn_off() { [[ "$(env_get VPN)" == off ]]; }
+svc_in_vpn() { [[ "$(vpn_effective "$1" "$(svc_label "$1" mediastack.vpn)")" == true ]]; }   # svc_in_vpn SVC -> 0 when it runs behind the VPN now
+vpn_effective_on() { local v; v=$(env_get "$(uvar "$1")_VPN"); [[ -n "$v" ]] && echo "$v" || echo "$2"; }   # vpn_effective_on SVC DEFAULT — its membership were the VPN on
+vpn_side_rows() { # every service with a side to take: name TAB toggle|follow|tunnel TAB its fragment's mediastack.vpn (the base: the overlay's label is the side it is on now)
+    local bj; bj=$(vpn_base_json) || die "vpn: your compose files do not render — ./mediastack.sh up says why"
+    jq -r '.services | to_entries[] | (.value.labels // {}) as $l
+        | [.key, (if $l["mediastack.vpntoggle"] == "true" then "toggle" elif $l["mediastack.vpnfollow"] == "true" then "follow"
+                  elif $l["mediastack.tunnel"] == "true" then "tunnel" else "" end), ($l["mediastack.vpn"] // "false")]
+        | select(.[1] != "") | @tsv' <<<"$bj" | sort
+}
+vpn_wanted() { # vpn_wanted [PROFILES] -> the enabled services that run behind the VPN with it on (by their membership), one per line
+    local on=",${1:-$(env_get COMPOSE_PROFILES)}," s kind defv
+    while IFS=$'\t' read -r s kind defv; do
+        [[ "$on" == *",$s,"* ]] || continue
+        case "$kind" in
+            toggle) [[ "$(vpn_effective_on "$s" "$defv")" == true ]] && echo "$s" ;;
+            *) echo "$s" ;;
+        esac
+    done < <(vpn_side_rows)
+}
+vpn_mode_problem() { # vpn_mode_problem [PROFILES] -> why the VPN choice and the services contradict ("" when they agree)
+    # PROFILES given (configure, before the overlay is written): who would run behind the VPN, from the
+    # fragments; none (up, after vpn_gen): who does, from the render (vpn_group)
+    local on=",${1:-$(env_get COMPOSE_PROFILES)}," want t g=0
+    if [[ -n "${1:-}" ]]; then [[ "$on" == *",gluetun,"* ]] && g=1; else svc_enabled gluetun && g=1; fi
+    if vpn_off; then
+        (( ! g )) || { echo "VPN=off, but gluetun is enabled — run without a VPN (disable gluetun) or with one (VPN=on)"; return 0; }
+        render
+        t=$(jq -r '[.services | to_entries[] | select(.value.labels["mediastack.tunnel"] == "true") | .key] | .[]' <<<"$RENDERED_JSON" \
+            | awk -v on="$on" 'index(on, "," $0 ",")' | paste -sd' ' -)
+        [[ -z "$t" ]] || echo "VPN=off, but $t is enabled — it is part of the VPN's tunnel: disable it, or run with a VPN (VPN=on)"
+        return 0
+    fi
+    (( g )) && return 0
+    if [[ -n "${1:-}" ]]; then want=$(vpn_wanted "$1" | paste -sd' ' -); else want=$(vpn_group | paste -sd' ' -); fi
+    [[ -z "$want" ]] || echo "these run behind the VPN, but gluetun is not enabled: $want — enable gluetun, run without a VPN (VPN=off: ./mediastack.sh configure), or move them out one by one (./mediastack.sh vpn)"
+}
+vpn_mode_set() { # vpn_mode_set on|off — VPN in .env; what moves sides has its callers re-pointed at the next up (svc_addr)
+    local was s; was=$(env_get VPN)
+    [[ "${was:-on}" != "$1" ]] || { env_set VPN "$1"; return 0; }
+    for s in $(vpn_wanted); do repoint_mark "$s"; done
+    env_set VPN "$1"
+}
+
 vpn_base_json() {   # base compose ONLY — never include the overlay (no self-reference)
     # Your files ARE base: a toggle-enabled service of yours (custom/) must be
     # seen, or vpn_gen never generates its network/port/route. (Run inside
@@ -361,7 +412,8 @@ vpn_base_json() {   # base compose ONLY — never include the overlay (no self-r
         --profile "*" config --format json 2>"${VPN_BASE_STDERR:-/dev/null}"   # vpn_gen keeps compose's words
 }
 
-vpn_effective() {   # vpn_effective <svc> <default> -> true|false
+vpn_effective() {   # vpn_effective <svc> <default> -> true|false (VPN=off: false for every service)
+    vpn_off && { echo false; return; }
     local v; v=$(env_get "$(uvar "$1")_VPN")
     [[ -n "$v" ]] && { echo "$v"; return; }
     echo "$2"
@@ -434,6 +486,7 @@ vpn_gen() {
     local rows; rows=$(jq -r '.services | to_entries[] | .key as $k | .value as $v | ($v.labels // {}) as $l
         | [ $k,
             (if $l["mediastack.vpntoggle"] == "true" then "toggle"
+             elif $l["mediastack.vpnfollow"] == "true" then "follow"
              elif ($v.network_mode // "") == "" and $l["mediastack.networks.fixed"] != "true" then "net"
              elif ($v.network_mode // "") == "service:gluetun" and $l["mediastack.tunnel"] != "true" then "ns"
              else "" end),
@@ -487,7 +540,7 @@ vpn_gen() {
             stanzas+="    labels:"$'\n'"      mediastack.vpn: \"true\""$'\n'
             stanzas+="    restart: \"no\""$'\n'   # the leak gate starts it, not Docker (services/gluetun/gate.sh)
         else
-            [[ "$torrent" == true ]] \
+            [[ "$torrent" == true ]] && ! vpn_off \
                 && warn "vpn: $s (torrent client) is OUTSIDE the VPN — its traffic exits on the host IP"
             # off the VPN it has its own resolv.conf: no host search domain
             # (docs/adding-a-service.md); on it, gluetun's is shared instead.
@@ -503,6 +556,22 @@ vpn_gen() {
         # an app that imports downloads, while ClamAV is on: the import gate and ClamAV's folder (services/clamav)
         c=$(clamav_overlay_volumes "$s" "$arrtype" "$on")
         vol_block "$s" "$c"
+    done <<<"$rows"
+    # the helpers that follow the stack's VPN (mediastack.vpnfollow: FlareSolverr,
+    # Recyclarr): no switch of their own — in gluetun's namespace with the VPN,
+    # on their zone's networks without it (VPN=off). Their callers reach them at
+    # their address (svc_addr), with a VPN or without.
+    while IFS=$'\x1f' read -r s kind _ _ _ _ _ _ _ _ zone bridges links _; do
+        [[ "$kind" == follow ]] || continue
+        if vpn_off; then
+            stanzas+="  ${s}:"$'\n'"    networks: [$(net_members_of "$s" "$zone" "$bridges" "$links")]"$'\n'"    dns_search: [\".\"]"$'\n'
+            stanzas+="    labels:"$'\n'"      mediastack.vpn: \"false\""$'\n'
+        else
+            stanzas+="  ${s}:"$'\n'"    network_mode: \"service:gluetun\""$'\n'
+            stanzas+="    depends_on:"$'\n'"      gluetun:"$'\n'"        condition: service_healthy"$'\n'   # addr-ok: a YAML key, no address
+            stanzas+="    restart: \"no\""$'\n'   # the leak gate starts it, not Docker (services/gluetun/gate.sh)
+        fi
+        vol_block "$s"
     done <<<"$rows"
     # every other service's networks, from its labels (lib/networks.tsv): not
     # a toggle (written above), not in gluetun's namespace by its fragment,
@@ -561,6 +630,11 @@ vpn_list() {
     local any; any=$(jq -r '.services|to_entries[]
         | select(.value.labels["mediastack.vpntoggle"]=="true")|.key' <<<"$bj" | sort)
     [[ -n "$any" ]] || { info "No toggle-enabled services yet."; return; }
+    if vpn_off; then
+        info "This stack runs without a VPN (VPN=off): every service is outside it, and downloads use your home address."
+        info "To use one: ./mediastack.sh configure (its VPN question), which enables gluetun."
+        return 0
+    fi
     cat <<'EOP'
 VPN membership
 "on" routes a service's internet traffic through the VPN tunnel (hiding your
@@ -609,7 +683,8 @@ cmd_vpn() {
         || die "vpn: '$svc' is not toggle-enabled (no mediastack.vpntoggle label — its fragment fixes where it runs)."
     local stem target; stem=$(uvar "$svc")
     case "$act" in
-        on|true)   target=true ;;
+        on|true)   vpn_off && die "vpn: this stack runs without a VPN (VPN=off) — to use one: ./mediastack.sh configure (its VPN question), which enables gluetun"
+                   target=true ;;
         off|false)
             if is_torrent_client "$svc" && (( iknow != 1 )); then
                 die "vpn: refusing to move torrent client '$svc' OUT of the VPN — that leaks its traffic on the host IP.

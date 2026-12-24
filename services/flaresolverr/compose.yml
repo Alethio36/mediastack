@@ -15,10 +15,9 @@ services:
     image: ghcr.io/flaresolverr/flaresolverr:v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767
     container_name: ${FLARESOLVERR_NAME:-mediastack-flaresolverr}
     profiles: ["flaresolverr"]
-    network_mode: "service:gluetun"
-    depends_on:
-      gluetun:
-        condition: service_healthy
+    # where it runs follows the stack's VPN (mediastack.vpnfollow): generated
+    # into local/vpn-overlay.yml — gluetun's namespace with a VPN, the backend
+    # without one (VPN=off). Prowlarr reaches it by its address (svc_addr), with a VPN or without.
     environment:
       - TZ=${TZ:-Etc/UTC}
       - LOG_LEVEL=${FLARESOLVERR_LOG_LEVEL:-info}
@@ -28,6 +27,8 @@ services:
       mediastack.port: "8191"
       mediastack.desc: "captcha bypass helper for some indexers"
       mediastack.vpn: "true"
+      mediastack.vpnfollow: "true"
+      mediastack.zone: "backend"   # its side without a VPN (lib/networks.tsv)
       mediastack.internal: "true"
       mediastack.config: "false"
     healthcheck:

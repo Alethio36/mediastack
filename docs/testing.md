@@ -242,6 +242,11 @@ ends — about 9 GiB free on the box while it runs. `nights.log` and `disturbanc
   removed and `upstream off`. `12-portal` goes through nginx-cache
   (terminate), `13-upstream` through a Traefik passthrough (the PROXY
   protocol), with CrowdSec at the edge; both `# needs: edge`.
+* **The no-VPN pass** (`15-no-vpn`): a household with no VPN at all
+  (`VPN=off`): qBittorrent, the arrs and Prowlarr with FlareSolverr, all
+  outside; its leak-test is a note (nothing to test), and the generated
+  passes with `vpn=none` write `VPN=off` the same way
+  ([vpn-membership.md](vpn-membership.md), "No VPN at all").
 * **The upgrade pass** (a fixture's `# from: REF`; `14-upgrade` from
   `origin/stable`, with the portal's answers): the stack installed at REF —
   judged only on finishing (exit 0, every step done); its FAIL lines are a

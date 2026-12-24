@@ -1834,9 +1834,12 @@ slow RIPEstat answer left an install without its host record (three tries
 now). Wizarr's API key is the matrix's one known drift: its UI makes it. Traefik and authentik passes wait for the
 own certificate in an answers file; the pairwise set for the generator.
 
-After the MVP: an install without a VPN provider (the leak gate, the boot
-guard, the timers, qBittorrent's tun0 binding and doctor all assume gluetun —
-an overhaul, not a flag); networks generated from the wire roles; several
+After the MVP: ~~an install without a VPN provider~~ *(brought forward and
+built 24 Dec 2026: `VPN=off`, [vpn-membership.md](vpn-membership.md), "No
+VPN at all" — the per-service switches, addresses that follow a service's
+side and a leak gate that acts on the group alone had already done most of
+it; what was left was configure's question, the helpers following the VPN,
+the download clients' tun0 bind and doctor's line)*; networks generated from the wire roles; several
 library folders per media type; metadata through the VPN as a switch;
 Pinchflat, Calibre-Web-Automated and Whisparr; the Matrix shard (the harder,
 multi-container test of adding a shard, after Dispatcharr's); pre-transcoding.
@@ -2706,7 +2709,7 @@ uploads; the declarations' format (one with "Wire from each folder" below).
   asked per provider, port forwarding where the provider has it
   ([design-vpn.md](design-vpn.md)). Open: every provider but NordVPN is
   untested (best effort, on users' reports); an install without a VPN
-  provider is after the MVP (above).
+  at all: built 24 Dec 2026 (`VPN=off`, above).
 - **Password reset by email** — *shipped (Oct 2026)*. The
   `mediastack-recovery` flow (blueprint): identify by username or email (an
   unknown one gets the same answer), a 30-minute single-use link in

@@ -477,6 +477,7 @@ _doctor_neighbours() {
 
 _doctor_vpn_backups() {
     hr "doctor: vpn + backups"
+    if vpn_off; then info "no VPN (VPN=off, chosen in configure): every service is outside it — trackers, indexers and peers see this home's address"; fi
     doctor_own gluetun
     [[ -f "$STOP_MARKER" ]] && d_fail "services stopped by a cut-off $(head -1 "$STOP_MARKER") are still down" \
         "a backup stops them and was cut off before starting them again (the next boot starts them)" "./mediastack.sh up"

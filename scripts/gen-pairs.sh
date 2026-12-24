@@ -91,6 +91,8 @@ answers_of() { # answers_of ROW [N] -> the pass's answers file (N: which upstrea
     echo "CONFIGURE_MODE=quick"; echo "START=yes"
     case "$(val "$row" signin)" in portal) echo "SIGNIN=authentik" ;; *) echo "SIGNIN=$(val "$row" signin)" ;; esac
     case "$(val "$row" client)" in none) echo "DOWNLOAD_CLIENT=" ;; *) echo "DOWNLOAD_CLIENT=$(val "$row" client)" ;; esac
+    # no VPN is a household's explicit choice: VPN=off, never gluetun left out alone (configure refuses that)
+    [[ "$(val "$row" vpn)" == gluetun ]] || echo "VPN=off"
     for e in "${ENABLES[@]}"; do
         if [[ " ${on[*]} " == *" $e "* ]]; then echo "ENABLE_$e=yes"; else echo "ENABLE_$e=no"; fi
     done
