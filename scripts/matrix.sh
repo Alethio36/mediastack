@@ -149,8 +149,9 @@ cd "$REPO"
 START_SHA=$(git -C "$REPO" rev-parse HEAD)
 START_BRANCH=$(git -C "$REPO" symbolic-ref -q --short HEAD || true)
 UPGRADE_BRANCH=msmatrix-upgrade   # an upgrade pass's own branch: the old version, following START_BRANCH
-# doctor and install FAIL lines a fresh install has by design: no indexers until the owner adds them
-KNOWN='No indexers (available|enabled)|^FAIL doctor: [0-9]+ problem'
+# doctor and install FAIL lines a fresh install has by design: no indexers until the owner adds them;
+# Wizarr's API key, made in its UI only, so a wire that follows Jellyfin's pairs into Wizarr (upstream set, g13) says so
+KNOWN='No indexers (available|enabled)|^FAIL doctor: [0-9]+ problem|^FAIL wizarr has no API key it takes'
 # drift an unattended install has by design: Wizarr's API key is made in its UI only
 KNOWN_DRIFT='store \+ verify a wizarr API key'
 # what in /etc changes on any host over a pass, by design: the dynamic linker's cache (a package
@@ -449,6 +450,79 @@ long_disks_down() { # however the run ends: unmounted, the export, the images an
     sudo rm -rf "$LONG_IMG"; sudo rmdir "$LONG_CFG" "$LONG_EXPORT" "$LONG_DATA" 2>/dev/null
     if [[ -e "$OUT/.nfs-installed" ]]; then sudo apt-get purge -y -qq nfs-kernel-server >/dev/null 2>&1; rm -f "$OUT/.nfs-installed"; fi
     return 0
+}
+
+# ---- upstream mode (a fixture's "# upstream: KIT TLS"): a stand-in for the VPS on this box ----
+# Its own network stands in for the tunnel: Traefik joins it at .2, the kit's
+# proxy runs at .3 (the address the stack trusts), a whoami echo at .4 shows
+# what reached the app. A visitor is curl on this host, through the stand-in's
+# loopback port: it arrives from the network's gateway (.1).
+UP_NET=msmatrix-upstream UP_SUBNET=172.31.240 UP_PORT=18443
+upstream_clean() { # whatever the stand-in left, gone (the nuke after judges Docker's objects)
+    local t; t=$(sudo docker ps --format '{{.Names}}' | grep -E '(^|-)traefik$' | sed -n 1p) || true
+    sudo docker rm -f msmatrix-upstream msmatrix-whoami >/dev/null 2>&1 || true
+    [[ -z "$t" ]] || sudo docker network disconnect -f "$UP_NET" "$t" >/dev/null 2>&1 || true
+    sudo docker network rm "$UP_NET" >/dev/null 2>&1 || true
+    sudo rm -f "$(env_value CONFIG_ROOT)/traefik/dynamic/zz-matrix-whoami.yml"
+}
+env_value() { sed -n "s/^$1=//p" .env | sed -n 1p | sed 's/^"//; s/"$//'; }   # a plain value of the pass's .env
+upstream_check() { # EV KIT TLS
+    local ev=$1 kit=$2 tls=$3 dom croot traefik out rc hdr k
+    k=$ev/kit
+    dom=$(env_value STACK_DOMAIN); croot=$(env_value CONFIG_ROOT)
+    say "  upstream: $kit ($tls) — a stand-in for the VPS"
+    rc=0; ms "$LIMIT_STEP" "$ev/upstream-set.log" upstream set --address "$UP_SUBNET.3" --tls "$tls" --url "https://jellyfin.$dom" || rc=$?
+    # its own work is the mode recorded and the stack up; a follow-up wire that fails only for what an
+    # unattended install cannot do (Wizarr's key) is no failure of it (g13, 24 Dec 2026)
+    if (( rc )); then
+        # wire's closing count is no failure of its own: the lines it counts are judged
+        if ! grep -q '^OK upstream mode on' "$ev/upstream-set.log" \
+            || [[ -n "$(unknown_fails "$ev/upstream-set.log" | grep -vE '^FAIL wire finished with [0-9]+ failure' || true)" ]]; then
+            problem "upstream set: exit $rc (upstream-set.log)"; return 0
+        fi
+        note "upstream set: exit $rc — only for known reasons (upstream-set.log); carried on"
+    fi
+    rc=0; ms "$LIMIT_STEP" "$ev/upstream-kit.log" upstream kit "$kit" --home "$UP_SUBNET.2" --out "$k" --fresh 5 --host "whoami.$dom" || rc=$?
+    (( rc == 0 )) || { problem "upstream kit: exit $rc (upstream-kit.log)"; return 0; }
+    traefik=$(sudo docker ps --format '{{.Names}}' | grep -E '(^|-)traefik$' | sed -n 1p)
+    sudo docker network create --subnet "$UP_SUBNET.0/24" "$UP_NET" >/dev/null
+    sudo docker network connect --ip "$UP_SUBNET.2" "$UP_NET" "$traefik"
+    sudo docker run -d --name msmatrix-whoami --network "$UP_NET" --ip "$UP_SUBNET.4" traefik/whoami >/dev/null
+    printf 'http:\n  routers:\n    matrix-whoami: {rule: "Host(`whoami.%s`)", entryPoints: [websecure], tls: {}, service: matrix-whoami}\n  services:\n    matrix-whoami: {loadBalancer: {servers: [{url: "http://%s.4:80"}]}}\n' \
+        "$dom" "$UP_SUBNET" | sudo tee "$croot/traefik/dynamic/zz-matrix-whoami.yml" >/dev/null
+    if [[ "$kit" == traefik ]]; then
+        sudo docker run -d --name msmatrix-upstream --network "$UP_NET" --ip "$UP_SUBNET.3" -p "127.0.0.1:$UP_PORT:443" \
+            -v "$k/traefik.yml:/etc/traefik/traefik.yml:ro" -v "$k/dynamic.yml:/etc/traefik/dynamic.yml:ro" traefik:v3 >/dev/null
+    else
+        if [[ "$tls" == terminate ]]; then   # the edge's own certificate: real, for the domain and its wildcard
+            sudo install -m 644 "$(env_value TLS_CERT_FILE)" "$k/certs/fullchain.pem"; sudo install -m 600 "$(env_value TLS_KEY_FILE)" "$k/certs/privkey.pem"
+        fi
+        local -a vols=(-v "$k/nginx.conf:/etc/nginx/nginx.conf:ro")
+        [[ "$tls" == terminate ]] && vols+=(-v "$k/certs:/etc/nginx/certs:ro")
+        [[ -e "$k/kit-cache.conf" ]] && vols+=(-v "$k/kit-cache.conf:/etc/nginx/kit-cache.conf:ro" -v "$k/cache:/var/cache/nginx/media")
+        sudo docker run -d --name msmatrix-upstream --network "$UP_NET" --ip "$UP_SUBNET.3" -p "127.0.0.1:$UP_PORT:443" "${vols[@]}" nginx:stable-alpine >/dev/null
+    fi
+    R() { local h=$1; shift; curl -sS --max-time 30 --resolve "$h:$UP_PORT:127.0.0.1" "$@" 2>&1; }   # curl-ok: through the stand-in, no secret
+    for _ in $(seq 1 30); do R "whoami.$dom" -o /dev/null "https://whoami.$dom:$UP_PORT/" && break; sleep 2; done
+    # 1. through the upstream: the visitor is the gateway; a forged X-Forwarded-For never reaches the app
+    out=$(R "whoami.$dom" -H 'X-Forwarded-For: 6.6.6.6' "https://whoami.$dom:$UP_PORT/"); printf '%s\n' "$out" > "$ev/upstream-whoami.txt"
+    [[ "$out" == *"$UP_SUBNET.1"* ]] || problem "upstream: the visitor's address did not reach the app (upstream-whoami.txt)"
+    [[ "$out" != *6.6.6.6* ]] || problem "upstream: a forged X-Forwarded-For reached the app through the upstream (upstream-whoami.txt)"
+    # 2. straight to home's edge, not through the upstream: forged, still dropped
+    out=$(curl -sS --max-time 30 --resolve "whoami.$dom:443:127.0.0.1" -H 'X-Forwarded-For: 6.6.6.6' "https://whoami.$dom/" 2>&1)   # curl-ok: no secret
+    printf '%s\n' "$out" > "$ev/upstream-whoami-direct.txt"
+    [[ -n "$out" && "$out" != *6.6.6.6* ]] || problem "upstream: home's edge believed a forged X-Forwarded-For from a stranger (upstream-whoami-direct.txt)"
+    # 3. Jellyfin through it, with the kit's header
+    hdr=$(R "jellyfin.$dom" -o /dev/null -D - "https://jellyfin.$dom:$UP_PORT/System/Info/Public" | tr -d '\r')
+    [[ "$hdr" == "HTTP/"*" 200"* ]] || problem "upstream: Jellyfin did not answer through it: $(sed -n 1p <<<"$hdr")"
+    [[ "$kit" == traefik && "$tls" == passthrough ]] || grep -qi '^x-mediastack-kit:' <<<"$hdr" || problem "upstream: no X-Mediastack-Kit header from the kit"
+    [[ "$kit" == nginx-cache ]] && upstream_cache_check "$ev" "$dom"
+    rc=0; ms "$LIMIT_STEP" "$ev/upstream-doctor.log" doctor || rc=$?
+    grep -A8 'doctor: ingress' "$ev/upstream-doctor.log" | grep '^\(..:..:.. \)\?FAIL' >/dev/null && problem "upstream: doctor's ingress section failed (upstream-doctor.log)"
+    sudo docker logs msmatrix-upstream 2>&1 | cat > "$ev/upstream-standin.log" || true
+    upstream_clean
+    rc=0; ms "$LIMIT_STEP" "$ev/upstream-off.log" upstream off || rc=$?
+    (( rc == 0 )) || problem "upstream off: exit $rc (upstream-off.log)"
 }
 
 [[ -z "${MATRIX_SOURCED:-}" ]] || return 0
@@ -821,69 +895,6 @@ upgrade_check() { # EV REF — upgrade from the old version to the one under tes
     { git checkout -q "$START_BRANCH" && git branch -q -D "$UPGRADE_BRANCH"; } || problem "upgrade: could not go back to $START_BRANCH ($(clone_where | paste -sd' '))"
 }
 
-# ---- upstream mode (a fixture's "# upstream: KIT TLS"): a stand-in for the VPS on this box ----
-# Its own network stands in for the tunnel: Traefik joins it at .2, the kit's
-# proxy runs at .3 (the address the stack trusts), a whoami echo at .4 shows
-# what reached the app. A visitor is curl on this host, through the stand-in's
-# loopback port: it arrives from the network's gateway (.1).
-UP_NET=msmatrix-upstream UP_SUBNET=172.31.240 UP_PORT=18443
-upstream_clean() { # whatever the stand-in left, gone (the nuke after judges Docker's objects)
-    local t; t=$(sudo docker ps --format '{{.Names}}' | grep -E '(^|-)traefik$' | sed -n 1p) || true
-    sudo docker rm -f msmatrix-upstream msmatrix-whoami >/dev/null 2>&1 || true
-    [[ -z "$t" ]] || sudo docker network disconnect -f "$UP_NET" "$t" >/dev/null 2>&1 || true
-    sudo docker network rm "$UP_NET" >/dev/null 2>&1 || true
-    sudo rm -f "$(env_value CONFIG_ROOT)/traefik/dynamic/zz-matrix-whoami.yml"
-}
-env_value() { sed -n "s/^$1=//p" .env | sed -n 1p | sed 's/^"//; s/"$//'; }   # a plain value of the pass's .env
-upstream_check() { # EV KIT TLS
-    local ev=$1 kit=$2 tls=$3 dom croot traefik out rc hdr k
-    k=$ev/kit
-    dom=$(env_value STACK_DOMAIN); croot=$(env_value CONFIG_ROOT)
-    say "  upstream: $kit ($tls) — a stand-in for the VPS"
-    rc=0; ms "$LIMIT_STEP" "$ev/upstream-set.log" upstream set --address "$UP_SUBNET.3" --tls "$tls" --url "https://jellyfin.$dom" || rc=$?
-    (( rc == 0 )) || { problem "upstream set: exit $rc (upstream-set.log)"; return 0; }
-    rc=0; ms "$LIMIT_STEP" "$ev/upstream-kit.log" upstream kit "$kit" --home "$UP_SUBNET.2" --out "$k" --fresh 5 --host "whoami.$dom" || rc=$?
-    (( rc == 0 )) || { problem "upstream kit: exit $rc (upstream-kit.log)"; return 0; }
-    traefik=$(sudo docker ps --format '{{.Names}}' | grep -E '(^|-)traefik$' | sed -n 1p)
-    sudo docker network create --subnet "$UP_SUBNET.0/24" "$UP_NET" >/dev/null
-    sudo docker network connect --ip "$UP_SUBNET.2" "$UP_NET" "$traefik"
-    sudo docker run -d --name msmatrix-whoami --network "$UP_NET" --ip "$UP_SUBNET.4" traefik/whoami >/dev/null
-    printf 'http:\n  routers:\n    matrix-whoami: {rule: "Host(`whoami.%s`)", entryPoints: [websecure], tls: {}, service: matrix-whoami}\n  services:\n    matrix-whoami: {loadBalancer: {servers: [{url: "http://%s.4:80"}]}}\n' \
-        "$dom" "$UP_SUBNET" | sudo tee "$croot/traefik/dynamic/zz-matrix-whoami.yml" >/dev/null
-    if [[ "$kit" == traefik ]]; then
-        sudo docker run -d --name msmatrix-upstream --network "$UP_NET" --ip "$UP_SUBNET.3" -p "127.0.0.1:$UP_PORT:443" \
-            -v "$k/traefik.yml:/etc/traefik/traefik.yml:ro" -v "$k/dynamic.yml:/etc/traefik/dynamic.yml:ro" traefik:v3 >/dev/null
-    else
-        if [[ "$tls" == terminate ]]; then   # the edge's own certificate: real, for the domain and its wildcard
-            sudo install -m 644 "$(env_value TLS_CERT_FILE)" "$k/certs/fullchain.pem"; sudo install -m 600 "$(env_value TLS_KEY_FILE)" "$k/certs/privkey.pem"
-        fi
-        local -a vols=(-v "$k/nginx.conf:/etc/nginx/nginx.conf:ro")
-        [[ "$tls" == terminate ]] && vols+=(-v "$k/certs:/etc/nginx/certs:ro")
-        [[ -e "$k/kit-cache.conf" ]] && vols+=(-v "$k/kit-cache.conf:/etc/nginx/kit-cache.conf:ro" -v "$k/cache:/var/cache/nginx/media")
-        sudo docker run -d --name msmatrix-upstream --network "$UP_NET" --ip "$UP_SUBNET.3" -p "127.0.0.1:$UP_PORT:443" "${vols[@]}" nginx:stable-alpine >/dev/null
-    fi
-    R() { local h=$1; shift; curl -sS --max-time 30 --resolve "$h:$UP_PORT:127.0.0.1" "$@" 2>&1; }   # curl-ok: through the stand-in, no secret
-    for _ in $(seq 1 30); do R "whoami.$dom" -o /dev/null "https://whoami.$dom:$UP_PORT/" && break; sleep 2; done
-    # 1. through the upstream: the visitor is the gateway; a forged X-Forwarded-For never reaches the app
-    out=$(R "whoami.$dom" -H 'X-Forwarded-For: 6.6.6.6' "https://whoami.$dom:$UP_PORT/"); printf '%s\n' "$out" > "$ev/upstream-whoami.txt"
-    [[ "$out" == *"$UP_SUBNET.1"* ]] || problem "upstream: the visitor's address did not reach the app (upstream-whoami.txt)"
-    [[ "$out" != *6.6.6.6* ]] || problem "upstream: a forged X-Forwarded-For reached the app through the upstream (upstream-whoami.txt)"
-    # 2. straight to home's edge, not through the upstream: forged, still dropped
-    out=$(curl -sS --max-time 30 --resolve "whoami.$dom:443:127.0.0.1" -H 'X-Forwarded-For: 6.6.6.6' "https://whoami.$dom/" 2>&1)   # curl-ok: no secret
-    printf '%s\n' "$out" > "$ev/upstream-whoami-direct.txt"
-    [[ -n "$out" && "$out" != *6.6.6.6* ]] || problem "upstream: home's edge believed a forged X-Forwarded-For from a stranger (upstream-whoami-direct.txt)"
-    # 3. Jellyfin through it, with the kit's header
-    hdr=$(R "jellyfin.$dom" -o /dev/null -D - "https://jellyfin.$dom:$UP_PORT/System/Info/Public" | tr -d '\r')
-    [[ "$hdr" == "HTTP/"*" 200"* ]] || problem "upstream: Jellyfin did not answer through it: $(sed -n 1p <<<"$hdr")"
-    [[ "$kit" == traefik && "$tls" == passthrough ]] || grep -qi '^x-mediastack-kit:' <<<"$hdr" || problem "upstream: no X-Mediastack-Kit header from the kit"
-    [[ "$kit" == nginx-cache ]] && upstream_cache_check "$ev" "$dom"
-    rc=0; ms "$LIMIT_STEP" "$ev/upstream-doctor.log" doctor || rc=$?
-    grep -A8 'doctor: ingress' "$ev/upstream-doctor.log" | grep '^\(..:..:.. \)\?FAIL' >/dev/null && problem "upstream: doctor's ingress section failed (upstream-doctor.log)"
-    sudo docker logs msmatrix-upstream 2>&1 | cat > "$ev/upstream-standin.log" || true
-    upstream_clean
-    rc=0; ms "$LIMIT_STEP" "$ev/upstream-off.log" upstream off || rc=$?
-    (( rc == 0 )) || problem "upstream off: exit $rc (upstream-off.log)"
-}
 upstream_cache_check() { # EV DOMAIN — the cache: a token required, one fetch then hits, a replaced file never served old
     local ev=$1 dom=$2 jfc dr cr key id s st1 st2 a b c
     jfc=$(sudo docker ps --format '{{.Names}}' | grep -E '(^|-)jellyfin$' | sed -n 1p)

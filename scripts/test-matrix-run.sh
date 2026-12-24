@@ -263,6 +263,21 @@ printf '10:00:01 OK All 4 steps done.\n' > "$T4/install.log"; rm -f "$T4/old-ins
   [[ ${#PROBLEMS[@]} == 0 && ${#NOTES[@]} == 0 && ! -e "$T4/old-install-fails.txt" ]] ) || fail_ "a clean old install: no note, no file"; pass
 rm -rf "$T4"
 
+# upstream set: its follow-up wire failing only for Wizarr's key (made in its UI: no unattended install has it) is no failure of it (g13, 24 Dec 2026)
+T5=$(mktemp -d)
+us() { # us SET-LOG-LINES -> the problems, |-joined (upstream kit stood in to fail: the step after set)
+    ( cd "$T5"; printf 'STACK_DOMAIN=example.test\nCONFIG_ROOT=%s\n' "$T5" > .env; PROBLEMS=() NOTES=(); ev=$T5; say() { :; }
+      ms() { case "$2" in */upstream-set.log) printf '%b' "$SETLOG" > "$2"; return 1 ;; *) return 1 ;; esac; }
+      LIMIT_STEP=10 SETLOG=$1 upstream_check "$T5" nginx-cache terminate; printf '%s|' "${PROBLEMS[@]}" )
+}
+o=$(us 'OK upstream mode on: x (terminate)\nFAIL wizarr has no API key it takes — ./mediastack.sh wire wizarr (at a terminal) stores one\nFAIL wire finished with 1 failure(s):\n')
+[[ "$o" == "upstream kit: exit 1 (upstream-kit.log)|" ]] || fail_ "upstream set: only Wizarr's key — carried on to the kit: $o"; pass
+o=$(us 'OK upstream mode on: x (terminate)\nFAIL jellyfin: known proxies not set\nFAIL wire finished with 1 failure(s):\n')
+[[ "$o" == "upstream set: exit 1 (upstream-set.log)|" ]] || fail_ "upstream set: another failure — a problem: $o"; pass
+o=$(us 'FAIL wizarr has no API key it takes\n')
+[[ "$o" == "upstream set: exit 1 (upstream-set.log)|" ]] || fail_ "upstream set: the mode never recorded — a problem: $o"; pass
+rm -rf "$T5"
+
 # ---- the long run's disks (found live, 22 Dec 2026) ----
 trapline=$(grep -E "^trap '.*' EXIT$" "$repo/scripts/matrix.sh")
 [[ "${trapline%%long_disks_down*}" != "$trapline" && "${trapline%%SUDOERS*}" == *long_disks_down* ]] || fail_ "the disks come down before the sudoers drop-in goes: $trapline"; pass
