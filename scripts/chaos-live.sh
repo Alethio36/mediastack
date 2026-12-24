@@ -194,7 +194,8 @@ declare -A CRASHED=()   # container -> when it had started, before its crash
 crash() { # crash CONTAINER... — its process killed from the host, as a real crash: `docker kill` counts as a stop by hand, and Docker's restart policy then never brings it back (moby#47792)
     local c pid
     for c in "$@"; do
-        CRASHED[$c]=$(sudo docker inspect -f '{{.State.StartedAt}}' "$c")
+        # not there to crash (an install that never started it): a finding of its own, never this script's error
+        CRASHED[$c]=$(sudo docker inspect -f '{{.State.StartedAt}}' "$c" 2>/dev/null) || { flunk "crash: $c is not there to crash (never started)"; continue; }
         pid=$(sudo docker inspect -f '{{.State.Pid}}' "$c")
         [[ "$pid" =~ ^[1-9][0-9]*$ ]] || { flunk "crash: $c has no process to kill"; continue; }
         sudo kill -KILL "$pid"
@@ -229,17 +230,43 @@ recovered() { # -> 0 when back at the baseline; the reason in $why otherwise
     now=$(states)
     if [[ "$now" != "$baseline_states" ]]; then why="containers: $(diff <(echo "$baseline_states") <(echo "$now") | grep '^[<>]' | tr '\n' ' ')"; return 1; fi
     if svc_enabled gluetun && ! timeout -k 30 600 ./mediastack.sh leak-test --local > "$work/leak" 2>&1; then why="leak-test --local: $(grep -E '^(FAIL|UNPROVEN)' "$work/leak" | sed -n 1p)"; [[ -n "${why#leak-test --local: }" ]] || why="leak-test --local did not finish in 10 min"; return 1; fi
-    extra=$(comm -13 <(echo "$baseline_fails") <(fails_of))
+    extra=$(comm -13 <(echo "$baseline_fails") <(fails_of) | during_drop)
     [[ -z "$extra" ]] || { why="doctor: $(tr '\n' ' ' <<<"$extra")"; return 1; }
     return 0
+}
+# A timer of the stack's that fired while the scenario had something broken
+# (the 03:30 manifest, the backup an hour after the update) fails as it
+# should, and its unit stays failed until its next run: that is the outage
+# seen, not the stack failing to recover. Dropped from recovery's look and
+# named when the scenario ends (said_during); a unit whose failed run began
+# before the scenario still counts. Runs in a pipeline: what it drops goes
+# to a file, its stdout is only the lines kept.
+during_drop() { # stdin: doctor's new FAIL lines -> the same, less the units whose failed run began inside this scenario
+    local line u ts t
+    while IFS= read -r line; do
+        if [[ "$line" =~ FAIL\ systemd:\ (mediastack-[a-z0-9-]+)\.service\ failed ]]; then
+            u=${BASH_REMATCH[1]}
+            ts=$(systemctl show -p ExecMainStartTimestamp --value "$u.service" 2>/dev/null || true)
+            t=$(date -d "$ts" +%s 2>/dev/null || echo 0)
+            if (( t >= SCEN_T0 )); then echo "$u" >> "$work/during"; continue; fi
+        fi
+        printf '%s\n' "$line"
+    done
+}
+said_during() { # each unit during_drop dropped, named once
+    local u
+    [[ -s "$work/during" ]] || return 0
+    for u in $(sort -u "$work/during"); do note "$u ran while the scenario had something broken, and failed (as it should) — its next run clears it; not counted against recovery"; done
+    rm -f "$work/during"
 }
 await_recovery() { # await_recovery SCENARIO — no command of ours: polled until back, or RECOVER_MIN passes
     local name=$1 t0=$SECONDS why=""
     while (( SECONDS - t0 < RECOVER_MIN * 60 )); do
-        if recovered; then pass "$name: recovered on its own in $(( (SECONDS - t0) / 60 ))m$(( (SECONDS - t0) % 60 ))s"; return 0; fi
+        if recovered; then pass "$name: recovered on its own in $(( (SECONDS - t0) / 60 ))m$(( (SECONDS - t0) % 60 ))s"; said_during; return 0; fi
         sleep 30
     done
     flunk "$name: not recovered on its own after ${RECOVER_MIN} min — $why"
+    said_during
     snapshot "$name"
     # the scenarios are called plainly (set -e holds in them): a finding is a flag, never a return code
     if (( UNATTENDED )); then reset_stack "$name"

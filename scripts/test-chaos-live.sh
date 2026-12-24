@@ -101,4 +101,24 @@ o=$(awk '/signin_is authentik/ { print "portal?" } /gate_refuses/ { print "gate"
 [[ "$o" == "portal? gate" ]] && grep -q 'if ! signin_is authentik; then note' <<<"$idn" || fail_ "internet-down: the gate checked only with the portal on, a note otherwise: $o"; pass
 grep -q 'signin_is authentik ||' <(sed -n '/^sc_portal_db_hang() {/,/^}/p' scripts/chaos-live.sh) || fail_ "portal-db-hang: skipped without the portal"; pass
 
+# a scheduled job that fired while a scenario had something broken (the 03:30 manifest in nas-empty, 04 and g10, 23 Dec 2026):
+# its failed unit is the outage seen, not the stack failing to recover — one that failed before the scenario still counts
+eval "$(sed -n '/^during_drop() {/,/^}/p; /^said_during() {/,/^}/p' scripts/chaos-live.sh)"
+work=$(mktemp -d)
+# shellcheck disable=SC2034  # read by during_drop, eval'd above
+SCEN_T0=2000
+systemctl() { case "$5" in mediastack-manifest.service) echo "@3000" ;; mediastack-backup.service) echo "@1000" ;; esac; }
+note() { echo "NOTE $*"; }
+in=$'FAIL systemd: mediastack-manifest.service failed\nFAIL systemd: mediastack-backup.service failed\nFAIL jellyfin: not answering'
+[[ "$(during_drop <<<"$in")" == $'FAIL systemd: mediastack-backup.service failed\nFAIL jellyfin: not answering' ]] \
+    || fail_ "during_drop: the unit whose failed run began in the scenario left out, the rest kept: $(during_drop <<<"$in")"; pass
+o=$(said_during); [[ "$o" == "NOTE mediastack-manifest ran while the scenario had something broken"* && ! -e "$work/during" ]] || fail_ "said_during: named once, then forgotten: $o"; pass
+[[ -z "$(said_during)" ]] || fail_ "said_during: nothing dropped, nothing said"; pass
+grep -q 'comm -13 <(echo "$baseline_fails") <(fails_of) | during_drop' <(sed -n '/^recovered() {/,/^}/p' scripts/chaos-live.sh) || fail_ "recovery's look drops them"; pass
+[[ "$(grep -c 'said_during' <(sed -n '/^await_recovery() {/,/^}/p' scripts/chaos-live.sh))" == 2 ]] || fail_ "await_recovery names them, recovered or not"; pass
+unset -f systemctl note; rm -rf "$work"
+# a container that never started (an install that failed): its crash a finding, not the script's own error (g11, 24 Dec 2026)
+grep -q 'CRASHED\[$c\]=$(sudo docker inspect -f .{{.State.StartedAt}}. "$c" 2>/dev/null) || { flunk "crash: $c is not there to crash' <(sed -n '/^crash() {/,/^}/p' scripts/chaos-live.sh) \
+    || fail_ "crash: a missing container flunks, named"; pass
+
 echo "OK chaos-live: $checks checks"
