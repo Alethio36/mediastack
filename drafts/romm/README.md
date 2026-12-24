@@ -104,6 +104,8 @@ What it has to do, each against ROMM's source first:
 ## Shipping it — what changes outside this folder
 
 - `docker-compose.yml` — its `compose.yml` in the include list
+- `lib/networks.tsv` — the link `romm-db` (the shard's own: ROMM, its
+  database and its cache, nothing else)
 - `lib/kinds.tsv` — the kind `games` (setting `MEDIA_DIR_GAMES`, no
   download category, not a video library)
 - `lib/env.schema.tsv`, `.env.example` — `MEDIA_DIR_GAMES`, `ROMM_UID`,

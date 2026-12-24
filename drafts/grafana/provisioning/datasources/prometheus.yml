@@ -1,0 +1,12 @@
+# Grafana's one data source: the shard's own Prometheus (DRAFT)
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: mediastack-prometheus
+    type: prometheus
+    access: proxy
+    url: http://grafana-prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 60s

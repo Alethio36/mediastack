@@ -1,0 +1,14 @@
+# drafts/grafana/prometheus/prometheus.yml — Prometheus's setup (DRAFT).
+# Its sync copies this to CONFIG_ROOT/grafana/prometheus.yml, adding a
+# remote_write block when GRAFANA_REMOTE_WRITE_URL is set (README).
+global:
+  # the report's numbers change only when it runs (its own timer): scraping
+  # more often than a minute adds samples, not information
+  scrape_interval: 60s
+  evaluation_interval: 60s
+  external_labels:
+    stack: mediastack   # its sync sets the install's own label (REPORT_LABEL, else the host's name)
+scrape_configs:
+  - job_name: mediastack
+    static_configs:
+      - targets: ["grafana-exporter:9100"]

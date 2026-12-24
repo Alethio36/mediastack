@@ -1,0 +1,12 @@
+# The stack's dashboards: the repo's, read-only in Grafana — a copy saved
+# under another name is the household's to change (DRAFT)
+apiVersion: 1
+providers:
+  - name: mediastack
+    folder: Mediastack
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 300
+    options:
+      path: /var/lib/grafana-dashboards
