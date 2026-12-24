@@ -2829,6 +2829,26 @@ all built; what each still leaves open is noted below.
 - Multi-arch / ARM as an explicit target.
 - Rootless operation *(explore)* — folds together with the phase-2 sudo
   narrowing below into one "shrink the root surface" goal.
+- **Forks** *(after the MVP, for consideration; raised 23 Dec 2026)* — almost
+  nothing names this repo: `upgrade` and doctor's "an upgrade is available"
+  follow the branch the checkout tracks (`@{u}`), so a fork installs and
+  upgrades from itself today. No repo setting: the git remote is the setting,
+  and a second copy in `.env` would drift from it. What is left:
+  - the fallback poster for notifications (`NOTIFY_NO_POSTER`,
+    lib/notify.sh) is a raw.githubusercontent.com URL on this repo's
+    `stable` — a `.env` key, this URL its default;
+  - a "Forking" section in the docs: clone the fork, upgrades follow its
+    branch; an install moving to a fork (`git remote set-url origin URL`,
+    `git fetch origin`, `git branch -u origin/stable`); what a fork changes
+    (the README's clone line, the poster, the report schema's `$id` if it
+    changes the report, `scripts/promote.sh`'s branch names if it does not
+    keep `stable`/`unstable`);
+  - a test that fails on a link to this repo outside the docs, so none
+    creeps back in.
+  The risk to write down: upgrade only fast-forwards, so a fork that
+  rewrites a branch its users follow (a rebase, a squash) leaves every
+  install on it refusing with "diverged history" — a fork only ever adds
+  commits to those branches.
 
 ### Maybe
 - **A beta tier for services** *(17 Dec 2026; if the project grows)* —
@@ -3410,6 +3430,13 @@ all built; what each still leaves open is noted below.
   with its leak test; counts against the provider's device limit). Rejected:
   host firewall rules in `DOCKER-USER` (fragile, outside the stack). A design
   doc — the who-talks-to-whom map from the roles — comes first.
+- **Upgrades check who wrote the code** *(after the MVP, for consideration;
+  raised 23 Dec 2026, with forks)* — `upgrade` runs, with sudo, whatever the
+  checkout's remote serves, and nothing checks its author. Signed tags (or
+  signed commits) on the branches users follow, and `upgrade` verifying the
+  signature against a key the install trusts before it applies anything:
+  where that key comes from, how it is rotated, and what a fork does with
+  its own, to settle first.
 
 ### Project health
 - **Optimization & project-health pass** — *under way as step 11* (the audit
