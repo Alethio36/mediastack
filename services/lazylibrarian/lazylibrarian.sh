@@ -283,8 +283,8 @@ ll_api_enable() { # ll_api_enable [KEY] — api_enabled + KEY (a new one when no
     sudo chown "$own" "$f"
     DC start lazylibrarian >/dev/null 2>&1 || { wfail "lazylibrarian did not start again — inspect: ./mediastack.sh logs lazylibrarian"; return 1; }
     http_ready lazylibrarian "$(ll_url)/" '^([23][0-9][0-9]|401|403)$' || return 1
-    ll_key_takes "$key" \
-        || { wfail "lazylibrarian did not take the API key written to its config.ini — inspect: ./mediastack.sh logs lazylibrarian"; return 1; }
+    ll_key_wait "$key" \
+        || { wfail "lazylibrarian did not take the API key written to its config.ini in ${LL_KEY_WAIT}s — it answered: ${LL_KEY_SAID:-nothing}; inspect: ./mediastack.sh logs lazylibrarian"; return 1; }
     ok "lazylibrarian: API on, with a key of its own"
 }
 
@@ -376,8 +376,26 @@ lazylibrarian_wire() { # wire's setup (lib/wire.sh): its API on, its login, its 
 
 # ---- rotate-secrets (lib/rotate.sh) ----
 lazylibrarian_secrets() { svc_enabled lazylibrarian && [[ -n "$(ll_key)" ]] && printf 'lazylibrarian API key\t\n'; return 0; }
+ll_key_answer() { scurl -sS -m 15 "$(ll_url)/api?apikey=$1&cmd=getVersion" 2>&1; }   # ll_key_answer KEY -> what its API says to KEY (curl's error, when it says nothing)
 ll_key_takes() { # ll_key_takes KEY — LazyLibrarian answers KEY as its own (a wrong key gets JSON too: {"Success": false, … 401}, found live)
-    scurl -sS -m 15 "$(ll_url)/api?apikey=$1&cmd=getVersion" 2>/dev/null | jq -e '.Success == true' >/dev/null 2>&1
+    jq -e '.Success == true' >/dev/null 2>&1 <<<"$(ll_key_answer "$1" || true)"
+}
+LL_KEY_WAIT=${LL_KEY_WAIT:-60}
+ll_key_wait() { # ll_key_wait KEY — after its restart: its page answering is not yet its API taking KEY (behind a gluetun
+    # just started, the matrix, 23 Dec 2026); asked again up to LL_KEY_WAIT s. Its last answer, the key masked, in LL_KEY_SAID
+    local t0=$SECONDS n=0 r
+    LL_KEY_SAID=""
+    while true; do
+        n=$((n + 1)); r=$(ll_key_answer "$1" || true)
+        if jq -e '.Success == true' >/dev/null 2>&1 <<<"$r"; then
+            (( n == 1 )) || info "lazylibrarian took its key after $(( SECONDS - t0 ))s ($n asks)"
+            return 0
+        fi
+        (( SECONDS - t0 < LL_KEY_WAIT )) || break
+        sleep 5
+    done
+    r=${r//"$1"/<key>}; r=$(tr -s '\n\t ' '   ' <<<"$r"); LL_KEY_SAID=${r:0:200}
+    return 1
 }
 lazylibrarian_secret_rotate() { # a new key into config.ini while it is stopped (ll_api_enable); Prowlarr's copy follows at the run's wire
     local old new

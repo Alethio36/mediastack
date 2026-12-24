@@ -125,8 +125,19 @@ out=$(ll_api_enable 2>&1) || fail_ "switching the API on runs: $out"
     || fail_ "the old api_enabled replaced, nothing in other sections: $(cat "$ini")"; pass
 [[ "$(ll_key)" =~ ^[0-9a-f]{32}$ ]] || fail_ "ll_key reads the key back"; pass
 scurl() { echo 'API not enabled'; }; : > "$T/dc"
+LL_KEY_WAIT=0
 ll_api_enable >/dev/null 2>&1 && fail_ "an API that does not answer after the write is a failure"
 (( WIRE_FAILS > 0 )) || fail_ "and it is counted"; pass
+# after its restart (behind a gluetun just started: the matrix, 23 Dec 2026) it is asked again, a while;
+# never taken: what it last answered is in the FAIL line, the key never
+o=$( ( LL_KEY_WAIT=30; sleep() { SECONDS=$((SECONDS + 5)); }; : > "$T/asks"   # asked in a subshell each time: counted in a file
+       scurl() { echo x >> "$T/asks"; (( $(wc -l < "$T/asks") < 3 )) && echo 'API not enabled' || echo '{"Success": true}'; }
+       ll_api_enable 2>&1 ) ) || fail_ "taken on its third ask: a success: $o"
+[[ "$o" =~ "took its key after 1"[0-9]"s (3 asks)" ]] || fail_ "a late take is said, with how long: $o"; pass
+o=$( ( LL_KEY_WAIT=10; sleep() { SECONDS=$((SECONDS + 5)); }
+       scurl() { echo "{\"Success\": false, \"Error\": {\"Code\": 401, \"Message\": \"Incorrect API key ${*##*apikey=}\"}}"; }
+       ll_api_enable 2>&1 ) ) && fail_ "never taken: a failure"
+[[ "$o" == *"in 10s — it answered: {"*"Incorrect API key"*"<key>"* && ! "$o" =~ [0-9a-f]{32} ]] || fail_ "never taken: its last answer said, the key masked: $o"; pass
 # a wrong key gets JSON too (found live Nov 2026): only Success true proves the key written
 scurl() { echo '{"Success": false, "Data": "", "Error": {"Code": 401, "Message": "Incorrect API key"}}'; }; : > "$T/dc"
 ll_api_enable >/dev/null 2>&1 && fail_ "LazyLibrarian refusing the written key (JSON, Success false) is a failure"; pass

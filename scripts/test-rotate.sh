@@ -190,7 +190,8 @@ lk() { ( ll_url() { echo http://l; }; scurl() { echo "$A"; }; A=$1; ll_key_takes
 [[ "$(lk '{"Success": true, "current_version": "x"}')" == takes ]] || fail_ "lazylibrarian: its own key: taken"; pass
 [[ "$(lk '{"Success": false, "Data": "", "Error": {"Code": 401, "Message": "Incorrect API key"}}')" == refused ]] || fail_ "lazylibrarian: a wrong key's JSON: refused"; pass
 [[ "$(lk '')" == refused ]] || fail_ "lazylibrarian: no answer: refused"; pass
-declare -f ll_api_enable | grep 'll_key_takes "$key"' >/dev/null || fail_ "ll_api_enable proves the key it wrote, not any JSON answer"; pass
+declare -f ll_api_enable | grep 'll_key_wait "$key"' >/dev/null && declare -f ll_key_wait | grep "jq -e '.Success == true'" >/dev/null \
+    || fail_ "ll_api_enable proves the key it wrote, not any JSON answer"; pass
 
 # ---- slice 3: the portal ----
 rotate_journal_start p; rotate_journal_hold A a1 a2 B b1 b2
