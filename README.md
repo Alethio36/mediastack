@@ -596,7 +596,10 @@ moves and deletes there are copies (`wire` and `doctor` say so). To retire a
 folder, move its titles out in each arr (Mass Editor, "move files"), then
 remove its section: `up` refuses while an arr still has titles there, naming
 them; `wire` then takes it out of the apps. The files are never touched.
-`doctor` proves hardlinks and moves in each arr for every folder. The design:
+`doctor` proves hardlinks and moves in each arr for every folder. The guide
+(adding, renaming, retiring, who sees which library):
+[docs/libraries.md](docs/libraries.md); how files sit inside each kind's
+folder: [docs/library-layouts.md](docs/library-layouts.md); the design:
 [docs/design-libraries.md](docs/design-libraries.md).
 
 **Pools.** To spread one library over several drives, pool them with mergerfs
