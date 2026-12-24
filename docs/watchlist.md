@@ -676,19 +676,26 @@ adding it would look like, and the trigger to revisit.
 
 | Candidate | Domain | Verdict | Held back by |
 |---|---|---|---|
-| Calibre-Web-Automated | Books | **Ship-worthy, radar** | Forks the books tree onto a Calibre `metadata.db` |
+| Calibre-Web-Automated | Books | **An optional reader** (24 Dec 2026: roadmap) | Its own Calibre library: split library, network-share mode |
+| Grimmory | Books | Watched, an optional reader later | Young; a reader over the same folders |
 | Bindery | Books | Deferred | LazyLibrarian already fills the slot; Usenet-first |
-| Kapowarr | Comics | Deferred | Off-model acquisition (scrapes GetComics, not Prowlarr) |
-| Mylar3 | Comics | To evaluate | On-model (Prowlarr) comic acquisition; needs a ComicVine key |
+| Kapowarr | Comics | Not picked (24 Dec 2026: Mylar3) | Off-model acquisition (scrapes GetComics, not Prowlarr) |
+| Mylar3 | Comics | **Picked** (24 Dec 2026: drafts/mylar3/) | On-model (Prowlarr) comic acquisition; needs a ComicVine key |
 | Unpackerr | Downloads | To evaluate | Only earns its place if releases arrive archived |
 | SABnzbd | Downloads (Usenet) | To evaluate | A new subsystem: paid provider + NZB indexers + this downloader |
 | Komga | Comics/manga | Deferred | Kavita chosen for breadth; Komga's edge is its API |
 | ROMM | Games | Deferred, fits now | A shard (app + MariaDB + Valkey) with portal sign-in |
-| Pinchflat | Video (YouTube) | Watched (11 Dec 2026: no release since Sep 2025) | Adversarial upstream; two house-rule exceptions |
+| Pinchflat | Video (YouTube) | Rejected (24 Dec 2026: stale; its maintained fork stopped too) | No releases |
 | TubeArchivist | Video (YouTube) | Deferred | Heavy (Elasticsearch + Redis + app) |
 | ytdl-sub | Video (YouTube) | Alternative | No UI — wrong for unknown end users |
-| TubeSync | Video (YouTube) | Alternative | Pinchflat is lighter with more momentum |
-| spotDL | Music (playlist → local audio) | Deferred, radar | YouTube-sourced audio (lossy ceiling, adversarial upstream); overlaps lidarr's role |
+| TubeSync | Video (YouTube) | **Picked** (24 Dec 2026: drafts/tubesync/) | Adversarial upstream: a faster update lane |
+| spotDL | Music (playlist → local audio) | An optional tool (24 Dec 2026), never the pipeline | YouTube-sourced audio (lossy ceiling, adversarial upstream); overlaps lidarr's role |
+| Aurral | Music requests | **Picked** (24 Dec 2026: drafts/aurral/) | — |
+| SeerrNG | Requests (films, TV, music, comics) | **Watched: adopt when mature** | Very young; music and books still evolving |
+| Ombi | Requests | Not picked | A second Seerr |
+| MusicSeerr (SetCr4) | Music requests | Not picked | Wants Lidarr nightly; unclear lineage |
+| nexbeat | Music requests | Not picked | Very small project |
+| DroppedNeedle | Music | Rejected | Replaces Lidarr's role instead of feeding it |
 | SongMirror | Music (playlist sync) | Deferred, watch | Very young (single maintainer, no published image, no UI login); spotDL underneath |
 | **authentik** | Identity/SSO | **Shipped** (the portal) | Its 4 containers run as one shard — the DB-backed-service pattern ROMM can reuse |
 | Authelia (+ file / + LLDAP) | Identity/SSO | Lighter alternative | Leanest; no enrolment UI |
@@ -699,6 +706,15 @@ adding it would look like, and the trigger to revisit.
 ### Books
 
 #### Calibre-Web-Automated (CWA) — book management + e-reader delivery
+
+*24 Dec 2026 — decided, on the roadmap:* an **optional reader**, not the
+books' source of truth. configure asks which reader the household wants:
+Kavita (the default), CWA, or both. CWA runs with its **split library**
+(its `metadata.db` in `CONFIG_ROOT`, the books on the data drive) and
+**network-share mode** on, and LazyLibrarian drops into its ingest folder.
+The books tree stays laid out for every reader
+([library-layouts.md](library-layouts.md)), so switching readers moves no
+files. The evaluation below is kept for its reasons.
 
 **What it is:** a hard fork of Calibre-Web that bolts the full Calibre
 engine and heavy automation on top: watch-folder ingest with ~28-format
@@ -754,6 +770,15 @@ LazyLibrarian covers — enough to accept a Calibre `metadata.db` as the
 book source of truth. Until then, Kavita serves and LazyLibrarian acquires
 over the flat tree.
 
+#### Grimmory — a reader over the same folders *(watched, 24 Dec 2026)*
+
+**What it is:** a self-hosted book library and reader, folder-based, with
+embedded metadata. **Why watched:** an option for the configure question
+(Kavita, CWA, Grimmory) once it is mature enough to pin.
+
+**Revisit when:** it has tagged releases to pin and a sign-in that works
+through the portal.
+
 #### Bindery — book acquisition (Readarr replacement, modern)
 
 **What it is:** the newest Readarr replacement; imports old Readarr DBs,
@@ -773,6 +798,10 @@ path — at which point it may be the better book manager.
 
 #### Mylar3 — comic acquisition, on-model *(to evaluate, Oct 2026)*
 
+*24 Dec 2026 — picked:* the comics acquirer, Kavita serves
+(`drafts/mylar3/`). LinuxServer's image follows the community fork mylar3
+moved to in 2026.
+
 **What it is:** the long-running comic manager in the *arr style: watches
 series, searches indexers, sends to a download client, renames and files
 into the library.
@@ -788,6 +817,8 @@ not hand-entered), how `wire` would set its root folder
 and its upkeep, and whether the household wants comics automated at all.
 
 #### Kapowarr — comic acquisition
+
+*24 Dec 2026: not picked — Mylar3 rides Prowlarr; Kapowarr doesn't.*
 
 **What it is:** a comic library manager in the *arr family, best-in-class
 for automated comic collection.
@@ -971,8 +1002,10 @@ from a throwaway account is the lighter alternative.
 output into a new `${DATA_ROOT}/media/youtube` subtree (provisioner grows
 `media/` as it did for audiobooks/podcasts/comics/manga), one new Jellyfin
 library. *Reopened 11 Dec 2026:* Pinchflat was the pick, but has had no
-release since v2025.9.26 — no tool is picked until a spike (roadmap,
-"Services after the MVP — design notes": YouTube, YouTube Music and Spotify).
+release since v2025.9.26. *24 Dec 2026 — TubeSync picked* (`drafts/tubesync/`):
+monthly releases, the PO-token provider bundled, NFO-native. Its VPN is
+**off by default, a household's option** (the owner's call): the first
+exception above stands as the default, not as a rule.
 
 #### Pinchflat — [watched; was the pick until 11 Dec 2026]
 
@@ -983,8 +1016,11 @@ it downloads, names by your template, and writes NFO + poster. Low
 resources, actively maintained, mature. NFO-native Jellyfin integration —
 no plugin. Highest value for the lowest operational surface.
 
-**Status:** ship-worthy — whether to ship it is a pending decision on the
-roadmap, not a watch item.
+**Status:** *rejected 24 Dec 2026* — no release since Sep 2025, and the
+community fork that carried it on stopped too (its maintainer can no longer
+work on it; no new images). TubeSync is the pick.
+
+**Reopen only if:** a maintained line with regular releases appears.
 
 #### TubeArchivist — heavier, richer
 
@@ -1019,8 +1055,10 @@ client, updates the media server on new media.
 **Why not the pick:** fine, but Pinchflat has the lighter footprint and the
 momentum.
 
-**Revisit when:** Pinchflat loses its maintenance momentum — *it has (11 Dec
-2026: no release since Sep 2025)*; the spike weighs TubeSync again.
+**Picked 24 Dec 2026** (`drafts/tubesync/`, its README the admin's guide):
+monthly releases with a fresh yt-dlp, the bgutil PO-token provider and Bun
+bundled, NFO files with season and episode numbers for Jellyfin, a rescan
+of the media server after each download.
 
 ---
 
@@ -1060,6 +1098,10 @@ its own stack UID, output into a separate `${DATA_ROOT}/media/music-playlists`
 subtree so lidarr's tree stays lidarr's, one Navidrome/Jellyfin library
 pointed at it. Web UI behind a `spotdl` router. No `wire` recipe — it holds no
 config worth reconciling. Nightly-refresh the image rather than pin it.
+
+*24 Dec 2026 — an optional tool, the owner's call:* fine to offer for
+grabbing a Spotify playlist, as TubeSync grabs YouTube, never part of the
+music pipeline (Lidarr's). Its audio is YouTube Music's.
 
 **Revisit when:** a real user wants Spotify playlists on the stack and accepts
 lossy output as the price. If the wish is *lossless* music from a playlist,
@@ -1109,6 +1151,56 @@ gate exists), *and* someone on the stack actually curates playlists on two or
 more streaming services. The pure "get my Spotify playlists onto Jellyfin"
 case is spotDL alone; SongMirror earns its place only when the multi-service
 sync is the point.
+
+### Music — requests *(24 Dec 2026)*
+
+The owner's call: music done arr-style, requests going to Lidarr, which
+searches torrents, then Soulseek, then YouTube (drafts/slskd/). The request
+app, compared:
+
+#### Aurral — picked
+
+Built for Lidarr: requests become Lidarr requests, so it never writes the
+music folder; native OIDC (the portal's sign-in); per-person permissions;
+playlist imports. Against: a second request app beside Seerr; a Last.fm key.
+`drafts/aurral/`.
+
+#### SeerrNG — watched: adopt when it matures
+
+One request app for films, series, music and comics, built on Seerr: the
+household's habits and much of the stack's wiring would carry over, and it
+would replace both Seerr and Aurral. **Why not yet:** very young (a few
+dozen stars), music and books described as still evolving upstream, and how
+fast it takes Seerr's security fixes unknown.
+
+**Revisit when:** it has a few months of releases, music marked stable, and
+Seerr's security fixes reaching it within days (the spike: compare its
+history with Seerr's advisories).
+
+#### Ombi — not picked
+
+Mature and maintained, requests films, series and music through Lidarr.
+**Why not:** it is a second Seerr; using it means replacing Seerr or running
+two request apps for films. **Reopen only if:** Seerr is dropped.
+
+#### MusicSeerr (SetCr4) — not picked
+
+Built around Lidarr with slskd and Tubifarry as optional sources, the same
+pipeline. **Why not:** recommends Lidarr's nightly branch; its relation to
+the original MusicSeerr (which became DroppedNeedle) is unclear.
+**Reopen only if:** it supports stable Lidarr and its lineage is clear.
+
+#### nexbeat — not picked
+
+Small and careful (invitations, single sign-on, quotas, approvals; never
+changes Lidarr's settings). **Why not:** a very small project.
+**Reopen only if:** it grows a user base and a release history.
+
+#### DroppedNeedle — rejected
+
+**Why:** it takes over the library-manager role instead of feeding Lidarr,
+so quality tiers, sources and upgrades would live in two places.
+**Reopen only if:** it becomes a request front end to Lidarr.
 
 ---
 

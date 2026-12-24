@@ -2300,21 +2300,72 @@ household decides what runs.
   (does MAS end sessions when the portal disables someone), sign-ups in
   Wizarr or none mode, voice's UDP and TURN exposure, and the relay for a
   household behind CGNAT.
-- **YouTube, YouTube Music and Spotify** (the owner's: wanted, the tool
-  open) — channels archived for Jellyfin, and music for Navidrome where the
-  arrs cannot find a track. *Candidates to spike:* video — ytdl-sub (no UI of
-  its own; mediastack can be its UI: a verb and answers), TubeArchivist
-  (maintained, heavy: Elasticsearch), MeTube (one-off downloads), Pinchflat
-  (no release since Sep 2025, watched); music — Tubifarry (a Lidarr plugin
-  sourcing from YouTube; plugins run on Lidarr's develop branch only, Dec
-  2026), spotDL (a Spotify playlist matched to YouTube Music audio), ytdl-sub
-  music presets. *Constraints whichever wins:* Spotify only as a source of
-  playlists and metadata — its audio is DRM-protected, and DRM is never
-  stripped (a standing rule); YouTube's audio is lossy (a quality ceiling to
-  say); yt-dlp must update faster than YouTube changes, against step 14's
-  pinned versions (a fast lane, said); YouTube blocks many VPN exits, so it
-  may run outside the tunnel (a house-rule exception, decided in the open);
-  its own kind or folder. A design document after the spike.
+- **YouTube: TubeSync** *(decided 24 Dec 2026; `drafts/tubesync/`)* —
+  channels and playlists kept for Jellyfin, one pane. A new kind,
+  `youtube`, a Jellyfin Shows library from TubeSync's NFO files (season and
+  episode numbers); a shared, unlisted "To keep" YouTube playlist the
+  household adds one-off videos to, followed as a source (in place of a
+  Jellyfin plugin: that gap is accepted). Outside the VPN by default, the
+  household's option to put it behind (`TUBESYNC_VPN`); an admin tool;
+  doctor watches its last success and its failures (the bot wall); a
+  shorter update interval than the stack's other images (a fast lane in
+  step 14's rings, said in the open). Its README is the admin's guide.
+  Pinchflat rejected (stale; the watchlist).
+- **Music: requests and sources** *(decided 24 Dec 2026; `drafts/aurral/`,
+  `drafts/slskd/`)* — arr-style. **Aurral** takes the household's
+  requests (native OIDC through the portal; never writes the music folder,
+  everything through Lidarr); **SeerrNG** replaces Seerr and Aurral if it
+  matures (the watchlist). Lidarr searches torrents first, then Soulseek
+  (**slskd**, behind the VPN), then YouTube as the last resort, both through
+  **Tubifarry**, a Lidarr plugin, and upgrades what it found when a better
+  release appears. **Quality tiers**, configure's question: lossless,
+  high, any. **spotDL** an optional tool, never the pipeline. Spotify only
+  ever a source of track lists: DRM is never stripped. **Plugins** (the
+  owner's rule, softened): be picky; take one when a design depends on it,
+  as this one does on Tubifarry.
+- **Music discovery: ListenBrainz and Explo** *(wanted, the owner's: later,
+  after requests and sources work)* — players report what is played to
+  ListenBrainz, which builds personal playlists (Weekly Exploration, Weekly
+  and Daily Jams); Navidrome's ListenBrainz plugin imports them (only songs
+  already in the library); Explo downloads the recommended tracks (YouTube
+  or Soulseek) and makes the playlist. Discovery stays **temporary**: a find
+  lives in a folder of its own until it earns a Lidarr request. To verify
+  first: whether ListenBrainz listening histories are public by default,
+  which each person must know before they scrobble.
+- **Books: the reader is the household's** *(decided 24 Dec 2026)* —
+  configure asks: Kavita (the default), Calibre-Web-Automated, or both
+  (Grimmory later). The books tree is laid out for all of them
+  ([library-layouts.md](library-layouts.md)): one book per folder, every
+  format, `metadata.opf` and `cover.jpg` beside, metadata embedded. CWA runs
+  with its split library and network-share mode, LazyLibrarian dropping
+  into its ingest folder; switching readers moves no files (a documented
+  command each way, a matrix test). Kavita's e-reader delivery: Kobo sync
+  (v0.9.2 or later: confirm the pin), KOReader, send-to-Kindle through the
+  stack's mail settings. *After the MVP promote:* `wire` sets LazyLibrarian's
+  naming, `metadata.opf`, `cover.jpg` and embedded metadata.
+- **Comics: Mylar3** *(decided 24 Dec 2026; `drafts/mylar3/`)* — finds and
+  files comics with Comic Vine metadata (ComicInfo.xml in each archive),
+  rides Prowlarr, behind the VPN toggle; Kavita's Comic Vine library type
+  reads them. The household's own Comic Vine key, asked by configure.
+- **Library access, names and kinds of your own** *(designed 24 Dec 2026)*
+  — [design-library-access.md](design-library-access.md): `custom/libraries.ini`
+  names, re-gates and restricts libraries (`[kind:X]` sections; `access =
+  everyone | restricted`; a `people` list); new people get the `everyone`
+  libraries; the stack only takes back what it gave; Kavita and
+  Audiobookshelf grants stay in those apps. Whisparr ships after it, or
+  with it. The guide to what exists today: [libraries.md](libraries.md).
+- **Several households' Jellyfins as one: Jellyswarrm** *(decided 24 Dec
+  2026; `drafts/jellyswarrm/`, its README the full walkthrough)* — on the
+  host stack only; this stack's Jellyfin in Proxy mode, a friend's open
+  server in Redirect; automatic accounts on first sign-in; federation with a
+  friend's admin credentials only, never this stack's; the friend's people
+  invited to the portal as **guests** (`invite --guest`, Jellyfin alone);
+  its session key rotated only by `rotate-secrets --jellyswarrm`. The spike
+  settles same-name users, merged watch progress, what the key encrypts.
+- **Adult content: Whisparr v3** *(decided 24 Dec 2026; `drafts/whisparr/`)*
+  — its own kind, `adult`, restricted by default, granted per person (no
+  separate groups); ungated by one line (`[kind:adult] access = everyone`).
+  The arr pattern otherwise. Needs the library access design first.
 - **Monitoring: Prometheus and Grafana** (*agreed 15 Dec 2026, after the MVP;
   optional*) — a shard: Prometheus, Grafana and node_exporter, no cAdvisor
   (the report's containers cover it). Prometheus reads the report's
@@ -2421,53 +2472,14 @@ Promotion is a matrix fixture and a review. (Not the *label* catalogue,
   repo (above) as the switch on its release walk: a restore point first, a
   health check with rollback, a minimum version per release, fast-forward
   only.
-- **Ship Pinchflat?** YouTube archiving, rated ship-worthy; brings two
-  house-rule exceptions (no VPN; a self-updating yt-dlp).
-  Evaluation: [watchlist.md](watchlist.md#pinchflat--pick).
-  *Nov 9 2026:* after the MVP — a test of adding a service as a folder.
-- **Ship Calibre-Web-Automated?** Rated ship-worthy; forks the books tree onto
-  a Calibre `metadata.db`. Evaluation:
-  [watchlist.md](watchlist.md#calibre-web-automated-cwa--book-management--e-reader-delivery).
-  *Nov 9 2026:* after the MVP — a test of adding a service as a folder.
-- **Ship Whisparr?** *(to evaluate)* The arr for adult content, from the
-  Sonarr/Radarr family: it fits the arr pattern (VPN toggle, Prowlarr sync, a
-  download-client category, the recycle bin, `wire`). To weigh: its own media
-  root and Jellyfin library, and above all who in the household can see it —
-  check whether people signing in through the portal get every library by
-  default, and keep it to the users it is meant for; Prowlarr indexer
-  coverage; which Whisparr line to track (it has had more than one). Decide
-  in the watchlist before shipping.
-  *Nov 9 2026:* after the MVP — a test of adding a service as a folder.
-- **Several households' Jellyfins as one — Jellyswarrm?** *(possible feature,
-  TBD — raised 19 Nov 2026, after the MVP)*. Jellyswarrm
-  ([LLukas22/Jellyswarrm](https://github.com/LLukas22/Jellyswarrm), GPL-2.0,
-  v1.0.0 on 11 Nov 2026, still marked "in development") answers clients as
-  one Jellyfin server in front of several: libraries with the same name
-  merged, the same title on two servers collapsed into one item, each
-  viewer's accounts mapped across servers. Each server it fronts has a
-  streaming mode: `Redirect` (the viewer's device fetches from that server
-  itself, so every viewer must reach every server) or `Proxy` (the stream
-  passes through Jellyswarrm, so only Jellyswarrm must reach the servers).
-  To look into before deciding:
-  * **The link between houses:** `Proxy` mode plus a private network from
-    the Jellyswarrm host to each server. Never gluetun — that is the way out
-    to a commercial VPN, and household streams must not go through it. A
-    self-hostable WireGuard mesh (NetBird, Headscale) as its own shard, its
-    access rules allowing Jellyswarrm to reach each Jellyfin's port and
-    nothing else on anyone's network.
-  * **Passwords:** a community read of an earlier commit found it signs in
-    to each upstream server with the viewer's own password. Behind the
-    portal that password is the person's portal password, so it would reach
-    a friend's server — recheck on the current release; separate
-    per-server credentials through its account mapping may be the answer,
-    or it may not fit the portal at all.
-  * **Bandwidth:** in `Proxy` mode every remote stream crosses the
-    Jellyswarrm host and the mesh; each friend's home upload is the limit.
-    Transcoding stays on the server that holds the file.
-  * **Fit with the house rules:** its admin UI behind the admin gate, its
-    database backed up, a version to pin; which household runs it, and
-    what each household's stack learns about the others.
-  Decide in the watchlist before shipping.
+- *Pinchflat, Calibre-Web-Automated and Whisparr: decided 24 Dec 2026 —
+  "Services after the MVP" above (TubeSync in Pinchflat's place, CWA an
+  optional reader, Whisparr v3 restricted).*
+- *Jellyswarrm: decided 24 Dec 2026 — "Services after the MVP" above. The
+  earlier questions are answered there: Redirect for a friend's public
+  server (no link between houses needed), Proxy for this stack's own or one
+  reached over a private mesh (never gluetun); no portal password reaches a
+  friend's server (automatic accounts map to each server's own login).*
 - **Hardware transcoding in Jellyfin** *(tabled, Oct 2026: no GPU to test
   on)*. Jellyfin's encoding settings are an API `wire` already uses (the
   transcode path), so a wire step could set the hardware type (VAAPI, QSV,
@@ -2487,6 +2499,18 @@ Promotion is a matrix fixture and a review. (Not the *label* catalogue,
     with paid tiers), FileFlows is commercial, HandBrake is one file at a
     time. To confirm in the evaluation: whether CPU and GPU can work at once
     (in Unmanic the encoder is a plugin setting, roughly per library).
+  * **The measurement, decided 24 Dec 2026:** a small reader of Jellyfin's
+    log — each playback's `PlayMethod` and `TranscodeReason` lines, with the
+    `User policy for <name>` line before them — counting by client, reason
+    and source format, plus the files that transcode most.
+    a new verb, `playback`, prints the last 30 days; doctor a one-line
+    summary; the counts go to Grafana when it runs. No per-person viewing
+    history unless an admin turns it on. About four weeks of data before
+    anything expensive; the cheap, safe fixes (subtitles, client bitrate
+    caps, (2) below) don't wait for it. Why measure rather than guess: the
+    guess (H.264, AAC stereo, MP4) is easy, but converting to it costs hours
+    of CPU a film and loses HDR and 4K, and many transcodes are subtitles or
+    bitrate caps no format fixes.
   * **Order, cheapest and safest first:** (1) *measure* — Jellyfin records why
     each playback transcoded (video codec, audio, subtitles, bitrate); a
     doctor check or verb summarises it over the rollout, so the target comes
@@ -2851,6 +2875,16 @@ all built; what each still leaves open is noted below.
   commits to those branches.
 
 ### Maybe
+- **Kavita's and Audiobookshelf's grants by script** *(24 Dec 2026, the
+  owner's: a good idea, not now)* — the library access design leaves them
+  in those apps. Kavita can do it two ways: its admin API sets a person's
+  libraries (the endpoint to confirm), or its OIDC sync reads
+  `library-<Name>` roles from the portal at each login (but then its own
+  Users screen can't edit access, so hand grants end). Revisit once the
+  design is built for Jellyfin and Navidrome.
+- **`access library <name> add|remove <user>`** *(24 Dec 2026)* — a verb
+  that edits `custom/libraries.ini` and runs `wire`, so nobody opens an
+  editor to add a person to a library. The file stays the truth.
 - **A beta tier for services** *(17 Dec 2026; if the project grows)* —
   services offered but not yet proven: a marker in the service's folder,
   offered only behind an opt-in and labelled, their own matrix pass that does
