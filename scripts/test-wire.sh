@@ -521,6 +521,45 @@ declare -f bazarr_arr_login_follow | grep 'bazarr_login force' >/dev/null || fai
   [[ "$(paste -sd, "$T/alf")" == "bazarr old-ARR_USER old-ARR_PASSWORD,cleanuparr old-ARR_USER old-ARR_PASSWORD" ]] ) \
     || fail_ "set-credentials arr: each running follower, with the old login; a stopped one is skipped: $(paste -sd, "$T/alf")"; pass
 
+# ---- the download clients' transfer interface: tun0 behind the VPN, none outside it (there is no tun0 there) ----
+qi() { # qi INVPN(0|1) IFACE DRY NOTAKE -> "fails=N posts=N iface=I"
+    ( WIRE_DRY=$3 WIRE_FAILS=0 IN=$1 NOTAKE=$4 QB_COOKIE=jar; rm -f "$T/qi-posts"; printf '{"current_network_interface":"%s"}' "$2" > "$T/qi"
+      svc_in_vpn() { (( IN )); }
+      qb_api() { case "$1" in
+          /app/preferences) cat "$T/qi" ;;
+          /app/setPreferences) echo "${2#json=}" >> "$T/qi-posts"
+              (( NOTAKE )) || { jq -c --argjson w "${2#json=}" '. + $w' "$T/qi" > "$T/qi.n" && mv "$T/qi.n" "$T/qi"; } ;;
+          esac; }
+      qb_bind_tun0 > "$T/qi-out" 2>&1
+      echo "fails=$WIRE_FAILS posts=$( [[ -f "$T/qi-posts" ]] && wc -l < "$T/qi-posts" || echo 0) iface=$(jq -r '.current_network_interface' "$T/qi")" )
+}
+[[ "$(qi 1 "" 0 0)" == "fails=0 posts=1 iface=tun0" ]] || fail_ "qBittorrent behind the VPN: bound to tun0: $(qi 1 "" 0 0)"; pass
+[[ "$(qi 1 tun0 0 0)" == "fails=0 posts=0 iface=tun0" ]] || fail_ "qBittorrent behind the VPN, bound already: nothing written"; pass
+[[ "$(qi 0 tun0 0 0)" == "fails=0 posts=1 iface=" ]] && grep -q 'transfers on any interface (outside the VPN)' "$T/qi-out" \
+    || fail_ "qBittorrent outside the VPN, bound to tun0 (where there is none): the bind taken off, read back: $(qi 0 tun0 0 0) $(cat "$T/qi-out")"; pass
+[[ "$(qi 0 "" 0 0)" == "fails=0 posts=0 iface=" ]] || fail_ "qBittorrent outside the VPN, unbound: nothing written (never bound to tun0 there): $(qi 0 "" 0 0)"; pass
+[[ "$(qi 0 eth1 0 0)" == "fails=0 posts=0 iface=eth1" ]] || fail_ "qBittorrent outside the VPN, an interface of yours: left as set: $(qi 0 eth1 0 0)"; pass
+[[ "$(qi 0 tun0 1 0)" == "fails=0 posts=0 iface=tun0" ]] && grep -q 'would: unbind' "$T/qi-out" || fail_ "a dry run outside the VPN: says it, writes nothing: $(cat "$T/qi-out")"; pass
+[[ "$(qi 0 tun0 0 1)" == "fails=1 posts=1 iface=tun0" ]] && grep -q 'transfers nothing outside the VPN' "$T/qi-out" \
+    || fail_ "outside the VPN, the unbind not taken: a failure saying what it costs: $(cat "$T/qi-out")"; pass
+di() { # di INVPN(0|1) IFACE -> "fails=N sets=S" — deluge_wire, its RPC stood in for
+    ( WIRE_DRY=0 WIRE_FAILS=0 IN=$1; rm -f "$T/di-sets"
+      svc_in_vpn() { (( IN )); }; env_get() { echo pw; }; deluge_login() { return 0; }; ok() { :; }; info() { :; }; hr() { :; }
+      svc_enabled() { return 0; }; wire_gate() { :; }; http_ready() { return 0; }; deluge_url() { echo http://deluge; }
+      deluge_rpc() { case "$1" in
+          web.get_hosts) echo '[["h1"]]' ;; web.connected) echo true ;; web.get_config) echo '{"default_daemon":"h1"}' ;;
+          core.get_config_values) jq -cn --arg i "$IF" --arg d "$DELUGE_SAVE" '{download_location: $d, outgoing_interface: $i}' ;;
+          core.set_config) echo "$2" >> "$T/di-sets"; echo null ;;
+          core.get_enabled_plugins) echo '["Label"]' ;;
+          esac; }
+      IF=$2 deluge_wire > "$T/di-out" 2>&1
+      echo "fails=$WIRE_FAILS sets=$( [[ -f "$T/di-sets" ]] && paste -sd' ' "$T/di-sets" || echo none)" )
+}
+[[ "$(di 1 "")" == 'fails=0 sets=[{"outgoing_interface":"tun0"}]' ]] || fail_ "Deluge behind the VPN: bound to tun0: $(di 1 "")"; pass
+[[ "$(di 0 tun0)" == 'fails=0 sets=[{"outgoing_interface":""}]' ]] || fail_ "Deluge outside the VPN, bound to tun0: the bind taken off: $(di 0 tun0)"; pass
+[[ "$(di 0 "")" == "fails=0 sets=none" ]] || fail_ "Deluge outside the VPN, unbound: never bound to tun0 there: $(di 0 "")"; pass
+[[ "$(di 0 eth1)" == "fails=0 sets=none" ]] || fail_ "Deluge outside the VPN, an interface of yours: left as set: $(di 0 eth1)"; pass
+
 # ---- qBittorrent: no login for the portal's requests alone (docs/design-logins.md) ----
 qg() { # qg TRUSTED(0|1) PREFS-JSON DRY NOTAKE -> "fails=N posts=N en=E list=L rp=R"
     ( WIRE_DRY=$3 WIRE_FAILS=0 TR=$1 NOTAKE=$4 QB_COOKIE=${NOCOOKIE-jar}; rm -f "$T/qg-posts"; printf '%s' "$2" > "$T/qg"

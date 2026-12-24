@@ -93,7 +93,12 @@ deluge_wire() {
         || { wfail "deluge: its settings are unreadable — $cur"; return 0; }
     for k in download_location outgoing_interface; do
         case "$k" in download_location) want=$DELUGE_SAVE ;; outgoing_interface) want=tun0 ;; esac
-        if [[ "$(jq -r --arg k "$k" '.[$k] // ""' <<<"$cur")" == "$want" ]]; then ok "deluge: $k $want"
+        # outside the VPN there is no tun0: a tun0 bind (the stack's) comes off, any other stays as set
+        if [[ "$k" == outgoing_interface ]] && ! svc_in_vpn deluge; then
+            [[ "$(jq -r '.outgoing_interface // ""' <<<"$cur")" == tun0 ]] || { ok "deluge: transfers on any interface (outside the VPN)"; continue; }
+            want=""
+        fi
+        if [[ "$(jq -r --arg k "$k" '.[$k] // ""' <<<"$cur")" == "$want" ]]; then ok "deluge: $k ${want:-(any interface)}"
         elif w_would "deluge: set $k to $want"; then
             out=$(deluge_rpc core.set_config "$(jq -cn --arg k "$k" --arg v "$want" '[{($k): $v}]')") \
                 && ok "deluge: $k $want" || wfail "deluge: $k not set — $out"
@@ -113,8 +118,13 @@ deluge_doctor_tun0() { # deluge must be bound to the tunnel interface (wire sets
     local iface
     if deluge_login "$(env_get DELUGE_PASSWORD)" && deluge_connect; then
         iface=$(deluge_rpc core.get_config_value '["outgoing_interface"]' | jq -r '. // ""')
-        [[ "$iface" == tun0 ]] && ok "Deluge transfers bound to tun0" \
-            || warn "Deluge is NOT bound to tun0 (currently: '${iface:-unset}') — fix: ./mediastack.sh wire deluge"
+        if ! svc_in_vpn deluge; then
+            [[ "$iface" != tun0 ]] && ok "Deluge transfers on ${iface:-any interface} (outside the VPN)" \
+                || d_fail "Deluge is bound to tun0 but runs outside the VPN" "there is no tun0 there: it transfers nothing" "./mediastack.sh wire deluge"
+        else
+            [[ "$iface" == tun0 ]] && ok "Deluge transfers bound to tun0" \
+                || warn "Deluge is NOT bound to tun0 (currently: '${iface:-unset}') — fix: ./mediastack.sh wire deluge"
+        fi
     else
         warn "could not sign in to Deluge to verify the tun0 bind — ./mediastack.sh wire deluge"
     fi

@@ -10,10 +10,21 @@ qbittorrent_logins() { printf "qBittorrent's WebUI\tQBITTORRENT_USER\tQBITTORREN
 # ---- qbit ----
 QB_COOKIE=""
 QB_LOGIN_BODY=""
-qb_bind_tun0() { # requires QB_COOKIE
+qb_bind_tun0() { # requires QB_COOKIE — behind the VPN: transfers bound to tun0; outside it: a tun0 bind (the stack's) taken off, any other left as set
     [[ -n "$QB_COOKIE" ]] || { info "no qBittorrent session — interface bind skipped"; return 0; }
     local cur
     cur=$(qb_api /app/preferences | jq -r '.current_network_interface // .network_interface // empty' 2>/dev/null || true)
+    if ! svc_in_vpn qbittorrent; then
+        # there is no tun0 outside gluetun: bound to it, qBittorrent would transfer nothing
+        if [[ "$cur" != tun0 ]]; then ok "transfers on ${cur:-any interface} (outside the VPN)"
+        elif w_would "unbind qBittorrent's transfers from tun0 (it runs outside the VPN: there is no tun0)"; then
+            qb_api /app/setPreferences 'json={"current_network_interface":""}' >/dev/null || true  # read-back below is the verdict
+            cur=$(qb_api /app/preferences | jq -r '.current_network_interface // .network_interface // empty' 2>/dev/null || true)
+            [[ "$cur" != tun0 ]] && ok "transfers on any interface (outside the VPN)" \
+                || wfail "the tun0 bind did not come off (reads back '$cur') — qBittorrent transfers nothing outside the VPN: set it in the UI: Advanced -> Network interface -> Any interface"
+        fi
+        return 0
+    fi
     if [[ "$cur" == tun0 ]]; then
         ok "transfers bound to tun0"
     elif w_would "bind qBittorrent's transfers to tun0 (VPN interface)"; then
@@ -318,8 +329,13 @@ if svc_enabled qbittorrent && [[ "$(c_state "$(svc_cname qbittorrent)")" == runn
     if qb_login "$(env_get QBITTORRENT_USER)" "$(env_get QBITTORRENT_PASSWORD)" 2>/dev/null; then
         local iface
         iface=$(qb_api /app/preferences | jq -r '.current_network_interface // .network_interface // empty' 2>/dev/null || true)
-        [[ "$iface" == tun0 ]] && ok "qBittorrent transfers bound to tun0" \
-            || warn "qBittorrent is NOT bound to tun0 (currently: '${iface:-unset}') — fix: ./mediastack.sh wire qbittorrent"
+        if ! svc_in_vpn qbittorrent; then
+            [[ "$iface" != tun0 ]] && ok "qBittorrent transfers on ${iface:-any interface} (outside the VPN)" \
+                || d_fail "qBittorrent is bound to tun0 but runs outside the VPN" "there is no tun0 there: it transfers nothing" "./mediastack.sh wire qbittorrent"
+        else
+            [[ "$iface" == tun0 ]] && ok "qBittorrent transfers bound to tun0" \
+                || warn "qBittorrent is NOT bound to tun0 (currently: '${iface:-unset}') — fix: ./mediastack.sh wire qbittorrent"
+        fi
     else
         warn "could not sign in to qBittorrent to verify the tun0 bind"
     fi
