@@ -1,0 +1,49 @@
+# ROMM's sign-in through the portal: authentik's side of it (the sign-in
+# relation — docs/design-wire.md, section 3), as Kavita's (DRAFT —
+# drafts/romm/README.md). Gathered by authentik (authentik_sign_in_gather)
+# into the portal's setup when ROMM is enabled.
+# Filled in when gathered: {{self.url}} — ROMM's own address (https://<its name>.<domain>);
+# {{env.NAME}} — a setting its env.tsv or authentik's declares.
+  # -- email_verified, asserted --------------------------------------------
+  # ROMM requires a verified email and refuses (silently) without one;
+  # authentik sends email_verified false unless it has proven the address by
+  # mail. Asserting it is honest only because a portal email is the portal's
+  # to give: unique, refused at sign-up when taken, not changeable by its
+  # owner (the rule since Oct 2026: set-email, doctor). ROMM's provider takes
+  # this mapping in place of authentik's managed email scope.
+  - model: authentik_providers_oauth2.scopemapping
+    id: scope-email-verified-romm
+    identifiers:
+      name: mediastack-email-verified
+    attrs:
+      scope_name: email
+      description: "Email address (asserted verified: the portal gives each one)"
+      expression: |
+        return {"email": request.user.email, "email_verified": True}
+  # -- OIDC: ROMM ----------------------------------------------------------
+  # Its groups come in the profile scope's "groups" claim: ROMM maps the
+  # portal's admin group to its admin role and the household's to viewer.
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider-oidc-romm
+    identifiers:
+      name: mediastack-oidc-romm
+    attrs:
+      client_type: confidential
+      grant_types: [authorization_code, refresh_token]
+      client_id: mediastack-romm
+      client_secret: "{{env.AUTHENTIK_ROMM_CLIENT_SECRET}}"
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      sub_mode: hashed_user_id
+      redirect_uris:
+        - matching_mode: strict
+          url: "{{self.url}}/api/oauth/openid"
+        # its RP-initiated sign-out lands back on its own page (to verify: the path ROMM sends)
+        - matching_mode: strict
+          url: "{{self.url}}/"
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        - !KeyOf scope-email-verified-romm
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-offline_access]]

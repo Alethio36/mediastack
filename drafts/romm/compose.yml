@@ -1,0 +1,180 @@
+# romm: the household's game library — ROM metadata, in-browser play, saves
+# (DRAFT — drafts/romm/README.md). A library, never a downloader.
+#
+# One shard (docs/roadmap.md: Shards), as authentik's: romm is the primary;
+# its MariaDB and its Valkey are members — same profile, same UID, their data
+# under CONFIG_ROOT/romm/. A restore point stops the shard before copying, so
+# a stopped MariaDB copies whole: no dump hook.
+#
+# Images: tags only. The workspace that drafted this could not reach the
+# registries; check-registries pins each by digest when it ships.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: ${LOG_MAX_FILE:-3}
+
+x-armour: &no-foreign-watchtower
+  com.centurylinklabs.watchtower.enable: "false"
+
+services:
+  romm:
+    image: rommapp/romm:5.4.1   # the newest release when drafted (5.5.0-beta.1 on 22 Nov 2026): re-check
+    container_name: ${ROMM_NAME:-mediastack-romm}
+    profiles: ["romm"]
+    user: "${ROMM_UID}:${MEDIA_GROUP_GID:-13000}"   # to verify: the image runs as its own user by default; an arbitrary UID needs its folders writable
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      ROMM_BASE_URL: https://${ROMM_HOST:-games}.${STACK_DOMAIN:-unset.invalid}
+      ROMM_SESSION_SECURE_COOKIE: "true"   # Traefik serves it over HTTPS only
+      ROMM_AUTH_SECRET_KEY: ${ROMM_AUTH_SECRET_KEY}
+      ROMM_DB_DRIVER: mariadb
+      DB_HOST: romm-db
+      DB_PORT: "3306"
+      DB_NAME: romm
+      DB_USER: romm
+      DB_PASSWD: ${ROMM_DB_PASSWORD}
+      REDIS_HOST: romm-cache
+      REDIS_PORT: "6379"
+      # its setup wizard asks the first visitor to make the admin: wire makes
+      # the stack's own instead (README: "To build"), so nobody else can
+      DISABLE_SETUP_WIZARD: "true"
+      # sign-in through the portal (wire/sign-in.authentik.yaml is the portal's side)
+      OIDC_ENABLED: "true"
+      OIDC_PROVIDER: authentik
+      OIDC_AUTOLOGIN: "true"
+      OIDC_ALLOW_REGISTRATION: "true"   # a first sign-in makes the account (to verify: or only links one)
+      OIDC_CLIENT_ID: mediastack-romm
+      OIDC_CLIENT_SECRET: ${AUTHENTIK_ROMM_CLIENT_SECRET}
+      OIDC_REDIRECT_URI: https://${ROMM_HOST:-games}.${STACK_DOMAIN:-unset.invalid}/api/oauth/openid
+      # the application's own URL, not authentik's root (ROMM's authentik guide)
+      OIDC_SERVER_APPLICATION_URL: https://${AUTHENTIK_HOST:-portal}.${STACK_DOMAIN:-unset.invalid}/application/o/mediastack-app-romm
+      OIDC_USERNAME_ATTRIBUTE: preferred_username
+      # the portal's groups as ROMM's roles: admins upload and edit, the household plays
+      OIDC_CLAIM_ROLES: groups
+      OIDC_ROLE_ADMIN: admin
+      OIDC_ROLE_VIEWER: frontend
+      # signing out of ROMM signs out of the portal's session for it too
+      OIDC_RP_INITIATED_LOGOUT: "true"
+      OIDC_END_SESSION_ENDPOINT: https://${AUTHENTIK_HOST:-portal}.${STACK_DOMAIN:-unset.invalid}/application/o/mediastack-app-romm/end-session/
+      # metadata: IGDB the main source (a Twitch app's id and secret), ScreenScraper
+      # the second; both optional — ROMM scans without any since 4.4
+      IGDB_CLIENT_ID: ${ROMM_IGDB_CLIENT_ID:-}
+      IGDB_CLIENT_SECRET: ${ROMM_IGDB_CLIENT_SECRET:-}
+      SCREENSCRAPER_USER: ${ROMM_SCREENSCRAPER_USER:-}
+      SCREENSCRAPER_PASSWORD: ${ROMM_SCREENSCRAPER_PASSWORD:-}
+      # LaunchBox's metadata is a download of its whole database: nothing of
+      # this library is sent. Hasheous and PlayMatch look files up by their
+      # hashes at a third party: off, as ROMM ships them (README: open)
+      LAUNCHBOX_API_ENABLED: "true"
+      ENABLE_SCHEDULED_UPDATE_LAUNCHBOX_METADATA: "true"
+      # what the household adds through the share is found without a manual scan
+      ENABLE_RESCAN_ON_FILESYSTEM_CHANGE: "true"
+      SENTRY_DSN: ""   # no error reports sent (empty is ROMM's default: said, not assumed)
+    volumes:
+      # the kind's folder is ROMM's library: <platform>/roms and <platform>/bios
+      # inside it (ROMM's folder structure B) — media/games/<platform>/, as agreed
+      - ${DATA_ROOT}/media/${MEDIA_DIR_GAMES:-games}:/romm/library
+      # saves, states, screenshots the household uploads: theirs, backed up
+      - ${CONFIG_ROOT}/romm/assets:/romm/assets
+      - ${CONFIG_ROOT}/romm/config:/romm/config
+      # covers and screenshots fetched from the metadata sources: fetched again if lost
+      - ${CACHE_ROOT}/romm:/romm/resources
+    ports:
+      - "${MEDIASTACK_DOMAIN_BIND:-}${ROMM_PORT:-8099}:8080"   # 127.0.0.1 while the stack has a domain (people use it); the LAN without one
+    depends_on:
+      romm-db:
+        condition: service_healthy
+      romm-cache:
+        condition: service_healthy
+    labels:
+      <<: *no-foreign-watchtower
+      mediastack.zone: "frontend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
+      mediastack.links: "romm-db"
+      mediastack.managed: "true"
+      mediastack.kinds: "games"   # the kind it shows and files into, through /romm/library (lib/labels.tsv)
+      mediastack.port: "8099"
+      mediastack.desc: "the household's game library — play in the browser, saves kept"
+      mediastack.guide: "Play the household's games in your browser; your saves are kept."
+      mediastack.guide.signin: "ROMM's link here signs you in with your {portal} login"
+      mediastack.guide.order: "40"
+      mediastack.vpn: "false"   # metadata only: IGDB, ScreenScraper, LaunchBox — never a download
+      mediastack.config: "true"
+      mediastack.user_facing: "true"
+      mediastack.subdomain: "games"
+      mediastack.auth: "native"   # handles its own login (OIDC through the portal)
+      mediastack.tier: "frontend"   # who may open it: its card (its OIDC application) and its accounts follow the rule
+      mediastack.people: "follow"   # to build: its accounts follow the portal (as Kavita's)
+      # someone playing: the interruption gate counts these (to verify: ROMM's routes)
+      mediastack.activity: "/api/saves /api/states /api/roms/"
+      mediastack.errors: '\b(ERROR|CRITICAL)\b'   # to verify against its logs
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS --max-time 5 http://127.0.0.1:8080/api/heartbeat || exit 1"]   # to verify: curl in the image
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s   # its first start runs its migrations
+    logging: *logging
+    dns_search: ["."]   # no host search domain: docs/adding-a-service.md
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is
+    cap_drop: [NET_RAW]   # no raw sockets: a root process in it cannot fake another container's address on the bridge (H5)
+
+  romm-db:
+    # MariaDB's LTS line (11.4, supported to 2029): ROMM's documented database
+    image: mariadb:11.4
+    container_name: ${ROMM_DB_NAME:-mediastack-romm-db}
+    profiles: ["romm"]
+    user: "${ROMM_UID}:${MEDIA_GROUP_GID:-13000}"   # the official image runs as any UID owning its datadir
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      MARIADB_DATABASE: romm
+      MARIADB_USER: romm
+      MARIADB_PASSWORD: ${ROMM_DB_PASSWORD}
+      # set, never random: a generated root password is printed to its log,
+      # and logs go into support bundles
+      MARIADB_ROOT_PASSWORD: ${ROMM_DB_ROOT_PASSWORD}
+      MARIADB_AUTO_UPGRADE: "1"   # its system tables follow a minor update by themselves
+    volumes:
+      - ${CONFIG_ROOT}/romm/db:/var/lib/mysql
+    labels:
+      <<: *no-foreign-watchtower
+      mediastack.links: "romm-db"
+      mediastack.shard: "romm"
+      mediastack.errors: '\[ERROR\]'
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging: *logging
+    dns_search: ["."]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [NET_RAW]
+
+  romm-cache:
+    # sessions and the scan queue: nothing to keep. No persistence — a restart
+    # signs people out of ROMM, and the portal signs them straight back in
+    image: valkey/valkey:8-alpine
+    container_name: ${ROMM_CACHE_NAME:-mediastack-romm-cache}
+    profiles: ["romm"]
+    user: "${ROMM_UID}:${MEDIA_GROUP_GID:-13000}"
+    command: ["valkey-server", "--save", "", "--appendonly", "no"]
+    labels:
+      <<: *no-foreign-watchtower
+      mediastack.links: "romm-db"   # the shard's own network: ROMM's link, nothing else of its side
+      mediastack.shard: "romm"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging: *logging
+    dns_search: ["."]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [NET_RAW]
