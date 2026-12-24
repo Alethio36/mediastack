@@ -1,0 +1,173 @@
+# matrix: household chat — Synapse, its sign-in (MAS), its database, and
+# the .well-known that tells clients and servers where it is (DRAFT —
+# drafts/matrix/README.md; design: docs/design-matrix.md).
+#
+# Phase A and B of the design: LAN first, federation off, no calls. One
+# shard: matrix (Synapse) is the primary; matrix-db (PostgreSQL: Synapse's
+# database and MAS's), matrix-auth (MAS) and matrix-wellknown are members.
+# Its own network (the link matrix-db): only Traefik joins it from outside.
+# Never behind the VPN, never held by the leak gate (chat is not stopped by a
+# tunnel). Pinned from day one: Synapse's and MAS's migrations go one way.
+#
+# Images: tags only. The workspace that drafted this could not reach the
+# registries; check-registries pins each by digest when it ships.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: ${LOG_MAX_FILE:-3}
+
+x-armour: &no-foreign-watchtower
+  com.centurylinklabs.watchtower.enable: "false"
+
+services:
+  matrix:
+    image: ghcr.io/element-hq/synapse:v1.163.0   # the newest release when drafted: re-check (fortnightly releases)
+    container_name: ${MATRIX_NAME:-mediastack-matrix}
+    profiles: ["matrix"]
+    user: "${MATRIX_UID}:${MEDIA_GROUP_GID:-13000}"
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      # its configuration is two files its sync renders (README: "To build"):
+      # the stack's homeserver.yaml and the generated secrets beside it
+      SYNAPSE_CONFIG_PATH: /data/homeserver.yaml
+    command: ["run", "--config-path", "/data/homeserver.yaml", "--config-path", "/data/conf.d/"]   # to verify: the image's run entrypoint with several paths
+    volumes:
+      - ${CONFIG_ROOT}/matrix/synapse:/data
+      # uploads never change once made: under DATA_ROOT, backed up hot and
+      # incrementally on their own (design, section 10) — needs the backup rework
+      - ${DATA_ROOT}/matrix/media:/media
+    depends_on:
+      matrix-db:
+        condition: service_healthy
+      matrix-auth:
+        condition: service_healthy
+    labels:
+      <<: *no-foreign-watchtower
+      mediastack.zone: "frontend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
+      mediastack.links: "matrix-db"
+      mediastack.managed: "true"
+      mediastack.port: "8008"
+      mediastack.desc: "household chat — messages, rooms, calls (Matrix)"
+      mediastack.guide: "Chat with the household: rooms, messages and calls, on your phone or in the browser."
+      mediastack.guide.signin: "Sign in with your {portal} login in Element X or at chat.<domain>"
+      mediastack.guide.order: "20"
+      mediastack.vpn: "false"
+      mediastack.config: "true"
+      mediastack.user_facing: "true"
+      mediastack.subdomain: "matrix"
+      mediastack.auth: "native"   # its own: tokens from MAS
+      mediastack.tier: "frontend"
+      # someone in a call or typing is someone in use (the interruption gate):
+      # calls are LiveKit's (phase C) — sync is every open client, so it is no sign
+      mediastack.activity: "/_matrix/client/v3/rooms/"
+      mediastack.errors: ' - (ERROR|CRITICAL) - '
+      # its routes are more than one host and path (traefik.yml beside this):
+      # a new label, README "Shipping it"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "5", "http://127.0.0.1:8008/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    logging: *logging
+    dns_search: ["."]   # no host search domain: docs/adding-a-service.md
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is
+    cap_drop: [NET_RAW]   # no raw sockets: a root process in it cannot fake another container's address on the bridge (H5)
+
+  matrix-auth:
+    image: ghcr.io/element-hq/matrix-authentication-service:1.28.0   # the newest release when drafted: re-check
+    container_name: ${MATRIX_AUTH_NAME:-mediastack-matrix-auth}
+    profiles: ["matrix"]
+    user: "${MATRIX_UID}:${MEDIA_GROUP_GID:-13000}"
+    command: ["server", "--config", "/config/config.yaml"]
+    volumes:
+      # rendered by its sync from mas/config.yaml; its signing keys generated once beside it
+      - ${CONFIG_ROOT}/matrix/mas:/config:ro
+    depends_on:
+      matrix-db:
+        condition: service_healthy
+    labels:
+      <<: *no-foreign-watchtower
+      mediastack.links: "matrix-db"
+      mediastack.shard: "matrix"
+      mediastack.errors: '"level":"(ERROR|error)"|\bERROR\b'   # to verify against its logs
+    healthcheck:
+      # its own health endpoint on the internal listener (mas/config.yaml)
+      test: ["CMD", "mas-cli", "doctor"]   # to verify: a check that needs no network beyond the shard; else the health resource over HTTP
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging: *logging
+    dns_search: ["."]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [NET_RAW]
+
+  matrix-db:
+    # the Debian image, not alpine: it runs as the shard's UID (authentik's choice)
+    image: postgres:16   # the same line as authentik's: one engine, one upgrade policy
+    container_name: ${MATRIX_DB_NAME:-mediastack-matrix-db}
+    profiles: ["matrix"]
+    user: "${MATRIX_UID}:${MEDIA_GROUP_GID:-13000}"
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      POSTGRES_DB: synapse
+      POSTGRES_USER: synapse
+      POSTGRES_PASSWORD: ${MATRIX_DB_PASSWORD}
+      # Synapse requires the C collation (it refuses a database without it)
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+      PGDATA: /var/lib/postgresql/data/pgdata
+      # read by initdb/10-mas.sh at the first start only: MAS's own database and user
+      MAS_DB_PASSWORD: ${MATRIX_MAS_DB_PASSWORD}
+    volumes:
+      - ${CONFIG_ROOT}/matrix/db:/var/lib/postgresql/data
+      - ${CONFIG_ROOT}/matrix/initdb:/docker-entrypoint-initdb.d:ro
+    shm_size: 256mb
+    labels:
+      <<: *no-foreign-watchtower
+      mediastack.links: "matrix-db"
+      mediastack.shard: "matrix"
+      mediastack.errors: '(FATAL|PANIC):'
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d synapse -U synapse"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging: *logging
+    dns_search: ["."]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [NET_RAW]
+
+  matrix-wellknown:
+    # two small JSON files at the apex's /.well-known/matrix/: where clients
+    # find the homeserver and sign-in, where other servers find it (federation, phase C)
+    image: nginxinc/nginx-unprivileged:1.28-alpine
+    container_name: ${MATRIX_WELLKNOWN_NAME:-mediastack-matrix-wellknown}
+    profiles: ["matrix"]
+    user: "${MATRIX_UID}:${MEDIA_GROUP_GID:-13000}"
+    volumes:
+      # rendered by its sync from wellknown/ (the domain, the hosts, later the call servers)
+      - ${CONFIG_ROOT}/matrix/wellknown/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${CONFIG_ROOT}/matrix/wellknown/matrix:/usr/share/nginx/html/.well-known/matrix:ro
+    labels:
+      <<: *no-foreign-watchtower
+      mediastack.links: "matrix-db"   # reached by Traefik on the shard's network
+      mediastack.shard: "matrix"
+      mediastack.shard.readonly: "true"   # every mount read-only (Traefik's pages' shape)
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "--timeout=5", "http://127.0.0.1:8080/.well-known/matrix/client"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging: *logging
+    dns_search: ["."]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [NET_RAW]

@@ -1,0 +1,54 @@
+# element-web: Element in the browser, served by the household's own box
+# (DRAFT — drafts/element-web/README.md; design: docs/design-matrix.md, section 4).
+# A static site: the browser downloads the app, then talks to Synapse and
+# MAS itself. The container sees no message and holds no state. Optional,
+# one of the web clients; needs the matrix shard.
+#
+# Image: a tag only (the drafting workspace could not reach the registries).
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: ${LOG_MAX_FILE:-3}
+
+x-armour: &no-foreign-watchtower
+  com.centurylinklabs.watchtower.enable: "false"
+
+services:
+  element-web:
+    image: vectorim/element-web:v1.12.33   # the newest release when drafted: re-check; bumped with Synapse (encryption runs in the client)
+    container_name: ${ELEMENT_WEB_NAME:-mediastack-element-web}
+    profiles: ["element-web"]
+    user: "${ELEMENT_WEB_UID}:${MEDIA_GROUP_GID:-13000}"   # to verify: the image's nginx on an unprivileged port as any UID
+    environment:
+      ELEMENT_WEB_PORT: "8080"   # to verify: the image's variable for an unprivileged listen port
+    volumes:
+      # rendered by its wire from config.json beside this (the homeserver, the brand)
+      - ${CONFIG_ROOT}/element-web/config.json:/app/config.json:ro
+    labels:
+      <<: *no-foreign-watchtower
+      mediastack.zone: "frontend"
+      mediastack.managed: "true"
+      mediastack.port: "8080"
+      mediastack.desc: "Element, the household chat in your browser"
+      mediastack.guide: "Chat in your browser — no app to install."
+      mediastack.guide.signin: "Sign in with your {portal} login"
+      mediastack.guide.order: "21"
+      mediastack.vpn: "false"
+      mediastack.config: "true"
+      mediastack.user_facing: "true"
+      mediastack.subdomain: "chat"   # PERMANENT in practice: the browser keeps keys per address
+      mediastack.auth: "native"
+      mediastack.tier: "frontend"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "--timeout=5", "http://127.0.0.1:8080/config.json"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging: *logging
+    dns_search: ["."]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [NET_RAW]

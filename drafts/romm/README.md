@@ -110,6 +110,9 @@ What it has to do, each against ROMM's source first:
   download category, not a video library)
 - `lib/env.schema.tsv`, `.env.example` — `MEDIA_DIR_GAMES`, `ROMM_UID`,
   `ROMM_PORT`, `ROMM_HOST`, `ROMM_UPDATE`; a schema bump and its migration
+- **The shared `email_verified` mapping:** the matrix draft defines the
+  same scope mapping; shipping either moves `mediastack-email-verified` into
+  the portal's own blueprint, found by name from each app's sign-in file
 - `services/authentik/rotate.sh` — `AUTHENTIK_ROMM_CLIENT_SECRET` beside
   Kavita's; `ROMM_AUTH_SECRET_KEY` and the database passwords in
   rotate-secrets (a database password: `ALTER USER` inside the stopped

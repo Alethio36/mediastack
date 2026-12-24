@@ -1,0 +1,101 @@
+# drafts/matrix/mas/config.yaml — the Matrix Authentication Service (DRAFT).
+# Rendered by its sync to CONFIG_ROOT/matrix/mas/config.yaml ({{env.NAME}},
+# {{host.NAME}} as in synapse/homeserver.yaml). Its secrets and keys are files
+# beside it, generated once (README: "To build"). Keys checked against MAS's
+# configuration reference, read 23 Dec 2026 (MAS 1.28.0). Not YAML until
+# rendered: the SMTP port is a bare placeholder (MAS wants a number).
+
+http:
+  public_base: "https://{{host.matrix-auth}}/"
+  # Traefik in front: the shard's network
+  trusted_proxies: ["{{env.TRAEFIK_BACKEND_ADDRESS}}/32"]
+  listeners:
+    - name: web
+      resources:
+        - name: discovery
+        - name: human
+        - name: oauth
+        - name: compat   # Cinny's sign-in and the bots' tokens (design, section 4)
+        - name: graphql
+        - name: assets
+      binds:
+        - address: "[::]:8080"
+    - name: internal
+      resources:
+        - name: health
+      binds:
+        - host: localhost
+          port: 8081
+
+database:
+  host: matrix-db
+  port: 5432
+  username: mas
+  password: "{{env.MATRIX_MAS_DB_PASSWORD}}"
+  database: mas
+
+matrix:
+  kind: synapse
+  homeserver: "{{env.MATRIX_SERVER_NAME}}"
+  endpoint: "http://matrix:8008"
+  secret_file: /config/mas-secret   # Synapse's secret_path holds the same
+
+secrets:
+  encryption_file: /config/encryption   # 32 bytes, hex: generated once
+  keys_dir: /config/keys                # an RSA and an EC key, generated once
+
+# the portal's accounts, not MAS's own: with the portal, nobody has a MAS password
+passwords:
+  enabled: false
+account:
+  password_registration_enabled: false
+  email_change_allowed: false        # the portal's email is the portal's to give (as ROMM's)
+  displayname_change_allowed: true
+  password_change_allowed: false
+
+# "Sign in with the portal": authentik is MAS's upstream (design, section 3)
+upstream_oauth2:
+  providers:
+    # a fixed id: an identifier inside MAS, not a secret — the callback URL
+    # the portal allows is built from it (wire/sign-in.authentik.yaml)
+    - id: 01MAK16YCF3GTQCGQN24ZRX5VE
+      human_name: "{{env.PORTAL_TITLE}}"
+      issuer: "https://{{host.authentik}}/application/o/mediastack-app-matrix/"
+      client_id: mediastack-matrix
+      client_secret_file: /config/upstream-secret   # AUTHENTIK_MATRIX_CLIENT_SECRET, written by its sync
+      token_endpoint_auth_method: client_secret_post
+      scope: "openid profile email"
+      discovery_mode: oidc
+      # the portal turned someone off: MAS signs out every session of theirs
+      # (to verify: authentik sends a back-channel logout for this provider)
+      on_backchannel_logout: logout_all
+      claims_imports:
+        # PERMANENT: the Matrix ID's localpart is the portal username at the
+        # first sign-in, never changed after (a rename in the portal renames nothing here)
+        localpart:
+          action: require
+          template: "{{ user.preferred_username }}"
+          on_conflict: fail
+        displayname:
+          action: suggest
+          template: "{{ user.name }}"
+        email:
+          action: require
+          template: "{{ user.email }}"
+
+email:
+  # the stack's SMTP settings; none set: nothing sent (MAS's reset mails are
+  # the portal's, with the portal upstream)
+  from: "\"{{env.PORTAL_TITLE}}\" <{{env.SMTP_FROM}}>"
+  transport: "{{env.MAS_EMAIL_TRANSPORT}}"   # its sync: smtp when SMTP_HOST is set, else blackhole
+  mode: "{{env.MAS_EMAIL_MODE}}"             # its sync: tls (SMTP_TLS), starttls (SMTP_STARTTLS), else plain
+  hostname: "{{env.SMTP_HOST}}"
+  port: {{env.SMTP_PORT}}
+  username: "{{env.SMTP_USER}}"
+  password: "{{env.SMTP_PASSWORD}}"
+
+telemetry:
+  tracing:
+    exporter: none
+  metrics:
+    exporter: none

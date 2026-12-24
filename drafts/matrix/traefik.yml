@@ -1,0 +1,46 @@
+# drafts/matrix/traefik.yml — the routes the Matrix shard needs (DRAFT).
+# More than one host and path, so more than mediastack.subdomain says: a new
+# way for a service to bring routes (README: "Shipping it") — gathered into
+# Traefik's dynamic folder like the portal's sign-in files, {{host.…}} and
+# {{env.…}} filled in. Phase A: the LAN, the stack's certificates.
+http:
+  routers:
+    # Synapse: the client and federation APIs, and its client-facing /_synapse
+    # paths — never /_synapse/admin (the admin API stays off every route)
+    matrix:
+      rule: "Host(`{{host.matrix}}`) && (PathPrefix(`/_matrix`) || PathPrefix(`/_synapse/client`))"
+      entryPoints: [websecure]
+      service: matrix
+      tls: {}
+    # MAS answers the old (compatibility) sign-in endpoints on Synapse's host:
+    # Cinny and the bots sign in there (MAS's reverse-proxy guide). Longer
+    # rule, higher priority than the one above
+    matrix-compat:
+      rule: "Host(`{{host.matrix}}`) && PathRegexp(`^/_matrix/client/[^/]+/(login|logout|refresh)`)"
+      entryPoints: [websecure]
+      service: matrix-auth
+      priority: 200
+      tls: {}
+    matrix-auth:
+      rule: "Host(`{{host.matrix-auth}}`)"
+      entryPoints: [websecure]
+      service: matrix-auth
+      tls: {}
+    # the apex's /.well-known/matrix only: whatever else lives at the apex is
+    # untouched. A household whose apex is hosted elsewhere serves the two
+    # files there instead (its docs: copy them from CONFIG_ROOT/matrix/wellknown)
+    matrix-wellknown:
+      rule: "Host(`{{env.MATRIX_SERVER_NAME}}`) && PathPrefix(`/.well-known/matrix/`)"
+      entryPoints: [websecure]
+      service: matrix-wellknown
+      tls: {}
+  services:
+    matrix:
+      loadBalancer:
+        servers: [{ url: "http://matrix:8008" }]
+    matrix-auth:
+      loadBalancer:
+        servers: [{ url: "http://matrix-auth:8080" }]
+    matrix-wellknown:
+      loadBalancer:
+        servers: [{ url: "http://matrix-wellknown:8080" }]

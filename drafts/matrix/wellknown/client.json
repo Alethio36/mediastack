@@ -1,0 +1,7 @@
+{
+  "m.homeserver": { "base_url": "https://{{host.matrix}}" },
+  "org.matrix.msc2965.authentication": {
+    "issuer": "https://{{host.matrix-auth}}/",
+    "account": "https://{{host.matrix-auth}}/account"
+  }
+}

@@ -1,0 +1,43 @@
+# Matrix's sign-in through the portal: authentik's side of it (DRAFT —
+# drafts/matrix/README.md). The portal is MAS's upstream (design, section 3):
+# a person signs in to MAS with the portal, MAS gives the Matrix clients
+# their tokens. Gathered by authentik (authentik_sign_in_gather) when the
+# matrix shard is enabled. {{self.url}} is MAS's own address (auth.<domain>).
+  # -- OIDC: MAS (Matrix) -------------------------------------------------
+  # MAS's upstream callback carries its provider's id (mas/config.yaml, a
+  # fixed ULID). email_verified asserted as ROMM's draft does, for the same
+  # reason (the portal gives each email); MAS requires the email claim.
+  # Back-channel logout: the portal turning someone off signs them out of
+  # every Matrix session (MAS's on_backchannel_logout: logout_all) — to
+  # verify that authentik sends it for this provider.
+  - model: authentik_providers_oauth2.scopemapping
+    id: scope-email-verified-matrix
+    identifiers:
+      name: mediastack-email-verified
+    attrs:
+      scope_name: email
+      description: "Email address (asserted verified: the portal gives each one)"
+      expression: |
+        return {"email": request.user.email, "email_verified": True}
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider-oidc-matrix
+    identifiers:
+      name: mediastack-oidc-matrix
+    attrs:
+      client_type: confidential
+      grant_types: [authorization_code]
+      client_id: mediastack-matrix
+      client_secret: "{{env.AUTHENTIK_MATRIX_CLIENT_SECRET}}"
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      sub_mode: hashed_user_id
+      redirect_uris:
+        - matching_mode: strict
+          url: "{{self.url}}/upstream/callback/01MAK16YCF3GTQCGQN24ZRX5VE"
+      logout_uri: "{{self.url}}/upstream/backchannel-logout/01MAK16YCF3GTQCGQN24ZRX5VE"   # to verify: MAS's path
+      logout_method: backchannel
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        - !KeyOf scope-email-verified-matrix
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
