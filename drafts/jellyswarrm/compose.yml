@@ -1,0 +1,60 @@
+# jellyswarrm: several Jellyfin servers shown as one (DRAFT — drafts/jellyswarrm/README.md).
+# Jellyfin apps sign in to it like any Jellyfin server, so its address has no
+# portal gate in front (an app can't pass one); its admin screens (/ui) do.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: ${LOG_MAX_FILE:-3}
+x-armour: &no-foreign-watchtower
+  com.centurylinklabs.watchtower.enable: "false"
+services:
+  jellyswarrm:
+    # v1.0.0 (11 Nov 2026) was the newest release; its tag format and a newer
+    # release to check, its digest to pin at ship (scripts/check-registries.sh)
+    image: ghcr.io/llukas22/jellyswarrm:1.0.0
+    container_name: ${JELLYSWARRM_NAME:-mediastack-jellyswarrm}
+    profiles: ["jellyswarrm"]
+    user: "${JELLYSWARRM_UID}:${MEDIA_GROUP_GID:-13000}"   # to verify: the image runs as a given user
+    environment:
+      - TZ=${TZ:-Etc/UTC}
+      # its admin (the stack's own; generated, credentials shows it)
+      - JELLYSWARRM_USERNAME=${JELLYSWARRM_ADMIN_USER}
+      - JELLYSWARRM_PASSWORD=${JELLYSWARRM_ADMIN_PASSWORD}
+      # what it encrypts its sessions with: generated once, kept in backups;
+      # rotated only by rotate-secrets --jellyswarrm (README, "Its secrets")
+      - JELLYSWARRM_SESSION_KEY=${JELLYSWARRM_SESSION_KEY}
+      - JELLYSWARRM_PUBLIC_ADDRESS=${JELLYSWARRM_HOST:-swarm}.${STACK_DOMAIN:-unset.invalid}
+      - JELLYSWARRM_SERVER_NAME=${JELLYSWARRM_SERVER_NAME:-Jellyswarrm}
+      # the household's choices (README, "The settings"), defaults upstream's
+      - JELLYSWARRM_AUTO_CREATE_USERS_ON_LOGIN=${JELLYSWARRM_AUTO_CREATE_USERS:-true}
+      - JELLYSWARRM_MERGE_LIBRARIES=${JELLYSWARRM_MERGE_LIBRARIES:-true}
+      - JELLYSWARRM_DEDUPLICATE_MEDIA=${JELLYSWARRM_DEDUPLICATE_MEDIA:-true}
+      - JELLYSWARRM_INCLUDE_SERVER_NAME_IN_MEDIA=${JELLYSWARRM_SERVER_NAMES:-true}
+    volumes:
+      - ${CONFIG_ROOT}/jellyswarrm:/app/data   # jellyswarrm.toml and jellyswarrm.db: a must-keep backup
+    labels:
+      <<: *no-foreign-watchtower
+      mediastack.zone: "frontend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
+      mediastack.managed: "true"
+      mediastack.desc: "your Jellyfin and your friends' as one server"
+      mediastack.guide: "One Jellyfin address for this server and the ones it's connected to."
+      mediastack.errors: '\b(ERROR)\b'   # to verify against its log lines
+      mediastack.vpn: "false"   # never through gluetun: household streams don't go out a commercial VPN
+      mediastack.config: "true"
+      mediastack.user_facing: "true"
+      mediastack.subdomain: "swarm"
+      mediastack.auth: "native"   # Jellyfin apps sign in to it directly; /ui gated (README, "Its address")
+      mediastack.tier: "frontend"
+      mediastack.port: "3000"
+      mediastack.activity: "/Videos/ /Audio/"   # to verify: proxy-mode streams pass here
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:3000/health"]   # its /health (docs/health-monitoring.md upstream); tools in the image to verify
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    logging: *logging
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is
+    cap_drop: [NET_RAW]   # no raw sockets: a root process in it cannot fake another container's address on the bridge (H5)

@@ -1,0 +1,60 @@
+# whisparr: the arr for adult content, Whisparr v3 (DRAFT — drafts/whisparr/README.md).
+# Its own kind (adult), restricted by default (docs/design-library-access.md):
+# its library exists only for the people the household lists.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: ${LOG_MAX_FILE:-3}
+x-armour: &no-foreign-watchtower
+  com.centurylinklabs.watchtower.enable: "false"
+services:
+  whisparr:
+    # Whisparr ships v3 as hotio's image only (its README: "Docker-only, use
+    # image: hotio/whisparr:v3"). The newest tag seen while drafting; recheck
+    # the v3 line and pin its digest at ship (scripts/check-registries.sh)
+    image: ghcr.io/hotio/whisparr:v3-3.1.0.2116
+    container_name: ${WHISPARR_NAME:-mediastack-whisparr}
+    profiles: ["whisparr"]
+    environment:
+      - PUID=${WHISPARR_UID}
+      - PGID=${MEDIA_GROUP_GID:-13000}
+      - UMASK=002
+      - TZ=${TZ:-Etc/UTC}
+      - WHISPARR__LOG__ANALYTICSENABLED=false   # as the arrs: no telemetry (to verify: v3 reads the Servarr key)
+    volumes:
+      - ${CONFIG_ROOT}/whisparr:/config
+      - ${DATA_ROOT}:/data
+    labels:
+      <<: *no-foreign-watchtower
+      mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
+      mediastack.managed: "true"
+      mediastack.logins: "arr"   # the one login the arrs share (arr_logins, services/_arr/arr.sh)
+      mediastack.jflibrary: "Adult"   # its Jellyfin library's default name; [kind:adult] label renames it
+      mediastack.desc: "finds and files adult content (its library restricted by default)"
+      # Servarr's console levels (to verify on v3's own lines)
+      mediastack.errors: '\[(Error|Fatal)\]'
+      mediastack.errors.fatal: '\[Fatal\]'
+      mediastack.warnings: '\[Warn\]'
+      mediastack.vpn: "true"
+      mediastack.vpntoggle: "true"
+      mediastack.config: "true"
+      mediastack.subdomain: "whisparr"
+      mediastack.auth: "gate"   # an admin tool: behind the portal (mediastack-gate)
+      mediastack.tier: "admin"
+      mediastack.port: "6969"
+      mediastack.appport: "6969"
+      mediastack.arrtype: "whisparr"   # a new type: arr_meta's row (README, "Shipping it")
+      mediastack.category: "adult"
+      mediastack.rootfolder: "/data/media/${MEDIA_DIR_ADULT:-adult}"
+      mediastack.kinds: "adult"   # the kind it files into, through /data (lib/labels.tsv)
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "5", "http://127.0.0.1:6969/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging: *logging
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is
+    cap_drop: [NET_RAW]   # no raw sockets: a root process in it cannot fake another container's address on the bridge (H5)

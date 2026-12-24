@@ -1,0 +1,56 @@
+# aurral: the household's music requests, through Lidarr (DRAFT — drafts/aurral/README.md).
+# It never writes the music folder itself: every request becomes a Lidarr
+# request, and Lidarr files it. So it mounts no media at all.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: ${LOG_MAX_FILE:-3}
+x-armour: &no-foreign-watchtower
+  com.centurylinklabs.watchtower.enable: "false"
+services:
+  aurral:
+    # Its images are published as :latest; a release tag to find and pin at ship
+    # (scripts/check-registries.sh): the stack never runs :latest
+    image: ghcr.io/lklynet/aurral:latest
+    container_name: ${AURRAL_NAME:-mediastack-aurral}
+    profiles: ["aurral"]
+    environment:
+      - PUID=${AURRAL_UID}
+      - PGID=${MEDIA_GROUP_GID:-13000}
+      - TZ=${TZ:-Etc/UTC}
+      # sign-in through the portal (its native OIDC): the variable names are
+      # to verify against its docs; set here once known, never in its UI
+      # - OIDC_ISSUER=...
+      # - OIDC_CLIENT_ID=mediastack-aurral
+      # - OIDC_CLIENT_SECRET=${AUTHENTIK_AURRAL_CLIENT_SECRET}
+    volumes:
+      - ${CONFIG_ROOT}/aurral:/app/backend/data   # its database and settings
+      # no Weekly Flow downloads folder: discovery is a later piece (Explo, the roadmap)
+    labels:
+      <<: *no-foreign-watchtower
+      mediastack.zone: "frontend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
+      mediastack.managed: "true"
+      mediastack.desc: "ask for music; Lidarr finds it"
+      mediastack.guide: "Ask for an artist or an album; it appears in the music library when it's found."
+      mediastack.guide.signin: "Aurral's link here signs you in with your {portal} login"
+      mediastack.errors: '\b(ERROR|error)\b'   # to verify against its log lines
+      mediastack.vpn: "false"   # metadata and Lidarr only: never a download
+      mediastack.config: "true"
+      mediastack.user_facing: "true"
+      mediastack.subdomain: "music-requests"
+      mediastack.auth: "native"   # its own sign-in, by OIDC through the portal
+      mediastack.tier: "frontend"
+      mediastack.people: "follow"   # to build: its accounts follow the portal (as Kavita's)
+      mediastack.port: "3001"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:3001/"]   # to verify: a health path and the tools in the image
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging: *logging
+    dns_search: ["."]   # no host search domain: docs/adding-a-service.md
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is
+    cap_drop: [NET_RAW]   # no raw sockets: a root process in it cannot fake another container's address on the bridge (H5)

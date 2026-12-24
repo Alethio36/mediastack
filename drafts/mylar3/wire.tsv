@@ -1,0 +1,6 @@
+# drafts/mylar3/wire.tsv — what mylar3 relates to (docs/design-wire.md; the relations: lib/relations.tsv)
+format	1
+want	download-client
+want	indexer
+want	virus-scan
+want	notifications

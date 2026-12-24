@@ -1,0 +1,5 @@
+# drafts/slskd/wire.tsv — what slskd relates to (docs/design-wire.md; the relations: lib/relations.tsv)
+# Lidarr reaches it through Tubifarry (a plugin), not as a download client of
+# the stack's kind: wire's step is Lidarr's (README, "Tubifarry").
+format	1
+want	notifications

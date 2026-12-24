@@ -1,0 +1,4 @@
+# drafts/tubesync/wire.tsv — what tubesync relates to (docs/design-wire.md; the relations: lib/relations.tsv)
+format	1
+want	media-server
+want	notifications

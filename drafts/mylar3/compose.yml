@@ -1,0 +1,51 @@
+# mylar3: finds and files comics for Kavita (DRAFT — drafts/mylar3/README.md).
+# An importer: DATA_ROOT whole at /data, so a download becomes a library file
+# by a hardlink, as the arrs' do.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: ${LOG_MAX_FILE:-3}
+x-armour: &no-foreign-watchtower
+  com.centurylinklabs.watchtower.enable: "false"
+services:
+  mylar3:
+    # LinuxServer's build of the community fork (mylar3 was forked for admin
+    # reasons in 2026; LinuxServer follows the fork). The newest release tag
+    # seen while drafting; pin its digest at ship (scripts/check-registries.sh)
+    image: lscr.io/linuxserver/mylar3:v0.10.0-ls263
+    container_name: ${MYLAR3_NAME:-mediastack-mylar3}
+    profiles: ["mylar3"]
+    environment:
+      - PUID=${MYLAR3_UID}
+      - PGID=${MEDIA_GROUP_GID:-13000}
+      - UMASK=002
+      - TZ=${TZ:-Etc/UTC}
+    volumes:
+      - ${CONFIG_ROOT}/mylar3:/config
+      - ${DATA_ROOT}:/data
+    labels:
+      <<: *no-foreign-watchtower
+      mediastack.zone: "backend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
+      mediastack.managed: "true"
+      mediastack.desc: "finds and files comics (Comic Vine metadata, ComicInfo.xml)"
+      mediastack.errors: '\bERROR\b'   # to verify against its log lines
+      mediastack.vpn: "true"           # it searches indexers and downloads, as the arrs
+      mediastack.vpntoggle: "true"
+      mediastack.config: "true"
+      mediastack.subdomain: "comics-admin"
+      mediastack.auth: "gate"   # an admin tool: behind the portal (mediastack-gate)
+      mediastack.tier: "admin"
+      mediastack.port: "8090"
+      mediastack.category: "comics"
+      mediastack.kinds: "comics"   # the kind it files into, through /data (lib/labels.tsv)
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "5", "http://127.0.0.1:8090/"]   # to verify: a lighter endpoint
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+    logging: *logging
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]   # a setuid binary inside gains nothing: a hijacked process stays the user it is
+    cap_drop: [NET_RAW]   # no raw sockets: a root process in it cannot fake another container's address on the bridge (H5)
