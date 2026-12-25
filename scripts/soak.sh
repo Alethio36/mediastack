@@ -253,7 +253,7 @@ keep_evidence() { # keep_evidence DAY — a problem day's container logs and app
     echo "  evidence kept: $dir ($(du -sh "$dir" | cut -f1))"
 }
 run_job() { # run_job JOB FAKE-TIME|"" -> the job's unit, under the simulated clock when given
-    local job=$1 at=$2 cmd unit look rc=0
+    local job=$1 at=$2 cmd unit look rc=0 t0=$EPOCHSECONDS
     cmd=$(unit_cmd "$job")
     unit="mediastack-soak-$job-$(date +%s%N | tail -c 7)"   # a mediastack-*.service: the script sees a scheduled run
     if [[ -n "$at" ]]; then
@@ -263,7 +263,11 @@ run_job() { # run_job JOB FAKE-TIME|"" -> the job's unit, under the simulated cl
     else
         sudo systemctl start --wait "mediastack-$job.service" || rc=$?
     fi
-    if [[ -n "$at" ]]; then look="its output is above (the unit is collected)"; else look="journalctl -u mediastack-$job.service"; fi
+    if [[ -n "$at" ]]; then look="its output is above (the unit is collected)"; else look="its journal is above"; fi
+    # a real unit's output went to its journal, not here: kept in the log, so the failure carries its why (g20, 24 Dec 2026)
+    if (( rc )) && [[ -z "$at" ]]; then
+        sudo journalctl -u "mediastack-$job.service" --since "@$t0" --no-pager -o cat 2>/dev/null | strip | tail -n 60 | sed 's/^/    | /' || true
+    fi
     (( rc == 0 )) && echo "  $job: ok" || problem "$job (${at:-real time}) exited $rc — $look"
 }
 
