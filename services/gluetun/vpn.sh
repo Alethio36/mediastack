@@ -41,11 +41,14 @@ vpn_join() { # vpn_join CNAME GLUETUN_ID GLUETUN_NETNS -> ok | other | stale | u
 
 vpn_reattach_guard() {
     render; c_inspect_all
-    local gid gns vd nm vdeps=() stale=()
+    local gid gns vd nm vdeps=() stale=() on
+    # the enabled ones only: the render is the whole catalogue, and a disabled service in gluetun's
+    # namespace (Unbound, any switch at its default) made an install without gluetun die here (g16, 24 Dec 2026)
+    on=",$(env_get COMPOSE_PROFILES),"
     mapfile -t vdeps < <(jq -r '.services | to_entries[]
         | select((.value.network_mode // "") == "service:gluetun") | .key' \
-        <<<"$RENDERED_JSON" | sort)
-    (( ${#vdeps[@]} )) || { warn "vpn guard: no service:gluetun dependents in the rendered config — nothing to verify"; return 0; }
+        <<<"$RENDERED_JSON" | sort | awk -v on="$on" 'index(on, "," $0 ",")')
+    (( ${#vdeps[@]} )) || { info "vpn guard: nothing enabled runs behind the VPN — nothing to verify"; return 0; }
     gid=$(c_id "$(svc_cname gluetun)")
     [[ -n "$gid" ]] || die "vpn guard: cannot resolve the live gluetun container — VPN attachment unverifiable. Inspect gluetun, then re-run."
     gns=$(c_netns "$(svc_cname gluetun)")

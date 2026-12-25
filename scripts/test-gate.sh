@@ -489,7 +489,7 @@ VSG_RC=0
 # qbittorrent names the live gluetun (restarted in place, new namespace); sonarr a removed one (recreated)
 RJ=$T/rejoin; : > "$RJ"; rm -f "$T"/joined.*
 ( unset -f vpn_reattach_guard; eval "$(awk '/^vpn_reattach_guard\(\)/,/^}/' services/gluetun/vpn.sh)"
-  render() { :; }; c_inspect_all() { :; }; notify() { :; }
+  render() { :; }; c_inspect_all() { :; }; notify() { :; }; env_get() { echo gluetun,qbittorrent,sonarr; }
   RENDERED_JSON='{"services":{"gluetun":{},"qbittorrent":{"network_mode":"service:gluetun"},"sonarr":{"network_mode":"service:gluetun"}}}'
   c_id() { echo gid-live; }; c_netns() { echo "net:[1]"; }; c_state() { echo running; }
   c_netmode() { case $1 in *qbittorrent) echo container:gid-live ;; *sonarr) echo container:gid-gone ;; esac; }
@@ -500,6 +500,21 @@ RJ=$T/rejoin; : > "$RJ"; rm -f "$T"/joined.*
   vpn_reattach_guard ) > "$T/rj.out" 2>&1 || fail_ "re-join: $(cat "$T/rj.out")"
 [[ "$(paste -sd'|' "$RJ")" == "RESTART mediastack-qbittorrent|DC up -d --force-recreate --no-deps sonarr" ]] \
     || fail_ "restarted in place: restarted as it is; a removed gluetun: recreated onto the new one ($(paste -sd'|' "$RJ"))"; pass
+
+# ---- no gluetun, nothing enabled behind it: the guard has nothing to verify — the catalogue's own
+# namespace members (Unbound, the switches at their default) never count (g16, 24 Dec 2026) ----
+( unset -f vpn_reattach_guard; eval "$(awk '/^vpn_reattach_guard\(\)/,/^}/' services/gluetun/vpn.sh)"
+  render() { :; }; c_inspect_all() { :; }; env_get() { echo authentik,kavita,navidrome,traefik; }
+  RENDERED_JSON='{"services":{"gluetun":{},"unbound":{"network_mode":"service:gluetun"},"radarr":{"network_mode":"service:gluetun"},"kavita":{}}}'
+  c_id() { echo ""; }
+  vpn_reattach_guard ) > "$T/ng.out" 2>&1 && grep -q 'nothing enabled runs behind the VPN' "$T/ng.out" \
+    || fail_ "no gluetun, nothing behind it: up carries on ($(cat "$T/ng.out"))"; pass
+( unset -f vpn_reattach_guard; eval "$(awk '/^vpn_reattach_guard\(\)/,/^}/' services/gluetun/vpn.sh)"
+  render() { :; }; c_inspect_all() { :; }; env_get() { echo radarr,kavita; }
+  RENDERED_JSON='{"services":{"gluetun":{},"radarr":{"network_mode":"service:gluetun"}}}'
+  c_id() { echo ""; }
+  vpn_reattach_guard ) > "$T/ng2.out" 2>&1 && fail_ "an enabled service in a gluetun that is not there: still refused"; pass
+grep -q 'cannot resolve the live gluetun' "$T/ng2.out" || fail_ "refused, saying why: $(cat "$T/ng2.out")"; pass
 
 # ---- stopped while gluetun was recreated: recreated onto the live one, not started ----
 RJ=$T/rejoin2; : > "$RJ"
