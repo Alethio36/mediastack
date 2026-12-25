@@ -184,6 +184,7 @@ tail -n 5 ~/matrix-*/progress.log        # where it is, from any session
 cat ~/matrix-*/summary.txt               # the verdict, when it is done
 scripts/matrix.sh --stop                 # end it after the current pass
 scripts/matrix.sh --stop --now           # end it at once: the box left clean (stack nuked, folder reset)
+                                         # also after a power cut: a run that died without an end, cleaned up
 ```
 
 * **Two kinds of pass.** The hand-picked ones (`01-…`), each a household a
@@ -227,8 +228,12 @@ ends — about 9 GiB free on the box while it runs. `nights.log` and `disturbanc
   it detaches (a wrong token fails then, not at every pass), asks sudo once,
   then runs detached (`setsid nohup`): the session may close. A sudoers
   drop-in for the run, removed when it ends, lets the detached passes use
-  sudo — a power cut leaves it: remove `/etc/sudoers.d/zz-mediastack-matrix`
-  by hand. Every other fixture's answers can be checked the same way before
+  sudo — a power cut leaves it, with the half-done pass's stack, the long
+  run's disks and a dirty folder: **`--stop --now`** cleans all of it up
+  (the newest run, when it is not running and wrote no end — nothing is
+  killed, since its old session id may be another's after the reboot).
+  Its ledger keeps every piece that finished: the same `--rerun` again goes
+  on from there. Every other fixture's answers can be checked the same way before
   a night: `questionnaire --fresh --answers` on each, in a scratch copy.
 * **Upstream passes** (a fixture's `# upstream: KIT TLS`): after the install,
   `upstream set` trusts a stand-in for the VPS on the box — its own Docker
@@ -334,7 +339,7 @@ now):
 
 | What the fix changes | What it disturbs | What a rerun does |
 | --- | --- | --- |
-| The harness (`scripts/`), the docs | No pass's stack | Only what failed |
+| The harness (`scripts/`), the docs, the drafts (`drafts/`: no pass installs one) | No pass's stack | Only what failed |
 | A pass's fixture (`scripts/fixtures/matrix/<pass>.answers`) | That pass | Its install and churn again, and what failed |
 | A service's own folder (`services/<svc>/`) | The passes that run it (`services.tsv`) | Their install and churn again, and what failed |
 | Shared code (`lib/`, `mediastack.sh`, the compose files) | Every pass | What failed — and the **final short run** over every pass is owed (said, never started on its own) |

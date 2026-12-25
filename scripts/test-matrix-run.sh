@@ -33,7 +33,10 @@
 #   * --stop --now: the run's whole session stopped (a step under timeout is
 #     a process group of its own), then the stack nuked and the folder reset
 #     to the run's start (written beside its pid); the disks' teardown reachable
-#     before the run's own code; a signal told to the channel
+#     before the run's own code; a signal told to the channel; a run that
+#     died without an end (only the newest, its pid maybe another's now):
+#     found by --stop, cleaned up by --now with nothing killed, its end
+#     written last
 #   * --notify: the webhook file read and refused by its form; Discord's
 #     body (2000 characters, no mention pinged); the webhook handed to curl in
 #     a config it reads, never in its arguments; a refused post said in
@@ -311,6 +314,7 @@ r=$(disturb_results "$T5/dist.log" gluetun-restart portal-db-hang nas-hang offli
     || fail_ "chaos-live's log, scenario by scenario — passed, skipped, failed, cut off, never reached: $r"; pass
 
 [[ "$(change_kind scripts/chaos-live.sh) $(change_kind docs/testing.md) $(change_kind services/sonarr/README.md)" == "harness harness harness" ]] || fail_ "the harness and the docs disturb no pass"; pass
+[[ "$(change_kind drafts/whisparr/compose.yml) $(change_kind drafts/matrix/synapse/homeserver.yaml)" == "harness harness" ]] || fail_ "a draft disturbs no pass: none installs it"; pass   # [names, never reads]
 [[ "$(change_kind scripts/fixtures/matrix/03-arrs.answers)" == pass:03-arrs ]] || fail_ "a fixture: its own pass"; pass
 [[ "$(change_kind services/jellyfin/compose.yml) $(change_kind services/_arr/env.tsv)" == "service:jellyfin service:_arr" ]] || fail_ "a service's folder: that service"; pass
 [[ "$(change_kind lib/doctor.sh) $(change_kind mediastack.sh) $(change_kind docker-compose.yml)" == "shared shared shared" ]] || fail_ "the core: shared"; pass
@@ -398,5 +402,34 @@ grep -q 'read -r START_SHA START_BRANCH < "$d/start"' <<<"$sn" && grep -q "print
     || fail_ "the folder reset to the run's own start, written beside its pid"; pass
 grep -qE "^trap 'notify_post .*STOPPED.*exit 130' INT TERM" "$m" || fail_ "a run stopped by a signal tells the channel"; pass
 grep -q 'if (( STOPNOW )); then stop_now "$d"' "$m" && grep -q -- '--now goes with --stop' "$m" || fail_ "--now only with --stop"; pass
+
+# ---- a run that died without an end (a power cut, a kill -9): --stop finds it, --now cleans up what it left ----
+H=$T/home; mkdir -p "$H/matrix-20260101-000000" "$H/matrix-20260102-000000"
+old_run=$H/matrix-20260101-000000 new_run=$H/matrix-20260102-000000
+sleep 300 >/dev/null 2>&1 & SL=$!   # a live pid that is no matrix run: a pid reused after the reboot
+echo "$SL" > "$old_run/pid"; echo "$SL" > "$new_run/pid"
+echo "10:00:00 matrix done — x" > "$new_run/progress.log"
+o=$(HOME=$H "$m" --stop 2>&1) && fail_ "the newest ended, the old one long gone: nothing to stop — $o"
+[[ "$o" == *"no matrix run is running"* ]] || fail_ "an old folder with no end is never taken for a dead run: $o"; pass
+: > "$new_run/progress.log"
+o=$(HOME=$H "$m" --stop 2>&1) || fail_ "a dead run is found: $o"
+[[ "$o" == *"matrix-20260102-000000 is not running and wrote no end"*"--stop --now"* && ! -e "$new_run/stop" ]] \
+    || fail_ "the newest run, no end written, its pid reused: dead, and --now named to clean up: $o"; pass
+echo "10:00:00 matrix: STOPPED — x" > "$new_run/progress.log"
+o=$(HOME=$H "$m" --stop 2>&1) && fail_ "a run that wrote STOPPED ended: $o"; pass
+kill "$SL" 2>/dev/null || true; wait "$SL" 2>/dev/null || true
+mkdir -p "$T/live"; printf 'while :; do sleep 1; done\n' > "$T/live/matrix.sh"
+bash "$T/live/matrix.sh" >/dev/null 2>&1 & LV=$!
+echo "$LV" > "$new_run/pid"; : > "$new_run/progress.log"
+o=$(HOME=$H "$m" --stop 2>&1) || fail_ "a live run is found: $o"
+[[ "$o" == *"stops after its current pass"* && -e "$new_run/stop" ]] || fail_ "a live matrix run: told to stop after its pass: $o"; pass
+kill "$LV" 2>/dev/null || true; wait "$LV" 2>/dev/null || true
+sn=$(awk '/^stop_now\(\)/,/^}/' "$m")
+dead=$(awk '/if \[\[ -n "\$dead" \]\]; then/,/else/' <<<"$sn")
+[[ -n "$dead" && "$dead" != *pkill* && "$dead" == *long_disks_down* && "$dead" == *'rm -f "$SUDOERS"'* ]] \
+    || fail_ "a dead run: nothing killed (its session id may be another's now), its disks and drop-in gone: $dead"; pass
+o=$(awk '/reset_folder \|\|/ { print "reset" } /matrix: STOPPED/ { print "end" }' <<<"$sn" | paste -sd' ')
+[[ "$o" == "reset end" ]] || fail_ "its end written after the box is clean — a cleanup that dies is found again: $o"; pass
+grep -q 'upstream_clean' <<<"$sn" || fail_ "an upstream stand-in left mid-check removed too"; pass
 
 echo "test-matrix-run: $checks checks passed"

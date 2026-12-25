@@ -47,7 +47,8 @@
 # ends it at once and leaves the box clean: the run and every step it started
 # stopped (its own session: a step under timeout is in a process group of its
 # own), its exit taking down its disks and its sudoers drop-in, then the stack
-# nuked and the folder reset to the run's start. The
+# nuked and the folder reset to the run's start; a run that died without an end
+# (a power cut, a kill -9) is cleaned up the same way, nothing killed. The
 # summary ends with each pass's tally across rounds ("2 of 3 PASS").
 # Every pass leaves its evidence in ~/matrix-<time>/<pass>/: the logs of the
 # steps above, the run records (local/runs, secrets scrubbed), and on a
@@ -125,8 +126,9 @@
 # back and the session may close. A sudoers drop-in
 # (/etc/sudoers.d/zz-mediastack-matrix: this user, no password) lets the
 # detached passes use sudo — a sudo ticket is tied to the terminal — and it is
-# removed when the run ends, however it ends (a power cut leaves it: remove it
-# by hand). Nothing asks after that.
+# removed when the run ends, however it ends (a power cut leaves it, and the
+# stack, the disks, the folder: --stop --now cleans up a run that died without
+# an end). Nothing asks after that.
 # It starts only on a box with no stack (a clean clone, no stack container), keeps
 # the pulled images between passes (Docker Hub's limits; nuke keeps them
 # too), and ends with the box as it found it unless --keep-last leaves the
@@ -370,7 +372,7 @@ disturb_results() { # disturb_results LOG SCENARIO... -> SCENARIO TAB PASS|FAIL|
 change_kind() { # change_kind FILE -> harness | pass:NAME | service:NAME | shared — what a changed file can disturb (docs/testing.md, "Fixing during validation")
     case "$1" in
         scripts/fixtures/matrix/*.answers) local f=${1##*/}; echo "pass:${f%.answers}" ;;
-        scripts/*|docs/*|*.md|.github/*) echo harness ;;
+        scripts/*|docs/*|drafts/*|*.md|.github/*) echo harness ;;   # [names, never reads] drafts: no pass installs one
         services/*/*) local s=${1#services/}; echo "service:${s%%/*}" ;;
         *) echo shared ;;
     esac
@@ -560,20 +562,27 @@ while (( $# )); do
     esac
 done
 
-stop_now() { # stop_now RUN-DIR — the run and every step of it ended, then the box as the run found it
-    local d=${1%/} sid t
-    sid=$(cat "$d/pid")
+run_alive() { local p; p=$(cat "$1/pid" 2>/dev/null) && kill -0 "$p" 2>/dev/null && grep -qa 'matrix\.sh' "/proc/$p/cmdline" 2>/dev/null; }   # run_alive RUN-DIR — its process, and a matrix one (a pid reused after a reboot is not)
+run_ended() { grep -qE 'matrix: STOPPED|matrix done' "$1/progress.log" 2>/dev/null; }   # run_ended RUN-DIR — it wrote its end: done, or stopped
+stop_now() { # stop_now RUN-DIR [dead] — the run and every step of it ended, then the box as the run found it; dead: its process already gone with no end written (a power cut, a kill -9), so nothing to kill and its exit never ran
+    local d=${1%/} dead=${2:-} sid t
     sudo -v || die "sudo is needed to stop it"
-    echo "matrix: stopping $d now"
-    # its whole session: the run is its leader (setsid), and a step under timeout has a process group of its own
-    sudo pkill -TERM -s "$sid" 2>/dev/null || true
-    for t in $(seq 1 24); do pgrep -s "$sid" >/dev/null || break; sleep 5; done
-    if pgrep -s "$sid" >/dev/null; then
-        echo "matrix: still running after 2 minutes — killed; its exit did not run, so its disks are taken down here"
-        sudo pkill -KILL -s "$sid" 2>/dev/null || true; sleep 2
+    if [[ -n "$dead" ]]; then
+        echo "matrix: $d died without writing an end (a power cut, or a kill -9) — what it left is cleaned up now"
         OUT=$d; long_disks_down; sudo rm -f "$SUDOERS"
+    else
+        sid=$(cat "$d/pid")
+        echo "matrix: stopping $d now"
+        # its whole session: the run is its leader (setsid), and a step under timeout has a process group of its own
+        sudo pkill -TERM -s "$sid" 2>/dev/null || true
+        for t in $(seq 1 24); do pgrep -s "$sid" >/dev/null || break; sleep 5; done
+        if pgrep -s "$sid" >/dev/null; then
+            echo "matrix: still running after 2 minutes — killed; its exit did not run, so its disks are taken down here"
+            sudo pkill -KILL -s "$sid" 2>/dev/null || true; sleep 2
+            OUT=$d; long_disks_down; sudo rm -f "$SUDOERS"
+        fi
     fi
-    printf '%s matrix: STOPPED — --stop --now\n' "$(date +%T)" >> "$d/progress.log"
+    upstream_clean 2>/dev/null   # an upstream pass's stand-in, if it was mid-check
     # the stack it left: nuked as a pass is, then the folder back at the run's start
     if [[ -e "$REPO/.env" || -n "$(stack_containers)" ]]; then
         echo "matrix: nuking the stack the pass left"
@@ -585,19 +594,30 @@ stop_now() { # stop_now RUN-DIR — the run and every step of it ended, then the
     IFS=$'\t' read -r START_SHA START_BRANCH < "$d/start"
     reset_folder || die "the folder could not be reset to $START_SHA: $(clone_dirt | sed -n '1,3p' | paste -sd' ')"
     [[ -z "$(stack_containers)" ]] || die "a stack container is still there: sudo docker ps -a"
+    # its end written last: a cleanup that dies part way is found again by the next --stop --now
+    printf '%s matrix: STOPPED — --stop --now%s\n' "$(date +%T)" "${dead:+ (it had died without an end)}" >> "$d/progress.log"
     echo "matrix: stopped — the box is clean (no stack, the folder at $(git -C "$REPO" rev-parse --short HEAD), its disks and sudoers drop-in gone)"
 }
 if (( STOPRUN )); then
-    # the running one: its pid file, its process alive; the stop file is read after each pass
-    found=0
+    # the running one: its pid file, its process alive; the stop file is read after each pass.
+    # None running, and the newest run wrote no end: it died (a power cut, a kill -9) — --now cleans up what it
+    # left. Only the newest: a box runs one at a time, and an old folder's state is long gone
+    found=0 last=""
     for d in "$HOME"/matrix-2*/; do
-        [[ -f "$d/pid" ]] && kill -0 "$(cat "$d/pid")" 2>/dev/null || continue
+        [[ -f "$d/pid" ]] || continue
+        last=$d
+        run_alive "$d" || continue
         found=1
         if (( STOPNOW )); then stop_now "$d"; continue; fi
         touch "$d/stop"
         echo "matrix: ${d%/} stops after its current pass (tail -f ${d}progress.log; at once: --stop --now)"
     done
-    (( found )) || die "no matrix run is running"
+    if (( ! found )) && [[ -n "$last" ]] && ! run_ended "$last"; then
+        found=1
+        if (( STOPNOW )); then stop_now "$last" dead
+        else echo "matrix: ${last%/} is not running and wrote no end (a power cut?) — clean up what it left: scripts/matrix.sh --stop --now"; fi
+    fi
+    (( found )) || die "no matrix run is running, and none died without an end"
     exit 0
 fi
 (( ! STOPNOW )) || die "--now goes with --stop"
