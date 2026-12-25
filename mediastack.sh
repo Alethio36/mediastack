@@ -942,14 +942,18 @@ pull_missing() { # pull_missing [SVC...] — the images not on this host yet, re
     # by image: Compose's own --policy missing pulls a :latest image again
     # although it is here (Compose v5.8.0, reproduced 18 Nov 2026), so `up`
     # updated every :latest app and recreated those whose image moved.
-    local try json s img want=()
+    local json s img want=()
     json=$(DC config --format json "$@") || { fail "the stack's config does not render (compose's message above) — nothing pulled"; return 1; }
     while IFS=$'\t' read -r s img; do
         sudo docker image inspect "$img" >/dev/null 2>&1 || want+=("$s")
     done < <(jq -r '.services | to_entries[] | select(.value.image) | "\(.key)\t\(.value.image)"' <<<"$json")
     (( ${#want[@]} )) || return 0
+    pull_retry "${want[@]}"
+}
+pull_retry() { # pull_retry SVC... — pulled, a registry's one-off refusal ("retry-after", a blip) tried again: rc 1 after PULL_TRIES
+    local try
     for (( try = 1; try <= PULL_TRIES; try++ )); do
-        DC pull "${want[@]}" && return 0
+        DC pull "$@" && return 0
         (( try < PULL_TRIES )) || break
         warn "an image pull failed (the registry's message is above) — trying again in ${PULL_WAIT}s (attempt $((try + 1)) of $PULL_TRIES)"
         sleep "$PULL_WAIT"

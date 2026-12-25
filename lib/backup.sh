@@ -1090,7 +1090,8 @@ update_pull_apply() { # (one to_tag targets) -> before before_d; a --to pinned, 
     info "pulling from registries — the slowest step on a full update; a minute or two is normal"
     image_store_init   # here, not in svc_digest's $( ): once for every target
     for s in "${targets[@]}"; do before[$s]=$(c_version "$(svc_cname "$s")"); before_d[$s]=$(svc_digest "$s"); done
-    DC pull "${targets[@]}"
+    # retried as up's are: one throttled pull ("retry-after", lscr.io) ended a whole update unhandled (g20's soak, 24 Dec 2026)
+    pull_retry "${targets[@]}" || die "update: pulling the images failed $PULL_TRIES times — the registry's message is above. Nothing was changed; the next run tries again."
     # a new gluetun that no longer knows the provider is refused before anything
     # is recreated: the running tunnel stays as it is (services/gluetun/provider.sh)
     if [[ " ${targets[*]} " == *" gluetun "* ]]; then vpn_provider_ready update; fi
