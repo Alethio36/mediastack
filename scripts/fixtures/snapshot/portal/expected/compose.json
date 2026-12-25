@@ -646,7 +646,9 @@
         "mediastack.internal": "true",
         "mediastack.managed": "true",
         "mediastack.port": "8191",
-        "mediastack.vpn": "true"
+        "mediastack.vpn": "true",
+        "mediastack.vpnfollow": "true",
+        "mediastack.zone": "backend"
       },
       "network_mode": "service:gluetun",
       "profiles": [
