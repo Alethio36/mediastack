@@ -474,16 +474,7 @@ upstream_check() { # EV KIT TLS
     dom=$(env_value STACK_DOMAIN); croot=$(env_value CONFIG_ROOT)
     say "  upstream: $kit ($tls) — a stand-in for the VPS"
     rc=0; ms "$LIMIT_STEP" "$ev/upstream-set.log" upstream set --address "$UP_SUBNET.3" --tls "$tls" --url "https://jellyfin.$dom" || rc=$?
-    # its own work is the mode recorded and the stack up; a follow-up wire that fails only for what an
-    # unattended install cannot do (Wizarr's key) is no failure of it (g13, 24 Dec 2026)
-    if (( rc )); then
-        # wire's closing count is no failure of its own: the lines it counts are judged
-        if ! grep -q '^OK upstream mode on' "$ev/upstream-set.log" \
-            || [[ -n "$(unknown_fails "$ev/upstream-set.log" | grep -vE '^FAIL wire finished with [0-9]+ failure' || true)" ]]; then
-            problem "upstream set: exit $rc (upstream-set.log)"; return 0
-        fi
-        note "upstream set: exit $rc — only for known reasons (upstream-set.log); carried on"
-    fi
+    upstream_judged set "$rc" "$ev/upstream-set.log" '^OK upstream mode on' || return 0
     rc=0; ms "$LIMIT_STEP" "$ev/upstream-kit.log" upstream kit "$kit" --home "$UP_SUBNET.2" --out "$k" --fresh 5 --host "whoami.$dom" || rc=$?
     (( rc == 0 )) || { problem "upstream kit: exit $rc (upstream-kit.log)"; return 0; }
     traefik=$(sudo docker ps --format '{{.Names}}' | grep -E '(^|-)traefik$' | sed -n 1p)
@@ -514,17 +505,32 @@ upstream_check() { # EV KIT TLS
     out=$(curl -sS --max-time 30 --resolve "whoami.$dom:443:127.0.0.1" -H 'X-Forwarded-For: 6.6.6.6' "https://whoami.$dom/" 2>&1)   # curl-ok: no secret
     printf '%s\n' "$out" > "$ev/upstream-whoami-direct.txt"
     [[ -n "$out" && "$out" != *6.6.6.6* ]] || problem "upstream: home's edge believed a forged X-Forwarded-For from a stranger (upstream-whoami-direct.txt)"
-    # 3. Jellyfin through it, with the kit's header
-    hdr=$(R "jellyfin.$dom" -o /dev/null -D - "https://jellyfin.$dom:$UP_PORT/System/Info/Public" | tr -d '\r')
-    [[ "$hdr" == "HTTP/"*" 200"* ]] || problem "upstream: Jellyfin did not answer through it: $(sed -n 1p <<<"$hdr")"
-    [[ "$kit" == traefik && "$tls" == passthrough ]] || grep -qi '^x-mediastack-kit:' <<<"$hdr" || problem "upstream: no X-Mediastack-Kit header from the kit"
+    # 3. Jellyfin through it, with the kit's header — a pass without Jellyfin has none to ask (g08, 25 Dec 2026)
+    if [[ ",$(env_value COMPOSE_PROFILES)," != *",jellyfin,"* ]]; then
+        note "upstream: no Jellyfin in this pass — Jellyfin through it, and the kit's header on it, not asked"
+    else
+        hdr=$(R "jellyfin.$dom" -o /dev/null -D - "https://jellyfin.$dom:$UP_PORT/System/Info/Public" | tr -d '\r')
+        [[ "$hdr" == "HTTP/"*" 200"* ]] || problem "upstream: Jellyfin did not answer through it: $(sed -n 1p <<<"$hdr")"
+        [[ "$kit" == traefik && "$tls" == passthrough ]] || grep -qi '^x-mediastack-kit:' <<<"$hdr" || problem "upstream: no X-Mediastack-Kit header from the kit"
+    fi
     [[ "$kit" == nginx-cache ]] && upstream_cache_check "$ev" "$dom"
     rc=0; ms "$LIMIT_STEP" "$ev/upstream-doctor.log" doctor || rc=$?
     grep -A8 'doctor: ingress' "$ev/upstream-doctor.log" | grep '^\(..:..:.. \)\?FAIL' >/dev/null && problem "upstream: doctor's ingress section failed (upstream-doctor.log)"
     sudo docker logs msmatrix-upstream 2>&1 | cat > "$ev/upstream-standin.log" || true
     upstream_clean
     rc=0; ms "$LIMIT_STEP" "$ev/upstream-off.log" upstream off || rc=$?
-    (( rc == 0 )) || problem "upstream off: exit $rc (upstream-off.log)"
+    upstream_judged off "$rc" "$ev/upstream-off.log" '^OK upstream mode off' || true
+}
+upstream_judged() { # upstream_judged set|off RC LOG DONE-RE — its own work done (DONE-RE in its log) and a follow-up wire that
+    # fails only for what an unattended install cannot do (Wizarr's key) is no failure of it (g13: set 24 Dec, off 25 Dec 2026);
+    # rc 1: a problem said. Wire's closing count is no failure of its own: the lines it counts are judged
+    local step=$1 rc=$2 log=$3 done_re=$4
+    (( rc )) || return 0
+    if ! grep -qE "$done_re" "$log" \
+        || [[ -n "$(unknown_fails "$log" | grep -vE '^FAIL wire finished with [0-9]+ failure' || true)" ]]; then
+        problem "upstream $step: exit $rc (${log##*/})"; return 1
+    fi
+    note "upstream $step: exit $rc — only for known reasons (${log##*/}); carried on"
 }
 
 [[ -z "${MATRIX_SOURCED:-}" ]] || return 0

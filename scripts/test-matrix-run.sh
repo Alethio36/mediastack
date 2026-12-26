@@ -279,6 +279,22 @@ o=$(us 'OK upstream mode on: x (terminate)\nFAIL jellyfin: known proxies not set
 [[ "$o" == "upstream set: exit 1 (upstream-set.log)|" ]] || fail_ "upstream set: another failure — a problem: $o"; pass
 o=$(us 'FAIL wizarr has no API key it takes\n')
 [[ "$o" == "upstream set: exit 1 (upstream-set.log)|" ]] || fail_ "upstream set: the mode never recorded — a problem: $o"; pass
+# upstream off: judged the same (g13, 25 Dec 2026: its follow-up wire failed only for Wizarr's key)
+uo() { # uo OFF-LOG-LINES -> "problems|notes"
+    ( PROBLEMS=() NOTES=(); say() { :; }; printf '%b' "$1" > "$T5/upstream-off.log"
+      upstream_judged off 1 "$T5/upstream-off.log" '^OK upstream mode off' || true
+      IFS=';'; echo "${PROBLEMS[*]}|${NOTES[*]}" )
+}
+o=$(uo 'OK upstream mode off\nFAIL wizarr has no API key it takes — ./mediastack.sh wire wizarr (at a terminal) stores one\nFAIL wire finished with 1 failure(s):\n')
+[[ "$o" == "|upstream off: exit 1 — only for known reasons (upstream-off.log); carried on" ]] || fail_ "upstream off: only Wizarr's key — a note: $o"; pass
+o=$(uo 'OK upstream mode off\nFAIL jellyfin: known proxies not cleared\nFAIL wire finished with 1 failure(s):\n')
+[[ "$o" == "upstream off: exit 1 (upstream-off.log)|" ]] || fail_ "upstream off: another failure — a problem: $o"; pass
+o=$(uo 'FAIL wizarr has no API key it takes\n')
+[[ "$o" == "upstream off: exit 1 (upstream-off.log)|" ]] || fail_ "upstream off: the mode never cleared — a problem: $o"; pass
+grep -q 'upstream_judged off "$rc" "$ev/upstream-off.log"' "$repo/scripts/matrix.sh" || fail_ "upstream_check judges its off step through upstream_judged"; pass
+# a pass without Jellyfin: Jellyfin through the upstream is not asked (g08, 25 Dec 2026: "HTTP/2 404")
+uc=$(declare -f upstream_check)
+[[ "$uc" == *'!= *",jellyfin,"*'*'no Jellyfin in this pass'*'Jellyfin did not answer through it'* ]] || fail_ "the Jellyfin probe only when the pass has Jellyfin"; pass
 rm -rf "$T5"
 
 # ---- the long run's disks (found live, 22 Dec 2026) ----
