@@ -337,6 +337,14 @@ backup_snapshot() { # backup_snapshot CROOT DEST — runs with the stack stopped
 # config is worse than leaving it down for the restore to be run again.
 BACKUP_PARTIAL=3   # the work finished, but an archive failed (not an interruption)
 
+stopped_starting() { # stopped_starting SVC... -> those Docker still calls "starting": its healthcheck has not judged them yet
+    local s
+    INSPECT_JSON=""; c_inspect_all
+    for s in "$@"; do
+        if [[ "$(c_health "$(svc_cname "$s")")" == starting ]]; then echo "$s"; fi
+    done
+}
+
 stopped_run() { # stopped_run WHAT "SVC..." CMD [ARG...] — stop SVC ("" = what is running), run CMD, start them whatever happens
     local what=$1 svcs=$2; shift 2
     # "" is named now, as what is running: the trap starts again only what this
@@ -345,6 +353,16 @@ stopped_run() { # stopped_run WHAT "SVC..." CMD [ARG...] — stop SVC ("" = what
         svcs=$(DC ps --services --status running) || { fail "$what: could not list the running services"; return 1; }
         svcs=$(paste -sd' ' <<<"$svcs")
         [[ -n "$svcs" ]] || { info "$what: nothing is running — nothing to stop or start"; "$@"; return; }
+    fi
+    # a service still starting is never stopped part way: an app's first run cut short (its database half
+    # made) can leave it broken for good — found by the matrix, 25 Dec 2026: the first wire's restore point
+    # stopped Kavita 50 s into making its database, and it never started again. Docker's verdict first, bounded
+    local starting=()
+    # shellcheck disable=SC2086  # a word list
+    mapfile -t starting < <(stopped_starting $svcs)
+    if (( ${#starting[@]} )); then
+        info "$what: ${starting[*]} still starting — waiting for Docker's verdict before stopping anything (up to ${START_WAIT}s)"
+        wait_verdict "${starting[@]}" || warn "$what: ${VERDICT_BAD} did not come up (${VERDICT_WHY[${VERDICT_BAD%% *}]}) — stopped as it is"
     fi
     info "$what: stopping $(wc -w <<<"$svcs") service(s) for a consistent copy — they start again when it is done (~20-40s)"
     mkdir -p "$LOCAL_DIR"; repo_owned "$LOCAL_DIR"

@@ -7,6 +7,8 @@
 # "pre-update"; backup verify failed on every install with a scoped update).
 # Doctor warns when BACKUP_ROOT shares a filesystem with the configs (or the
 # media); a btrfs subvolume counts as its filesystem.
+# A service still starting is waited for (Docker's verdict) before anything
+# stops: a first run cut short broke Kavita for good (25 Dec 2026).
 # Stopped services come back: a backup's stop is undone on any exit (success,
 # an error, a signal, a failed archive) and, after a power cut, at boot; a
 # point is built as <ts>.partial, never picked until complete, and a leftover
@@ -79,6 +81,8 @@ prune_partial "$T/bk"; prune_partial "$T/bk/pre-update"
 [[ -d "$T/bk/20260924-040000" && -d "$T/bk/pre-update/20260926-030000" ]] || fail_ "prune_partial touches nothing complete"; pass
 
 LOCAL_DIR=$T/local; STOP_MARKER=$LOCAL_DIR/stopped-for-backup
+stopped_starting() { [[ -z "${STARTING:-}" ]] || printf '%s\n' $STARTING; }   # what Docker still calls "starting"
+wait_verdict() { echo "WAIT $*" >> "$T/log"; [[ -z "${VERDICT_FAIL:-}" ]] || { VERDICT_BAD=$1; VERDICT_WHY[$1]="is boot-looping (restarted 3 times)"; return 1; }; }
 work_ok()      { echo "WORK marker=$(cat "$STOP_MARKER" | tr '\n' '|')" >> "$T/log"; }
 work_error()   { false; }                              # set -e aborting the work
 work_signal()  { kill -TERM "$BASHPID"; }              # Ctrl-C, SSH drop, shutdown
@@ -99,6 +103,15 @@ out=$(run "" work_signal)
 out=$(run "" work_partial)
 [[ "$out" == "rc=$BACKUP_PARTIAL | "*"DC up -d --no-recreate radarr sonarr|"*"marker=no" && "$out" != *"stopped early"* ]] \
     || fail_ "a failed archive: started again, left to the caller's FAILED alert: $out"; pass
+# a service still starting is never stopped part way (found by the matrix, 25 Dec 2026: Kavita
+# stopped 50 s into making its database by the first wire's restore point, broken for good)
+out=$(STARTING=sonarr run "" work_ok)
+[[ "$out" == "rc=0 | WAIT sonarr|DC stop radarr sonarr|WORK"* ]] || fail_ "one still starting: Docker's verdict on it first, then the stop: $out"; pass
+out=$(STARTING=sonarr VERDICT_FAIL=1 run "" work_ok)
+[[ "$out" == "rc=0 | WAIT sonarr|WARN backup: sonarr did not come up (is boot-looping"*"stopped as it is|DC stop radarr sonarr|"* ]] \
+    || fail_ "one that does not come up: said, and the copy goes on: $out"; pass
+out=$(run "" work_ok)
+[[ "$out" != *WAIT* ]] || fail_ "nothing starting: no wait: $out"; pass
 out=$(run "sonarr " work_ok)
 [[ "$out" == *"DC stop sonarr|"*"DC up -d --no-recreate sonarr|"* ]] || fail_ "a scoped stop starts exactly what it stopped: $out"; pass
 out=$(DC_UP_RC=1 run "" work_ok)

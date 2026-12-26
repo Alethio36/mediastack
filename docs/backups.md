@@ -34,7 +34,10 @@ Every restore keeps what it replaces: a service's folder as it was becomes
 
 A folder in `BACKUP_ROOT` named by its time (`20261222-040000`), taken
 **cold**: the services it covers are stopped for the copy (20–40 seconds), so
-every app's database is consistent, then started again.
+every app's database is consistent, then started again. An app still
+starting (Docker has not judged it healthy yet) is waited for first, up to
+about 7 minutes: one stopped part way through its first run — its database
+half made — can be broken for good.
 
 | In it | What |
 | --- | --- |
