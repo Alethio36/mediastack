@@ -475,6 +475,71 @@ _doctor_neighbours() {
 
 }
 
+# ---- the internet: three checks, so a failure says where the break is (the matrix, 25 Dec 2026) ----
+# The box (the host itself), the stack (from inside a running stack container outside the VPN: Docker's own way
+# out) and the tunnel (gluetun's own, in the vpn section). Before, the tunnel's was the only one: an install
+# without the VPN heard nothing while every container was cut off (internet-down, g07 g08 g11 g16). Each is
+# tried VPN_TRIES times, VPN_TRY_GAP s apart: a path drops for minutes at a time (services/gluetun/vpn.sh).
+NET_PROBE_LIMIT=20   # seconds, one try from inside a container: a lookup with no answer must not hang doctor
+net_box_probe() { curl -fsS -o /dev/null --max-time 8 "$1"; }   # net_box_probe URL — from the host; curl-ok: no secret
+net_in() { # net_in CONTAINER URL — one try from inside it, with what it has (curl, else wget); rc 127: it has neither
+    local rc=0
+    timeout -k 2 "$NET_PROBE_LIMIT" sudo docker exec "$1" curl -fsS -o /dev/null --max-time 8 "$2" 2>&1 || rc=$?   # curl-ok: no secret
+    (( rc == 126 || rc == 127 )) || return "$rc"
+    rc=0; timeout -k 2 "$NET_PROBE_LIMIT" sudo docker exec "$1" wget -q -O /dev/null --timeout=8 "$2" 2>&1 || rc=$?
+    (( rc != 126 )) || rc=127
+    return "$rc"
+}
+net_prober() { # -> "SVC CONTAINER" of the first running stack container outside the VPN that has curl or wget; nothing: none
+    local s cn vg rc
+    vg=" $(vpn_group | paste -sd' ') "
+    for s in $(svc_enabled_managed | sort); do
+        # gluetun's own way out is the tunnel: the vpn section's
+        [[ "$vg" != *" $s "* && "$s" != gluetun ]] || continue
+        cn=$(svc_cname "$s"); [[ "$(c_state "$cn")" == running ]] || continue
+        rc=0; net_in "$cn" http://127.0.0.1:9 >/dev/null 2>&1 || rc=$?   # addr-ok: nothing listens there — only "has it a tool?" is asked
+        (( rc == 127 )) || { echo "$s $cn"; return 0; }
+    done
+}
+_doctor_internet() {
+    hr "doctor: the internet"
+    local out box=1 dns=0 conn=0 what s cn host
+    host=${VPN_EGRESS_URL#*://}; host=${host%%/*}
+    # 1. the box
+    if vpn_try out net_box_probe "$VPN_EGRESS_URL"; then
+        ok "this box reaches the internet ($VPN_EGRESS_URL)"
+        (( VPN_TRIED == 1 )) || warn "this box's way out is intermittent: $((VPN_TRIED - 1)) of $VPN_TRIED tries failed — the line or the router dropping for a while"
+    else
+        box=0
+        getent hosts "$host" >/dev/null 2>&1 && dns=1
+        net_box_probe "$VPN_EGRESS_IP_URL" >/dev/null 2>&1 && conn=1
+        case "$dns$conn" in
+            01) what="a name does not resolve, a connection by address works" ;;
+            10) what="a name resolves, a connection by address fails too" ;;
+            11) what="a name and a connection by address both work now" ;;
+            *)  what="a name does not resolve, a connection by address fails too" ;;
+        esac
+        d_fail "this box does not reach the internet in $VPN_TRIES tries ($VPN_EGRESS_URL: $(oneline "${out:-no reply within 8 s}"); $what)" \
+            "the line, the router or this box's own network is down — nothing in the stack fixes it, and every check of the internet below fails with it" \
+            "check the router and this box: ip route; resolvectl status — then doctor again"
+    fi
+    # 2. the stack: Docker's way out, asked from inside
+    read -r s cn <<<"$(net_prober)"
+    if [[ -z "${cn:-}" ]]; then
+        info "the stack's way out: not checked — no running stack container outside the VPN has curl or wget to ask from"
+    elif vpn_try out net_in "$cn" "$VPN_EGRESS_URL"; then
+        ok "the stack reaches the internet (asked from $s)"
+        (( VPN_TRIED == 1 )) || warn "the stack's way out is intermittent: $((VPN_TRIED - 1)) of $VPN_TRIED tries from $s failed"
+    elif (( ! box )); then
+        warn "the stack does not reach the internet either (asked from $s) — this box's own failure above explains it"
+    else
+        d_fail "the stack does not reach the internet, though this box does (asked from $s in $VPN_TRIES tries: $(oneline "${out:-no reply within 8 s}"))" \
+            "Docker's way out is broken: its firewall rules (a firewall that reset them), its networking, or the containers' DNS — every app outside the VPN is cut off" \
+            "sudo systemctl restart docker (it writes its rules again), then ./mediastack.sh up and doctor again"
+    fi
+    if vpn_off; then info "the tunnel: none (VPN=off)"; else info "the tunnel: checked in the vpn section, from inside gluetun"; fi
+}
+
 _doctor_vpn_backups() {
     hr "doctor: vpn + backups"
     if vpn_off; then info "no VPN (VPN=off, chosen in configure): every service is outside it — trackers, indexers and peers see this home's address"; fi
@@ -724,7 +789,7 @@ _doctor_accounts() { # the account model: no two services that do the same job, 
     return 0
 }
 
-DOCTOR_SECTIONS=(applied env environment containers ports exposure permissions resources host temperature apphealth smart storage neighbours vpn_backups apps own runtime_audit log_errors accounts notify report ingress guard brand audit recycle libraries runs footprint upstream)
+DOCTOR_SECTIONS=(applied env environment containers ports exposure permissions resources host temperature apphealth smart storage neighbours internet vpn_backups apps own runtime_audit log_errors accounts notify report ingress guard brand audit recycle libraries runs footprint upstream)
 
 _doctor_applied() { # the code on disk is the version whose upgrade steps ran (lib/lifecycle.sh, applied_gap)
     hr "doctor: the version applied"

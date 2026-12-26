@@ -76,3 +76,28 @@ rotation's closing warning says so.
 
 **Fix.** `./mediastack.sh credentials` shows the new Jellyfin API key; paste
 it into Wizarr: Settings → Servers → edit the Jellyfin server → API key.
+
+## doctor says the box, the stack or the tunnel does not reach the internet
+
+**What you see.** In `./mediastack.sh doctor`'s "the internet" section, one of:
+
+- `this box does not reach the internet` — the host itself cannot get out.
+- `the stack does not reach the internet, though this box does` — asked from
+  inside one of the stack's containers (one outside the VPN, with curl or wget).
+- in the vpn section: `no egress through the tunnel` — asked from inside gluetun.
+
+**Why.** They are checked in that order so the first failure says where the
+break is. The box down explains everything after it: the line, the router or
+the host's own network, nothing the stack can fix. The box fine and the stack
+cut off is Docker's way out: its firewall rules (a firewall that reset them),
+its networking, or the containers' DNS — every app outside the VPN is cut off.
+Both fine and the tunnel dead is the VPN (services/gluetun/README.md). Each is
+tried 3 times, 10 seconds apart: a path that drops for a minute is not a
+failure, and a try that failed before one went through is a warning
+("intermittent").
+
+**Fix.** The box: check the router and the host (`ip route`,
+`resolvectl status`). The stack: `sudo systemctl restart docker` writes its
+rules again, then `./mediastack.sh up` and doctor again. "The stack's way out:
+not checked" means no running stack container outside the VPN has curl or
+wget to ask from — nothing is wrong, nothing was checked.

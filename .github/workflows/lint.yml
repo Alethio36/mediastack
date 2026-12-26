@@ -146,6 +146,8 @@ jobs:
         run: scripts/test-doctor-record.sh
       - name: host health — memory, OOM kills, read-only roots, the clock, units, reboots, steal, restarts, memory limits, temperature (scripts/test-hosthealth.sh)
         run: scripts/test-hosthealth.sh
+      - name: the internet, three checks — the box, the stack from inside, the tunnel in its own section (scripts/test-internet.sh)
+        run: scripts/test-internet.sh
       - name: SMART — each drive's method and verdict, rising counts, coverage, the nightly slices, the package (scripts/test-smart.sh)
         run: scripts/test-smart.sh
       - name: the report — its sections and schema, nothing secret, metrics, sends, events and the heartbeat, its budget (scripts/test-report.sh)
