@@ -80,7 +80,7 @@ HERE="jellyfin/jellyfin:latest qmcgaw/gluetun:latest postgres:16"
 HERE="postgres:16"
 [[ "$(pm 0)" == "rc=0 pulls=1" && "$(cat "$T/pulled")" == "jellyfin gluetun" ]] || fail_ "two images missing: one pull of exactly those two: $(pm 0) $(cat "$T/pulled")"; pass
 [[ "$(pm 2)" == "rc=0 pulls=3" ]] || fail_ "two refusals, then through: retried, the start goes on: $(pm 2)"; pass
-[[ "$(pm 9)" == "rc=1 pulls=3" ]] || fail_ "refused every time: bounded, then a failure: $(pm 9)"; pass
+[[ "$(pm 9)" == "rc=1 pulls=4" ]] || fail_ "refused every time: bounded, then a failure: $(pm 9)"; pass
 o=$(CFGFAIL=1 pm 0); [[ "$o" == *"does not render"*"rc=1 pulls=0" ]] || fail_ "the config does not render: a failure, nothing pulled: $o"; pass
 # update's pull: the same retry (g20's soak, 24 Dec 2026: one "retry-after" ended the whole update, unhandled)
 r=$(declare -f update_pull_apply 2>/dev/null || sed -n '/^update_pull_apply() {/,/^}/p' lib/backup.sh)
@@ -90,6 +90,11 @@ o=$( ( echo 0 > "$T/n"; sleep() { :; }; warn() { :; }; FAILS=1
       DC() { local n; n=$(( $(cat "$T/n") + 1 )); echo "$n" > "$T/n"; (( n > FAILS )); }
       rc=0; pull_retry radarr prowlarr || rc=$?; echo "rc=$rc pulls=$(cat "$T/n")" ) )
 [[ "$o" == "rc=0 pulls=2" ]] || fail_ "pull_retry: one refusal, then through: $o"; pass
+# longer waits each time: a registry's busy minute outlasted three tries 5 s apart (14-upgrade, 25 Dec 2026)
+o=$( ( echo 0 > "$T/n"; : > "$T/waits"; sleep() { echo "$1" >> "$T/waits"; }; warn() { :; }
+      DC() { echo $(( $(cat "$T/n") + 1 )) > "$T/n"; return 1; }
+      pull_retry radarr || true; paste -sd' ' "$T/waits" ) )
+[[ "$o" == "10 30 60" ]] || fail_ "pull_retry waits 10, 30, then 60 s between its tries: $o"; pass
 r=$(declare -f cmd_up); r=${r%%DC up -d*}
 [[ "$r" == *pull_missing* ]] || fail_ "up pulls, retried, before it starts anything"; pass
 r=$(DC() { echo "$*" >> "$T/args"; return 0; }; : > "$T/args"; ( apply_up -d --remove-orphans gluetun qbittorrent ) >/dev/null 2>&1; sed -n 1p "$T/args")

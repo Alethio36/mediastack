@@ -212,6 +212,16 @@ CODE=424; rm -f "$T/out"; notify users "t" "b"; notify users "t" "b"
 state_del notify-ops-ok; state_del notify-ops-fail; scurl() { printf '{"error": "There was no configuration found"}\n404'; }
 notify ops "t" "b" > "$T/o" 2>&1
 [[ -z "$(state_get notify-ops-fail)" && -z "$(state_get notify-ops-ok)" ]] && ! grep -q WARN "$T/o" || fail_ "a hub with no endpoints: neither failed nor delivered: $(state_get notify-ops-fail) $(cat "$T/o")"; pass
+# one recorded by a version before that (an upgrade from it): doctor says what it is, not a failed send (14-upgrade, 25 Dec 2026)
+state_set notify-ops-fail "$(date +%s) the hub answered HTTP 404: {\"error\": \"There was no configuration found\"}"
+o=$( ( hub_enabled() { return 0; }; hub_running() { return 1; }; hr() { :; }
+      warn() { echo "WARN $*"; }; info() { echo "INFO $*"; }; ok() { echo "OK $*"; }; _doctor_notify ) 2>&1 )
+[[ "$o" == *"INFO ops: the hub holds no endpoints"* && "$o" != *"WARN ops"* ]] || fail_ "an old no-endpoints record: no failed send in doctor: $o"; pass
+state_set notify-ops-fail "$(date +%s) the hub answered HTTP 404: {\"error\": \"not found\"}"
+o=$( ( hub_enabled() { return 0; }; hub_running() { return 1; }; hr() { :; }
+      warn() { echo "WARN $*"; }; info() { echo "INFO $*"; }; ok() { echo "OK $*"; }; _doctor_notify ) 2>&1 )
+[[ "$o" == *"WARN ops: the last notification failed"* ]] || fail_ "any other failed send: still warned: $o"; pass
+state_del notify-ops-fail
 scurl() { printf '{"error": "not found"}\n404'; }; notify ops "t" "b" > /dev/null 2>&1
 [[ -n "$(state_get notify-ops-fail)" ]] || fail_ "another 404 (a wrong key, a hub gone): still a failure"; pass
 scurl() { printf 'body\n%s' "$CODE"; }; state_del notify-ops-fail

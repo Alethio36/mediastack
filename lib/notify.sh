@@ -441,7 +441,11 @@ _doctor_notify() {
     fi
     for s in "${NOTIFY_STREAMS[@]}"; do
         ok=$(state_get "notify-$s-ok"); fail=$(state_get "notify-$s-fail")
-        if [[ -n "$fail" && "${fail%% *}" -gt "${ok:-0}" ]]; then
+        if [[ -n "$fail" && "${fail%% *}" -gt "${ok:-0}" && "$fail" == *"no configuration found"* ]]; then
+            # a send to a hub with no endpoints, recorded as a failure before 22 Dec 2026: what it says now
+            # (notify() records it no more) — kept, it warned for good after an upgrade (the matrix, 25 Dec 2026)
+            info "$s: the hub holds no endpoints — nothing sent anywhere (set some: ./mediastack.sh notify set $s)"
+        elif [[ -n "$fail" && "${fail%% *}" -gt "${ok:-0}" ]]; then
             warn "$s: the last notification failed ($(printf '%(%F %T)T' "${fail%% *}")): ${fail#* } — check: ./mediastack.sh notify test $s"
         elif [[ -n "$ok" ]]; then
             ok "$s: last delivered $(printf '%(%F %T)T' "$ok")"

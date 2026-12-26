@@ -933,7 +933,9 @@ $(sed 's/^/  /' <<<"$found")
 }
 
 # ------------------------------------------- up/down/enable/disable/logs --
-PULL_TRIES=3; PULL_WAIT=5
+# the waits between tries, longer each time: a registry's limit counts everyone's pulls, and one busy minute
+# refused three tries 5 s apart (14-upgrade's update, 25 Dec 2026: "retry-after: 503µs, allowed: 44000/minute")
+PULL_WAITS=(10 30 60); PULL_TRIES=$(( ${#PULL_WAITS[@]} + 1 ))
 pull_missing() { # pull_missing [SVC...] — the images not on this host yet, retried: a registry's one-off refusal never stops a start
     # Compose pulls what is missing as it starts and does not retry: one
     # throttled pull ("retry-after: 486µs", lscr.io) ended a first install
@@ -951,12 +953,13 @@ pull_missing() { # pull_missing [SVC...] — the images not on this host yet, re
     pull_retry "${want[@]}"
 }
 pull_retry() { # pull_retry SVC... — pulled, a registry's one-off refusal ("retry-after", a blip) tried again: rc 1 after PULL_TRIES
-    local try
+    local try wait
     for (( try = 1; try <= PULL_TRIES; try++ )); do
         DC pull "$@" && return 0
         (( try < PULL_TRIES )) || break
-        warn "an image pull failed (the registry's message is above) — trying again in ${PULL_WAIT}s (attempt $((try + 1)) of $PULL_TRIES)"
-        sleep "$PULL_WAIT"
+        wait=${PULL_WAITS[try - 1]}
+        warn "an image pull failed (the registry's message is above) — trying again in ${wait}s (attempt $((try + 1)) of $PULL_TRIES)"
+        sleep "$wait"
     done
     return 1
 }
