@@ -1031,7 +1031,7 @@ authentik_doctor_accounts() { # doctor: accounts — the portal's own checks: it
 authentik_wire() { # wire's setup (lib/wire.sh): the portal's setup applied and checked, then its own settings; its alerts through the hub are its connect
     hr "wire: authentik"
     svc_enabled authentik || { info "authentik not enabled — skipped"; wire_halt; return 0; }
-    wire_gate authentik
+    wire_gate authentik || { wire_halt; return 0; }
     http_ready authentik "$(authentik_url)/-/health/ready/" '^2' || { wire_halt; return 0; }
     # its base URL: the address in links it generates (invitations included).
     # Set when unset, or when it is still the one mediastack last wrote (a

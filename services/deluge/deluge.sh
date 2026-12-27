@@ -52,7 +52,7 @@ deluge_listen_port() { # deluge_listen_port PORT [check] — (check: only says w
 deluge_wire() {
     hr "wire: Deluge"
     svc_enabled deluge || { info "deluge not enabled — skipped"; return 0; }
-    wire_gate deluge
+    wire_gate deluge || return 0
     http_ready deluge "$(deluge_url)/" '^200$' || return 0
     local pass out hosts hid dd cur k want plugins
     # --- its password: the image's first-run one is replaced, the new one kept in .env

@@ -111,7 +111,7 @@ nd_library_grant() { # nd_library_grant TOKEN — every account that is not an a
 navidrome_wire() {
     hr "wire: navidrome"
     svc_enabled navidrome || { info "navidrome not enabled — skipped"; return 0; }
-    wire_gate navidrome
+    wire_gate navidrome || return 0
     nd_ready || return 0
     nd_admin_ensure || return 0
     ok "navidrome: admin login works"

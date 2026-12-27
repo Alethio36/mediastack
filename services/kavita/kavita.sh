@@ -178,7 +178,7 @@ kav_admin_email_check() { # the stack's admin must carry an email nobody can sig
 kavita_wire() {
     hr "wire: kavita"
     svc_enabled kavita || { info "kavita not enabled — skipped"; return 0; }
-    wire_gate kavita
+    wire_gate kavita || return 0
     kav_ready || return 0
     local exists user pass email out tok
     exists=$(kav_api GET /api/admin/exists "") || { wfail "kavita: first-run state unreadable: $(oneline "$exists")"; return 0; }

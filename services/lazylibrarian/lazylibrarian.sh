@@ -341,7 +341,7 @@ ll_login_proven() { # ll_login_proven USER PASS — the page refuses a stranger 
 lazylibrarian_wire() { # wire's setup (lib/wire.sh): its API on, its login, its settings — the download client and the hub among them, one write (ll_settings_once)
     hr "wire: LazyLibrarian"
     svc_enabled lazylibrarian || { info "lazylibrarian not enabled — skipped"; wire_halt; return 0; }
-    wire_gate lazylibrarian
+    wire_gate lazylibrarian || { wire_halt; return 0; }
     http_ready lazylibrarian "$(ll_url)/" '^([23][0-9][0-9]|401|403)$' || { wire_halt; return 0; }
     local key; key=$(ll_key)
     if [[ -z "$key" ]]; then

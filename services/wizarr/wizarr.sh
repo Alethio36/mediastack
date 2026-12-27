@@ -52,7 +52,7 @@ wizarr_server_problem() { # KEY -> why Wizarr's Jellyfin entry sends people the 
 wizarr_wire() { # wire's setup (lib/wire.sh): its API key verified, or asked for at a terminal (WZ_KEY); none: wire_halt
     hr "wire: wizarr"
     svc_enabled wizarr || { info "wizarr not enabled — skipped"; wire_halt; return 0; }
-    wire_gate wizarr
+    wire_gate wizarr || { wire_halt; return 0; }
     # a virgin wizarr 302s /health to /setup (onboarding middleware) —
     # any 2xx/3xx means the app is up and serving
     http_ready wizarr "$(wizarr_url)/health" '^[23]' || { wire_halt; return 0; }

@@ -72,7 +72,7 @@ transmission_login_live() { # -> rc 0 when the running container asks for a logi
 transmission_wire() {
     hr "wire: Transmission"
     svc_enabled transmission || { info "transmission not enabled — skipped"; return 0; }
-    wire_gate transmission
+    wire_gate transmission || return 0
     http_ready transmission "$(transmission_url)" '^(401|409)$' || return 0
     local cur out k want
     # --- its login: recorded by configure (lib/logins.sh), carried by the container's environment (USER/PASS)

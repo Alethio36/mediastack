@@ -198,7 +198,11 @@ ensure_resource() {
     else wfail "$failmsg — API said: $(head -c180 <<<"$out")"; fi
 }
 
-wire_gate() { # refuse to wire what isn't up
+# wire_gate SVC... — what isn't up: its own wiring skipped with a per-item FAIL (rc 1: the caller's section
+# returns), the rest of wire goes on — one app down stopped every wire before, so disable radarr left radarr in
+# Prowlarr while Kavita boot-looped (the matrix, g02 g09, 25 Dec 2026). A member of the VPN group held by the
+# leak gate still stops wire: up alone would not start it, and the gate is the news
+wire_gate() {
     local s missing=""
     for s in "$@"; do
         svc_enabled "$s" || continue
@@ -211,8 +215,8 @@ wire_gate() { # refuse to wire what isn't up
             if [[ "$group" == *" $s "* ]]; then leak_gate_refuse "Cannot wire: $s is in the VPN group"; fi
         done
     fi
-    die "Cannot wire: not running: $missing
-  Start the stack first: ./mediastack.sh up   (then wait for healthy: status)"
+    wfail "Cannot wire: not running: ${missing% } — its part skipped. Start it: ./mediastack.sh up (then wait for healthy: status), then run this again"
+    return 1
 }
 
 # http_ready [--until EPOCH] SVC URL OK_RE [curl-args...] — poll URL until it

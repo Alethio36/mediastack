@@ -286,7 +286,7 @@ arr_wire() { # wire's setup (lib/wire.sh) for every arr instance: login, name, r
     hr "wire: arr instances (root folders + download client + recycle bin)"
     local insts; insts=$(arr_instances)
     [[ -n "$insts" ]] || { info "no arr instances enabled"; wire_halt; return 0; }
-    wire_gate $insts
+    wire_gate $insts || { wire_halt; return 0; }
     wire_arrs_ready || true
     local recycle_ok=1   # the bin's placement is checked once, before any arr
     if recycle_on; then recycle_prepare || recycle_ok=0; fi

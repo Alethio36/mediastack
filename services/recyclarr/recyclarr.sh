@@ -397,7 +397,7 @@ cmd_trash_sync() { # trash-sync [--dry-run]
     render
     insts=$(trash_instances)
     [[ -n "$insts" ]] || { info "no managed arr instances enabled — nothing to sync"; return 0; }
-    wire_gate $insts
+    wire_gate $insts || die "trash-sync: what it syncs is not running (above) — nothing synced"
     rdir="$(env_get CONFIG_ROOT)/recyclarr"; live="$rdir/recyclarr.yml"; preview="$rdir/recyclarr.preview.yml"
     if (( WIRE_DRY )); then
         # a preview needs a provisioned recyclarr and answered profile choices:

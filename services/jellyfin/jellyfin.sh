@@ -579,7 +579,7 @@ jf_library_folders() { # jf_library_folders TOKEN — each extra folder of a kin
 jellyfin_wire() { # wire's setup (lib/wire.sh): claimed, signed in (jellyfin_session), its settings, libraries and key; live TV and the portal's directory are its connects
     hr "wire: jellyfin"
     svc_enabled jellyfin || { info "jellyfin not enabled — skipped"; wire_halt; return 0; }
-    wire_gate jellyfin
+    wire_gate jellyfin || { wire_halt; return 0; }
     jf_ready || { wire_halt; return 0; }
     local pub completed juser jpass
     pub=$(jf_api GET /System/Info/Public "" || true)   # soft read: checked two lines below

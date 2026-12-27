@@ -130,7 +130,7 @@ abs_admin_sync() { # portal-linked accounts follow the admin group between sign-
 audiobookshelf_wire() { # wire's setup (lib/wire.sh): its root account made, signed in (audiobookshelf_session), its portal sign-in; its hub entry is its connect
     hr "wire: audiobookshelf"
     svc_enabled audiobookshelf || { info "audiobookshelf not enabled — skipped"; wire_halt; return 0; }
-    wire_gate audiobookshelf
+    wire_gate audiobookshelf || { wire_halt; return 0; }
     http_ready audiobookshelf "$(abs_url)/healthcheck" '^2' || { wire_halt; return 0; }
     local st user pass out tok
     st=$(abs_api GET /status "") || { wfail "audiobookshelf: status unreadable"; wire_halt; return 0; }

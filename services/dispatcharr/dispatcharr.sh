@@ -58,7 +58,7 @@ dispatcharr_provision() {
 dispatcharr_wire() {
     hr "wire: dispatcharr"
     svc_enabled dispatcharr || { info "dispatcharr not enabled — skipped"; return 0; }
-    wire_gate dispatcharr
+    wire_gate dispatcharr || return 0
     dsp_ready || return 0
     local st user pass out tok
     st=$(dsp_api GET /api/accounts/initialize-superuser/ "") || { wfail "dispatcharr: first-run state unreadable: $(oneline "$st")"; return 0; }

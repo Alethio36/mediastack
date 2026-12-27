@@ -164,7 +164,7 @@ apprise_brand_apply() { # the kit (lib/brand.sh) reaches the running hub: its co
 apprise_wire() { # wire's setup (lib/wire.sh): the hub's endpoints and routing; each arr's and Prowlarr's entries are its connects (apprise_notifications_connect)
     hr "wire: apprise"
     svc_enabled apprise || { info "apprise not enabled — skipped"; wire_halt; return 0; }
-    wire_gate apprise
+    wire_gate apprise || { wire_halt; return 0; }
     http_ready apprise "$(hub_local_url)/status" '^2' || { wire_halt; return 0; }
     wire_arrs_ready || true
 

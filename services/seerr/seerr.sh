@@ -426,7 +426,7 @@ seerr_wire() { # wire's setup (lib/wire.sh): signed in, an arr enabled again put
     hr "wire: seerr"
     svc_enabled seerr || { info "seerr not enabled — skipped"; wire_halt; return 0; }
     svc_enabled jellyfin || { wfail "seerr is enabled but jellyfin is not — seerr cannot function without it"; wire_halt; return 0; }
-    wire_gate seerr jellyfin
+    wire_gate seerr jellyfin || { wire_halt; return 0; }
     seerr_session
     (( ! WIRE_HALT )) || return 0
     [[ "$SEERR_INIT" != true ]] || unwire_restore seerr   # an arr enabled again: its server back as it was (lib/unwire.sh)

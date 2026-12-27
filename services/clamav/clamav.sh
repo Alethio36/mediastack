@@ -150,7 +150,7 @@ clamav_wire() { # wire's setup (lib/wire.sh): ClamAV answers; the gate in each a
     # off: what an earlier wire switched on is switched off at each app's turn
     # (clamav_virus_scan_disconnect) — an app pointed at a gate no longer
     # mounted would fail every import
-    wire_gate clamav
+    wire_gate clamav || { wire_halt; return 0; }
     clamav_answers || { wfail "ClamAV does not answer on its socket (it loads its signatures for a minute or two after a start) — inspect: ./mediastack.sh logs clamav"; wire_halt; return 0; }
     [[ -n "$(clamav_gate_apps)" ]] || info "import gate: no app that imports downloads is enabled"
 }

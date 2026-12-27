@@ -59,7 +59,7 @@ BAZARR_KEY_WAIT=90   # seconds a first start may take to write its key
 bazarr_wire() { # wire's setup (lib/wire.sh): its key and readiness, analytics off, its login; the hub and the arrs are its connects
     hr "wire: Bazarr"
     svc_enabled bazarr || { info "bazarr not enabled — skipped"; wire_halt; return 0; }
-    wire_gate bazarr
+    wire_gate bazarr || { wire_halt; return 0; }
     local bkey burl kw=0
     bkey=$(bazarr_key)
     if [[ -z "$bkey" ]] && (( ! WIRE_DRY )); then

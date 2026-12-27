@@ -146,6 +146,19 @@ unset -f vpn_group; source services/gluetun/gate.sh
 state_del "$LEAK_GATE"
 as_run wire_gate sonarr jellyfin; out=$OUT; (( RC != 0 )) || fail_ "gate open, sonarr down: refused"; pass
 [[ "$out" == *"Cannot wire: not running: sonarr"* ]] || fail_ "the plain reason when the gate is open — $out"; pass
+# one app down skips its own part, the rest of wire goes on (the matrix, 25 Dec 2026: Kavita boot-looping
+# stopped disable radarr's wire before Prowlarr's part, radarr left in Prowlarr); the gate still stops it all
+out=$( ( WIRE_FAILS=0; wire_gate sonarr || echo "SKIPPED rc=$?"; echo "AFTER fails=$WIRE_FAILS" ) 2>&1 )
+[[ "$out" == *"Cannot wire: not running: sonarr — its part skipped"*"SKIPPED rc=1"*"AFTER fails=1"* ]] \
+    || fail_ "not running: its own FAIL counted, rc 1, and what follows runs — $out"; pass
+state_set "$LEAK_GATE" "2026-11-03 10:00:00: firewall lets traffic out"
+out=$( ( wire_gate sonarr || echo SKIPPED; echo AFTER ) 2>&1 )
+[[ "$out" == *"is in the VPN group"* && "$out" != *AFTER* && "$out" != *SKIPPED* ]] || fail_ "held by the leak gate: wire still stops whole — $out"; pass
+state_del "$LEAK_GATE"
+# every section's call returns from that section, never stops wire (trash-sync, its own command, stops)
+bare=$(grep -rnE '^\s*wire_gate ' services/*/*.sh | grep -vE '\|\| (return 0|\{ wire_halt; return 0; \}|die )' || true)
+[[ -z "$bare" ]] || fail_ "a wire_gate whose section does not return on rc 1 (it would wire what is down):
+$bare"; pass
 
 # ---- up: two phases ----
 UP_LOG="$T/up"

@@ -327,7 +327,7 @@ cup_hub() { # cup_hub KEY-HEADER — ops notifications via the hub, when the hub
 cleanuparr_wire() { # wire's setup (lib/wire.sh): its account and key, its portal sign-in; the download client, the arrs and the hub are its connects, its cleaners then cleanuparr_wire_done
     hr "wire: cleanuparr"
     svc_enabled cleanuparr || { info "cleanuparr not enabled — skipped"; wire_halt; return 0; }
-    wire_gate cleanuparr
+    wire_gate cleanuparr || { wire_halt; return 0; }
     http_ready cleanuparr "$(cup_url)/health" '^2' || { wire_halt; return 0; }
 
     local user pass

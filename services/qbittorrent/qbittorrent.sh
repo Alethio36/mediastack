@@ -155,7 +155,7 @@ qb_api() { # qb_api PATH [data...] (form-encoded) -> body on stdout, rc from htt
 qbittorrent_wire() {
     hr "wire: qBittorrent"
     svc_enabled qbittorrent || { info "qbittorrent not enabled — skipped"; return 0; }
-    wire_gate qbittorrent
+    wire_gate qbittorrent || return 0
     # auth-free settle: any HTTP status proves the listener (000 = no socket);
     # avoids misreading a boot gap as bad credentials on re-runs
     http_ready qbittorrent "$(qb_url)/api/v2/app/webapiVersion" '^[1-9]' \

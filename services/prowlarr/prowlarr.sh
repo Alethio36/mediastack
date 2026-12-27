@@ -105,7 +105,7 @@ prowlarr_notifications_connect() { apprise_arr_hub prowlarr "$APPRISE_PROWLARR_N
 prowlarr_wire() { # wire's setup (lib/wire.sh): its key and login, what disable took out put back; the apps it feeds, FlareSolverr and the download client are its connects
     hr "wire: Prowlarr"
     svc_enabled prowlarr || { info "prowlarr not enabled — skipped"; wire_halt; return 0; }
-    wire_gate prowlarr
+    wire_gate prowlarr || { wire_halt; return 0; }
     wire_arrs_ready || true
     [[ -n "$(arr_key prowlarr)" ]] || { wfail "prowlarr: no ApiKey yet — re-run wire shortly"; wire_halt; return 0; }
     # prowlarr has no arrtype label so arr_wire's loop never sees it: its login

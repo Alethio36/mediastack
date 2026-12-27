@@ -123,7 +123,9 @@ hook without it — `mediastack.auth.inject`, `mediastack.people: follow`,
 
 ## 5. Its wiring — `services/<name>/<name>.sh`
 
-- `wire_<name>`: enabled check first; `wire_gate`; a readiness wait that
+- `wire_<name>`: enabled check first; `wire_gate <name> || return 0` (not
+  running: its own FAIL, and the rest of wire goes on — one app down must
+  not stop every other app's wiring); a readiness wait that
   asks the app (`http_ready` — *running is not answering*); every failure
   `wfail` and `return 0`; a read that decides whether to create something
   fails loud; every change read back; `w_would` before each change, so
