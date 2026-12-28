@@ -34,7 +34,10 @@ rebuilds like this:
 6. `./mediastack.sh restore --all --from <TIMESTAMP>` — restores every
    config, pins every service to the exact image digest it ran before, and
    starts the stack as `up` does (its checks, gluetun proven, then the VPN
-   group).
+   group). With the report on, it brings back its install ID and token: the
+   watchdog sees the same install, its counters started again under a new
+   `seq_epoch`. Restoring onto a second machine while the first still runs
+   is a clone, not a recovery: run `./mediastack.sh report new-id` there.
 7. `./mediastack.sh wire`, then `./mediastack.sh trash-sync` if you use TRaSH
    profiles — the steps configure would have run after `up`.
 8. `./mediastack.sh doctor && ./mediastack.sh leak-test` — both must pass.

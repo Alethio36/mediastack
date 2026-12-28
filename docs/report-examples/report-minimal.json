@@ -1,0 +1,76 @@
+{
+  "app_health": {
+    "observed_at": "2026-12-28T06:00:00Z",
+    "reason": "none yet: the 5-minute check takes one every 15 minutes",
+    "source": "samples",
+    "status": "unavailable"
+  },
+  "applications": {
+    "observed_at": "2026-12-28T06:00:00Z",
+    "source": "live",
+    "status": "fail"
+  },
+  "assembly_ms": 1840,
+  "boot_id": "5d1a7c3e-2b4f-4e6a-8c9d-0f1e2a3b4c5d",
+  "containers": {
+    "observed_at": "2026-12-28T06:00:00Z",
+    "source": "live",
+    "status": "fail"
+  },
+  "doctor": {
+    "observed_at": "2026-12-28T06:00:00Z",
+    "source": "doctor",
+    "status": "warn"
+  },
+  "host": {
+    "observed_at": "2026-12-28T06:00:00Z",
+    "source": "live",
+    "status": "ok"
+  },
+  "install_id": "3b0f6d8e-6c1a-4f5e-9d2b-7a4c1e8f0a12",
+  "kind": "report",
+  "label": "living-room",
+  "log_errors": {
+    "observed_at": "2026-12-28T06:00:00Z",
+    "source": "logs",
+    "status": "ok"
+  },
+  "maintenance": {
+    "observed_at": "2026-12-28T06:00:00Z",
+    "source": "live",
+    "status": "ok"
+  },
+  "mediastack": {
+    "channel": "stable",
+    "commit": "0123abc",
+    "observed_at": "2026-12-28T06:00:00Z",
+    "source": "live",
+    "status": "ok"
+  },
+  "schema": "mediastack.report/1-draft",
+  "sent_at": "2026-12-28T06:00:00Z",
+  "seq": 42,
+  "seq_epoch": "9e2c4a71-0d3b-4c8e-a6f5-1b7d2e9c3f40",
+  "smart": {
+    "observed_at": "2026-12-28T06:00:00Z",
+    "source": "doctor",
+    "status": "ok"
+  },
+  "status": "fail",
+  "storage": {
+    "observed_at": "2026-12-28T06:00:00Z",
+    "source": "live",
+    "status": "ok"
+  },
+  "truncated": [
+    "*"
+  ],
+  "unavailable": [
+    "app_health"
+  ],
+  "updates": {
+    "observed_at": "2026-12-28T06:00:00Z",
+    "source": "apt",
+    "status": "ok"
+  }
+}

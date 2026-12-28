@@ -1,0 +1,210 @@
+{
+  "app_health": {
+    "items": [
+      {
+        "cpu_pct": 3.1,
+        "memory_bytes": 612368384,
+        "memory_limit_bytes": null,
+        "name": "jellyfin",
+        "pids": 41
+      },
+      {
+        "cpu_pct": 0.4,
+        "memory_bytes": 251658240,
+        "memory_limit_bytes": null,
+        "name": "radarr",
+        "pids": 28
+      }
+    ],
+    "observed_at": "2026-12-28T06:00:00Z",
+    "source": "samples",
+    "status": "ok"
+  },
+  "applications": {
+    "items": [
+      {
+        "answering": true,
+        "edge": null,
+        "healthcheck": "healthy",
+        "name": "jellyfin"
+      },
+      {
+        "answering": true,
+        "edge": null,
+        "healthcheck": "healthy",
+        "name": "radarr"
+      }
+    ],
+    "observed_at": "2026-12-28T06:00:00Z",
+    "source": "live",
+    "status": "ok"
+  },
+  "assembly_ms": 1840,
+  "boot_id": "5d1a7c3e-2b4f-4e6a-8c9d-0f1e2a3b4c5d",
+  "containers": {
+    "items": [
+      {
+        "health": "healthy",
+        "image": "img/jellyfin:1",
+        "memory_bytes": 536870912,
+        "memory_limit_bytes": null,
+        "name": "jellyfin",
+        "restarts": 2,
+        "state": "running"
+      },
+      {
+        "health": "healthy",
+        "image": "img/radarr:1",
+        "memory_bytes": null,
+        "memory_limit_bytes": null,
+        "name": "radarr",
+        "restarts": 2,
+        "state": "running"
+      }
+    ],
+    "missing": 0,
+    "observed_at": "2026-12-28T06:00:00Z",
+    "running": 2,
+    "source": "live",
+    "status": "ok",
+    "total": 2,
+    "unhealthy": 0
+  },
+  "doctor": {
+    "complete": true,
+    "counts": {
+      "fail": 0,
+      "info": 5,
+      "ok": 41,
+      "warn": 0
+    },
+    "findings": [],
+    "observed_at": "2026-12-28T06:00:00Z",
+    "source": "doctor",
+    "status": "ok"
+  },
+  "host": {
+    "cpu": {
+      "cores": 8,
+      "load_15m": 0.35,
+      "load_1m": 0.42,
+      "load_5m": 0.38,
+      "steal_pct": 0,
+      "throttle_events": 0,
+      "throttle_time_ms": 0,
+      "usage_pct": 6.2
+    },
+    "failed_units": 0,
+    "kernel": "6.12.57+deb13-amd64",
+    "memory": {
+      "available_bytes": 21474836480,
+      "pressure_avg10": 0,
+      "swap_used_pct": 1.2,
+      "total_bytes": 33554432000
+    },
+    "observed_at": "2026-12-28T06:00:00Z",
+    "oom_kills_boot": 0,
+    "os": "debian 13",
+    "source": "live",
+    "status": "ok",
+    "temperature_c": {
+      "cpu": 46,
+      "cpu_sensor": "coretemp",
+      "max": 46
+    },
+    "uptime_s": 864000
+  },
+  "install_id": "3b0f6d8e-6c1a-4f5e-9d2b-7a4c1e8f0a12",
+  "kind": "report",
+  "label": "living-room",
+  "log_errors": {
+    "items": [],
+    "observed_at": "2026-12-28T06:00:00Z",
+    "source": "logs",
+    "status": "ok"
+  },
+  "maintenance": {
+    "affected": [],
+    "failed_timers": 0,
+    "last": {
+      "backup": null,
+      "checksums": null,
+      "manifest": null,
+      "update": null
+    },
+    "limits": {
+      "checksum_max_hours": 3,
+      "smart_window_min": 120
+    },
+    "lock": {
+      "by": null,
+      "held": false,
+      "since": null
+    },
+    "observed_at": "2026-12-28T06:00:00Z",
+    "source": "live",
+    "status": "ok",
+    "windows": []
+  },
+  "mediastack": {
+    "channel": "stable",
+    "commit": "0123abc",
+    "env_schema": 71,
+    "observed_at": "2026-12-28T06:00:00Z",
+    "source": "live",
+    "status": "ok",
+    "update_available": false
+  },
+  "schema": "mediastack.report/1-draft",
+  "sent_at": "2026-12-28T06:00:00Z",
+  "seq": 42,
+  "seq_epoch": "9e2c4a71-0d3b-4c8e-a6f5-1b7d2e9c3f40",
+  "smart": {
+    "disks": [],
+    "enabled": false,
+    "observed_at": "2026-12-28T06:00:00Z",
+    "source": "doctor",
+    "status": "ok"
+  },
+  "status": "ok",
+  "storage": {
+    "observed_at": "2026-12-28T06:00:00Z",
+    "roots": [
+      {
+        "available_bytes": 2400472218010,
+        "expected": true,
+        "mounted": true,
+        "read_only": false,
+        "root": "data",
+        "total_bytes": 4000787030016,
+        "used_bytes": 1600314812006,
+        "used_pct": 40
+      },
+      {
+        "available_bytes": 2400472218010,
+        "expected": true,
+        "mounted": true,
+        "read_only": false,
+        "root": "backup",
+        "total_bytes": 4000787030016,
+        "used_bytes": 1600314812006,
+        "used_pct": 40
+      }
+    ],
+    "source": "live",
+    "status": "ok"
+  },
+  "truncated": [],
+  "unavailable": [],
+  "updates": {
+    "observed_at": "2026-12-28T06:00:00Z",
+    "reboot_required": false,
+    "source": "apt",
+    "status": "ok",
+    "system": {
+      "mode": "security",
+      "pending": 2,
+      "security": 1
+    }
+  }
+}

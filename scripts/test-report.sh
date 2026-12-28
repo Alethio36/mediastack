@@ -13,6 +13,13 @@
 #     alert arrives as an event, with no hub; the heartbeat, from its own
 #     script, arrives too and runs none of the report's code
 #   * it is cheap: under its budget, and it never waits for the stack's lock
+#   * a section unavailable makes the report warn; the CPU's temperature is the
+#     CPU's own sensor; maintenance names what it stopped (null: unknown)
+#   * over 64 KiB, detail goes and is named, statuses stay; the schema holds
+#     each kind to its contents; seq_epoch, new-id and a restore point's
+#     identity; doctor says a report or heartbeat that stopped
+#   * the example payloads in docs/report-examples/ have the shape a report
+#     built now has, and validate (REPORT_EXAMPLES_BLESS=1 writes them again)
 #
 #   scripts/test-report.sh     run (exit 1 on the first failed check)
 set -euo pipefail
@@ -20,8 +27,16 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # shellcheck source=scripts/testhead.sh
 source scripts/testhead.sh
 
-ENV_FILE=$T/.env LOCAL_DIR=$T/local STATE_DIR=$T/local/state
+ENV_FILE=$T/.env LOCAL_DIR=$T/local STATE_DIR=$T/local/state STOP_MARKER=$T/local/stopped-for-backup
 mkdir -p "$STATE_DIR" "$T/data" "$T/bk"
+# the sensors: a drive hotter than the CPU, which the CPU's reading must never be
+REPORT_HWMON=$T/hwmon
+hwmon() { # hwmon N NAME [LABEL=MILLIDEGREES]...
+    local d="$REPORT_HWMON/hwmon$1" i=0 a; mkdir -p "$d"; echo "$2" > "$d/name"; shift 2
+    for a; do i=$((i + 1)); echo "${a#*=}" > "$d/temp${i}_input"; [[ "${a%%=*}" == - ]] || echo "${a%%=*}" > "$d/temp${i}_label"; done
+}
+hwmon 0 nvme "Composite=61850"
+hwmon 1 coretemp "Package id 0=48000" "Core 0=52000" "Core 1=47000"
 cat > "$ENV_FILE" <<EOF
 ENV_SCHEMA=$SCRIPT_SCHEMA
 DATA_ROOT=$T/data
@@ -69,7 +84,7 @@ jq -e '.schema == "mediastack.report/1-draft" and .kind == "report" and .seq == 
     || fail_ "the envelope: $(jq -c '{schema, kind, seq, label, install_id, sent_at, assembly_ms}' <<<"$j")"; pass
 [[ "$(report_build | jq .seq)" == null && "$(report_envelope event | jq .seq)" == 1 ]] || fail_ "a report only built takes no number; each kind counts its own"; pass
 printf '%s' "$j" > "$T/report.json"
-python3 - docs/report.schema.json "$T/report.json" <<'PY' || fail_ "the report does not validate against docs/report.schema.json"
+cat > "$T/validate.py" <<'PY'
 import json, re, sys
 schema = json.load(open(sys.argv[1])); doc = json.load(open(sys.argv[2]))
 def ref(s):
@@ -93,6 +108,11 @@ def check(v, s, path):
         ts = s["type"] if isinstance(s["type"], list) else [s["type"]]
         assert any(is_type(v, t) for t in ts), f"{path}: {v!r} is not {ts}"
     if "enum" in s: assert v in s["enum"], f"{path}: {v!r} not in {s['enum']}"
+    if "const" in s: assert v == s["const"], f"{path}: {v!r} is not {s['const']!r}"
+    if "if" in s:
+        try: check(v, s["if"], path); cond = True
+        except AssertionError: cond = False
+        if cond and "then" in s: check(v, s["then"], path)
     if "pattern" in s and isinstance(v, str): assert re.search(s["pattern"], v), f"{path}: {v!r} !~ {s['pattern']}"
     if "minimum" in s and is_type(v, "number"): assert v >= s["minimum"], f"{path}: {v} < {s['minimum']}"
     if isinstance(v, dict):
@@ -104,6 +124,8 @@ def check(v, s, path):
 try: check(doc, schema, "$")
 except AssertionError as e: print(e, file=sys.stderr); sys.exit(1)
 PY
+validate() { python3 "$T/validate.py" docs/report.schema.json "$1"; }   # validate FILE — against docs/report.schema.json, its reason on stderr
+validate "$T/report.json" || fail_ "the report does not validate against docs/report.schema.json"
 pass
 
 # ---- missing, never left out; unavailable, listed ----
@@ -179,6 +201,11 @@ printf 'REPORT_URL=http://127.0.0.1:%s/in\nREPORT_LABEL="test-box"\n' "$port" > 
 jq -se --arg id "$(cat "$LOCAL_DIR/report-id")" '.[-1] | .auth == "Bearer TOKENplanted42" and .body.kind == "heartbeat"
         and .body.seq == 1 and .body.install_id == $id and .body.label == "test-box" and (.body | has("host") | not)' "$T/got" >/dev/null \
     || fail_ "the heartbeat: the envelope alone, its token, this install: $(tail -1 "$T/got")"; pass
+# its epoch made as the report makes it: in its own folder, its own; the same file, the same value
+jq -se '.[-1].body.seq_epoch | test("^[0-9a-f-]{36}$")' "$T/got" >/dev/null && [[ "$(jq -sr '.[-1].body.seq_epoch' "$T/got")" == "$(cat "$T/hb/local/state/report-epoch")" ]] \
+    || fail_ "the heartbeat carries its seq_epoch: $(tail -1 "$T/got")"; pass
+tail -1 "$T/got" | jq -c .body > "$T/hb.json"; validate "$T/hb.json" || fail_ "a heartbeat validates"; pass
+jq -s '[.[] | select(.body.kind == "event")][-1].body' "$T/got" > "$T/ev.json"; validate "$T/ev.json" || fail_ "an event validates"; pass
 grep -qE '^[[:space:]]*(source|\.)[[:space:]]|\bbash\b.*mediastack\.sh' lib/report-heartbeat.sh && fail_ "the heartbeat runs none of the report's code"; pass
 kill "$srv"; wait "$srv" 2>/dev/null || true
 printf 'REPORT_URL=http://127.0.0.1:%s/in\n' "$port" > "$T/hb/.env"
@@ -211,5 +238,138 @@ ea=$( svc_enabled() { true; }; edge_router_name() { echo "$1"; }; svc_subdomain(
 [[ "$(jq -c '.items[] | select(.name == "radarr") | .edge.answered' <<<"${ea%$'\n'*}")" == false && "$(jq -r .status <<<"${ea%$'\n'*}")" == fail ]] || fail_ "no answer through the edge: said: $ea"; pass
 [[ "$(jq -c '.items[] | select(.name == "gone") | .edge' <<<"${ea%$'\n'*}")" == null ]] || fail_ "no route: edge null: $ea"; pass
 ! grep -q 'example.test' <<<"${ea%$'\n'*}" || fail_ "the household's domain is never in the report: $ea"; pass
+
+# ---- seq_epoch: one per counting, a new one when the counters start again ----
+e1=$(report_epoch)
+[[ "$e1" =~ ^[0-9a-f-]{36}$ && "$(report_envelope report unsent | jq -r .seq_epoch)" == "$e1" ]] || fail_ "the envelope carries the epoch: $e1"; pass
+id1=$(cat "$LOCAL_DIR/report-id")
+out=$(report_new_id 2>&1)
+[[ "$(cat "$LOCAL_DIR/report-id")" != "$id1" && "$(report_epoch)" != "$e1" && ! -e "$STATE_DIR/report-seq-report" && "$(report_envelope report | jq .seq)" == 1 ]] \
+    || fail_ "new-id: a new ID, a new epoch, its counters from 1: $out"; pass
+[[ "$out" == *"its token is the one it was copied with"* ]] || fail_ "new-id with a token: says it is the original's: $out"; pass
+
+# ---- a restore point's identity: the same install back; another one starts its counting again ----
+mkdir -p "$T/point"; report_identity_save "$T/point"
+[[ "$(cat "$T/point/report-id")" == "$(cat "$LOCAL_DIR/report-id")" && "$(stat -c %a "$T/point/report-id")" == 600 && -s "$T/point/report-token" ]] \
+    || fail_ "the ID and the token into a point, the owner's alone"; pass
+e2=$(report_epoch); report_identity_restore "$T/point" >/dev/null
+[[ "$(report_epoch)" == "$e2" && -e "$STATE_DIR/report-seq-report" ]] || fail_ "the same ID back: its counting goes on"; pass
+printf 'bbbbbbbb-1111-2222-3333-444444444444' > "$T/point/report-id"; report_identity_restore "$T/point" >/dev/null
+[[ "$(cat "$LOCAL_DIR/report-id")" == bbbbbbbb-1111-2222-3333-444444444444 && "$(report_epoch)" != "$e2" && ! -e "$STATE_DIR/report-seq-report" ]] \
+    || fail_ "another ID back (a rebuilt host): it, and its counting started again under a new epoch"; pass
+grep -q 'report_identity_save "$dest"' lib/backup.sh && grep -q 'report_identity_restore "$broot/$from"' lib/backup.sh \
+    || fail_ "a whole restore point saves the identity, restore --all puts it back"; pass
+
+# ---- the overall status: a section that could not be read is never ok ----
+st=$( for s in "${REPORT_SECTIONS[@]}"; do eval "report_sec_$s() { echo '{\"observed_at\":null,\"source\":\"t\",\"status\":\"ok\"}'; }"; done
+      echo "$(report_build | jq -r .status)"
+      report_sec_smart() { report_unavailable doctor "doctor has not run yet"; }
+      report_build | jq -r '"\(.status) \(.unavailable | join(","))"' )
+[[ "$st" == $'ok\nwarn smart' ]] || fail_ "every section ok: ok; one unavailable: warn, and named: $st"; pass
+
+# ---- the CPU's temperature: its own sensor, never the hottest chip ----
+jq -e '.host.temperature_c == {"max": 62, "cpu": 48, "cpu_sensor": "coretemp"}' <<<"$j" >/dev/null \
+    || fail_ "Intel: the package, not the drive (max kept beside it): $(jq -c .host.temperature_c <<<"$j")"; pass
+rm -rf "$REPORT_HWMON"; hwmon 0 nvme "Composite=61850"; hwmon 1 k10temp "Tctl=58000" "Tdie=48000" "Tccd1=45000"
+[[ "$(report_cpu_temp)" == "48000 k10temp" ]] || fail_ "AMD: Tdie over Tctl (it can carry an offset): $(report_cpu_temp)"; pass
+rm -rf "$REPORT_HWMON"; hwmon 0 k10temp "-=51000"
+[[ "$(report_cpu_temp)" == "51000 k10temp" ]] || fail_ "an older AMD with one unlabelled reading: $(report_cpu_temp)"; pass
+rm -rf "$REPORT_HWMON"; hwmon 0 coretemp "Package id 0=44000" "Core 0=50000"; hwmon 1 coretemp "Package id 1=57000"
+[[ "$(report_cpu_temp)" == "57000 coretemp" ]] || fail_ "two sockets: the hotter package: $(report_cpu_temp)"; pass
+rm -rf "$REPORT_HWMON"; hwmon 0 nvme "Composite=61850"; hwmon 1 acpitz "-=27800"
+[[ -z "$(report_cpu_temp)" ]] && jq -e '.temperature_c == {"max": 62, "cpu": null, "cpu_sensor": null}' <<<"$(report_sec_host)" >/dev/null \
+    || fail_ "no CPU sensor (a VM): null, never the drive's: $(report_cpu_temp) / $(report_sec_host | jq -c .temperature_c)"; pass
+grep -q '^mediastack_temperature_cpu_celsius 48$' <<<"$(report_metrics <<<"$j")" || fail_ "the CPU's temperature in the metrics"; pass
+
+# ---- maintenance: what it stopped; the lock held and no word: unknown, never none ----
+[[ "$(report_sec_maintenance | jq -c .affected)" == "[]" ]] || fail_ "nothing held, nothing stopped: []"; pass
+exec {hold}<"$MAINT_LOCK"; flock "$hold"
+[[ "$(report_sec_maintenance | jq -c .affected)" == null ]] || fail_ "the lock held, no stop marker: null (unknown)"; pass
+printf 'backup\nradarr sonarr qbittorrent\n' > "$STOP_MARKER"
+[[ "$(report_sec_maintenance | jq -c .affected)" == '["radarr","sonarr","qbittorrent"]' ]] || fail_ "a backup's stop marker: the services it stopped: $(report_sec_maintenance | jq -c .affected)"; pass
+jm=$(report_build); exec {hold}<&-; rm -f "$STOP_MARKER"
+
+# ---- the cap: detail goes, named; statuses stay; past that, the minimal report ----
+jb=$(jq -c '.log_errors.items = [range(400) | {name: "app\(.)", waiting: 1, acknowledged: 0, back_again: 0, fatal_24h: 0, new_24h: 0}]
+          | .doctor.findings = [range(600) | {status: "warn", section: "host", message: ("a long message " * 8)}]' <<<"$j")
+(( ${#jb} > REPORT_MAX_BYTES )) || fail_ "the stand-in is over the cap: ${#jb}"
+[[ "$(report_fit "$j")" == "$j" ]] || fail_ "under the cap: sent as it is"; pass
+jf=$(report_fit "$jb")
+(( ${#jf} <= REPORT_MAX_BYTES )) && jq -e --argjson o "$jb" '.truncated == ["log_errors", "doctor"] and .log_errors.items == [] and .doctor.findings == []
+        and .doctor.counts == $o.doctor.counts and .status == $o.status and .containers.items == $o.containers.items
+        and ([.[] | objects | select(has("status")) | .status] == [$o[] | objects | select(has("status")) | .status])' <<<"$jf" >/dev/null \
+    || fail_ "over the cap: the bulkiest detail out, named, every status and count kept: $(jq -c '{truncated, size: (tostring | length)}' <<<"$jf")"; pass
+printf '%s' "$jf" > "$T/fit.json"; validate "$T/fit.json" || fail_ "a trimmed report validates"; pass
+jt=$(REPORT_MAX_BYTES=600; report_fit "$jb")
+jq -e --argjson o "$jb" '.truncated == ["*"] and .status == $o.status and .seq_epoch == $o.seq_epoch
+        and (.containers | keys) == ["observed_at", "source", "status"] and .updates.status == $o.updates.status' <<<"$jt" >/dev/null \
+    || fail_ "still over: the minimal report, each section's status alone: $jt"; pass
+printf '%s' "$jt" > "$T/min.json"; validate "$T/min.json" || fail_ "the minimal report validates"; pass
+
+# ---- the schema holds each kind to its contents: an empty report is not a healthy one ----
+jq -c '{schema, kind, install_id, label, seq, seq_epoch, boot_id, sent_at}' <<<"$j" > "$T/bare.json"
+! validate "$T/bare.json" 2>/dev/null || fail_ "a report with no sections is refused"; pass
+jq -c 'del(.event)' "$T/ev.json" > "$T/bare.json"
+! validate "$T/bare.json" 2>/dev/null || fail_ "an event with no event is refused"; pass
+jq -c 'del(.seq_epoch)' "$T/hb.json" > "$T/bare.json"
+! validate "$T/bare.json" 2>/dev/null || fail_ "a heartbeat with no seq_epoch is refused"; pass
+
+# ---- doctor: a report or heartbeat that stopped (its failures are never counted: it sends nothing) ----
+dr=$( systemctl() { [[ "$*" != *"is-active"*heartbeat* ]] || return "${HB_INACTIVE:-0}"; }
+      systemd-analyze() { printf '    Next elapse: x\n       (in UTC): Mon 2026-12-28 11:04:00 UTC\n   Iteration #2: x\n       (in UTC): Mon 2026-12-28 11:05:00 UTC\n'; }
+      env_set REPORT_HEARTBEAT '*:*:00'
+      state_set report-last-heartbeat "$((EPOCHSECONDS - 600)) 204"
+      report_stale_check heartbeat "$REPORT_HB_UNIT" REPORT_HEARTBEAT 2>&1; echo "fails=$D_FAILS"
+      state_set report-last-heartbeat "$((EPOCHSECONDS - 30)) 204"
+      report_stale_check heartbeat "$REPORT_HB_UNIT" REPORT_HEARTBEAT 2>&1; echo "fails=$D_FAILS"
+      HB_INACTIVE=3 report_stale_check heartbeat "$REPORT_HB_UNIT" REPORT_HEARTBEAT 2>&1; echo "fails=$D_FAILS" )
+[[ "$dr" == *"the heartbeat has stopped — last tried"*"runs every 1m"*"fails=1"*"the heartbeat runs"*"fails=1"*"timer is not running"*"fails=2" ]] \
+    || fail_ "doctor: stopped (3 runs missed), running, its timer down: $dr"; pass
+
+# ---- the examples in docs/report-examples/: the shape a report has now, every one valid ----
+ex() { # ex JSON -> the example: this box's values swapped for fixed ones (the keys stay)
+    jq -S '
+        def t: "2026-12-28T06:00:00Z";
+        walk(if type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$") then t else . end)
+        | .install_id = "3b0f6d8e-6c1a-4f5e-9d2b-7a4c1e8f0a12" | .seq_epoch = "9e2c4a71-0d3b-4c8e-a6f5-1b7d2e9c3f40"
+        | .boot_id = (if .boot_id == null then null else "5d1a7c3e-2b4f-4e6a-8c9d-0f1e2a3b4c5d" end)
+        | .label = "living-room"
+        | if .kind == "report" then .assembly_ms = 1840 | .seq = 42 else . end
+        | if (.host | type) == "object" and .host.kernel != null then
+            .host |= (.os = "debian 13" | .kernel = "6.12.57+deb13-amd64" | .uptime_s = 864000
+                      | .cpu |= with_entries(.value = ({cores: 8, usage_pct: 6.2, steal_pct: 0, load_1m: 0.42, load_5m: 0.38, load_15m: 0.35, throttle_events: 0, throttle_time_ms: 0}[.key]))
+                      | .memory = {total_bytes: 33554432000, available_bytes: 21474836480, pressure_avg10: 0, swap_used_pct: 1.2}
+                      | .oom_kills_boot = 0)
+          else . end
+        | if (.storage.roots | type) == "array" then .storage.roots |= map(.total_bytes = 4000787030016 | .used_bytes = 1600314812006 | .available_bytes = 2400472218010 | .used_pct = 40) else . end
+        | if (.updates.system | type) == "object" then .updates.system.mode = "security" else . end
+        | if (.doctor.findings | type) == "array" then .doctor.findings |= map(.message = "the host has 1 failed unit: mediastack-backup.service") else . end
+        | if (.mediastack | type) == "object" and has("mediastack") then .mediastack.commit = "0123abc" | .mediastack.channel = "stable" else . end' <<<"$1"
+}
+paths_of() { jq -c '[paths(scalars) | map(if type == "number" then 0 else . end) | join(".")] | unique' "$1"; }   # every leaf's path, lists as one
+declare -A EX=(
+    [report-ok]="$( rm -rf "$REPORT_HWMON"; hwmon 0 nvme "Composite=41850"; hwmon 1 coretemp "Package id 0=46000"
+                     c_health() { echo healthy; }; svc_all() { printf '%s\n' jellyfin radarr; }
+                     report_sec_app_health() { printf '%s' '{"observed_at":"2026-12-28T05:45:00Z","source":"samples","status":"ok","items":[{"name":"jellyfin","cpu_pct":3.1,"memory_bytes":612368384,"pids":41,"memory_limit_bytes":null},{"name":"radarr","cpu_pct":0.4,"memory_bytes":251658240,"pids":28,"memory_limit_bytes":null}]}'; }
+                     printf '%s' '{"schema":1,"verb":"doctor","started":"2026-12-28T06:00:00Z","finished":"2026-12-28T06:00:09Z","complete":true,"fails":0,"counts":{"ok":41,"warn":0,"fail":0,"info":5},"checks":[],"metrics":{}}' > "$LOCAL_DIR/doctor-latest.json"
+                     report_build )"
+    [report-fail]="$j"
+    [report-maintenance]="$jm"
+    [report-truncated]="$jf"
+    [report-minimal]="$jt"
+    [event]="$(cat "$T/ev.json")"
+    [heartbeat]="$(cat "$T/hb.json")"
+)
+mkdir -p "$T/ex"
+for k in "${!EX[@]}"; do
+    ex "${EX[$k]}" > "$T/ex/$k.json"
+    validate "$T/ex/$k.json" || fail_ "the example $k validates"
+    if [[ "${REPORT_EXAMPLES_BLESS:-}" == 1 ]]; then mkdir -p docs/report-examples; cp "$T/ex/$k.json" "docs/report-examples/$k.json"; continue; fi
+    [[ -s "docs/report-examples/$k.json" ]] || fail_ "docs/report-examples/$k.json is missing — REPORT_EXAMPLES_BLESS=1 scripts/test-report.sh"
+    validate "docs/report-examples/$k.json" || fail_ "docs/report-examples/$k.json does not validate against the schema"
+    [[ "$(paths_of "$T/ex/$k.json")" == "$(paths_of "docs/report-examples/$k.json")" ]] \
+        || fail_ "docs/report-examples/$k.json has another shape than a $k built now: $(diff <(paths_of "$T/ex/$k.json" | jq -r '.[]') <(paths_of "docs/report-examples/$k.json" | jq -r '.[]') | sed -n 1,5p) — REPORT_EXAMPLES_BLESS=1 scripts/test-report.sh"
+done; pass
+[[ "$(ls docs/report-examples | sort | paste -sd' ')" == "$(printf '%s.json\n' "${!EX[@]}" | sort | paste -sd' ')" ]] || fail_ "docs/report-examples/ holds the examples and nothing else: $(ls docs/report-examples)"; pass
 
 echo "OK report: $checks checks"

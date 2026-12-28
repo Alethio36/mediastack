@@ -4,17 +4,26 @@
   "title": "mediastack report",
   "description": "A machine-readable status of one mediastack install (docs/design-report.md). A draft until promote: mediastack.report/1-draft may still change; mediastack.report/1 will not, except by additions. Consumers ignore fields they do not know.",
   "type": "object",
-  "required": ["schema", "kind", "install_id", "label", "seq", "boot_id", "sent_at"],
+  "required": ["schema", "kind", "install_id", "label", "seq", "seq_epoch", "boot_id", "sent_at"],
+  "allOf": [
+    { "if": { "properties": { "kind": { "const": "report" } } },
+      "then": { "required": ["status", "unavailable", "truncated", "assembly_ms",
+        "mediastack", "host", "storage", "smart", "containers", "applications", "app_health", "log_errors", "doctor", "updates", "maintenance"] } },
+    { "if": { "properties": { "kind": { "const": "event" } } },
+      "then": { "required": ["event"] } }
+  ],
   "properties": {
     "schema": { "type": "string", "enum": ["mediastack.report/1-draft"] },
     "kind": { "type": "string", "enum": ["heartbeat", "report", "event"] },
     "install_id": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
     "label": { "type": ["string", "null"] },
     "seq": { "type": ["integer", "null"], "minimum": 1, "description": "counted per kind, kept across reboots: a gap is a missed payload. Every payload sent has one; null only in a report never sent (report show, the local copy while the report is off)" },
+    "seq_epoch": { "type": "string", "pattern": "^[0-9a-f-]{36}$", "description": "made when the counters start; a seq back at 1 under a new epoch is a restart (a restored or re-identified install), not a replay" },
     "boot_id": { "type": ["string", "null"] },
     "sent_at": { "$ref": "#/$defs/time" },
     "status": { "$ref": "#/$defs/level" },
-    "unavailable": { "type": "array", "items": { "type": "string" } },
+    "unavailable": { "type": "array", "items": { "type": "string" }, "description": "sections that could not be read; any makes status at least warn" },
+    "truncated": { "type": "array", "items": { "type": "string" }, "description": "sections whose detail was left out to stay under 64 KiB; [\"*\"]: every section's status alone" },
     "assembly_ms": { "type": "integer", "minimum": 0 },
     "event": {
       "type": "object",
@@ -53,7 +62,11 @@
         "pressure_avg10": { "type": ["number", "null"] },
         "swap_used_pct": { "type": ["number", "null"] }
       } },
-      "temperature_c": { "type": "object", "properties": { "max": { "type": ["number", "null"] } } },
+      "temperature_c": { "type": "object", "properties": {
+        "max": { "type": ["number", "null"], "description": "the hottest sensor of any kind (a drive, the chipset)" },
+        "cpu": { "type": ["number", "null"], "description": "the CPU's own sensor (Intel's package, AMD's Tdie or Tctl); null when there is none, as in most VMs" },
+        "cpu_sensor": { "type": ["string", "null"], "enum": ["coretemp", "k10temp", "zenpower", "cpu_thermal", null] }
+      } },
       "failed_units": { "type": ["integer", "null"] },
       "oom_kills_boot": { "type": ["integer", "null"] }
     } },
@@ -157,6 +170,7 @@
         "by": { "type": ["string", "null"] },
         "since": { "oneOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] }
       } },
+      "affected": { "type": ["array", "null"], "items": { "type": "string" }, "description": "the services maintenance has stopped; null: the lock is held and the stack cannot say which (treat as unknown, never as none)" },
       "limits": { "type": "object" },
       "windows": { "type": "array", "items": { "type": "object", "required": ["job", "next_at"] } },
       "last": { "type": "object" },

@@ -19,6 +19,8 @@ REPORT_FAILS_WARN=3         # sends failed in a row before doctor warns
 REPORT_SEND_TIMEOUT=10      # seconds a POST may take
 REPORT_UNIT=mediastack-report
 REPORT_HB_UNIT=mediastack-heartbeat
+REPORT_HWMON=/sys/class/hwmon   # the kernel's sensors (a test points it at its own)
+REPORT_STALE_RUNS=3         # a report or heartbeat last tried more than this many of its intervals ago: stopped
 
 report_on()        { [[ -n "$(env_get REPORT_URL)" ]]; }
 report_token_file() { echo "$LOCAL_DIR/report-token"; }
@@ -40,6 +42,20 @@ report_id() { # this install's report identity: a random UUID made once (never t
     fi
     cat "$f"
 }
+
+report_epoch() { # this install's counting epoch: a random UUID made when its counters start — a counter back at 1
+    # under a new epoch is a restart (a restored or re-identified install), never a replay. The heartbeat makes it the same way
+    local f="$STATE_DIR/report-epoch" t
+    if [[ ! -s "$f" ]]; then
+        mkdir -p "$STATE_DIR" && repo_owned "$STATE_DIR"
+        t=$(mktemp "$f.XXXXXX") || die "report: cannot write in $STATE_DIR"
+        cat /proc/sys/kernel/random/uuid > "$t"
+        ln "$t" "$f" 2>/dev/null || true   # the first writer wins: a heartbeat at the same moment makes the same choice
+        rm -f "$t"; repo_owned "$f" 2>/dev/null || true
+    fi
+    cat "$f"
+}
+report_counters_reset() { rm -f "$STATE_DIR"/report-seq-* "$STATE_DIR/report-epoch"; }   # the counters start again, under a new epoch
 
 report_seq_next() { # report_seq_next KIND -> the next number of that kind (kept across reboots; a gap is a missed payload)
     local f="$STATE_DIR/report-seq-$1" n
@@ -73,9 +89,10 @@ report_url_problem() { # report_url_problem URL -> why it is refused ("" when fi
 report_envelope() { # report_envelope KIND [unsent] -> the envelope every payload carries; unsent: no number taken (seq null)
     local seq=""; [[ "${2:-}" == unsent ]] || seq=$(report_seq_next "$1")
     jq -cn --arg schema "$REPORT_SCHEMA_ID" --arg kind "$1" --arg id "$(report_id)" --arg label "$(env_get REPORT_LABEL)" \
-        --arg seq "$seq" --arg boot "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" --arg at "$(report_now)" \
+        --arg seq "$seq" --arg epoch "$(report_epoch)" --arg boot "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" --arg at "$(report_now)" \
         '{schema: $schema, kind: $kind, install_id: $id, label: (if $label == "" then null else $label end),
-          seq: (if $seq == "" then null else ($seq | tonumber) end), boot_id: (if $boot == "" then null else $boot end), sent_at: $at}'
+          seq: (if $seq == "" then null else ($seq | tonumber) end), seq_epoch: $epoch,
+          boot_id: (if $boot == "" then null else $boot end), sent_at: $at}'
 }
 
 # ---- sections: each one JSON object with observed_at, source and status ----
@@ -112,14 +129,48 @@ report_cpu() { # -> "usage steal" in % since the last report (one boot), "null n
     fi
 }
 
+report_hwmon_cpu() { # report_hwmon_cpu DIR NAME -> the millidegrees of the CPU reading this sensor chip gives, nothing when it has none
+    local f v lab pkg="" tdie="" tctl="" first=""
+    for f in "$1"/temp*_input; do
+        v=$(cat "$f" 2>/dev/null) || continue
+        [[ "$v" =~ ^-?[0-9]+$ ]] || continue
+        [[ -n "$first" ]] || first=$v
+        lab=$(cat "${f%_input}_label" 2>/dev/null) || lab=""
+        case $lab in
+            "Package id "*) if [[ -z "$pkg" ]] || (( v > pkg )); then pkg=$v; fi ;;   # the hottest socket
+            Tdie) tdie=$v ;;
+            Tctl) tctl=$v ;;
+        esac
+    done
+    case $2 in
+        coretemp) echo "$pkg" ;;
+        # Tdie is the die's own; Tctl can carry an offset (early Ryzen); a chip with no labels has one reading
+        k10temp|zenpower) echo "${tdie:-${tctl:-$first}}" ;;
+        cpu_thermal) echo "$first" ;;
+    esac
+}
+report_cpu_temp() { # -> "MILLIDEGREES SENSOR" from the CPU's own sensor (Intel's coretemp package, AMD's k10temp or
+    # zenpower, a board's cpu_thermal), nothing when there is none (most VMs): never another chip's (a drive, the chipset)
+    local d n v best="" src=""
+    for d in "$REPORT_HWMON"/hwmon*; do
+        n=$(cat "$d/name" 2>/dev/null) || continue
+        case $n in coretemp|k10temp|zenpower|cpu_thermal) ;; *) continue ;; esac
+        v=$(report_hwmon_cpu "$d" "$n")
+        [[ -n "$v" ]] || continue
+        if [[ -z "$best" ]] || (( v > best )); then best=$v; src=$n; fi
+    done
+    [[ -z "$best" ]] || echo "$best $src"
+}
+
 report_sec_host() {
-    local usage steal load1 load5 load15 mt ma st sf psi temp thr thr_ms units oom os
+    local usage steal load1 load5 load15 mt ma st sf psi temp ctemp="" csrc="" thr thr_ms units oom os
     read -r usage steal < <(report_cpu)
     read -r load1 load5 load15 _ < /proc/loadavg
     mt=$(awk '$1 == "MemTotal:" { print $2 * 1024 }' /proc/meminfo); ma=$(awk '$1 == "MemAvailable:" { print $2 * 1024 }' /proc/meminfo)
     st=$(awk '$1 == "SwapTotal:" { print $2 }' /proc/meminfo); sf=$(awk '$1 == "SwapFree:" { print $2 }' /proc/meminfo)
     psi=$(awk '$1 == "some" { sub("avg10=", "", $2); print $2 }' "$HH_PROC/pressure/memory" 2>/dev/null) || psi=""
-    temp=$(cat /sys/class/hwmon/hwmon*/temp*_input 2>/dev/null | sort -n | tail -1) || temp=""
+    temp=$(cat "$REPORT_HWMON"/hwmon*/temp*_input 2>/dev/null | sort -n | tail -1) || temp=""
+    read -r ctemp csrc < <(report_cpu_temp) || true
     thr=$(cat /sys/devices/system/cpu/cpu*/thermal_throttle/core_throttle_count 2>/dev/null | awk '{ s += $1 } END { if (NR) print s }') || thr=""
     # the time throttled: Intel's kernels only — elsewhere null, never 0
     thr_ms=$(cat /sys/devices/system/cpu/cpu*/thermal_throttle/core_throttle_total_time_ms 2>/dev/null | awk '{ s += $1 } END { if (NR) print s }') || thr_ms=""
@@ -129,7 +180,7 @@ report_sec_host() {
     jq -cn --arg at "$(report_now)" --arg os "$os" --arg k "$(uname -r)" --arg up "$(cut -d' ' -f1 /proc/uptime)" \
         --arg cores "$(nproc)" --arg u "$usage" --arg st "$steal" --arg l1 "$load1" --arg l5 "$load5" --arg l15 "$load15" \
         --arg thr "$thr" --arg thrms "$thr_ms" --arg mt "$mt" --arg ma "$ma" --arg sw "$st" --arg swf "$sf" --arg psi "$psi" \
-        --arg temp "$temp" --arg units "$units" --arg oom "$oom" '
+        --arg temp "$temp" --arg ctemp "$ctemp" --arg csrc "$csrc" --arg units "$units" --arg oom "$oom" '
         def num: if . == "" or . == "null" then null else tonumber end;
         {observed_at: $at, source: "live",
          status: (if ($units | num) > 0 then "warn" else "ok" end),
@@ -140,7 +191,9 @@ report_sec_host() {
          memory: {total_bytes: ($mt | num), available_bytes: ($ma | num), pressure_avg10: ($psi | num),
                   swap_used_pct: (if ($sw | num) == null or ($sw | num) == 0 then null
                                   else (((($sw | num) - ($swf | num)) * 1000 / ($sw | num)) | round / 10) end)},
-         temperature_c: {max: (if $temp == "" then null else (($temp | tonumber) / 1000 | round) end)},
+         temperature_c: {max: (if $temp == "" then null else (($temp | tonumber) / 1000 | round) end),
+                         cpu: (if $ctemp == "" then null else (($ctemp | tonumber) / 1000 | round) end),
+                         cpu_sensor: (if $csrc == "" then null else $csrc end)},
          failed_units: ($units | num), oom_kills_boot: ($oom | num)}'
 }
 
@@ -314,7 +367,14 @@ report_last_run() { # report_last_run KEY [VERB] -> {at, status} of the newest r
 }
 
 report_sec_maintenance() {
-    local held=false by=null since=null holder pid timers="" u next failed
+    local held=false by=null since=null holder pid timers="" u next failed affected="[]"
+    # what maintenance has stopped: the services a backup's stop marker names (it outlives a run cut short);
+    # the lock held with no marker: null — unknown, never "none" (an update, a restore: the stack can't say)
+    if [[ -s "$STOP_MARKER" ]]; then
+        affected=$(sed -n 2p "$STOP_MARKER" | jq -cR 'split(" ") | map(select(. != ""))')
+    elif maint_held; then
+        affected=null
+    fi
     if maint_held; then
         held=true
         holder=$(lock_holders "$MAINT_LOCK" | grep -E '^  pid [0-9]+ \(' | sed -n 1p) || holder=""
@@ -331,13 +391,14 @@ report_sec_maintenance() {
     done
     failed=$(host_failed_units | grep -c '^mediastack-' || true)
     jq -cn --arg at "$(report_now)" --argjson held "$held" --argjson by "$by" --argjson since "$since" \
-        --argjson windows "$(jq -cs . <<<"$timers")" --arg failed "$failed" \
+        --argjson windows "$(jq -cs . <<<"$timers")" --arg failed "$failed" --argjson affected "$affected" \
         --argjson backup "$(report_last_run backup--auto)" --argjson manifest "$(report_last_run manifest manifest)" \
         --argjson checksums "$(report_last_run manifest "manifest checksums")" \
         --argjson update "$(report_last_run update--auto)" --arg cmax "$(env_get CHECKSUM_MAX_HOURS)" --arg swin "$(env_get SMART_WINDOW_MIN)" '
         {observed_at: $at, source: "live",
          status: (if ($failed | tonumber) > 0 then "warn" else "ok" end),
          lock: {held: $held, by: $by, since: $since},
+         affected: $affected,
          limits: {checksum_max_hours: ($cmax | tonumber? // null), smart_window_min: ($swin | tonumber? // null)},
          windows: $windows,
          last: {backup: $backup, manifest: $manifest, checksums: $checksums, update: $update},
@@ -360,9 +421,30 @@ report_build() { # -> the whole report on stdout
     done
     jq -c --argjson env "$env" --arg ms "$(( $(date +%s%3N) - t0 ))" -s '
         add as $s
-        | $env + {status: ([$s[] | .status] | if any(. == "fail") then "fail" elif any(. == "warn") then "warn" else "ok" end),
+        | $env + {status: ([$s[] | .status] | if any(. == "fail") then "fail" elif any(. == "warn" or . == "unavailable") then "warn" else "ok" end),
                   unavailable: [$s | to_entries[] | select(.value.status == "unavailable") | .key],
-                  assembly_ms: ($ms | tonumber)} + $s' <<<"$secs"
+                  truncated: [], assembly_ms: ($ms | tonumber)} + $s' <<<"$secs"
+}
+
+# ---- the cap: a receiver always gets a whole report under REPORT_MAX_BYTES ----
+# Detail goes first, the least telling first; never the envelope, the overall
+# status, unavailable or a section's status. Each list emptied is named in
+# truncated. Still over: the minimal report — each section's status alone.
+REPORT_TRIM=(log_errors.items app_health.items doctor.findings smart.disks storage.roots applications.items containers.items)
+report_fit() { # report_fit JSON -> the report as sent: itself when under the cap, trimmed when not
+    local json=$1 p sec
+    for p in "${REPORT_TRIM[@]}"; do
+        (( ${#json} > REPORT_MAX_BYTES )) || break
+        sec=${p%%.*}
+        json=$(jq -c --arg s "$sec" --arg k "${p#*.}" 'if (.[$s] | type) == "object" and ((.[$s][$k] // []) | length) > 0 then .[$s][$k] = [] | .truncated += [$s] else . end' <<<"$json")
+    done
+    if (( ${#json} > REPORT_MAX_BYTES )); then
+        json=$(jq -c --argjson secs "$(printf '%s\n' "${REPORT_SECTIONS[@]}" | jq -cR . | jq -cs .)" '
+            . as $r | reduce $secs[] as $k ({schema, kind, install_id, label, seq, seq_epoch, boot_id, sent_at, status, unavailable, assembly_ms};
+                .[$k] = ($r[$k] | {observed_at, source, status} + (if has("reason") then {reason} else {} end)))
+            | .truncated = ["*"]' <<<"$json")
+    fi
+    printf '%s' "$json"
 }
 
 # ---- metrics: every number of the report, in Prometheus's text format ----
@@ -375,7 +457,8 @@ report_metrics() { # stdin: a report -> Prometheus text
         g("load1"; .host.cpu.load_1m; ""), g("cpu_throttle_events"; .host.cpu.throttle_events; ""),
         g("memory_total_bytes"; .host.memory.total_bytes; ""), g("memory_available_bytes"; .host.memory.available_bytes; ""),
         g("memory_pressure_avg10"; .host.memory.pressure_avg10; ""), g("swap_used_percent"; .host.memory.swap_used_pct; ""),
-        g("temperature_max_celsius"; .host.temperature_c.max; ""), g("failed_units"; .host.failed_units; ""),
+        g("temperature_max_celsius"; .host.temperature_c.max; ""), g("temperature_cpu_celsius"; .host.temperature_c.cpu; ""),
+        g("failed_units"; .host.failed_units; ""),
         g("oom_kills_boot"; .host.oom_kills_boot; ""), g("uptime_seconds"; .host.uptime_s; ""),
         ((.storage.roots // [])[] as $r | (
             g("disk_total_bytes"; $r.total_bytes; lab("root"; $r.root)), g("disk_available_bytes"; $r.available_bytes; lab("root"; $r.root)),
@@ -424,21 +507,23 @@ report_write_local() { # report_write_local JSON — local/report.json and local
     repo_owned "$f" "$p" 2>/dev/null || true
 }
 
+report_event_body() { # report_event_body TITLE BODY TYPE [unsent] -> the event payload (unsent: no number taken)
+    jq -c --arg t "$1" --arg b "$2" --arg s "$3" --arg src "${CMD:-mediastack}" --arg at "$(report_now)" \
+        '. + {event: {severity: $s, source: $src, title: $t, body: $b, at: $at}}' <<<"$(report_envelope event "${4:-}")"
+}
 report_event() { # report_event STREAM TITLE BODY TYPE — an ops alert as data (from notify); never blocks, never fails the caller
     report_on 2>/dev/null || return 0
     [[ "$1" == ops ]] || return 0
     local f code
     f=$(mktemp) || return 0
-    jq -c --arg t "$2" --arg b "$3" --arg s "$4" --arg src "${CMD:-mediastack}" --arg at "$(report_now)" \
-        '. + {event: {severity: $s, source: $src, title: $t, body: $b, at: $at}}' <<<"$(report_envelope event)" > "$f" 2>/dev/null \
-        || { rm -f "$f"; return 0; }
+    report_event_body "$2" "$3" "$4" > "$f" 2>/dev/null || { rm -f "$f"; return 0; }
     code=$(report_post "$f"); rm -f "$f"
     report_record_send event "$code" 2>/dev/null || true
     return 0
 }
 
 # ---- the verb ----
-REPORT_USAGE="report [show|send|test|set|off]"
+REPORT_USAGE="report [show|send|test|set|new-id|off]"
 cmd_report() {
     load_env
     case "${1:-show}" in
@@ -448,6 +533,7 @@ cmd_report() {
             report_on || die "the report is off (REPORT_URL is empty) — set it up: ./mediastack.sh report set"
             report_send_now ;;
         set) report_set ;;
+        new-id) report_new_id ;;
         off) report_off ;;
         *) die "usage: $REPORT_USAGE" ;;
     esac
@@ -458,8 +544,10 @@ report_send_now() { # build, keep locally, send; said
     why=$(report_url_problem "$(env_get REPORT_URL)"); [[ -z "$why" ]] || die "$why"
     json=$(report_build) || die "report: it could not be assembled"
     json=$(jq -c --arg n "$(report_seq_next report)" '.seq = ($n | tonumber)' <<<"$json")
-    report_write_local "$json"
-    (( ${#json} <= REPORT_MAX_BYTES )) || warn "report: ${#json} bytes, over its $REPORT_MAX_BYTES-byte cap"
+    report_write_local "$json"   # whole: local/report.json is never trimmed
+    json=$(report_fit "$json")
+    [[ "$(jq -c .truncated <<<"$json")" == "[]" ]] \
+        || warn "report: over its $REPORT_MAX_BYTES-byte cap — sent without $(jq -r '.truncated | join(", ")' <<<"$json") (the whole one: local/report.json)"
     (( $(jq -r '.assembly_ms' <<<"$json") <= REPORT_BUDGET_MS )) || warn "report: $(jq -r '.assembly_ms' <<<"$json") ms to assemble, over its ${REPORT_BUDGET_MS} ms budget — a slow disk or Docker?"
     f=$(mktemp); printf '%s' "$json" > "$f"
     code=$(report_post "$f"); rm -f "$f"
@@ -487,6 +575,38 @@ report_set() {
     report_id >/dev/null
     report_apply
     report_send_now || warn "the first report did not arrive — check the receiver, then: ./mediastack.sh report test"
+}
+
+report_new_id() { # a clone's own identity: a new install ID, its counters started again under a new epoch
+    local old; old=$(cat "$LOCAL_DIR/report-id" 2>/dev/null || true)
+    rm -f "$LOCAL_DIR/report-id"; report_counters_reset
+    ok "this install now reports as $(report_id)${old:+ (it was $old)} — its counters start again under a new epoch"
+    [[ ! -s "$(report_token_file)" ]] \
+        || warn "its token is the one it was copied with: give this install its own at the receiver, then: ./mediastack.sh report set"
+}
+
+report_identity_save() { # report_identity_save DEST — the install ID and its token into a restore point (a rebuilt host reports as the same install)
+    local f
+    for f in report-id report-token; do
+        [[ -s "$LOCAL_DIR/$f" ]] || continue
+        { sudo cp "$LOCAL_DIR/$f" "$1/$f" && sudo chmod 600 "$1/$f"; } || return 1
+    done
+}
+report_identity_restore() { # report_identity_restore POINT — the point's ID and token back; another ID than this one's: the counters start again
+    local f cur
+    [[ -s "$1/report-id" ]] || return 0
+    cur=$(cat "$LOCAL_DIR/report-id" 2>/dev/null || true)
+    mkdir -p "$LOCAL_DIR" && repo_owned "$LOCAL_DIR"
+    for f in report-id report-token; do
+        [[ -s "$1/$f" ]] || continue
+        # shellcheck disable=SC2024  # sudo reads the point (root's alone); the copy is written as this user, the repo's owner
+        ( umask 077; sudo cat "$1/$f" > "$LOCAL_DIR/$f" ) || return 1
+        repo_owned "$LOCAL_DIR/$f" 2>/dev/null || true
+    done
+    if [[ "$cur" != "$(cat "$LOCAL_DIR/report-id")" ]]; then
+        report_counters_reset
+        info "the report's identity as the point had it: $(cat "$LOCAL_DIR/report-id") (its counters start again under a new epoch)"
+    fi
 }
 
 report_off() {
@@ -540,4 +660,37 @@ _doctor_report() {
         elif [[ "$code" =~ ^2 ]]; then ok "report: $k delivered $(date -d "@$at" '+%d %b %H:%M') (HTTP $code)"
         else info "report: the last $k was not delivered (HTTP $code) — the next one may be"; fi
     done
+    report_stale_check report "$REPORT_UNIT" REPORT_SCHEDULE
+    report_stale_check heartbeat "$REPORT_HB_UNIT" REPORT_HEARTBEAT
+}
+
+report_interval() { # report_interval ONCALENDAR -> seconds between its next two runs (systemd's own reading), nothing when it cannot say
+    local -a t
+    mapfile -t t < <(systemd-analyze calendar --iterations=2 "$1" 2>/dev/null | sed -n 's/^ *(in UTC): *//p')
+    (( ${#t[@]} == 2 )) || return 0
+    echo $(( $(date -d "${t[1]}" +%s) - $(date -d "${t[0]}" +%s) ))
+}
+
+report_secs_human() { local n=$1; if (( n % 3600 == 0 )); then echo "$((n / 3600))h"; elif (( n % 60 == 0 )); then echo "$((n / 60))m"; else echo "${n}s"; fi; }
+
+report_stale_check() { # report_stale_check KIND UNIT SCHEDULE-KEY — its timer running, and its last try within REPORT_STALE_RUNS of its runs
+    # a timer that stopped sends nothing, so its failures are never counted: the silence itself is the finding
+    local sched iv at
+    sched=$(env_get "$3")
+    if [[ -z "$sched" ]]; then info "report: no ${1}s ($3 is empty)"; return 0; fi
+    if ! systemctl is-active --quiet "$2.timer" 2>/dev/null; then
+        d_fail "report: the $1's timer is not running ($2.timer)" "nothing is sent: a watchdog reads the silence as this host down" "./mediastack.sh apply-timer"
+        return 0
+    fi
+    read -r at _ <<<"$(state_get "report-last-$1")"
+    [[ -n "$at" ]] || return 0   # none tried yet: the timer has not come round
+    iv=$(report_interval "$sched")
+    if [[ -z "$iv" ]] || (( iv <= 0 )); then warn "report: cannot tell how often the $1 runs from $3='$sched' — its silence is not checked"; return 0; fi
+    if (( EPOCHSECONDS - at > REPORT_STALE_RUNS * iv )); then
+        d_fail "report: the $1 has stopped — last tried $(date -d "@$at" '+%d %b %H:%M'), and it runs every $(report_secs_human "$iv")" \
+            "its timer is active but has not run it: a watchdog reads the silence as this host down" \
+            "sudo systemctl restart $2.timer && systemctl list-timers $2.timer"
+    else
+        ok "report: the $1 runs (last tried $(date -d "@$at" '+%d %b %H:%M'))"
+    fi
 }

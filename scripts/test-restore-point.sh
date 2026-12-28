@@ -126,9 +126,14 @@ sudo() { [[ "$1" == cp && "$*" == *"/env" ]] && return 1; "$@"; }
 out=$(run "" "backup_snapshot $T/cfg $T/pt")
 [[ "$out" == "rc=1 | "*"could not copy .env"*"DC up -d --no-recreate radarr sonarr|"*"stopped early"*"marker=no" ]] || fail_ "a failed .env copy: a failure, services started again: $out"; pass
 sudo() { "$@"; }
+printf 'aaaaaaaa-1111-2222-3333-444444444444' > "$LOCAL_DIR/report-id"; printf 'TOKplanted' > "$LOCAL_DIR/report-token"
 out=$(run "" "backup_snapshot $T/cfg $T/pt")
 [[ "$out" == "rc=0 | "*"DC up -d --no-recreate radarr sonarr|"*"marker=no" && -s "$T/pt/sonarr.tar.gz" && -s "$T/pt/env" && -s "$T/pt/SHA256SUMS" ]] \
     || fail_ "a whole snapshot: archive, env, checksums, services started again: $out"; pass
+# the report's identity rides along: a rebuilt host reports as the same install (review, 28 Dec 2026)
+[[ "$(cat "$T/pt/report-id")" == aaaaaaaa-1111-2222-3333-444444444444 && "$(stat -c %a "$T/pt/report-id" "$T/pt/report-token" | sort -u)" == 600 ]] \
+    && grep -q ' report-token$' "$T/pt/SHA256SUMS" || fail_ "the report's ID and token in the point, the owner's alone, checksummed: $(ls -l "$T/pt")"; pass
+rm -f "$LOCAL_DIR/report-id" "$LOCAL_DIR/report-token"
 # a folder backed up without being provisioned (mediastack.backup): Traefik's, so Let's Encrypt's
 # certificates come back with a rebuild instead of being issued again (Nov 2026)
 mkdir -p "$T/cfg/traefik/acme" "$T/cfg/plain"; echo '{}' > "$T/cfg/traefik/acme/acme.json"; rm -rf "$T/pt"; mkdir -p "$T/pt"

@@ -28,11 +28,18 @@ seq=$( { flock 7; n=$(cat "$f" 2>/dev/null || true); [[ "$n" =~ ^[0-9]+$ ]] || n
          n=$((n + 1)); echo "$n" > "$f.tmp" && mv -f "$f.tmp" "$f"; echo "$n"; } 7>>"$f.lock")
 own "$f" "$f.lock"
 
+# the counting epoch, made as lib/report.sh's report_epoch makes it: the first writer wins
+e="$STATE_DIR/report-epoch"
+if [[ ! -s "$e" ]]; then
+    t=$(mktemp "$e.XXXXXX") && cat /proc/sys/kernel/random/uuid > "$t" && { ln "$t" "$e" 2>/dev/null || true; }
+    rm -f "$t"; own "$e"
+fi
+
 label=$(envv REPORT_LABEL)
-body=$(jq -cn --arg id "$(cat "$LOCAL_DIR/report-id")" --arg label "$label" --arg seq "$seq" \
+body=$(jq -cn --arg id "$(cat "$LOCAL_DIR/report-id")" --arg label "$label" --arg seq "$seq" --arg epoch "$(cat "$e")" \
     --arg boot "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     '{schema: "mediastack.report/1-draft", kind: "heartbeat", install_id: $id, label: (if $label == "" then null else $label end),
-      seq: ($seq | tonumber), boot_id: (if $boot == "" then null else $boot end), sent_at: $at}') || exit 0
+      seq: ($seq | tonumber), seq_epoch: $epoch, boot_id: (if $boot == "" then null else $boot end), sent_at: $at}') || exit 0
 
 hdr=$(mktemp); chmod 600 "$hdr"; trap 'rm -f "$hdr"' EXIT
 printf 'Content-Type: application/json\n' > "$hdr"

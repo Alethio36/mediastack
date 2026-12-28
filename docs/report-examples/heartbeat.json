@@ -1,0 +1,10 @@
+{
+  "boot_id": "5d1a7c3e-2b4f-4e6a-8c9d-0f1e2a3b4c5d",
+  "install_id": "3b0f6d8e-6c1a-4f5e-9d2b-7a4c1e8f0a12",
+  "kind": "heartbeat",
+  "label": "living-room",
+  "schema": "mediastack.report/1-draft",
+  "sent_at": "2026-12-28T06:00:00Z",
+  "seq": 1,
+  "seq_epoch": "9e2c4a71-0d3b-4c8e-a6f5-1b7d2e9c3f40"
+}

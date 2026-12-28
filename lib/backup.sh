@@ -317,6 +317,7 @@ backup_snapshot() { # backup_snapshot CROOT DEST — runs with the stack stopped
     { sudo cp "$ENV_FILE" "$dest/env" && sudo chmod 600 "$dest/env"; } || { fail "could not copy .env into the restore point"; return 1; }
     if [[ -s "$PINS_FILE" ]]; then sudo cp "$PINS_FILE" "$dest/pins.yml" || { fail "could not copy the pins into the restore point"; return 1; }; fi
     logerr_point_save "$dest" || { fail "could not copy the acknowledged log errors into the restore point"; rc=$BACKUP_PARTIAL; }
+    report_identity_save "$dest" || { fail "could not copy the report's identity into the restore point"; rc=$BACKUP_PARTIAL; }
     if [[ -d "$CUSTOM_DIR" ]]; then
         sudo tar -C "$SCRIPT_DIR" -czf "$dest/custom.tar.gz" custom || { fail "tar failed for custom/"; rc=$BACKUP_PARTIAL; }
     fi
@@ -745,6 +746,8 @@ cmd_restore() {
     # before anything starts: a restored database starts with the password it was made with
     # shellcheck disable=SC2086  # $targets: service names, one word each
     restore_keys_back "$broot/$from" $targets
+    # the whole install back: it reports as the same install (a rebuilt host is not a stranger to its watchdog)
+    if (( all_svcs )); then report_identity_restore "$broot/$from" || fail "the report's identity could not be put back — it reports as a new install"; fi
     # the portal at an older point: anyone it gained since is missing, not deleted — their
     # removal from the apps waits for the operator (lib/people.sh, the restore drill)
     if [[ " $targets " == *" authentik "* ]] && signin_is authentik; then people_hold_set "$from"; fi

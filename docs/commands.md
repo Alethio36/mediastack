@@ -953,7 +953,7 @@ Never together with the Cloudflare tunnel: one way in at a time.
 ```
 
 ### report
-`report [show|send|test|set|off]`
+`report [show|send|test|set|new-id|off]`
 
 This install's status as JSON, for a dashboard or a watchdog that watches one
 install or many (docs/design-report.md; the schema: docs/report.schema.json,
@@ -975,8 +975,20 @@ numbers in Prometheus's text format in `local/metrics.prom`.
 - `report` / `report show` — print a report now (nothing is sent).
 - `report test` — assemble and send one now, and say what came back.
 - `report set` — ask for the address and its token, start the timers, send the first.
+  Also how a token is changed (one compromised, say): the receiver issues a
+  new one, `report set` takes it, then the receiver revokes the old one.
+- `report new-id` — a cloned install's own identity: a new install ID, its
+  counters started again under a new `seq_epoch`. A clone keeps the
+  original's token: give it its own at the receiver, then `report set`.
+  (A restore is not a clone: `restore --all` brings the point's ID back, so
+  a rebuilt host reports as the install it was.)
 - `report off` — stop sending; the token is removed.
 - `report send` — the timer's run.
+
+Over 64 KiB, a report is sent with its bulkiest detail left out and named in
+`truncated` (every status and count stays); `local/report.json` keeps the
+whole one. Doctor fails when the report or the heartbeat has stopped — its
+timer down, or nothing tried for 3 of its intervals.
 
 **Examples**
 ```

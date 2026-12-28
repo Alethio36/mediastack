@@ -47,6 +47,7 @@ half made — can be broken for good.
 | `images.lock` | the exact image each container ran — what `rollback` and `restore` pin back |
 | `pins.yml` | the pins in force, when there were any |
 | `log-errors.tar.gz` | the log errors you acknowledged (`log-errors ack`): a rollback brings back an error you had fixed, and tells you again |
+| `report-id`, `report-token` | (with the report on) its install ID and bearer token — readable by root only: `restore --all` puts them back, so a rebuilt host reports as the same install ([design-report.md](design-report.md)) |
 | `meta` | its kind — manual, scheduled, update, update-scoped, upgrade, migrate or rotate — your note, each service's version |
 | `SHA256SUMS` | every file's checksum: nothing is restored from a point that fails them |
 | `env.pre-upgrade` | (an upgrade's point only) `.env` before the upgrade's migrations rewrote it |
