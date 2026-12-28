@@ -1,0 +1,3 @@
+# services/watchstate/wire.tsv — what watchstate relates to (docs/design-wire.md; the relations: lib/relations.tsv)
+# Nothing: its setup is its own account (watchstate_wire); its servers stay yours.
+format	1

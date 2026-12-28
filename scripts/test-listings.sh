@@ -48,7 +48,7 @@ row() { awk -v s="$1" '$1 == s' "$T/out" | tr -s ' '; }
 # ---- status ----
 v cmd_status
 [[ $rc == 0 && "$(row gluetun)" == "gluetun - self running healthy 1.2.3 no 2h https://gluetun.example" ]] || fail_ "status: gluetun is the tunnel itself (rc=$rc): $(row gluetun)"; pass
-[[ "$(row radarr)" == "radarr - on running healthy 1.2.3 yes 2h https://radarr.example" ]] || fail_ "status: radarr through the VPN as recommended, pinned: $(row radarr)"; pass
+[[ "$(row radarr)" == "radarr - on running healthy 1.2.3 yes 2h https://radarr.example" ]] || fail_ "status: radarr through the VPN as recommended, held: $(row radarr)"; pass
 [[ "$(row sonarr)" == "sonarr - off* running healthy 1.2.3 no 2h https://sonarr.example" ]] || fail_ "status: sonarr moved off its recommended VPN side: starred: $(row sonarr)"; pass
 [[ "$(row jellyfin)" == "jellyfin 8096 off absent healthy 1.2.3 no 2h https://jellyfin.example" ]] || fail_ "status: an absent container, its port: $(row jellyfin)"; pass
 [[ -z "$(row zz-off)" ]] && grep -q 'Available, not enabled: zz-off' "$T/out" && grep -q 'Latest restore point: 20261203-030000' "$T/out" \
@@ -74,8 +74,9 @@ v cmd_list; [[ "$(paste -sd' ' "$T/out")" == "gluetun jellyfin radarr sonarr zz-
 v cmd_list enabled; [[ "$(paste -sd' ' "$T/out")" == "gluetun radarr sonarr jellyfin" ]] || fail_ "list enabled: $(cat "$T/out")"; pass
 v cmd_list disabled --json; [[ "$(cat "$T/out")" == '{"name":"zz-off"}' ]] || fail_ "list disabled --json: one object a line: $(cat "$T/out")"; pass
 svc_disabled_managed() { printf 'a"b\n'; }; v cmd_list disabled --json; [[ "$(cat "$T/out")" == '{"name":"a\"b"}' ]] || fail_ "list --json: a quote in a name stays JSON: $(cat "$T/out")"; pass
-v cmd_list pinned; [[ "$(cat "$T/out")" == radarr ]] || fail_ "list pinned: from the pins file, not its image lines: $(cat "$T/out")"; pass
-: > "$PINS_FILE"; v cmd_list pinned; [[ $rc == 0 && ! -s "$T/out" ]] || fail_ "list pinned, no pins: nothing (rc=$rc)"; pass
+v cmd_list held; [[ "$(cat "$T/out")" == radarr ]] || fail_ "list held: from the pins file, not its image lines: $(cat "$T/out")"; pass
+v cmd_list pinned; [[ $rc != 0 ]] && grep -q 'usage: list .*|held\]' "$T/out" || fail_ "list pinned: the old name refused, the new one named (rc=$rc): $(cat "$T/out")"; pass
+: > "$PINS_FILE"; v cmd_list held; [[ $rc == 0 && ! -s "$T/out" ]] || fail_ "list held, nothing held: nothing (rc=$rc)"; pass
 RENDERED_JSON='{"services":{"radarr":{"labels":{"mediastack.vpntoggle":"true"}},"gluetun":{"labels":{}}}}'
 v cmd_list vpntoggle; [[ "$(cat "$T/out")" == radarr ]] || fail_ "list vpntoggle: the services whose VPN side can move: $(cat "$T/out")"; pass
 v cmd_list wire; [[ "$(tail -n 1 "$T/out")" == all ]] && (( $(wc -l < "$T/out") > 1 )) || fail_ "list wire: the roles, then all: $(cat "$T/out")"; pass

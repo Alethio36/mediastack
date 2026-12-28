@@ -82,10 +82,14 @@ rollback
 rollback a
 rollback a b c d
 
-# unpin  (max=1)
-unpin
+# unhold  (max=1)
+unhold
+unhold a
+unhold all
+unhold a b c d
+
+# unpin: renamed to unhold — stops, names the new verb, runs nothing
 unpin a
-unpin a b c d
 
 # upgrade  (none)
 upgrade

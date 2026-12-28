@@ -44,9 +44,9 @@ entities:
     file: entities/disable.json
   - name: svc_fixperms
     file: entities/disable.json
-  # unpin only makes sense for a currently-pinned service.
-  - name: svc_unpin
-    file: entities/pinned.json
+  # release only makes sense for a currently-held service.
+  - name: svc_held
+    file: entities/held.json
   # live up/down tiles: one record per enabled service, glyph computed on the host.
   - name: status
     file: entities/status.json
@@ -212,22 +212,22 @@ actions:
           - value: '{{ svc_rollback.name }}'
       - title: Confirm
         type: confirmation
-        description: "Returns it to the image it ran before, with its config from then (its data since is replaced; the current folder is kept), then pins it."
+        description: "Returns it to the image it ran before, with its config from then (its data since is replaced; the current folder is kept), then holds it there."
 
-  - title: Unpin service
+  - title: Release a held service
     icon: "📌"
     timeout: 180
     onclick: execution-dialog
-    shell: ssh -i /config/ssh/id_ed25519 -o UserKnownHostsFile=/config/ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes olivetin@host.docker.internal unpin {{ svc }}
+    shell: ssh -i /config/ssh/id_ed25519 -o UserKnownHostsFile=/config/ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes olivetin@host.docker.internal unhold {{ svc }}
     arguments:
       - name: svc
-        entity: svc_unpin
-        title: Service to unpin
+        entity: svc_held
+        title: Service to release
         choices:
-          - value: '{{ svc_unpin.name }}'
+          - value: '{{ svc_held.name }}'
       - title: Confirm
         type: confirmation
-        description: "Releases the pin: the next update includes it again."
+        description: "Back to the version the stack ships: the next update includes it again."
 
   - title: Apply / reconcile
     icon: "🔁"
@@ -349,7 +349,7 @@ dashboards:
           - title: Backup now
           - title: Verify backup
           - title: Rollback service
-          - title: Unpin service
+          - title: Release a held service
           - title: Apply / reconcile
           - title: Fix perms
           - title: Restore points

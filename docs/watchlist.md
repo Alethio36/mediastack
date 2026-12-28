@@ -163,6 +163,28 @@ tool that names the container is the answer then.
 
 ## Parked
 
+### WatchState through the portal's own sign-in *(Dec 2026)*
+
+Behind the portal WatchState trusts Traefik's fixed address
+(`WS_TRUST_LOCAL`), and since Dec 2026 wire makes its one account when it
+has none (its sign-up page was open to whoever reached it first). Its code
+now has two better ways in: OIDC (an `oidc/login` route, so a portal button
+as Cleanuparr has) and a trusted-proxy remote-user header (the gate's own
+`X-authentik-username`, from Traefik's address only). Either could replace
+the address trust. **Revisit when:** the pinned WatchState carries them —
+then a spike on the test box: which one, proven from inside and outside
+Traefik.
+
+### A reason on the portal's "Permission denied" page *(Dec 2026)*
+
+Someone opening an app the portal does not let them open sees authentik's
+plain "Permission denied" (the checklist on the test box: the household
+tester on Radarr). A line such as "Ask an admin of <household> for this app"
+needs an expression policy beside each card's group bindings, its message
+shown on the denial — a change to how every app's access is decided, so
+proven live first. **Revisit when:** the next batch on the test box, with a
+denied and an allowed person, before and after.
+
 ### Unpacking archived releases (Unpackerr) *(Dec 2026)*
 
 The arrs cannot import from a `.rar` or `.zip`, so a release that comes

@@ -57,6 +57,7 @@ ROTATE_EXTERNAL=(
 # rotator, a login (set-credentials' job), or this list.
 ROTATE_NOT=(
     "CROWDSEC_BOUNCER_KEY|CrowdSec's key for Traefik: it never leaves this host (CrowdSec's own link, Traefik's 600 config), and Traefik takes a new one only at a restart — to replace it, empty it in .env, run ./mediastack.sh configure (a new one is made), then ./mediastack.sh up (it registers it and restarts Traefik, asking first if someone is watching)"
+    "WATCHSTATE_ADMIN_PASSWORD|WatchState's account: no API changes it but its own settings page — change it there, then put the same in .env (the stack signs in with it only to check the account; behind the portal nobody needs it)"
     "WIZARR_API_KEY|Wizarr's API key: made in Wizarr's own UI, no API makes one — a new one there (Settings → General, at the bottom), then ./mediastack.sh wire wizarr — it asks for it"
 )
 

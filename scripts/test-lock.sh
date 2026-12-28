@@ -32,7 +32,7 @@ done; pass
 # ---- what changes the stack takes it ----
 for v in up down enable disable configure set-credentials rotate-secrets wire restore rollback upgrade brand notify \
          traefik-setup trash-sync vpn vpn-apply fix-perms new-service frontdoor-install uninstall leak-test \
-         apply-timer unpin add-mount install link-account set-email; do
+         apply-timer unhold add-mount install link-account set-email; do
     [[ "$(lock_of "$v")" == lock ]] || fail_ "'$v' changes the stack: its registry line takes the lock (got $(lock_of "$v"))"
 done; pass
 # an `own` verb takes it in its own function (a timer's run waits or skips there)

@@ -21,9 +21,9 @@ says what the stack does keep about it). A machine lost whole:
 | What happened | Run | What comes back | What goes |
 | --- | --- | --- | --- |
 | An update broke one app | `rollback <svc>` | its image **and** config from the newest point that ran a different image | its changes since that point |
-| An app's config broke, same version | `restore --service <svc>` | its config from the newest point; the image stays | its changes since that point |
+| An app's config broke, same version | `restore --service <svc>` | its config from the newest point, held at the image the point recorded (the one it runs, if unchanged since) — release: `unhold <svc>` | its changes since that point |
 | You want one app on a chosen version | `update <svc> --to <tag>` | the image only | nothing — but an older version may not read data a newer one upgraded: then `rollback` |
-| The whole stack is wrong | `restore --all [--from <ts>]` | every config, every image pinned as it ran | everything since that point |
+| The whole stack is wrong | `restore --all [--from <ts>]` | every config, every service held at the image it ran — release: `unhold all` | everything since that point |
 | A mediastack `upgrade` went wrong | the lines the upgrade printed last | the code, `.env`, the configs and the images, as before it | everything since |
 | The machine is gone | [disaster-recovery.md](disaster-recovery.md) | all of it, onto a new host | — |
 
@@ -44,8 +44,8 @@ half made — can be broken for good.
 | `<svc>.tar.gz` | each service's config folder, its database included — readable by root only (every app's keys are in them) |
 | `env` | `.env` as it was: your answers, the stack's logins and secrets |
 | `custom.tar.gz` | your own files: `custom/` (your services, overrides, proxy routes, TRaSH overrides) |
-| `images.lock` | the exact image each container ran — what `rollback` and `restore` pin back |
-| `pins.yml` | the pins in force, when there were any |
+| `images.lock` | the exact image each container ran — what `rollback` and `restore` hold it at |
+| `pins.yml` | the holds in force, when there were any |
 | `log-errors.tar.gz` | the log errors you acknowledged (`log-errors ack`): a rollback brings back an error you had fixed, and tells you again |
 | `report-id`, `report-token` | (with the report on) its install ID and bearer token — readable by root only: `restore --all` puts them back, so a rebuilt host reports as the same install ([design-report.md](design-report.md)) |
 | `meta` | its kind — manual, scheduled, update, update-scoped, upgrade, migrate or rotate — your note, each service's version |
@@ -172,8 +172,8 @@ stay readable so `backup list` and the skip rule work without sudo.
 
 A shard (authentik: server, worker, LDAP outpost, database — or a drop-in with
 `mediastack.shard` members) is one unit everywhere: every point records each
-of its containers' images, `restore` and `rollback` pin all of them back
-together, and `unpin` (by the primary or any member) releases all of them,
+of its containers' images, `restore` and `rollback` hold all of them back
+together, and `unhold` (by the primary or any member) releases all of them,
 authentik through its release check (never back, never a skipped release). A
 member is never restored or rolled back alone — the command names its
 primary. A point that records a shard's primary but not its members (taken
@@ -185,7 +185,7 @@ the registry digest of the image a container runs. The containerd store (the
 default on new installs): the platform image compose created the container
 from (`repo@sha256:…` of the `linux/amd64` entry, say) — the container's own
 image is a multi-platform index, which loses its registry digest when a
-re-pull moves the tag to a republished one. That makes a pin CPU-specific: a
+re-pull moves the tag to a republished one. That makes a hold CPU-specific: a
 dead-host rebuild onto another architecture fails at the pull, loudly. A
 running container whose image cannot be identified is named in the backup's
 output and to the ops stream, never dropped silently.
@@ -215,7 +215,7 @@ rm -f ~/mediastack/local/pins.yml   # or the point's pins.yml put back, when it 
 The two generated compose files are the new version's: the old one would
 read them (a stanza for a service it never knew) before its own `up` writes
 them again, and refuse; Traefik's two generated route files likewise go (an older
-version reads its routes another way, and would serve each one twice). `restore --all` pins every service to the image in
+version reads its routes another way, and would serve each one twice). `restore --all` holds every service at the image in
 the point (the images an upgrade leaves alone); the pins line puts them back
 as they were, so the next update moves them again — and `up` recreates the
 containers on their tags (the same images) now, during the undo, not as a

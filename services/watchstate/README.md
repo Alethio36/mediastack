@@ -22,11 +22,16 @@ state lives here, and two would be two truths.
 
 ## Signing in
 
-**Its own account**, made on your first visit (WatchState has one account).
+**Its own account** — WatchState has one. Until it has it, its page offers
+to make it to whoever opens it first, so `wire` makes it when it finds none:
+the stack's username, a generated password (`./mediastack.sh credentials
+watchstate`). An account you made yourself first is yours and left alone;
+`doctor` fails while there is none.
 **With the portal**, it is an admin tool behind the gate, and asks nothing more
-of the people the gate let through: it trusts Traefik's fixed address alone.
-Keep the account's password anyway — it is the way in once the portal is off,
-and `disable authentik` warns if no account was ever made.
+of the people the gate let through: it trusts Traefik's fixed address alone
+(wire proves it from that address). The account's password is the way in once
+the portal is off. Changed in WatchState's settings, put the same in `.env`
+(`WATCHSTATE_ADMIN_PASSWORD`): wire says when they differ.
 
 ## Commands
 
@@ -36,6 +41,8 @@ The ones that touch WatchState; every option is in
 ```
 ./mediastack.sh status watchstate             # a deep view: state, health, version, address
 ./mediastack.sh logs watchstate               # its log, live (--no-follow: what is there now)
+./mediastack.sh wire watchstate               # its account when it has none; what the portal's people meet, proven
+./mediastack.sh credentials watchstate        # the account the stack made
 ./mediastack.sh wire jellyfin                 # Jellyfin's Webhook plugin, which WatchState's webhooks need
 ./mediastack.sh up                            # applies its trust of the portal (it reads it at start)
 ./mediastack.sh disable watchstate            # off; its state kept
@@ -47,6 +54,7 @@ The ones that touch WatchState; every option is in
   `wire jellyfin` only while WatchState is on (no plugin, and no Jellyfin
   restart, otherwise). The webhook's destinations stay yours: its page gives
   the exact URL to paste in Jellyfin (Dashboard → Plugins → Webhook).
+- **Its account**, when it has none (above).
 - **Its trust of the portal** (`WATCHSTATE_TRUST_TRAEFIK`): on while the
   portal guards it, absent otherwise. It reads it only at its start, so `up`
   applies a change. Its own forwarded-header trust stays off — with it on, a
@@ -56,7 +64,8 @@ The ones that touch WatchState; every option is in
 
 ## What stays yours
 
-- Its account, its servers and their keys, import/export choices, schedules.
+- An account you made before the stack did; its servers and their keys,
+  import/export choices, schedules.
 
 ## What it stores where
 

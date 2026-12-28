@@ -217,9 +217,9 @@ entities:
     file: entities/disable.json
   - name: svc_fixperms
     file: entities/disable.json
-  # unpin only makes sense for a currently-pinned service.
-  - name: svc_unpin
-    file: entities/pinned.json
+  # release only makes sense for a currently-held service.
+  - name: svc_held
+    file: entities/held.json
   # live up/down tiles: one record per enabled service, glyph computed on the host.
   - name: status
     file: entities/status.json

@@ -790,7 +790,7 @@ _doctor_accounts() { # the account model: no two services that do the same job, 
     return 0
 }
 
-DOCTOR_SECTIONS=(applied env environment containers ports exposure permissions resources host temperature apphealth smart storage neighbours internet vpn_backups apps own runtime_audit log_errors accounts notify report ingress guard brand audit recycle libraries runs footprint upstream)
+DOCTOR_SECTIONS=(applied env environment containers held ports exposure permissions resources host temperature apphealth smart storage neighbours internet vpn_backups apps own runtime_audit log_errors accounts notify report ingress guard brand audit recycle libraries runs footprint upstream)
 
 _doctor_applied() { # the code on disk is the version whose upgrade steps ran (lib/lifecycle.sh, applied_gap)
     hr "doctor: the version applied"

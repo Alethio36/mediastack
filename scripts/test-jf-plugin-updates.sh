@@ -20,7 +20,7 @@
 #     back only when it has none (jellyfin); a dry run changes nothing
 #   * doctor: a plugin of yours that does not run is a problem, named
 #   * update_holds: a held app keeps its image (its tag pointed back; pinned by
-#     digest in the code — no tag can point back — pinned here to what it runs), leaves
+#     digest in the code — no tag can point back — held here at what it runs), leaves
 #     the targets with its shard, ops told; one asked for by --to is refused
 #   * the guard: a portal account signing in with a password of its own is a
 #     right of its own (own-password), so in-app changes report the switch
@@ -191,8 +191,8 @@ eq "held: out of the targets" "${targets[*]}" "radarr authentik"; pass
 eq "its tag points back at what it runs" "$(cat "$T/tag")" "tag sha256:running jellyfin/jellyfin:latest"; pass
 [[ ! -e "$T/pin" ]] || fail_ "a tag pointed back: no pin of its own"; pass
 targets=(jellyfin radarr); IMG="jellyfin/jellyfin:12.4@sha256:$(printf 'cd%.0s' {1..32})"; rm -f "$T/tag" "$T/pin"; update_holds > "$T/out"
-[[ ! -e "$T/tag" && "$(cat "$T/pin")" == "pin jellyfin jellyfin/jellyfin@sha256:running" ]] && grep -q 'Pinned here to the image it runs: ./mediastack.sh unpin jellyfin' "$T/out" \
-    || fail_ "pinned by digest in the code: no tag pointed back; pinned here to what it runs, said: $(cat "$T/tag" "$T/pin" 2>/dev/null; cat "$T/out")"; pass
+[[ ! -e "$T/tag" && "$(cat "$T/pin")" == "pin jellyfin jellyfin/jellyfin@sha256:running" ]] && grep -q 'Held at the image it runs: ./mediastack.sh unhold jellyfin' "$T/out" \
+    || fail_ "pinned by digest in the code: no tag pointed back; held here at what it runs, said: $(cat "$T/tag" "$T/pin" 2>/dev/null; cat "$T/out")"; pass
 before_d=(); targets=(jellyfin); rm -f "$T/pin"
 ( update_holds ) >/dev/null 2>&1 && fail_ "pinned by digest, what it runs unknown: refused"
 [[ ! -e "$T/pin" ]] || fail_ "what it runs unknown: nothing pinned"; pass

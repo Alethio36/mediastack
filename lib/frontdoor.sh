@@ -68,12 +68,13 @@ cmd_frontdoor_refresh() {
     cmd_list enabled   --json | sudo tee "$ent/disable.json" >/dev/null
     cmd_list vpntoggle --json | sudo tee "$ent/vpn.json"     >/dev/null
     cmd_list wire      --json | sudo tee "$ent/wire.json"    >/dev/null
-    cmd_list pinned    --json | sudo tee "$ent/pinned.json"  >/dev/null
+    cmd_list held      --json | sudo tee "$ent/held.json"    >/dev/null
+    sudo rm -f "$ent/pinned.json"   # its name before holds were called held (Dec 2026)
     frontdoor_status_json     | sudo tee "$ent/status.json"  >/dev/null
     sudo chown "$FRONTDOOR_USER:$FRONTDOOR_USER" \
-        "$ent"/enable.json "$ent"/disable.json "$ent"/vpn.json "$ent"/wire.json "$ent"/pinned.json "$ent"/status.json
+        "$ent"/enable.json "$ent"/disable.json "$ent"/vpn.json "$ent"/wire.json "$ent"/held.json "$ent"/status.json
     sudo chmod 644 \
-        "$ent"/enable.json "$ent"/disable.json "$ent"/vpn.json "$ent"/wire.json "$ent"/pinned.json "$ent"/status.json
+        "$ent"/enable.json "$ent"/disable.json "$ent"/vpn.json "$ent"/wire.json "$ent"/held.json "$ent"/status.json
     ok "refreshed OliveTin entity lists + status tiles"
 }
 
@@ -150,8 +151,8 @@ PANEL=(
     "Maintenance~Update stack~⬆️~300~update~Confirm|Takes a restore point, then pulls and applies new images for every service.~single"
     "Maintenance~Backup now~💾~300~backup~Confirm|Stops the stack briefly and writes a new restore point.~single"
     "Maintenance~Verify backup~🔍~120~backup verify~~"
-    "Maintenance~Rollback service~⏮️~300~rollback {svc:entity=svc_rollback:Service to roll back} --yes~Confirm|Returns it to the image it ran before, with its config from then (its data since is replaced; the current folder is kept), then pins it.~"
-    "Maintenance~Unpin service~📌~180~unpin {svc:entity=svc_unpin:Service to unpin}~Confirm|Releases the pin: the next update includes it again.~"
+    "Maintenance~Rollback service~⏮️~300~rollback {svc:entity=svc_rollback:Service to roll back} --yes~Confirm|Returns it to the image it ran before, with its config from then (its data since is replaced; the current folder is kept), then holds it there.~"
+    "Maintenance~Release a held service~📌~180~unhold {svc:entity=svc_held:Service to release}~Confirm|Back to the version the stack ships: the next update includes it again.~"
     "Maintenance~Apply / reconcile~🔁~300~up~Confirm|Applies pending changes; services whose settings changed restart.~single"
     "Maintenance~Fix perms~🔧~120~fix-perms {svc:entity=svc_fixperms:Service}~Confirm~"
     "Maintenance~Restore points~🗂️~60~backup list~~"

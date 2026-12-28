@@ -8,6 +8,11 @@
 #     Traefik's own address; still trusted, silent, or Traefik down: a failure
 #   * the compose lines: the trust off unless .env says so, and only ever
 #     Traefik's address
+#   * its account (watchstate_wire): none (its sign-up open — the checklist,
+#     Dec 2026): made as the stack's, its password generated and stored, sent on
+#     stdin (never a command line), proven to sign in; one the stack did not make:
+#     yours, untouched; the stored one refused: said; then what Traefik's callers
+#     meet, proven; doctor: no account is a FAIL; credentials shows the stack's
 # Sources the real entrypoint (minus its last line, main "$@"); compose and
 # docker are stubs.
 #
@@ -75,5 +80,52 @@ grep -qF -- '- WS_TRUST_LOCAL=${WATCHSTATE_TRUST_TRAEFIK:-false}' services/watch
 grep -qF -- '- WS_TRUST_LOCAL_NET=${TRAEFIK_BACKEND_ADDRESS:-172.31.250.2}/32' services/watchstate/compose.yml \
     || fail_ "compose: the trust names Traefik's address alone (its default: every private range)"; pass
 ! grep -q 'WS_TRUST_PROXY' services/watchstate/compose.yml || fail_ "compose: its forwarded-header trust never set (a header could name Traefik)"; pass
+
+# ---- its account ----
+wsw() { # wsw HAS(200|204|500) SIGNUP-CODE LOGIN-CODE TRAEFIK-ANSWER ENV-LINES -> "fails=N" ($T/w: output, $T/wc: calls, $T/wb: bodies)
+    ( WIRE_FAILS=0; HAS=$1 SU=$2 LI=$3 TA=$4; rm -f "$T/wc" "$T/wb" "$T/made"
+      printf 'STACK_USER=ops\n%s' "$5" > "$ENV_FILE"
+      wire_gate() { :; }; http_ready() { echo "ready $2 $3" >> "$T/wc"; }; svc_local_url() { echo http://127.0.0.1:8080; }
+      c_state() { echo running; }; gen_secret() { echo GENERATED-PW; }
+      watchstate_from_traefik() { echo "$TA"; }
+      scurl() { local a; for a in "$@"; do [[ "$a" != *GENERATED-PW* && "$a" != *stored-pw* ]] || echo LEAK >> "$T/wc"; done
+                echo "scurl $*" >> "$T/wc"
+                case "$*" in
+                    *has_user*) if [[ -e "$T/made" ]]; then printf '{}\n200'; else printf '\n%s' "$HAS"; fi ;;
+                    *signup*) cat >> "$T/wb"; echo >> "$T/wb"; [[ $SU == 201 ]] && : > "$T/made"; printf '\n%s' "$SU" ;;
+                    *login*) cat >> "$T/wb"; echo >> "$T/wb"; printf '{"token":"t"}\n%s' "$LI" ;;
+                esac; }
+      watchstate_wire > "$T/w" 2>&1; echo "fails=$WIRE_FAILS" )
+}
+o=$(wsw 204 201 200 '{"auto_login":true}' $'WATCHSTATE_TRUST_TRAEFIK=true\n')
+[[ "$o" == fails=0 ]] && grep -q "its sign-up was open — its account made, the stack's (ops" "$T/w" && grep -q 'the portal.s people get in without its own login' "$T/w" \
+    || fail_ "none: made, proven, then the portal's trust proven: $o $(cat "$T/w")"; pass
+[[ "$(sed -n 1p "$T/wb")" == '{"username":"ops","password":"GENERATED-PW"}' ]] && ! grep -q LEAK "$T/wc" && grep -q -- '--data-binary @-' "$T/wc" \
+    || fail_ "the password on stdin, never an argument: $(cat "$T/wc") / $(cat "$T/wb")"; pass
+o=$( (wsw 204 201 200 '{"auto_login":true}' $'WATCHSTATE_TRUST_TRAEFIK=true\n' >/dev/null; cat "$ENV_FILE") )
+grep -qx 'WATCHSTATE_ADMIN_PASSWORD=GENERATED-PW' <<<"$o" && grep -qx 'WATCHSTATE_ADMIN_USER=ops' <<<"$o" || fail_ "stored: the stack's username, the generated password: $o"; pass
+o=$(wsw 204 201 200 '{}' $'WATCHSTATE_ADMIN_PASSWORD=stored-pw\n'); [[ "$o" == fails=0 ]] && grep -q '"password":"stored-pw"' "$T/wb" && grep -q 'asks for its own login' "$T/w" \
+    || fail_ "none, a password stored from a try before: that one is used; no portal: its own login proven: $(cat "$T/w") $(cat "$T/wb")"; pass
+o=$(wsw 204 403 200 '{}' ""); [[ "$o" == fails=1 ]] && grep -q 'making its account was refused (HTTP 403)' "$T/w" || fail_ "its sign-up refused: a failure: $(cat "$T/w")"; pass
+o=$(wsw 204 201 401 '{}' ""); [[ "$o" == fails=1 ]] && grep -q 'does not sign in with the password just set' "$T/w" || fail_ "made, but the login refuses it: a failure: $(cat "$T/w")"; pass
+o=$(wsw 200 x x '{}' ""); [[ "$o" == fails=0 ]] && grep -q 'has an account the stack did not make — yours' "$T/w" && ! grep -q 'signup\|login' "$T/wc" \
+    || fail_ "one of yours: left alone, never signed into: $(cat "$T/w") $(cat "$T/wc")"; pass
+o=$(wsw 200 x 200 '{}' $'WATCHSTATE_ADMIN_USER=ops\nWATCHSTATE_ADMIN_PASSWORD=stored-pw\n'); [[ "$o" == fails=0 ]] && grep -q "its account (the stack's) signs in" "$T/w" \
+    || fail_ "the stack's: proven to sign in: $(cat "$T/w")"; pass
+o=$(wsw 200 x 401 '{}' $'WATCHSTATE_ADMIN_USER=ops\nWATCHSTATE_ADMIN_PASSWORD=stored-pw\n'); [[ "$o" == fails=0 ]] && grep -q 'WARN watchstate: its account no longer takes the stored password' "$T/w" \
+    || fail_ "the stack's, its password changed in WatchState: said, not a failure: $(cat "$T/w")"; pass
+o=$(wsw 500 x x '{}' ""); [[ "$o" == fails=1 ]] && grep -q 'cannot tell whether it has an account: HTTP 500' "$T/w" || fail_ "unreadable: a failure, nothing made: $(cat "$T/w")"; pass
+o=$(wsw 204 201 200 '{}' $'WATCHSTATE_TRUST_TRAEFIK=true\n'); [[ "$o" == fails=1 ]] && grep -q 'still asks the portal.s people for its own login' "$T/w" \
+    || fail_ "guarded, but Traefik's callers are asked to sign in: a failure naming up: $(cat "$T/w")"; pass
+o=$(wsw 200 x x '{"auto_login":true}' ""); [[ "$o" == fails=1 ]] && grep -q 'no portal guards it' "$T/w" || fail_ "no portal, yet trusted: a failure: $(cat "$T/w")"; pass
+# doctor and credentials
+d() { ( D_FAILS=0; HAS=$1; svc_local_url() { echo http://x; }; scurl() { printf '\n%s' "$HAS"; }
+        d_fail() { D_FAILS=$((D_FAILS + 1)); echo "DFAIL $*"; }; watchstate_doctor; echo "dfails=$D_FAILS" ) 2>&1; }
+o=$(d 204); [[ "$o" == *"DFAIL watchstate has no account: its sign-up page is open to whoever reaches it first"*"wire watchstate"*"dfails=1" ]] || fail_ "doctor: no account: a FAIL with the fix: $o"; pass
+o=$(d 200); [[ "$o" == *"OK watchstate: has its account"*"dfails=0" ]] || fail_ "doctor: an account: OK: $o"; pass
+printf 'WATCHSTATE_ADMIN_USER=ops\nWATCHSTATE_ADMIN_PASSWORD=pw1\n' > "$ENV_FILE"
+o=$(watchstate_credentials); [[ "$o" == *$'user\tops'*$'password\tpw1'* ]] || fail_ "credentials: the stack's account: $o"; pass
+: > "$ENV_FILE"; o=$(watchstate_credentials); [[ "$o" == *"yours (the stack made none)"* && "$o" != *$'\t'* ]] || fail_ "credentials: none of the stack's: said, no rows: $o"; pass
+[[ " $(rel_load; echo "${WF_SERVICES[*]}") " == *" watchstate "* ]] || fail_ "wire has a turn for it (its wire.tsv)"; pass
 
 echo "OK watchstate: $checks checks"

@@ -37,7 +37,7 @@ Each section below starts with the command's usage line, as `help` prints it:
 
 - **Setup:** [install](#install) · [configure](#configure) · [add-mount](#add-mount) · [upstream](#upstream)
 - **Run:** [up](#up) · [down](#down) · [enable](#enable) · [disable](#disable) · [status](#status) · [logs](#logs)
-- **Maintain:** [update](#update) · [system-updates](#system-updates) · [apply-timer](#apply-timer) · [backup](#backup) · [manifest](#manifest) · [recycle](#recycle) · [restore](#restore) · [rollback](#rollback) · [unpin](#unpin) · [upgrade](#upgrade)
+- **Maintain:** [update](#update) · [system-updates](#system-updates) · [apply-timer](#apply-timer) · [backup](#backup) · [manifest](#manifest) · [recycle](#recycle) · [restore](#restore) · [rollback](#rollback) · [unhold](#unhold) · [upgrade](#upgrade)
 - **Connect:** [wire](#wire) · [invite](#invite) · [credentials](#credentials) · [set-credentials](#set-credentials) · [rotate-secrets](#rotate-secrets) · [reset-password](#reset-password) · [signout](#signout) · [access](#access) · [set-email](#set-email) · [users](#users) · [email](#email) · [link-account](#link-account) · [notify](#notify) · [brand](#brand) · [traefik-setup](#traefik-setup) · [trash-sync](#trash-sync)
 - **Check:** [support](#support) · [doctor](#doctor) · [report](#report) · [audit](#audit) · [crowdsec](#crowdsec) · [leak-test](#leak-test) · [vpn](#vpn) · [fix-perms](#fix-perms)
 - **Other:** [help](#help) · [new-service](#new-service) · [frontdoor-install](#frontdoor-install) · [uninstall](#uninstall) · [menu](#menu)
@@ -248,8 +248,11 @@ hold for it (`doctor` names such leftovers).
 ### status
 `status [svc]`
 
-A table of every enabled service: port, VPN, state, health, version, pinned
-or not, uptime and its address. A `*` after the VPN column means you moved it
+A table of every enabled service: port, VPN, state, health, version, held
+or not, uptime and its address. HELD means restore, rollback or `update --to`
+keeps it at its version and updates skip it until `unhold` — every image is
+pinned to its exact build in the stack's code either way. How to read each
+column, and what is normal: [reading-the-output.md](reading-the-output.md). A `*` after the VPN column means you moved it
 off its recommended setting. With a service: a deep view of that one.
 
 **Examples**
@@ -284,7 +287,7 @@ point first, then pull, recreate
 (the VPN'd services through the leak gate — refused while it is closed) and
 a health check, then `wire --verify` when a version changed: a new version
 that reset settings mediastack owns is reported to ops with the fix, never
-applied unattended. Pinned services stay put. The timer runs it on
+applied unattended. Held services stay put. The timer runs it on
 `UPDATE_SCHEDULE`, waiting while someone is using an app it would interrupt;
 by hand it names who and asks first. The household is warned before a
 user-facing app restarts. An app can hold its own update after the pull: a
@@ -296,7 +299,7 @@ server, with one restart (`JELLYFIN_PLUGIN_UPDATES`).
 **Options**
 - `svc` — one service only; its restore point covers just it, and only it
   stops (a full update stops the whole stack for its restore point).
-- `--to TAG` — with a service: move it to that image tag and pin it there.
+- `--to TAG` — with a service: move it to that image tag and hold it there.
 - `--dry-run` — show what would update, change nothing.
 - `--now` — don't wait for people to stop watching (any command takes it: see the top of this page).
 
@@ -305,7 +308,7 @@ server, with one restart (`JELLYFIN_PLUGIN_UPDATES`).
 ./mediastack.sh update --dry-run
 ./mediastack.sh update
 ./mediastack.sh update jellyfin
-./mediastack.sh update sonarr --to 4.0.14     # and pinned there: ./mediastack.sh unpin sonarr
+./mediastack.sh update sonarr --to 4.0.14     # and held there: ./mediastack.sh unhold sonarr
 ```
 
 ### system-updates
@@ -462,7 +465,11 @@ service's current config is set aside first, not deleted. What the stack
 itself wrote in `.env` for the restored services — their logins and secrets,
 which the restored apps hold as the point had them — goes back to the point's
 values too (named, never printed); what you chose there stays as it is. Then
-`wire` sets the apps up again around what came back. Restoring the portal
+`wire` sets the apps up again around what came back: with `--service`, that
+app's own setup and every connection it is in (`wire <svc>`) — a service with
+no setup of its own (gluetun, Unbound) gets the whole wire, as `--all` does.
+What came back is held at the point's image: its last line names what, and
+the release (`unhold`). Restoring the portal
 (`authentik`) holds people-sync's removals: see [people-sync](#people-sync).
 
 **Options**
@@ -484,7 +491,7 @@ Which command for which mishap: [backups.md](backups.md#which-one-you-want). A w
 
 An update broke one service: puts back the image it ran before (from the
 newest restore point holding a different one), with its config from that
-time, and pins it there so the next update leaves it alone. Its data since
+time, and holds it there so the next update leaves it alone. Its data since
 then is replaced — the current folder is set aside, not deleted. It shows the
 plan and asks first. A service of several containers (authentik) goes back
 as one. To move to a chosen version instead: `update <svc> --to <tag>`.
@@ -497,18 +504,25 @@ as one. To move to a chosen version instead: `update <svc> --to <tag>`.
 **Examples**
 ```
 ./mediastack.sh rollback radarr
-./mediastack.sh unpin radarr          # later, when a fixed version is out
+./mediastack.sh unhold radarr         # later, when a fixed version is out
 ```
 
-### unpin
-`unpin <svc>`
+### unhold
+`unhold <svc>|all`
 
-Releases a service pinned by `rollback` or `update --to`, so updates move it
-again.
+Releases a held service back to the version the stack ships, so updates move
+it again. `restore`, `rollback` and `update --to` hold what they put back or
+moved — each says so in its last line, with this command — and doctor asks
+about a hold older than 14 days. A service of several containers (authentik)
+is released whole. It only records the release: the next `update` applies it,
+through its restore point and the leak gate. `all`: every held service (after
+`restore --all`, that is every one). What is held: `status` (the HELD column).
+It was called `unpin` until Dec 2026; the old name stops and names this one.
 
 **Examples**
 ```
-./mediastack.sh unpin radarr
+./mediastack.sh unhold radarr
+./mediastack.sh unhold all
 ```
 
 ### upgrade
@@ -1124,7 +1138,13 @@ not be proven (not a pass).
 
 **Options**
 - `--killswitch` — the disruptive proof too: drops the tunnel and stops
-  gluetun, and checks nothing gets out.
+  gluetun, and checks nothing gets out. The tunnel-drop probe asks a fixed
+  address (no name to look up) for 3 seconds and is judged by where it got
+  out from: gluetun's own healthcheck can bring the tunnel back within
+  seconds, and a probe that went out through the VPN again — or found the
+  tunnel back up — is UNPROVEN with gluetun's log lines beside it (run it
+  again), never a FAIL. Out from any other address with the tunnel down is
+  a FAIL, the address named.
 - `--local` — only the checks that ask no outside party.
 
 **Examples**
@@ -1254,7 +1274,7 @@ they are when you see them in `systemctl` or a log; you don't need to run
 them.
 
 ### list
-`list [all|managed|enabled|disabled|vpntoggle|wire|pinned] [--json]`
+`list [all|managed|enabled|disabled|vpntoggle|wire|held] [--json]`
 
 Services by set, one per line (the managed ones by default; `--json`: the
 panel's records).

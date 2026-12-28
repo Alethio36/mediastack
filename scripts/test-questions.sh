@@ -263,7 +263,7 @@ grep -q 'STACK_LOGINS=each types every one — run: ./mediastack.sh configure' "
 grep -q '^ *logins_fill' <<<"$(awk '/^provision\(\)/,/^}/' mediastack.sh)" || fail_ "provision (configure, up, enable) fills a login enabled since configure"; pass
 # every password the schema knows is a stack login some service declares — a
 # missing hook would drop its login silently — or one of these, which are not
-NOT_LOGINS="AUTHENTIK_DB_PASSWORD AUTHENTIK_ADMIN_PASSWORD AUTHENTIK_LDAP_BIND_PASSWORD SMTP_PASSWORD PIHOLE_WEB_PASSWORD OPENVPN_PASSWORD"   # a database's, the portal's own admin, its LDAP bind, the mail server's, Pi-hole's none-behind-the-portal (only ever empty), the VPN provider's (an external account's, asked at the VPN step)
+NOT_LOGINS="AUTHENTIK_DB_PASSWORD AUTHENTIK_ADMIN_PASSWORD AUTHENTIK_LDAP_BIND_PASSWORD SMTP_PASSWORD PIHOLE_WEB_PASSWORD OPENVPN_PASSWORD WATCHSTATE_ADMIN_PASSWORD"   # a database's, the portal's own admin, its LDAP bind, the mail server's, Pi-hole's none-behind-the-portal (only ever empty), the VPN provider's (an external account's, asked at the VPN step), WatchState's one account (made by wire only while its sign-up is open — yours otherwise; no API but its own page changes it)
 declared=$(for f in $(declare -F | awk '{print $3}' | grep '_logins$'); do "$f"; done | cut -f3)
 bad=""
 for k in $(awk -F'\t' '!/^#/ && $4 != "answers" { print $1 }' services/*/env.tsv lib/env.schema.tsv | grep -E '_PASSWORD$'); do   # .env's: an answers-file key is no login
@@ -368,6 +368,9 @@ printf '#!/usr/bin/env bash\necho "STEP $1 chain=${MS_CHAIN:-}" >> "%s"\n' "$T/s
 [[ "$(paste -sd'|' "$T/steps")" == "STEP up chain=1|STEP wire chain=1" ]] || fail_ "each step runs as one of a chain: $(cat "$T/steps")"; pass
 [[ "$(awk '/^cmd_up\(\)/,/^}/' mediastack.sh | grep -n 'MS_CHAIN' | cut -d: -f1)" -lt "$(awk '/^cmd_up\(\)/,/^}/' mediastack.sh | grep -n 'First time? Connect' | cut -d: -f1)" ]] \
     && grep -q 'MS_CHAIN:-}" \]\] || echo "Bring it up' lib/frontdoor.sh || fail_ "up and frontdoor-install keep their next-step advice to runs of their own"; pass
+# "First time? wire" only until wire has run once; restore's up is a step of restore (the checklist, Dec 2026: said after every restore)
+grep -q '\[\[ -f "$WIRED_FILE" \]\] || printf .*First time? Connect the apps' <(awk '/^cmd_up\(\)/,/^}/' mediastack.sh) \
+    && grep -q 'MS_CHAIN=1 cmd_up' <(awk '/^cmd_restore\(\)/,/^}/' lib/backup.sh) || fail_ "up's first-time hint only before the first wire; restore runs up as its step"; pass
 w() { ( SSH_CONNECTION=${1:-} TMUX=${2:-} STY=${3:-}; chain_ssh_warn ) 2>&1; }
 [[ "$(w '1.2.3.4 5 6.7.8.9 22')" == *"over SSH outside tmux or screen"*"configure again carries on"* && -z "$(w '1.2.3.4 5 6.7.8.9 22' /tmp/tmux-1)" \
    && -z "$(w '1.2.3.4 5 6.7.8.9 22' '' 123.pts)" && -z "$(w)" ]] || fail_ "the SSH warning: only over SSH outside tmux and screen"; pass

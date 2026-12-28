@@ -32,7 +32,7 @@ rebuilds like this:
 5. With the web panel on (the summary says "not installed yet"):
    `./mediastack.sh frontdoor-install`.
 6. `./mediastack.sh restore --all --from <TIMESTAMP>` — restores every
-   config, pins every service to the exact image digest it ran before, and
+   config, holds every service at the exact image it ran before, and
    starts the stack as `up` does (its checks, gluetun proven, then the VPN
    group). With the report on, it brings back its install ID and token: the
    watchdog sees the same install, its counters started again under a new
@@ -43,8 +43,10 @@ rebuilds like this:
 7. `./mediastack.sh wire`, then `./mediastack.sh trash-sync` if you use TRaSH
    profiles — the steps configure would have run after `up`.
 8. `./mediastack.sh doctor && ./mediastack.sh leak-test` — both must pass.
-9. When satisfied, `unpin` services to resume normal updates (unpin only
-   records the release; the next `update` applies the newer image).
+9. When satisfied, `./mediastack.sh unhold all` to resume normal updates
+   (it only records the release; the next `update` applies the newer images).
+   Until then every service is held: restore's last line says so, and
+   doctor asks after 14 days.
 
 Practice this once on a scratch VM before you need it. The restore drill is
 the only real proof your backups work.

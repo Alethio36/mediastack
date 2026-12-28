@@ -53,7 +53,7 @@ A single dashboard, grouped into sections:
 - **Services** — Enable, Disable, Toggle VPN, Wire (pick a service from a
   dropdown; state-changers confirm first).
 - **Maintenance** — Update stack, Backup now, Verify backup, Restore points,
-  Rollback, Unpin, Apply/reconcile, Fix perms, TRaSH preview, TRaSH sync, and
+  Rollback, Release a held service, Apply/reconcile, Fix perms, TRaSH preview, TRaSH sync, and
   Refresh panel.
 - **People** — Invite someone (pick how many days the link lasts), Who has
   access, Accounts. Invite opens its output with the link alone on it: press

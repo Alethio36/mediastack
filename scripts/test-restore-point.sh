@@ -401,7 +401,14 @@ grep -q '^    prowlarr_indexers_retest' <(awk '/^cmd_up\(\)/,/^}/' mediastack.sh
   [[ "$out" == *"no indexers yet in radarr, sonarr — nothing to re-test"* && "$out" != *"radarr: no indexers yet"* ]] || fail_ "the arrs with none: one line: $out"
   RT_OUT=([http://prowlarr]='[]'); [[ "$(prowlarr_indexers_retest 2>&1)" == *"prowlarr: no indexers yet"* ]] || fail_ "none is not 'all good'"
   wait_verdict() { declare -gA VERDICT_WHY=([flaresolverr]="is unhealthy"); return 1; }; : > "$T/rt.calls"
-  [[ "$(prowlarr_indexers_retest 2>&1)" == *"not re-tested — flaresolverr is unhealthy"* && ! -s "$T/rt.calls" ]] || fail_ "an unhealthy flaresolverr: no test, and said why"
+  [[ "$(prowlarr_indexers_retest 2>&1)" == *"not re-tested — flaresolverr is unhealthy"* && "$(cut -d' ' -f1,2 "$T/rt.calls")" == "GET http://prowlarr/api/v1/indexer" ]] \
+      || fail_ "an unhealthy flaresolverr: no test (its indexers read first), and said why: $(cat "$T/rt.calls")"
+  # none in Prowlarr (a fresh install): said at once — FlareSolverr not waited for, nothing tested (the checklist, Dec 2026: minutes waited first)
+  api() { echo "$1 $2" >> "$T/rt.calls"; [[ "$2" == */indexer ]] && echo '[]'; }
+  wait_verdict() { echo "WAITED" >> "$T/rt.calls"; return 0; }; : > "$T/rt.calls"
+  out=$(prowlarr_indexers_retest 2>&1)
+  [[ "$out" == *"prowlarr: no indexers yet — nothing to re-test"* && "$(cat "$T/rt.calls")" == "GET http://prowlarr/api/v1/indexer" ]] \
+      || fail_ "no indexers: said before any wait, nothing tested: $out / $(cat "$T/rt.calls")"
 ) || exit 1; pass
 grep -qF '"mediastack-backup|Mediastack scheduled backup|backup --auto|BACKUP_SCHEDULE|' lib/backup.sh || fail_ "apply-timer installs the backup timer"; pass
 

@@ -133,7 +133,8 @@ arr_apiver()   { echo v1; }
 http_ready()   { :; }
 indexer_test_report() { return 1; }
 PROXY_OK=1
-api() { echo "$1 ${2#http://p/api/v1} ${4:-}" >> "$T/api"; [[ "$2" == */indexerproxy/testall ]] && { (( PROXY_OK )) && echo '[]' || { echo '[{"isValid":false}]'; return 1; }; }; echo '[]'; }
+api() { echo "$1 ${2#http://p/api/v1} ${4:-}" >> "$T/api"; [[ "$2" == */indexerproxy/testall ]] && { (( PROXY_OK )) && echo '[]' || { echo '[{"isValid":false}]'; return 1; }; }
+        [[ "$1 $2" == "GET http://p/api/v1/indexer" ]] && { echo '[{"id":1}]'; return 0; }; echo '[]'; }
 retest() { rm -f "$T/api"; prowlarr_indexers_retest > "$T/out" 2>&1; }
 
 PROXY_OK=1; retest
@@ -143,7 +144,7 @@ PROXY_OK=0; retest
 ! grep -q CheckHealth "$T/api" && grep -q 'WARN.*re-testing its proxies failed' "$T/out" || fail_ "a failing proxy test: a WARN, no health check — $(cat "$T/out")"; pass
 # healthy but not fetching yet: nothing re-tested (every test would fail and back the indexers off)
 PROXY_OK=1; FS_READY_RC=1; FLARESOLVERR_WHY="Error: Timeout after 60.0 seconds."; retest; FS_READY_RC=0
-[[ ! -e "$T/api" ]] && grep -q 'WARN.*not re-tested — flaresolverr cannot fetch a page yet (Error: Timeout after 60.0 seconds.' "$T/out" \
+! grep -q testall "$T/api" && grep -q 'WARN.*not re-tested — flaresolverr cannot fetch a page yet (Error: Timeout after 60.0 seconds.' "$T/out" \
     || fail_ "flaresolverr not fetching: a WARN naming its reason, no test sent — $(cat "$T/out") $(cat "$T/api" 2>/dev/null)"; pass
 
 # ---- doctor: how fresh the TRaSH sync should be follows the update schedule ----

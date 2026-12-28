@@ -32,7 +32,7 @@ SHAPES=(
     '^status$'
     '^trash-sync --dry-run$'
     '^trash-sync$'
-    '^unpin [a-z0-9][a-z0-9-]*$'
+    '^unhold [a-z0-9][a-z0-9-]*$'
     '^up$'
     '^update$'
     '^users$'

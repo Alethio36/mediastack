@@ -93,14 +93,14 @@ load_env() { :; }; repo_owned() { :; }; ok() { echo "OK $*"; }
 DC() { echo "DC $*" >> "$P/log"; }
 PINS_FILE=$P/pins.yml
 printf 'services:\n  idp:\n    image: x:1\n  idp-worker:\n    image: x:1\n  idp-db:\n    image: y:1\n  radarr:\n    image: r:1\n' > "$PINS_FILE"
-as_run cmd_unpin idp-worker; out=$OUT
-[[ "$(cat "$PINS_FILE")" == $'services:\n  radarr:\n    image: r:1' ]] || fail_ "unpin by a member releases the whole shard, nothing else: $(cat "$PINS_FILE")"; pass
-[[ ! -e "$P/log" && "$out" == *"Unpinned idp idp-db idp-worker"*"Next 'update'"* ]] \
-    || fail_ "unpin only records — no compose call (the next update applies it, through its restore point and gates); every pin named: $out / $(cat "$P/log" 2>/dev/null)"; pass
-# a member's pin names the shard to release: unpin <primary> frees them all (the restore drill, 7 Dec 2026)
+as_run cmd_unhold idp-worker; out=$OUT
+[[ "$(cat "$PINS_FILE")" == $'services:\n  radarr:\n    image: r:1' ]] || fail_ "unhold by a member releases the whole shard, nothing else: $(cat "$PINS_FILE")"; pass
+[[ ! -e "$P/log" && "$out" == *"Released idp idp-db idp-worker — back to the version the stack ships"*"next 'update'"* ]] \
+    || fail_ "unhold only records — no compose call (the next update applies it, through its restore point and gates); every hold named: $out / $(cat "$P/log" 2>/dev/null)"; pass
+# a member's hold names the shard to release: unhold <primary> frees them all (the restore drill, 7 Dec 2026)
 sudo() { "$@"; }
-out=$(pin_service idp-db y:2); [[ "$out" == *"idp-db pinned to y:2"*"release with: ./mediastack.sh unpin idp)"* ]] || fail_ "a member names its shard: $out"; pass
-out=$(pin_service radarr r:2); [[ "$out" == *"release with: ./mediastack.sh unpin radarr)"* ]] || fail_ "a service alone names itself: $out"; pass
+HELD_NOW=(); pin_service idp-db y:2 > "$P/o"; [[ "$(cat "$P/o")" == *"idp-db held at y:2"* && "${HELD_NOW[*]}" == idp ]] || fail_ "a member is recorded by its shard: $(cat "$P/o") / ${HELD_NOW[*]}"; pass
+pin_service radarr r:2 > "$P/o"; [[ "${HELD_NOW[*]}" == "idp radarr" ]] || fail_ "a service alone by itself, each once: ${HELD_NOW[*]}"; pass
 
 # ---- the update summary sees an image change without a version label ----
 [[ -z "$(update_change db "" r@sha256:aaaa "" r@sha256:aaaa)" ]] || fail_ "same digest: no change"; pass

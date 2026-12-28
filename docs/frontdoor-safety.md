@@ -94,7 +94,7 @@ command it renders still has to pass the wrapper's whitelist — and
 `lib/frontdoor.sh` or the provider's rendering moves into it.
 
 Today's buttons run: `update`, `enable`, `disable`, `vpn-apply`, `wire <svc>`,
-`backup`, `rollback`, `unpin`, `up`, `fix-perms`, `trash-sync`,
+`backup`, `rollback`, `unhold`, `up`, `fix-perms`, `trash-sync`,
 `notify test ops|users|all`, `invite --expires 1|7|30 --link-only`,
 `frontdoor-refresh`, plus the read-only reports `doctor`, `status`,
 `leak-test`, `logs`, `wire --verify`, `backup verify`, `backup list`,
@@ -122,7 +122,7 @@ so the panel always passes `--no-follow` (a literal in the action, not input).
 Held CLI-only:
 - **Secrets:** `credentials`, `set-credentials` — their output is lasting
   passwords, and the panel keeps what a run printed.
-- **Blast radius:** `restore` (overwrites config + re-pins images across the
+- **Blast radius:** `restore` (overwrites config + holds every image across the
   whole stack), `down`, `uninstall`, and `access`'s changes (`tier`, `grant`,
   `revoke`, `admin`, `portal`: who may open what, and who is an admin). Note
   `rollback <svc>` — the single-service half of `restore` — *is* exposed; the

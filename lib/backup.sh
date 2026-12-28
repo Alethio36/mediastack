@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # lib/backup.sh — restore points and the image pipeline: backup (+verify,
-# prune), restore, rollback/pin/unpin, update (backup -> pull -> apply) and
+# prune), restore, rollback/hold/unhold, update (backup -> pull -> apply) and
 # its systemd timer. Sourced by the entrypoint; relies on lib/common.sh and
 # the entrypoint's service/render/inspect helpers at call time.
 
@@ -243,7 +243,7 @@ point_record() { # point_record DEST KIND NOTE SVC... — images.lock and meta, 
             [[ "$(c_state "$(svc_cname "$s")")" == running ]] && lost+=("$s")
             continue
         fi
-        ver=$(c_version "$(svc_cname "$s")" || true)
+        ver=$(svc_version "$s" "$(svc_cname "$s")" || true)
         lock+="$s $ref"$'\n'; rows+="$s ${ver:--} $ref"$'\n'
     done
     printf '%s' "$lock" | sudo tee "$dest/images.lock" >/dev/null
@@ -606,44 +606,113 @@ cmd_backup_verify() {
     ok "Archives readable. (True proof is a restore drill: restore --service <svc>.)"
 }
 
-# ------------------------------------------------- restore / rollback / pin --
-pin_service() { # pin_service svc image_ref
+# ------------------------------------------------ restore / rollback / hold --
+# A hold keeps a service at one image — what restore, rollback and update --to
+# put it on — until its owner releases it (unhold). It lives in local/pins.yml,
+# a compose override; the key line carries when it was held, so doctor can ask
+# about one that has stayed long. Every image the stack ships is pinned to its
+# exact build in services/*/compose.yml either way: held = kept back from that.
+HOLD_DAYS_ASK=14     # doctor asks whether a hold this old is still meant
+HELD_NOW=()          # held this run, by the name that releases them (held_warn)
+
+pin_service() { # pin_service svc image_ref — hold svc at image_ref (the name stays: pins.yml is the file)
+    local now p; now=$(date +%s)
     mkdir -p "$LOCAL_DIR"; repo_owned "$LOCAL_DIR"
     touch "$PINS_FILE"; repo_owned "$PINS_FILE"
     grep -q '^services:' "$PINS_FILE" || echo "services:" > "$PINS_FILE"
     if grep -q "^  $1:" "$PINS_FILE"; then
-        # replace the image line following the service key
-        sudo sed -i "/^  $1:/,/image:/ s|image:.*|image: $2|" "$PINS_FILE"
+        # replace the image line following the service key; held again: from now
+        sudo sed -i -e "/^  $1:/,/image:/ s|image:.*|image: $2|" -e "s|^  $1:.*|  $1: # held since $now|" "$PINS_FILE"
     else
-        printf '  %s:\n    image: %s\n' "$1" "$2" >> "$PINS_FILE"
+        printf '  %s: # held since %s\n    image: %s\n' "$1" "$now" "$2" >> "$PINS_FILE"
     fi
     repo_owned "$PINS_FILE"
-    # a member names its shard: unpin releases the shard whole (the restore drill, 7 Dec 2026)
-    local p; p=$(svc_label "$1" mediastack.shard); p=${p:-$1}
-    ok "$1 pinned to $2 (updates hold; release with: ./mediastack.sh unpin $p)"
+    # a member names its shard: unhold releases the shard whole (the restore drill, 7 Dec 2026)
+    p=$(svc_label "$1" mediastack.shard); p=${p:-$1}
+    [[ " ${HELD_NOW[*]} " == *" $p "* ]] || HELD_NOW+=("$p")
+    ok "$1 held at $2"
 }
 
-cmd_unpin() { # a shard is unpinned whole (named by its primary or any member)
-    local s="${1:?usage: unpin <service>}" p m saved removed=(); load_env
-    svc_exists "$s" || die "No service '$s'."
-    p=$(svc_label "$s" mediastack.shard); p=${p:-$s}
-    [[ -s "$PINS_FILE" ]] || { ok "Nothing pinned."; return; }
+held_warn() { # the last thing said after a run that held something: what is held, and how to release it
+    local n=${#HELD_NOW[@]}
+    (( n )) || return 0
+    if (( n == 1 )); then
+        warn "${HELD_NOW[0]} is now held at that version: updates skip it until released — ./mediastack.sh unhold ${HELD_NOW[0]}"
+    else
+        warn "$n services are now held at those versions (${HELD_NOW[*]}): updates skip them until released — ./mediastack.sh unhold all (or one: unhold <svc>)"
+    fi
+}
+
+held_list() { # the held services, one per line (pins.yml's service keys: two spaces, a name, a colon)
+    [[ -s "$PINS_FILE" ]] || return 0
+    grep -oE '^  [a-z0-9][a-z0-9-]*:' "$PINS_FILE" | tr -d ' :' | sort || true
+}
+
+held_since() { # held_since svc -> epoch it was held; rc 1 when the file does not say (held before it was recorded)
+    local v
+    v=$(sed -n "s|^  $1: # held since \([0-9][0-9]*\)\$|\1|p" "$PINS_FILE" 2>/dev/null)
+    [[ -n "$v" ]] || return 1
+    echo "$v"
+}
+
+hold_release() { # hold_release svc — a shard is released whole (named by its primary or any member); rc 1 refused
+    local p m saved removed=()
+    p=$(svc_label "$1" mediastack.shard); p=${p:-$1}
     saved=$(cat "$PINS_FILE")
     for m in $(svc_shard "$p"); do
         grep -q "^  $m:" "$PINS_FILE" || continue
         sed -i "/^  $m:/,+1d" "$PINS_FILE"; removed+=("$m")
     done
-    (( ${#removed[@]} )) || { ok "$p is not pinned."; return; }
+    (( ${#removed[@]} )) || { ok "$p is not held."; return 0; }
     [[ $(grep -c ':' "$PINS_FILE") -le 1 ]] && rm -f "$PINS_FILE"
     RENDERED_JSON=""
-    # unpinned, authentik must still not go back or skip a release
+    # released, authentik must still not go back or skip a release
     if [[ "$p" == authentik ]] && ! ( authentik_release_check ); then
         printf '%s\n' "$saved" > "$PINS_FILE"; repo_owned "$PINS_FILE"
-        die "authentik stays pinned — nothing changed."
+        fail "authentik stays held — nothing changed for it."
+        return 1
     fi
     # recorded only: the next update applies it — its restore point, the gate,
     # a changed gluetun's proofs (a compose up here skipped all of them)
-    ok "Unpinned ${removed[*]} — back on the floating tags. Next 'update' includes them."
+    ok "Released ${removed[*]} — back to the version the stack ships. The next 'update' applies it."
+}
+
+_doctor_held() { # doctor: each held service named, with how long; one held HOLD_DAYS_ASK days or more asked about
+    hr "doctor: held services"
+    local s p since days now done_=" " n=0; now=$(date +%s)
+    for s in $(held_list); do
+        p=$(svc_label "$s" mediastack.shard); p=${p:-$s}
+        [[ "$done_" == *" $p "* ]] && continue; done_+="$p "; n=$((n + 1))
+        if ! since=$(held_since "$p"); then
+            warn "$p is held, since when is not recorded (held before the date was kept) — updates skip it. Still meant? Release: ./mediastack.sh unhold $p"
+            continue
+        fi
+        days=$(( (now - since) / 86400 ))
+        if (( days >= HOLD_DAYS_ASK )); then
+            warn "$p has been held for $days days — updates skip it. Still meant? Release: ./mediastack.sh unhold $p"
+        else
+            info "$p held for $days day(s) — updates skip it until: ./mediastack.sh unhold $p"
+        fi
+    done
+    (( n )) || ok "nothing held: every service follows the version the stack ships"
+}
+
+cmd_unhold() { # unhold <svc|all>
+    local s="${1:?usage: unhold <service>|all}" rc=0 done_=" "; load_env
+    [[ -s "$PINS_FILE" ]] || { ok "Nothing is held."; return 0; }
+    if [[ "$s" != all ]]; then
+        svc_exists "$s" || die "No service '$s'. Held now: $(held_list | paste -sd' ' -)"
+        hold_release "$s" || exit 1
+        return 0
+    fi
+    # each shard's primary named first: a release re-renders, and a member is released with its primary
+    local p ps=()
+    for s in $(held_list); do
+        p=$(svc_label "$s" mediastack.shard); p=${p:-$s}
+        [[ "$done_" == *" $p "* ]] && continue; done_+="$p "; ps+=("$p")
+    done
+    for p in "${ps[@]}"; do hold_release "$p" || rc=1; done
+    (( rc == 0 )) || die "not everything was released — the reason is above; what is still held: ./mediastack.sh list held"
 }
 
 restore_keys_back() { # restore_keys_back POINT-DIR SVC... — what the stack wrote in .env for each (its env.tsv rows, writer script) as the point had it
@@ -759,7 +828,7 @@ cmd_restore() {
         # (found live Nov 2026: on a rebuilt host, restore started what up
         # would have refused — the panel's mounts were never written)
         ok "configs restored — starting the stack as up does"
-        cmd_up
+        MS_CHAIN=1 cmd_up   # a step of restore: its own last lines say what next, not up's advice
     elif (( ${#start[@]} )); then
         # one service: as update applies an image — the VPN group through the
         # leak gate, a restored gluetun proven by the full run before its group re-joins
@@ -767,12 +836,18 @@ cmd_restore() {
     fi
     # the apps set up again as this version sets them: the restored one's settings, and what
     # talks to it — keys it holds from the point, a client secret the portal holds now
+    # One service: its own turn and every pair it is in (wire <svc>), the rest untouched
+    # (the checklist, Dec 2026: restoring seerr re-wired every app). One with no turn of
+    # its own (gluetun, unbound…) is wired around by the others: the whole wire.
     if (( ${#start[@]} )) || (( all_svcs )); then
-        info "setting the apps up again around what came back (wire)"
-        ( cmd_wire ) || { fail "restored and started, but wire reported failures (above) — fix them, then: ./mediastack.sh wire"; exit 1; }
+        local wscope=()
+        if [[ -n "$svc" ]]; then rel_load; [[ -z "${WF_FAMILY[$svc]:-}" ]] || wscope=("$svc"); fi
+        info "setting the apps up again around what came back (wire${wscope[*]:+ ${wscope[*]} — its own setup and what it is connected to})"
+        ( cmd_wire "${wscope[@]}" ) || { fail "restored and started, but wire reported failures (above) — fix them, then: ./mediastack.sh wire${wscope[*]:+ ${wscope[*]}}"; exit 1; }
     fi
     edge_pages_state ""   # applied: an app still down is down for another reason
     ok "Restore done. Verify with: ./mediastack.sh status"
+    held_warn   # the last line: what came back held, and how to release it
 }
 
 # rollback returns a service to the image that ran before its current one —
@@ -811,8 +886,8 @@ cmd_rollback() {
     echo "  back to:     $(point_version "$broot/$rel" "$svc") (restore point $ts, $(point_kind "$broot/$rel" "$rel")${age:+, $(age_words "$age") old})"
     echo "  running now: $(running_version "$svc" "$run")"
     echo "  $svc's data since then — its settings, database, history — is replaced;"
-    echo "  the current folder is kept as $svc.pre-restore.<now>. It stays on that"
-    echo "  image until: ./mediastack.sh unpin $svc"
+    echo "  the current folder is kept as $svc.pre-restore.<now>. It is held on that"
+    echo "  image (updates skip it) until: ./mediastack.sh unhold $svc"
     if (( ! yes )); then
         [[ -t 0 ]] || die "rollback replaces $svc's data, so it asks first — run it in a terminal, or add --yes"
         confirm "Roll $svc back?" || { info "Nothing changed."; return 0; }
@@ -865,7 +940,7 @@ digest_short() { # digest_short REF -> sha256: and its first 12 hex digits (as d
 }
 
 running_version() { # running_version SVC DIGEST -> its version label, else the digest
-    local v; v=$(c_version "$(svc_cname "$1")" || true)
+    local v; v=$(svc_version "$1" "$(svc_cname "$1")" || true)
     [[ -n "$v" ]] && echo "$v" || digest_short "$2"
 }
 
@@ -980,15 +1055,15 @@ update_holds() { # (targets changed) — the held ones leave targets, with their
         declare -F "${s//-/_}_update_ready" >/dev/null || continue
         why=$("${s//-/_}_update_ready") && continue
         # a version asked for by name (--to) is not quietly kept from you: refused, said
-        [[ -z "$to_tag" ]] || die "update: $s $to_tag is refused — $why. Nothing applied; the pin to $to_tag stays until: ./mediastack.sh unpin $s"
+        [[ -z "$to_tag" ]] || die "update: $s $to_tag is refused — $why. Nothing applied; the hold at $to_tag stays until: ./mediastack.sh unhold $s"
         if [[ "$(svc_image "$s")" == *@* ]]; then
             # pinned by digest in the code: no tag can point back (Docker refuses a
             # tag with a digest, and compose follows the digest) — held by a pin of
-            # its own to the image it runs, until its owner unpins it
+            # its own to the image it runs, until its owner releases it
             [[ -n "${before_d[$s]:-}" ]] \
                 || die "update: $s is held ($why), but the image it runs could not be named — nothing applied. Inspect: sudo docker images"
             pin_service "$s" "${before_d[$s]}"
-            warn "$s: held at ${before[$s]:-what it runs} — $why. Pinned here to the image it runs: ./mediastack.sh unpin $s once the stack's next version names one that is ready."
+            warn "$s: held at ${before[$s]:-what it runs} — $why. Held at the image it runs: ./mediastack.sh unhold $s once the stack's next version names one that is ready."
         else
             img=$(sudo docker inspect -f '{{.Image}}' "$(svc_cname "$s")" 2>/dev/null) \
                 && sudo docker tag "$img" "$(svc_image "$s")" \
@@ -1049,7 +1124,7 @@ update_targets() { # (one to_tag) -> targets: toggles and pins honoured, a shard
         # a service is updated unless its <SVC>_UPDATE says false
         [[ -z "$one" ]] && { [[ "$(env_get "$(uvar "$s")_UPDATE")" != false ]] || continue; }
         [[ -s "$PINS_FILE" ]] && grep -q "^  $s:" "$PINS_FILE" && [[ -z "$to_tag" ]] \
-            && { info "$s is pinned — skipping (unpin to resume updates)."; continue; }
+            && { info "$s is held — skipping (./mediastack.sh unhold $s to resume its updates)."; continue; }
         targets+=("$s")
     done
     (( ${#targets[@]} )) || { ok "Nothing to update."; return 1; }
@@ -1062,7 +1137,7 @@ update_dry_report() { # (targets to_tag) — what each would pull
     local s cur
     hr "update --dry-run"
     for s in "${targets[@]}"; do
-        cur=$(c_version "$(svc_cname "$s")")
+        cur=$(svc_version "$s" "$(svc_cname "$s")")
         echo "$s: would pull $( [[ -n "$to_tag" ]] && echo "$(svc_image "$s" | cut -d: -f1):$to_tag" || svc_image "$s" ) (currently ${cur:-unknown})"
     done
 }
@@ -1110,7 +1185,7 @@ update_pull_apply() { # (one to_tag targets) -> before before_d; a --to pinned, 
     hr "Pulling images"
     info "pulling from registries — the slowest step on a full update; a minute or two is normal"
     image_store_init   # here, not in svc_digest's $( ): once for every target
-    for s in "${targets[@]}"; do before[$s]=$(c_version "$(svc_cname "$s")"); before_d[$s]=$(svc_digest "$s"); done
+    for s in "${targets[@]}"; do before[$s]=$(svc_version "$s" "$(svc_cname "$s")"); before_d[$s]=$(svc_digest "$s"); done
     # retried as up's are: one throttled pull ("retry-after", lscr.io) ended a whole update unhandled (g20's soak, 24 Dec 2026)
     pull_retry "${targets[@]}" || die "update: pulling the images failed $PULL_TRIES times — the registry's message is above. Nothing was changed; the next run tries again."
     # a new gluetun that no longer knows the provider is refused before anything
@@ -1138,7 +1213,7 @@ update_health() { # (targets before before_d) -> changed bad: each target's verd
         fail "$b ${VERDICT_WHY[$b]}"; bad+=("$b")
     done
     for s in "${targets[@]}"; do
-        line=$(update_change "$s" "${before[$s]}" "${before_d[$s]}" "$(c_version "$(svc_cname "$s")")" "$(svc_digest "$s")")
+        line=$(update_change "$s" "${before[$s]}" "${before_d[$s]}" "$(svc_version "$s" "$(svc_cname "$s")")" "$(svc_digest "$s")")
         [[ -z "$line" ]] || changed+=("$line")
     done
     # a new gluetun image: its kill-switch proven on the update night itself
@@ -1247,6 +1322,7 @@ cmd_update() {
 
     # ops still hears what changed when trash-sync failed; the run fails after it
     if (( ${#changed[@]} )); then update_summary "${changed[@]}"; fi
+    held_warn   # --to, or an app not ready for its new version: what is now held, and how to release it
     # the last step: a reboot the host asked for, when SYSTEM_REBOOT=on (lib/system.sh)
     if [[ -z "$one" ]]; then system_reboot_last; fi
     [[ "$UPDATE_SYNC" != FAILED ]] || exit 1

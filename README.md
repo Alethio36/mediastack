@@ -348,6 +348,11 @@ Every command, with its options, sub-commands and examples:
 `./mediastack.sh help <command>` (the same text). `./mediastack.sh help` lists
 them all.
 
+What the everyday commands print — `status`'s columns (HELD among them),
+doctor's levels and what is normal on a fresh install, log-errors, backup
+list, leak-test — and how to tell normal from a problem:
+**[docs/reading-the-output.md](docs/reading-the-output.md)**.
+
 ### Updates and release channels
 
 **Every image is pinned in the stack's code** — a version and its digest, so
@@ -360,8 +365,9 @@ point, pulls the images the code names, recreates what changed — the apps
 behind the VPN through the leak gate — checks their health, re-checks what
 mediastack set up in any app whose version changed, and ends with
 `trash-sync`. With the images pinned it changes nothing until the code does;
-`update <svc> --to <tag>` still moves one app to a tag of your own (pinned
-there, over the code's). Broken after an update: `rollback <svc>`.
+`update <svc> --to <tag>` still moves one app to a tag of your own (held
+there, over the code's). Broken after an update: `rollback <svc>`. A held
+app is skipped by updates until `./mediastack.sh unhold <svc>`.
 
 When an update bounces a **user-facing** service, the **users** stream
 gets a heads-up before the restore-point backup and a follow-up once it
@@ -807,7 +813,7 @@ value set in an app's own screens stays yours. What reaches where:
 | repo root | the code (`mediastack.sh`, `lib/`, `services/` — one folder per service, `docs/`) | the project — `upgrade` replaces it |
 | `.env` | every setting | you (and `configure`) |
 | `custom/` | `override.yml` (changes to shipped services), `services/` (your own services, a folder each; older single files in `compose.d/` still work), `proxy.d/` (your own Traefik routes), `trash-overrides.yml`, `libraries.ini` (extra library folders) | you — never touched by the script's upgrades, saved in every restore point |
-| `local/` | the VPN overlay, Traefik's routes, pinned images, `.env` backups (the first and the newest 9), a marker while a backup has services stopped, `state/` (what the script remembers between runs — the version applied among it), and `runs/`: a record of every run (below) | the script — delete it and it is rebuilt (pins and backups excepted) |
+| `local/` | the VPN overlay, Traefik's routes, the held services' images (`pins.yml`), `.env` backups (the first and the newest 9), a marker while a backup has services stopped, `state/` (what the script remembers between runs — the version applied among it), and `runs/`: a record of every run (below) | the script — delete it and it is rebuilt (holds and backups excepted) |
 | `config/` `cache/` `transcodes/` `data/` `backups/` | the default roots | the apps — move them with `configure` |
 
 A deployment is `.env` + `custom/` + the roots: that is what to keep, copy
@@ -989,6 +995,7 @@ what would reopen it, in [docs/watchlist.md](docs/watchlist.md).
 
 * `services/<name>/README.md` — each service's own page, in its folder: what it is, how people sign in, what `wire` sets up and what stays yours, its commands, known gaps — e.g. [Jellyfin](services/jellyfin/README.md), [the arrs](services/_arr/README.md)
 * [docs/commands.md](docs/commands.md) — every command: what it does, its options and sub-commands, examples (`./mediastack.sh help <command>` prints the same)
+* [docs/reading-the-output.md](docs/reading-the-output.md) — what the everyday commands print, and how to read it
 * [docs/edge.md](docs/edge.md) — HTTPS, hostnames, certificates, proxying non-stack hosts
 * [docs/email.md](docs/email.md) — adding email (SMTP): picking a sender, the settings, testing, troubleshooting
 * [docs/branding.md](docs/branding.md) — your household's look: its name, icon, logo, background and colours, and where each one shows

@@ -2253,6 +2253,11 @@ o=$(acc access_list_user bob); grep -qE '^navidrome ' <<<"$o" && ! grep -qE '^so
 o=$(acc access_list_user dave); grep -q 'may open none' <<<"$o" && grep -q "account is off" <<<"$o" && ! grep -q '^APP' <<<"$o" \
     || fail_ "dave: nothing (no empty table), and his account is off: $o"; pass
 o=$(acc access_list_user nobody); grep -q "the portal has no user 'nobody'" <<<"$o" && grep -q 'rc=1' <<<"$o" || fail_ "an unknown name stops: $o"; pass
+# Seerr follows Jellyfin's rule: whoever may open Jellyfin is shown it (missing from the list on the test box, Dec 2026)
+o=$(svc_enabled() { [[ "$1" == seerr ]]; }; acc access_list_user alice)
+grep -qE '^jellyfin ' <<<"$o" && grep -qE "^seerr +through Jellyfin \(it follows Jellyfin's rule\) +https://seerr.x$" <<<"$o" || fail_ "seerr beside Jellyfin, why: $o"; pass
+o=$(svc_enabled() { [[ "$1" == seerr ]]; }; acc access_list_user dave); ! grep -q '^seerr' <<<"$o" || fail_ "no Jellyfin, no seerr: $o"; pass
+o=$(acc access_list_user alice); ! grep -q '^seerr' <<<"$o" || fail_ "seerr off: not listed: $o"; pass
 # tier: the checks before anything changes
 o=$(acc access_tier sonarr everyone); grep -q "frontend (the household and its admins) or admin" <<<"$o" && grep -q rc=1 <<<"$o" || fail_ "an unknown tier stops: $o"; pass
 o=$(acc access_tier kavita admin); grep -q "not an app access covers — those are: sonarr navidrome jellyfin" <<<"$o" || fail_ "an app access does not cover stops, those it covers named: $o"; pass
@@ -2482,9 +2487,13 @@ grep -q 'authentik_app_gates_doctor' <(awk '/^authentik_doctor_accounts\(\)/,/^}
   [[ "$(svc_card_url kavita)" == "https://books.x/oidc/login" ]] ) || fail_ "card path: after the address"; pass
 ( svc_url() { echo "https://books.x"; }; svc_label() { return 0; }
   [[ "$(svc_card_url kavita)" == "https://books.x" ]] ) || fail_ "no card path: the bare address"; pass
-[[ "$(grep -c 'ak_card "$all" "mediastack-app-$s" "$s" "$(svc_card_url "$s")"' services/authentik/authentik.sh)" == 4 ]] \
-    && ! grep -q 'ak_card "$all" "mediastack-app-$s" "$s" "$(svc_url' services/authentik/authentik.sh \
-    || fail_ "every card (gate, household, under another app's rule) opens at svc_card_url"; pass
+[[ "$(grep -c 'ak_card "$all" "mediastack-app-$s" "$(svc_title "$s")" "$(svc_card_url "$s")"' services/authentik/authentik.sh)" == 4 ]] \
+    && ! grep -q 'ak_card "$all" "mediastack-app-$s" "[^"]*" "$(svc_url' services/authentik/authentik.sh \
+    || fail_ "every card (gate, household, under another app's rule) opens at svc_card_url, under its proper name (the checklist, Dec 2026: slugs)"; pass
+# the proper name: its README's first heading; one of the stack's without one stops; one of yours: its name
+[[ "$(svc_title radarr-4k)" == "Radarr (4K)" && "$(svc_title qbittorrent)" == qBittorrent && "$(svc_title npm)" == "Nginx Proxy Manager" ]] || fail_ "svc_title: $(svc_title radarr-4k)"; pass
+for d in services/*/; do n=$(basename "$d"); [[ "$n" == _* ]] && continue; t=$(svc_title "$n") && [[ -n "$t" && "$t" != *"—"* ]] || fail_ "services/$n/README.md: its first line names it: '# <Name> — …' ($t)"; done; pass
+( USER_SERVICES_DIR=$T/us; mkdir -p "$T/us/whoami"; [[ "$(svc_title whoami)" == whoami ]] ) || fail_ "svc_title: yours without a README: its folder's name"; pass
 grep -qx '      mediastack.card.path: "/oidc/login"' services/kavita/compose.yml \
     || fail_ "Kavita's card starts its sign-in (its page would show unauthorized and its login page first)"; pass
 

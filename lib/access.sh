@@ -392,6 +392,10 @@ access_list_user() { # access_list_user NAME — what that person may open of th
         [[ -n "$why" ]] || continue
         rows+="$s"$'\t'"$why"$'\t'"$(svc_url "$s")"$'\n'
     done
+    # Seerr is not an app access covers: it signs people in through Jellyfin, so whoever opens Jellyfin opens it (the checklist, Dec 2026: it was missing)
+    if svc_enabled seerr && [[ "$rows" == "jellyfin"$'\t'* || "$rows" == *$'\n'"jellyfin"$'\t'* ]]; then
+        rows+="seerr"$'\t'"through Jellyfin (it follows Jellyfin's rule)"$'\t'"$(svc_url seerr)"$'\n'
+    fi
     if [[ -n "$rows" ]]; then printf 'APP\tWHY\tADDRESS\n%s' "$rows" | table_print
     else info "$name may open none of the apps access covers"; fi
     jq -e '.is_active' <<<"$u" >/dev/null || warn "$name's portal account is off — they sign in to nothing"

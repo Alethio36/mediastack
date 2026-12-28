@@ -5,6 +5,7 @@
 #   * a warning is a WARN, a notice is information; neither is counted
 #   * an empty list is OK; an unreadable or non-list reply is a WARN, never "clear"
 #   * an app not running, or without its API key yet, is skipped or warned
+#   * its own "update available" (UpdateCheck) is left out: the stack updates the image
 #   * each app re-checks its health first, and the list is read once that is done
 #     (found live Nov 2026: after a restart a list held 1 of its 3 findings)
 # Sources the real entrypoint (minus its last line, main "$@"); the service
@@ -61,6 +62,13 @@ reset; echo '{"message":"Unauthorized"}' > "$T/radarr.json"; echo '[]' > "$T/son
 doc
 grep -q 'WARN.*radarr: its health list is not a list' "$T/out" && ! grep -q 'radarr: its health list is clear' "$T/out" \
     || fail_ "a reply that is not a list is never read as clear: $(cat "$T/out")"; pass
+
+# its own "update available" is not the stack's: the image is updated by update (a WARN on every fresh install, Dec 2026)
+reset; echo '[]' > "$T/sonarr.json"; echo '[]' > "$T/prowlarr.json"
+echo '[{"source":"UpdateCheck","type":"warning","message":"New update is available","wikiUrl":"x"}]' > "$T/radarr.json"
+doc
+! grep -q 'New update is available' "$T/out" && grep -q 'OK.*radarr: its health list is clear' "$T/out" \
+    || fail_ "UpdateCheck left out; nothing else there: clear: $(cat "$T/out")"; pass
 
 reset; echo exited > "$T/state.radarr"; : > "$T/nokey.sonarr"; echo '[]' > "$T/prowlarr.json"
 doc

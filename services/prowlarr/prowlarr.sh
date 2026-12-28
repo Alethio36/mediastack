@@ -223,6 +223,16 @@ prowlarr_indexers_retest() { # after a stack start: once FlareSolverr is up, Pro
     # whose restart closed the gate waited out 90s for a Prowlarr that could not start)
     if leak_gate_closed; then info "prowlarr: indexers not re-tested — the leak gate holds the VPN group stopped ($(leak_gate_reason))"; return 0; fi
     local key url out
+    key=$(arr_key prowlarr); url="$(arr_url prowlarr)/api/$(arr_apiver prowlarr)"
+    [[ -n "$key" ]] || { warn "prowlarr: no API key readable — indexers not re-tested"; return 0; }
+    http_ready prowlarr "$url/system/status" '^200$' -H "X-Api-Key: $key" || return 0
+    # none yet (a fresh install): nothing to re-test — asked before FlareSolverr is
+    # waited for (the checklist, Dec 2026: minutes waited, then "no indexers yet")
+    out=$(api GET "$url/indexer" "$key") || { warn "prowlarr: its indexers are unreadable — not re-tested: $(oneline "$out")"; return 0; }
+    if [[ "$(jq 'if type == "array" then length else -1 end' <<<"$out" 2>/dev/null)" == 0 ]]; then
+        info "prowlarr: no indexers yet — nothing to re-test (add them in Prowlarr; the arrs get them from it)"
+        return 0
+    fi
     if svc_enabled flaresolverr; then
         wait_verdict flaresolverr \
             || { warn "prowlarr: indexers not re-tested — flaresolverr ${VERDICT_WHY[flaresolverr]} (check: ./mediastack.sh logs flaresolverr)"; return 0; }
@@ -230,9 +240,6 @@ prowlarr_indexers_retest() { # after a stack start: once FlareSolverr is up, Pro
         flaresolverr_fetch_ready \
             || { warn "prowlarr: indexers not re-tested — flaresolverr cannot fetch a page yet ($FLARESOLVERR_WHY; check: ./mediastack.sh logs flaresolverr)"; return 0; }
     fi
-    key=$(arr_key prowlarr); url="$(arr_url prowlarr)/api/$(arr_apiver prowlarr)"
-    [[ -n "$key" ]] || { warn "prowlarr: no API key readable — indexers not re-tested"; return 0; }
-    http_ready prowlarr "$url/system/status" '^200$' -H "X-Api-Key: $key" || return 0
     # a test through FlareSolverr waits on a Cloudflare challenge (up to its
     # 60s maxTimeout, per indexer): far past api's default 20s (found live)
     if svc_enabled flaresolverr; then

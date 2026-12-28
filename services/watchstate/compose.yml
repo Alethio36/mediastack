@@ -3,8 +3,9 @@
 # across media servers (this stack's Jellyfin and any others you add) by
 # metadata GUIDs, not server-internal IDs, so state survives rebuilds and
 # path changes. Backends are configured once in its UI (like Wizarr's
-# first run); wire has no role here. One instance per household — a
-# second instance is a second state database and defeats the point.
+# first run); wire makes its one account when it has none. One instance
+# per household — a second instance is a second state database and
+# defeats the point.
 
 x-logging: &logging
   driver: json-file

@@ -216,6 +216,9 @@ arr_doctor() { # doctor: apps — each arr's and Prowlarr's own health list (ind
         fi
         jq -e 'type == "array"' <<<"$out" >/dev/null 2>&1 \
             || { warn "$s: its health list is not a list: $(oneline "$out")"; continue; }
+        # its own "update available" (UpdateCheck) is left out: the stack updates the
+        # image (update), never the app in place — it was a WARN on every fresh install
+        out=$(jq -c '[.[] | select(.source != "UpdateCheck")]' <<<"$out")
         n=0
         while IFS=$'\t' read -r type msg wiki; do
             n=$((n+1))

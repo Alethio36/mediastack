@@ -274,7 +274,7 @@ Anything it cannot read counts as a change.
 `restore --service` (and so `rollback`) starts what it restored the same
 way: the VPN group through the gate, and a restored gluetun as a changed one —
 the full leak-test before its group re-joins. `restore --all` starts the whole
-stack as `up` does, its checks included. `unpin` only records the release; the
+stack as `up` does, its checks included. `unhold` only records the release; the
 next `update` applies it.
 
 After the tunnel restarts, gluetun reports healthy before its DNS serves.

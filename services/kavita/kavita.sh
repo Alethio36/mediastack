@@ -19,6 +19,15 @@ kav_api() { # kav_api METHOD PATH TOKEN [json] -> body; rc from HTTP
     code=${out##*$'\n'}; echo "${out%$'\n'*}"
     [[ "$code" =~ ^2 ]]
 }
+kavita_version() { # kavita_version CNAME -> the version it booted as, "" unknown (status, backup list, update)
+    # its image carries only Ubuntu's version label (24.04, shown as Kavita's —
+    # the checklist on the test box, Dec 2026): Kavita says its own once
+    # started, "Kavita - v<version>, boot <id>"; only its first 5 minutes are read
+    local started t
+    started=$(c_get "$1" '.State.StartedAt'); [[ -n "$started" ]] || return 0
+    t=$(date -d "$started" +%s 2>/dev/null) || return 0
+    sudo docker logs --since "$t" --until "$((t + 300))" "$1" 2>&1 | sed -nE 's/.*Kavita - v([0-9][0-9.]*),.*/\1/p' | sed -n 1p
+}
 kav_ready() { http_ready kavita "$(kav_url)/api/health" '^200$'; }
 kav_login() { # kav_login [USER PASS] -> a token for the stack's own admin (or USER); rc 1, the reason in its place — the one way in (wire, doctor, people-sync, link-account, rotation)
     local u=${1-$(env_get KAVITA_ADMIN_USER)} p=${2-$(env_get KAVITA_ADMIN_PASSWORD)} out tok

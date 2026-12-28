@@ -173,15 +173,15 @@ GATE=1 dr; [[ "$DR" == 1 ]] && grep -q 'the leak gate stopped the VPN group (a D
 DOWN='2026-12-03 10:00' dr; [[ "$DR" == 0 ]] && grep -q "stopped with 'down' (2026-12-03 10:00)" "$T/out" || fail_ "doctor while down: said, not a problem"; pass
 
 # ---- frontdoor-refresh: the panel's lists, rewritten whole ----
-fr() { ( sudo() { case "$1" in test) [[ -d "$3" ]] ;; tee) cat > "$2" ;; chown|chmod) echo "$1 $2" >> "$T/calls" ;; esac; }
+fr() { ( sudo() { case "$1" in test) [[ -d "$3" ]] ;; tee) cat > "$2" ;; chown|chmod) echo "$1 $2" >> "$T/calls" ;; rm) shift; rm "$@" ;; esac; }
          env_get() { echo "$T/fd"; }; FRONTDOOR_USER=olivetin
          cmd_list() { echo "{\"name\":\"$1\"}"; }; frontdoor_status_json() { echo '{"tiles":[]}'; }
          v cmd_frontdoor_refresh; echo "$rc" ); }
 rm -rf "$T/fd"; [[ "$(fr)" == 0 && -z "$(calls)" ]] && grep -q 'front door not installed' "$T/out" || fail_ "frontdoor-refresh with no panel: nothing to do, said"; pass
-mkdir -p "$T/fd/olivetin/entities"; fr >/dev/null
+mkdir -p "$T/fd/olivetin/entities"; echo old > "$T/fd/olivetin/entities/pinned.json"; fr >/dev/null
 e=$T/fd/olivetin/entities
 [[ "$(cat "$e/enable.json")" == '{"name":"disabled"}' && "$(cat "$e/disable.json")" == '{"name":"enabled"}' && "$(cat "$e/vpn.json")" == '{"name":"vpntoggle"}' \
-   && "$(cat "$e/wire.json")" == '{"name":"wire"}' && "$(cat "$e/pinned.json")" == '{"name":"pinned"}' && "$(cat "$e/status.json")" == '{"tiles":[]}' ]] \
+   && "$(cat "$e/wire.json")" == '{"name":"wire"}' && "$(cat "$e/held.json")" == '{"name":"held"}' && ! -e "$e/pinned.json" && "$(cat "$e/status.json")" == '{"tiles":[]}' ]] \
     || fail_ "frontdoor-refresh: enable offers what is disabled, disable what is enabled, and the rest: $(head -c 300 "$e"/*.json)"; pass
 [[ "$(calls)" == "chown olivetin:olivetin|chmod 644" ]] || fail_ "frontdoor-refresh: the panel's user owns them, 0644: $(calls)"; pass
 

@@ -105,12 +105,17 @@ CALL cmd_rollback [0]
 CALL cmd_rollback [1] a
 ## rollback a b c d
 CALL cmd_rollback [4] a b c d
-## unpin
-CALL cmd_unpin [0]
+## unhold
+CALL cmd_unhold [0]
+## unhold a
+CALL cmd_unhold [1] a
+## unhold all
+CALL cmd_unhold [1] all
+## unhold a b c d
+ERROR 'unhold' takes at most 1 argument(s) (got: a b c d)
+rc=1
 ## unpin a
-CALL cmd_unpin [1] a
-## unpin a b c d
-ERROR 'unpin' takes at most 1 argument(s) (got: a b c d)
+FAIL 'unpin' is now 'unhold': ./mediastack.sh unhold <svc>|all
 rc=1
 ## upgrade
 CALL cmd_upgrade [0]
