@@ -483,9 +483,10 @@ _doctor_neighbours() {
 NET_PROBE_LIMIT=20   # seconds, one try from inside a container: a lookup with no answer must not hang doctor
 net_box_probe() { curl -fsS -o /dev/null --max-time 8 "$1"; }   # net_box_probe URL — from the host; curl-ok: no secret
 net_in() { # net_in CONTAINER URL — one try from inside it, with what it has (curl, else wget); rc 127: it has neither
-    local rc=0
-    timeout -k 2 "$NET_PROBE_LIMIT" sudo docker exec "$1" curl -fsS -o /dev/null --max-time 8 "$2" 2>&1 || rc=$?   # curl-ok: no secret
-    (( rc == 126 || rc == 127 )) || return "$rc"
+    local rc=0 out
+    out=$(timeout -k 2 "$NET_PROBE_LIMIT" sudo docker exec "$1" curl -fsS -o /dev/null --max-time 8 "$2" 2>&1) || rc=$?   # curl-ok: no secret
+    # no curl in it: Docker's "executable file not found" is no news about the internet — left out of what is said
+    if (( rc != 126 && rc != 127 )); then [[ -z "$out" ]] || printf '%s\n' "$out"; return "$rc"; fi
     rc=0; timeout -k 2 "$NET_PROBE_LIMIT" sudo docker exec "$1" wget -q -O /dev/null --timeout=8 "$2" 2>&1 || rc=$?
     (( rc != 126 )) || rc=127
     return "$rc"

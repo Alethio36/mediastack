@@ -10,6 +10,8 @@
 #     and gluetun never asked); cut off while the box is fine is a FAIL; cut
 #     off with the box down is the box's (a warning, no second FAIL); no
 #     container to ask from is said, never a pass
+#   * a container without curl is asked with wget, and Docker's "not found"
+#     for curl is left out of what is said
 #   * a try that fails and one that then works is intermittent: a warning
 #   * the tunnel's own check stays in the vpn section; doctor runs this one
 #     before it
@@ -37,7 +39,7 @@ getent() { return 2; }
 # a container: TOOLS (who has a tool), STACK up|down|flaky; the probe's container in $T/asked
 timeout() { shift 3; "$@"; }
 sudo() { [[ "$1 $2" == "docker exec" ]] || return 9; local cn=$3 tool=$4 url=${*: -1}
-    [[ " $TOOLS " == *" ${cn#mediastack-}:$tool "* ]] || return 127
+    [[ " $TOOLS " == *" ${cn#mediastack-}:$tool "* ]] || { echo "OCI runtime exec failed: exec: \"$tool\": executable file not found in \$PATH"; return 127; }
     [[ "$url" != http://127.0.0.1:9 ]] || return 7
     echo "${cn#mediastack-}" >> "$T/asked"
     local n; n=$(( $(cat "$T/stack-tries" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$T/stack-tries"
@@ -78,6 +80,11 @@ TOOLS="gluetun:wget qbittorrent:curl" BOX=up STACK=up; o=$(run)
 # wget alone does
 TOOLS="radarr:wget" BOX=up STACK=up; o=$(run)
 [[ "$o" == *"OK the stack reaches the internet (asked from radarr)"* ]] || fail_ "a container with wget alone is asked: $o"; pass
+
+# a container without curl: Docker's "not found" for it is no news, left out (g02, 27 Dec 2026)
+TOOLS="radarr:wget" BOX=up STACK=down; o=$(run)
+[[ "$o" == *"FAIL the stack does not reach the internet"*"asked from radarr in 3 tries: Connection timed out"* && "$o" != *"executable file not found"* ]] \
+    || fail_ "curl absent: only wget's answer is said: $o"; pass
 
 # no VPN: the tunnel has none, the stack's check is the one that sees a cut
 ENABLED="jellyfin radarr" VPNG="" TOOLS="radarr:curl" BOX=up STACK=down; o=$(run)
