@@ -2093,6 +2093,16 @@ once. **Silence is an alarm:** no verdict from the test box or the canary in
 48 hours is critical (a scheduled Action), since a quiet pipeline lets a
 veto clock run with nothing validating.
 
+**Noted 28 Dec 2026 (a review) — fail closed, details when it is built.** An
+alarm alone still lets the clock run: the veto clock should count only
+while the evidence is current, and pause (said in the releases channel, not
+reset) when it is not — the test box or the canary silent, or the owner's
+household not confirming `candidate`. As designed, the household posts
+nothing, so "nobody objected" cannot tell a happy household from a dead box:
+it would post its own status on the `candidate` commit (the same
+status-only token as the test box), green daily, red on a rollback. "Nobody
+vetoed" becomes "positively confirmed, every day, for `VETO_DAYS`".
+
 **Scale-out, when the queue backs up** — more test boxes as VMs cloned from
 the test box's base snapshot, not several stacks on one host (host ports,
 unit and container names, mounts, and every disturbance — internet-down,
@@ -2621,6 +2631,20 @@ Promotion is a matrix fixture and a review. (Not the *label* catalogue,
   differs per GPU generation, and a VM needs passthrough on its host (outside
   mediastack: detect and advise only). Default off; software stays the
   fallback.
+  *Revisited 28 Dec 2026 (a review; an Intel Quick Sync host offered for
+  validation):* the comment in Jellyfin's compose file (`devices: /dev/dri`)
+  is not enough on its own — Jellyfin runs as a non-root user, so it also
+  needs the host's `render` group (`group_add`, its ID read per host), and
+  compose cannot make a device conditional, so it is a generated file. The
+  shape agreed: the passthrough on request (`configure` detects
+  `/dev/dri/renderD*`, or an NVIDIA runtime — the toolkit is the host's,
+  checked, never installed); no encoding settings chosen for anyone — QSV or
+  VA-API is switched on in Jellyfin's dashboard, and `wire` already keeps
+  what is set there; doctor runs `vainfo` in the container and says what the
+  GPU can do; CPU limits a worked example in `custom/override.yml`. Intel
+  validated on the offered host (a throwaway container: the passthrough, the
+  group, the check); AMD and NVIDIA marked untested until someone confirms
+  them. Open questions settled when it is built.
 - **Pre-transcoding: every file direct-plays** *(decided Oct 2026; ships after
   the rollout, measuring starts at the rebuild)*. Goal: every file plays
   directly on the household's own devices, fully automated, never in the way

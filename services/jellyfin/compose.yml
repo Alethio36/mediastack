@@ -42,9 +42,7 @@ services:
       # exposed app — taken over, it reaches its own files, never the library
       # (docs/design-libraries.md, section 1)
       - ${DATA_ROOT}/media:/media:ro
-    # Hardware transcode (if the host has a GPU/iGPU):
-    # devices:
-    #   - /dev/dri:/dev/dri
+    # hardware transcoding: not wired yet — a device alone is not enough (docs/roadmap.md, "Hardware transcoding in Jellyfin")
     labels:
       <<: *no-foreign-watchtower
       mediastack.zone: "frontend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
