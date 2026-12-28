@@ -105,7 +105,9 @@ against its own history — the owner's calls, 21 Dec 2026:
   fresh install's start-up warnings are not a message of their own — and the
   first roll-up, a week on, lists everything seen since.
 - **When:** the scheduled doctor (06:00) reads every app's log since its
-  last read and sends one message to ops — only when something is new,
+  last read — an app's first read from where its install ended (an install
+  reports its own failures; its first starts and migrations are no news,
+  found 28 Dec 2026) — and sends one message to ops — only when something is new,
   back or waiting; up to 10 lines, the rest counted. A doctor run by hand
   reads the state, never the logs.
 - **Kept** in `local/state/log-errors/<app>.tsv` — 28 days of counts per kind

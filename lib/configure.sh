@@ -223,6 +223,7 @@ chain_run() { # chain_run STEP... — each in turn, stopping at the first that f
         fi
         [[ "${!i}" != frontdoor-install ]] || state_del "$PANEL_STATE"
     done
+    logerr_baseline   # the install's own lines are not the first night's news (lib/logerrors.sh)
     ok "All $# steps done."
     notify ops "${CMD^} finished" "All done: $(printf '%s, ' "$@" | sed 's/, $//')." success   # configure's chain, or enable's
 }

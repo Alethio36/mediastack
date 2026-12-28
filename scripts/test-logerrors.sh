@@ -183,5 +183,21 @@ E=$'[00:00:23 WRN] The migration operation \'PRAGMA foreign_keys = 0;\n\' from m
     || fail_ "ErsatzTV: its ERR and FTL lines, its WRN, never a continuation"; pass
 G=$'2026-12-22T08:31:00Z INFO [vpn] wireguard setup is complete, without giving any error message\n2026-12-22T08:32:00Z WARN [dns] slow\n2026-12-22T08:33:00Z ERROR [vpn] cannot connect'
 [[ "$(grep -ciE -- "$(pat gluetun errors)" <<<"$G")" == 1 && "$(grep -ciE -- "$(pat gluetun warnings)" <<<"$G")" == 1 ]] || fail_ "gluetun: ERROR and WARN by its level word, never an INFO line's words"; pass
+# Kavita: its migrations' progress is logged at Fatal, start or upgrade — never an error; a real Fatal still is (found 28 Dec 2026)
+K=$'[Kavita] [2026-12-28 00:01:02.123 -08:00 1] [Fatal] Kavita.Server.ManualMigrations.MigrationService Migrating 12 progress events to new Volume structure for Specials - Please wait
+[Kavita] [2026-12-28 00:01:03.000 -08:00 1] [Fatal] Kavita.Server.ManualMigrations.MigrationService Running MigrateChapterFields migration - Updating 40 volumes that only have one chapter
+[Kavita] [2026-12-28 00:01:04.000 -08:00 1] [Fatal] Kavita.Server.ManualMigrations.MigrationService Running MigrateChapterFields migration - Please be patient, this may take some time. This is not an error
+[Kavita] [2026-12-28 00:02:00.000 -08:00 1] [Fatal] Kavita.Server.Program Host terminated unexpectedly'
+[[ "$(grep -iE -- "$(pat kavita errors)" <<<"$K" | grep -viE -- "$(pat kavita errors.except)" | grep -c .)" == 1 \
+   && "$(grep -iE -- "$(pat kavita errors)" <<<"$K" | grep -viE -- "$(pat kavita errors.except)")" == *"Host terminated unexpectedly"* ]] \
+    || fail_ "Kavita: its migration progress left out, a real Fatal kept"; pass
+
+# the end of an install: each app never read starts reading from now — the install's own lines are its own to report
+( ST=([logerr-at-radarr]=111); svc_enabled_managed() { printf '%s\n' radarr kavita; }; svc_shard() { printf '%s\n' "$@"; }
+  logerr_baseline > "$T/bl" 2>&1; out=$(cat "$T/bl")   # in this shell: state_set is an array here
+  [[ "${ST[logerr-at-radarr]}" == 111 && "${ST[logerr-at-kavita]:-}" =~ ^[0-9]+$ && "${ST[logerr-at-kavita]}" -ge $((EPOCHSECONDS - 5)) && "$out" == *"1 app(s) read from here on"* ]] \
+      || fail_ "baseline: a new app from now, one read before kept where it was: ${ST[*]} / $out"
+  ST=([logerr-at-radarr]=111 [logerr-at-kavita]=222); [[ -z "$(logerr_baseline 2>&1)" ]] || fail_ "every app read before: nothing moved, nothing said" ) || exit 1; pass
+awk '/^chain_run\(\)/,/^}/' lib/configure.sh | grep -B1 'All \$# steps done' | grep 'logerr_baseline' >/dev/null || fail_ "a chain that finished (configure's, enable's) sets the baseline; one that failed does not"; pass
 
 echo "test-logerrors: $checks checks passed"

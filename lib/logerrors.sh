@@ -156,6 +156,20 @@ logerr_collect() { # the scheduled doctor: every running app's log since the las
     rm -f "$ev" "$tmp"
 }
 
+logerr_baseline() { # the end of an install (configure's chain, enable's): each app never read starts reading from now
+    # Its first starts, migrations and the install's own stops and restarts are the install's to report — its
+    # FAIL lines, its closing doctor and leak test — not the night's (found 28 Dec 2026: a first night of six
+    # "fatal" and 17 "new", every one the install's). What is still wrong after it happens again, and is read.
+    # An app read before keeps its place: a configure again over a live stack hides nothing.
+    local s now=$EPOCHSECONDS n=0
+    # shellcheck disable=SC2046  # a word list of services
+    for s in $(svc_shard $(svc_enabled_managed)); do
+        [[ -z "$(state_get "logerr-at-$s")" ]] || continue
+        state_set "logerr-at-$s" "$now"; n=$((n + 1))
+    done
+    (( n == 0 )) || info "log errors: $n app(s) read from here on — what they logged while being installed is the install's (above)"
+}
+
 logerr_message() { # stdin: SVC TAB event... -> the nightly message (title line, then the body); nothing when there is nothing to say
     awk -F'\t' -v max="$LOGERR_MSG_LINES" '
         $2 == "FATAL"  { f++; L[1, ++n1] = sprintf("%s #%s FATAL ×%s — %s", $1, $3, $5, $6) }

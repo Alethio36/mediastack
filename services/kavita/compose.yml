@@ -62,9 +62,10 @@ services:
       mediastack.tier: "frontend"   # who may open it (access tier kavita): its card (its OIDC application) and its accounts follow the rule
       mediastack.people: "follow"   # its accounts follow the portal (kavita_people_follow, people-sync)
       mediastack.activity: "/api/reader/image /api/reader/pdf /api/reader/progress /api/book/ /api/opds/"   # someone reading: pages, progress, a reader app's catalogue — the interruption gate counts these (lib/interrupt.sh)
-      # it logs its startup migrations at Fatal, saying "This is not an error" (seen live)
+      # it logs its startup migrations at Fatal, saying "This is not an error" — and each step's progress
+      # between, without saying it (seen live: a first start, 28 Dec 2026; an upgrade's migrations too)
       mediastack.errors: '\[(Error|Fatal)\]'
-      mediastack.errors.except: 'Please be patient|This is not an error'
+      mediastack.errors.except: 'Please be patient|This is not an error|ManualMigrations\.[A-Za-z]+ (Running|Migrating|Updating|Completed|Finished) '
     healthcheck:
       # this image ships curl but not wget/nc; /api/health returns Ok
       test: ["CMD-SHELL", "curl -fsS --max-time 5 http://127.0.0.1:5000/api/health || exit 1"]

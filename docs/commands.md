@@ -1045,7 +1045,10 @@ it occurs. Warnings — where an app logs a level — are never nightly: the
 weekly roll-up lists the kinds first seen since the one before (the first, a
 week after the first read, everything since). The acknowledgements
 ride in every restore point: a rollback brings them back as they were, so an
-error acknowledged since waits again. Quiet nights send nothing.
+error acknowledged since waits again. Quiet nights send nothing. An app's
+first read starts where its install ended (configure's steps, or `enable`):
+what it logged while being installed — first starts, migrations, the
+install's own restarts — is the install's to report, and it does.
 
 - `list` (the default) — every kind of error and fatal, by app: waiting (and
   why: new, a burst, a creep, a return), acknowledged, when last seen.

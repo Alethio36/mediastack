@@ -970,7 +970,7 @@
         "mediastack.config": "true",
         "mediastack.desc": "reading server for ebooks, comics and manga",
         "mediastack.errors": "\\[(Error|Fatal)\\]",
-        "mediastack.errors.except": "Please be patient|This is not an error",
+        "mediastack.errors.except": "Please be patient|This is not an error|ManualMigrations\\.[A-Za-z]+ (Running|Migrating|Updating|Completed|Finished) ",
         "mediastack.guide": "Read books, comics and manga in your browser.",
         "mediastack.guide.order": "30",
         "mediastack.guide.signin": "Kavita's link here signs you in with your {portal} login",
