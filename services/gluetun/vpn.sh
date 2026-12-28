@@ -189,33 +189,62 @@ cmd_leak_test() {
 killswitch_tunnel_drop() { # killswitch_tunnel_drop GLUETUN-CONTAINER — the tunnel-drop proof (leak-test --killswitch); a restart sets the caller's gid
     # the drop proves something only when egress worked through the tunnel
     # just before it, and only when the tunnel really went down (found in
-    # the whole-code audit: either miss read as a pass or a broken switch)
-    local gcn="$1" dout
-    if ! killswitch_egress "$gcn"; then
-        lt_unproven "tunnel drop: nothing gets out even with the tunnel up (github.com) — skipped, it would prove nothing"
-    else
-        warn "Disruptive proof: dropping the tunnel interface for ~10s..."
-        if ! dout=$(sudo docker exec "$gcn" sh -c 'ip link set dev tun0 down' 2>&1); then
-            lt_unproven "tunnel drop: tun0 could not be taken down ($(oneline "$dout")) — nothing was dropped, nothing proven"
-        else
-            if killswitch_egress "$gcn"; then
-                lt_fail "egress SUCCEEDED with the tunnel down — kill-switch NOT working"
-            else lt_pass "egress blocked with the tunnel down (it got out a moment before) — kill-switch works"; fi
-            # no `ip link ... up`: the restart below brings a clean tunnel back
-            # (setting it up by hand only raised RTNETLINK "Address in use")
-            info "Restarting gluetun to restore a clean tunnel..."
-            DC restart gluetun >/dev/null   # gate-ok: the kill-switch proof — leak-test --killswitch by request, or the update that asked
-            # the restart left every dependent in the old namespace: re-join them,
-            # or the hard stop below probes from a namespace that is already dead
-            wait_verdict --recover gluetun || die "gluetun ${VERDICT_WHY[gluetun]} after the tunnel-drop proof — inspect: ./mediastack.sh logs gluetun"
-            vpn_reattach_guard
-            gid=$(c_id "$gcn")
-        fi
+    # the whole-code audit: either miss read as a pass or a broken switch).
+    # The probe asks a fixed address (no DNS: a lookup's wait let gluetun's own
+    # healthcheck restore the tunnel mid-probe and read as a FAIL — the checklist
+    # on the test box, Dec 2026), and what got out is judged by where it came
+    # from: the VPN's exit again is the tunnel back, not a leak.
+    local gcn="$1" dout vexit out t0
+    if ! vexit=$(killswitch_exit "$gcn"); then
+        lt_unproven "tunnel drop: nothing gets out even with the tunnel up ($KS_PROBE) — skipped, it would prove nothing"
+        return 0
     fi
+    warn "Disruptive proof: dropping the tunnel interface for ~10s..."
+    t0=$(date +%s)
+    if ! dout=$(sudo docker exec "$gcn" sh -c 'ip link set dev tun0 down' 2>&1); then
+        lt_unproven "tunnel drop: tun0 could not be taken down ($(oneline "$dout")) — nothing was dropped, nothing proven"
+        return 0
+    fi
+    if out=$(killswitch_exit "$gcn"); then
+        if [[ "$out" == "$vexit" ]] || killswitch_tun_up "$gcn"; then
+            lt_unproven "tunnel drop: the probe got out through the VPN again ($out) — gluetun brought the tunnel back during the proof; run it again"
+            killswitch_witness "$gcn" "$t0"
+        else
+            lt_fail "egress SUCCEEDED with the tunnel down, from $out (the VPN's exit is $vexit) — kill-switch NOT working"
+        fi
+    elif killswitch_tun_up "$gcn"; then
+        lt_unproven "tunnel drop: nothing got out, but the tunnel was back up by the end of the probe — not proven with it down; run it again"
+        killswitch_witness "$gcn" "$t0"
+    else
+        lt_pass "egress blocked with the tunnel down (it got out a moment before) — kill-switch works"
+    fi
+    # no `ip link ... up`: the restart below brings a clean tunnel back
+    # (setting it up by hand only raised RTNETLINK "Address in use")
+    info "Restarting gluetun to restore a clean tunnel..."
+    DC restart gluetun >/dev/null   # gate-ok: the kill-switch proof — leak-test --killswitch by request, or the update that asked
+    # the restart left every dependent in the old namespace: re-join them,
+    # or the hard stop below probes from a namespace that is already dead
+    wait_verdict --recover gluetun || die "gluetun ${VERDICT_WHY[gluetun]} after the tunnel-drop proof — inspect: ./mediastack.sh logs gluetun"
+    vpn_reattach_guard
+    gid=$(c_id "$gcn")
 }
 
-killswitch_egress() { # killswitch_egress GLUETUN-CONTAINER — rc 0 when github.com answers from inside gluetun's namespace (its own wget)
-    sudo docker exec "$1" wget -q -T 6 -O /dev/null https://github.com >/dev/null 2>&1
+KS_PROBE="https://1.1.1.1/cdn-cgi/trace"   # an address, not a name: no lookup to wait on; it answers with the address it saw ("ip=")
+killswitch_exit() { # killswitch_exit GLUETUN-CONTAINER -> the address the probe got out from, from inside gluetun's namespace (its own wget, 3 s); rc 1 nothing got out
+    local out
+    out=$(sudo docker exec "$1" wget -q -T 3 -O - "$KS_PROBE" 2>/dev/null) || return 1
+    out=$(sed -n 's/^ip=//p' <<<"$out")
+    [[ -n "$out" ]] || return 1
+    echo "$out"
+}
+killswitch_tun_up() { # killswitch_tun_up GLUETUN-CONTAINER — rc 0 when tun0 exists and is up (IFF_UP), inside gluetun
+    local f
+    f=$(sudo docker exec "$1" cat /sys/class/net/tun0/flags 2>/dev/null) || return 1
+    [[ "$f" =~ ^0x[0-9a-fA-F]+$ ]] && (( f & 1 ))
+}
+killswitch_witness() { # killswitch_witness GLUETUN-CONTAINER SINCE — gluetun's own word on restarting the tunnel since SINCE (epoch), for an UNPROVEN
+    local l
+    while IFS= read -r l; do info "  gluetun's log — $l"; done < <(sudo docker logs --since "$2" "$1" 2>&1 | sed -nE '/healthcheck|restart/Ip' | tail -n 4)
 }
 
 leak_test_run() { # leak_test_run KILLSWITCH LOCAL -> returns the verdict (0/1/2); dies when it cannot run at all

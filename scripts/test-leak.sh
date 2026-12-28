@@ -414,9 +414,14 @@ grep -q 'ipv4_address: ${GLUETUN_ADDRESS:-172.31.250.3}' services/gluetun/compos
 grep -q "ip link set dev tun0 down" services/gluetun/vpn.sh && grep -q 'DC restart gluetun' services/gluetun/vpn.sh \
     || fail_ "the tunnel-drop proof drops tun0, then restarts gluetun"; pass
 # ---- the tunnel drop proves something only after egress worked, and only when tun0 went down ----
-ks() { # ks EGRESS-BEFORE EGRESS-AFTER DROP-RC -> what the proof said and did
-    ( n=0 before=$1 after=$2 drop=$3
-      killswitch_egress() { n=$((n+1)); (( n == 1 )) && return "$before"; return "$after"; }
+# ---- what got out is judged by where from: the VPN's exit again, or tun0 back up, is gluetun's ----
+# ---- own healthcheck restoring the tunnel mid-probe, not a leak (the checklist, Dec 2026)      ----
+ks() { # ks EXIT-BEFORE EXIT-AFTER DROP-RC TUN-UP-AFTER -> what the proof said and did ("" = nothing got out)
+    ( before=$1 after=$2 drop=$3 tun=$4; rm -f "$T/ks.n"
+      # called in $( ): its count in a file
+      killswitch_exit() { local a=$after; [[ -e "$T/ks.n" ]] || { a=$before; : > "$T/ks.n"; }; [[ -n "$a" ]] || return 1; echo "$a"; }
+      killswitch_tun_up() { (( tun )); }
+      killswitch_witness() { echo WITNESS >> "$T/ks"; }
       sudo() { [[ "$*" == *"ip link set dev tun0 down"* ]] && { echo DROP >> "$T/ks"; (( drop == 0 )) || echo "RTNETLINK: Operation not permitted"; return "$drop"; }; return 0; }
       DC() { echo "DC $*" >> "$T/ks"; }; wait_verdict() { :; }; vpn_reattach_guard() { :; }; c_id() { echo G2; }
       lt_pass() { echo "PASS $*" >> "$T/ks"; }; lt_fail() { echo "FAIL $*" >> "$T/ks"; }; lt_unproven() { echo "UNPROVEN $*" >> "$T/ks"; }
@@ -424,14 +429,30 @@ ks() { # ks EGRESS-BEFORE EGRESS-AFTER DROP-RC -> what the proof said and did
       : > "$T/ks"; killswitch_tunnel_drop c-gluetun ) > /dev/null 2>&1
     sed 's/ —.*//' "$T/ks" | paste -sd'|'
 }
-[[ "$(ks 1 1 0)" == "UNPROVEN tunnel drop: nothing gets out even with the tunnel up (github.com)" ]] \
-    || fail_ "no egress before the drop: unproven, and nothing dropped: $(ks 1 1 0)"; pass
-[[ "$(ks 0 0 1)" == "DROP|UNPROVEN tunnel drop: tun0 could not be taken down (RTNETLINK: Operation not permitted)" ]] \
-    || fail_ "a drop that failed: unproven, never 'NOT working', and no restart: $(ks 0 0 1)"; pass
-[[ "$(ks 0 1 0)" == "DROP|PASS egress blocked with the tunnel down (it got out a moment before)|DC restart gluetun" ]] \
-    || fail_ "blocked after the drop: the switch works, then a clean tunnel: $(ks 0 1 0)"; pass
-[[ "$(ks 0 0 0)" == "DROP|FAIL egress SUCCEEDED with the tunnel down|DC restart gluetun" ]] \
-    || fail_ "out after the drop: the switch is broken: $(ks 0 0 0)"; pass
+V=203.0.113.7 ISP=198.51.100.9
+[[ "$(ks "" "" 0 0)" == "UNPROVEN tunnel drop: nothing gets out even with the tunnel up (https://1.1.1.1/cdn-cgi/trace)" ]] \
+    || fail_ "no egress before the drop: unproven, and nothing dropped: $(ks "" "" 0 0)"; pass
+[[ "$(ks $V "" 1 0)" == "DROP|UNPROVEN tunnel drop: tun0 could not be taken down (RTNETLINK: Operation not permitted)" ]] \
+    || fail_ "a drop that failed: unproven, never 'NOT working', and no restart: $(ks $V "" 1 0)"; pass
+[[ "$(ks $V "" 0 0)" == "DROP|PASS egress blocked with the tunnel down (it got out a moment before)|DC restart gluetun" ]] \
+    || fail_ "blocked after the drop, tun0 still down: the switch works, then a clean tunnel: $(ks $V "" 0 0)"; pass
+[[ "$(ks $V $ISP 0 0)" == "DROP|FAIL egress SUCCEEDED with the tunnel down, from $ISP (the VPN's exit is $V)|DC restart gluetun" ]] \
+    || fail_ "out from another address with tun0 down: the switch is broken, the address named: $(ks $V $ISP 0 0)"; pass
+[[ "$(ks $V $V 0 1)" == "DROP|UNPROVEN tunnel drop: the probe got out through the VPN again ($V)|WITNESS|DC restart gluetun" ]] \
+    || fail_ "the race: tun0 restored mid-probe, out through the VPN — unproven with gluetun's word, never FAIL: $(ks $V $V 0 1)"; pass
+[[ "$(ks $V $V 0 0)" == "DROP|UNPROVEN tunnel drop: the probe got out through the VPN again ($V)|WITNESS|DC restart gluetun" ]] \
+    || fail_ "out from the VPN's own exit: the tunnel, not a leak: $(ks $V $V 0 0)"; pass
+[[ "$(ks $V $ISP 0 1)" == "DROP|UNPROVEN tunnel drop: the probe got out through the VPN again ($ISP)|WITNESS|DC restart gluetun" ]] \
+    || fail_ "tun0 back up (a new server's exit): unproven: $(ks $V $ISP 0 1)"; pass
+[[ "$(ks $V "" 0 1)" == "DROP|UNPROVEN tunnel drop: nothing got out, but the tunnel was back up by the end of the probe|WITNESS|DC restart gluetun" ]] \
+    || fail_ "blocked, but tun0 back by the end: not proven with it down: $(ks $V "" 0 1)"; pass
+[[ "$KS_PROBE" =~ ^https://[0-9.]+/ ]] || fail_ "the probe asks an address, not a name (no lookup to wait on): $KS_PROBE"; pass
+grep -q 'wget -q -T 3 ' <<<"$(declare -f killswitch_exit)" || fail_ "the probe waits 3 seconds at most"; pass
+( sudo() { echo "$KS_PROBE_OUT"; }
+  KS_PROBE_OUT=$'fl=1f1\nh=1.1.1.1\nip=203.0.113.7\nts=1'; [[ "$(killswitch_exit g)" == 203.0.113.7 ]] || exit 1
+  KS_PROBE_OUT='garbage'; ! killswitch_exit g >/dev/null ) || fail_ "killswitch_exit: the trace's ip= line; nothing readable is nothing got out"; pass
+( sudo() { echo "$F"; }; F=0x1091; killswitch_tun_up g || exit 1; F=0x1090; ! killswitch_tun_up g || exit 1; F=""; ! killswitch_tun_up g ) \
+    || fail_ "killswitch_tun_up: IFF_UP from its flags; unreadable is not up"; pass
 
 # ---- IPv6: off in the namespace (sysctls), no address there, egress only without --local ----
 V6OFF="all=1 default=1 tun0=1 " V6ADDR="" V6OUT=1 V6CALLS=""

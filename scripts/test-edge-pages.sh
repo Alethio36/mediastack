@@ -69,6 +69,14 @@ edge_pages_state restore
 edge_pages_state ""
 [[ -z "$(state_get "$EDGE_PAGES_STATE")" && "$(cat "$T/config/traefik/pages/unavailable.html")" == *"may be starting or restarting"* ]] \
     || fail_ "cleared: the page is the plain one again"; pass
+# the leak gate closed: the download apps are down on purpose — said, whatever else is under way (the checklist, Dec 2026)
+state_set "$LEAK_GATE" "x"; edge_pages_refresh
+u=$(cat "$T/config/traefik/pages/unavailable.html")
+[[ "$u" == *"may be starting or restarting"* && "$u" == *"download apps are held stopped on purpose by a safety check"* ]] || fail_ "the gate closed: said on the page: $u"; pass
+state_del "$LEAK_GATE"; edge_pages_refresh
+[[ "$(cat "$T/config/traefik/pages/unavailable.html")" != *"safety check"* ]] || fail_ "the gate open: not said"; pass
+grep -q 'edge_pages_refresh' <<<"$(declare -f leak_gate_close)" && grep -q 'edge_pages_refresh' <<<"$(declare -f leak_gate_up)" \
+    || fail_ "closing the gate and up opening it write the page again"; pass
 TR=""; edge_pages_state update
 [[ -z "$(state_get "$EDGE_PAGES_STATE")" ]] || fail_ "without Traefik: nothing recorded"; pass
 grep -q 'edge_pages_state "$APPLY_VERB"' lib/backup.sh && [[ "$(grep -c 'edge_pages_state ""' lib/backup.sh)" == 2 ]] \

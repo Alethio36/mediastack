@@ -91,6 +91,7 @@ leak_gate_guards() { # leak_gate_guards COMPOSE-ARGS... -> 0 when DC may run the
 leak_gate_close() { # leak_gate_close WHY — stop the VPN group (gluetun stays up for inspection) and remember why
     local running=() s
     state_set "$LEAK_GATE" "$(date '+%F %T'): $1"
+    edge_pages_refresh   # what someone opening a download app sees: stopped on purpose (services/traefik/pages.sh)
     # shellcheck disable=SC2034  # the inspect cache lives in the entrypoint (CACHE RULE at c_inspect)
     INSPECT_JSON=""
     for s in $(vpn_group); do
@@ -128,7 +129,7 @@ leak_gate_up() { # up's gate: the full leak-test before the VPN group starts; a 
     hr "Leak gate: proving gluetun before the VPN'd services start"
     leak_test_run 0 0 || rc=$?
     # opened before the verdict is told: its recovery message reads the gate
-    if (( rc != 1 )); then state_del "$LEAK_GATE"; fi
+    if (( rc != 1 )) && leak_gate_closed; then state_del "$LEAK_GATE"; edge_pages_refresh; fi
     leak_verdict "$rc"
     case $rc in
         0) ok "leak gate: every check proven — starting the VPN'd services" ;;

@@ -52,6 +52,8 @@ edge_pages_state_line() { # the line the unavailable page carries for what the s
         restore) echo "<p>A backup is being put back (started ${st#*$'\t'}). It usually takes a few minutes.</p>" ;;
         *)       echo "<p>It may be starting or restarting.</p>" ;;
     esac
+    # the leak gate closed: the VPN'd apps are down on purpose, whatever else is going on (the checklist, Dec 2026)
+    if leak_gate_closed; then echo "<p>The download apps are held stopped on purpose by a safety check, until the admin has fixed what it found.</p>"; fi
 }
 
 edge_pages_render() { # edge_pages_render DIR — the pages and the server's config, written to DIR (byte-stable for the same settings)
@@ -132,6 +134,11 @@ edge_pages_state() { # edge_pages_state update|restore|"" — what the unavailab
     svc_enabled traefik || return 0
     if [[ -n "$1" ]]; then state_set "$EDGE_PAGES_STATE" "$1"$'\t'"$(date '+%H:%M')"
     else [[ -n "$(state_get "$EDGE_PAGES_STATE")" ]] || return 0; state_del "$EDGE_PAGES_STATE"; fi
+    edge_pages_refresh
+}
+
+edge_pages_refresh() { # the unavailable page written again from what is true now (the state above, the leak gate)
+    svc_enabled traefik || return 0
     local d tmp; d=$(edge_pages_dir)
     sudo test -d "$d" || return 0   # Traefik's first up has not run: up writes them
     tmp=$(mktemp -d); edge_pages_render "$tmp"
