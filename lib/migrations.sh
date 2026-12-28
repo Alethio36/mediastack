@@ -213,7 +213,7 @@ migrate_env_26_to_27() {
     done
     warn "New: the arr recycle bin is ON. Files an arr deletes or replaces on an upgrade are moved to DATA_ROOT/recycle and kept $(env_get RECYCLE_DAYS) days."
     warn "  It uses space on the media drive (a 4K remux can be 50+ GB); doctor and the nightly manifest warn when it grows."
-    warn "  Applied at the next: ./mediastack.sh wire arr   —   turn it off first with RECYCLE_ENABLED=false in .env"
+    warn "  Applied at the next: ./mediastack.sh wire arr   —   turn it off first: ./mediastack.sh recycle off"
 }
 migrate_env_27_to_28() {
     # the repo root's layout: what you write moves to custom/, what the

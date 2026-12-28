@@ -237,7 +237,7 @@ seerr_media_manager_connect() { # PROVIDER CONSUMER — the arr's server entry i
     # The arrs live in gluetun's network namespace, so 'gluetun' is their in-network hostname.
     local s=$1 ty have
     ty=$(svc_label "$s" mediastack.arrtype)
-    [[ "$ty" == radarr || "$ty" == sonarr ]] || { info "$s: seerr does not manage ${ty:-$s} — skipped"; return 0; }
+    [[ "$ty" == radarr || "$ty" == sonarr ]] || return 0   # Seerr asks for films and series only: nothing to say for the others
     have=$(seerr_api GET "/settings/$ty" "$SEERR_JAR") \
         || { wfail "seerr: could not read its $ty servers — $s not connected [HTTP $(seerr_code)]"; wire_halt; return 0; }
     SEERR_WAITS=""

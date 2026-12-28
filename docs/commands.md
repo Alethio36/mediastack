@@ -37,7 +37,7 @@ Each section below starts with the command's usage line, as `help` prints it:
 
 - **Setup:** [install](#install) · [configure](#configure) · [add-mount](#add-mount) · [upstream](#upstream)
 - **Run:** [up](#up) · [down](#down) · [enable](#enable) · [disable](#disable) · [status](#status) · [logs](#logs)
-- **Maintain:** [update](#update) · [system-updates](#system-updates) · [apply-timer](#apply-timer) · [backup](#backup) · [manifest](#manifest) · [restore](#restore) · [rollback](#rollback) · [unpin](#unpin) · [upgrade](#upgrade)
+- **Maintain:** [update](#update) · [system-updates](#system-updates) · [apply-timer](#apply-timer) · [backup](#backup) · [manifest](#manifest) · [recycle](#recycle) · [restore](#restore) · [rollback](#rollback) · [unpin](#unpin) · [upgrade](#upgrade)
 - **Connect:** [wire](#wire) · [invite](#invite) · [credentials](#credentials) · [set-credentials](#set-credentials) · [rotate-secrets](#rotate-secrets) · [reset-password](#reset-password) · [signout](#signout) · [access](#access) · [set-email](#set-email) · [users](#users) · [email](#email) · [link-account](#link-account) · [notify](#notify) · [brand](#brand) · [traefik-setup](#traefik-setup) · [trash-sync](#trash-sync)
 - **Check:** [support](#support) · [doctor](#doctor) · [report](#report) · [audit](#audit) · [crowdsec](#crowdsec) · [leak-test](#leak-test) · [vpn](#vpn) · [fix-perms](#fix-perms)
 - **Other:** [help](#help) · [new-service](#new-service) · [frontdoor-install](#frontdoor-install) · [uninstall](#uninstall) · [menu](#menu)
@@ -52,7 +52,7 @@ Run once, on a fresh box. It installs what the stack needs on the host
 (Docker from Docker's own repository, jq, curl, git and a few small tools;
 the leak test's `conntrack` and `tcpdump`), then goes straight on to
 `configure` — the questions, then starting, connecting and checking
-everything (~15–20 minutes the first time).
+everything, step by step ("Step N of M").
 
 Without a terminal (a script, a provisioning tool), sudo must not ask for a
 password: run `sudo -v` first, or run it as root.
@@ -422,6 +422,36 @@ it sits.
 ./mediastack.sh manifest diff
 ./mediastack.sh manifest find "Blade Runner"
 ./mediastack.sh manifest --accept
+```
+
+### recycle
+`recycle [status | days <N> | on | off | empty [<arr>] [--older-than <days>] [--yes]]`
+
+The arrs' recycle bin (on by default): a file an arr deletes — the old copy
+an upgrade replaces among them — is moved to `DATA_ROOT/recycle/<arr>`, and
+the arr empties it after `RECYCLE_DAYS` (7). Each night, with the manifest,
+ops gets one message when something moved in since the night before (how
+many per arr, their size, what the bin holds), and a warning when the bin
+passes 10% of the media drive or the drive drops under 10% free. mediastack
+never empties the bin on its own: `empty` is yours.
+
+**Sub-commands**
+- `recycle` / `recycle status` — each arr's bin: files, size, the oldest
+  moved in; the media drive's free space.
+- `recycle days <N>` — keep files N days (0: the arrs never empty it),
+  applied to every running arr at once.
+- `recycle on` / `recycle off` — the bin on or off for every arr. Off, the
+  arrs delete at once; what is in the bin stays until you empty it.
+- `recycle empty [<arr>] [--older-than <days>]` — delete for good, from one
+  arr's bin or all, everything or what has been in it longer than that. It
+  shows what goes (files and size per arr) and asks first; without a
+  terminal (the panel, a script) it needs `--yes`. Ops is told what went.
+
+**Examples**
+```
+./mediastack.sh recycle
+./mediastack.sh recycle days 14
+./mediastack.sh recycle empty radarr-4k --older-than 3
 ```
 
 ### restore
@@ -803,7 +833,9 @@ seconds. What you set in authentik's own screens stays yours.
   default.
 - `brand app-icon <svc> <file.png>|default` — a service's icon on the portal.
 
-The name is `PORTAL_TITLE`, asked by `configure`.
+The name is `PORTAL_TITLE`, asked by `configure`. What each piece reaches, the
+file rules, and what happens to a value set in an app's own screens:
+[branding.md](branding.md).
 
 **Examples**
 ```
@@ -976,7 +1008,9 @@ numbers in Prometheus's text format in `local/metrics.prom`.
 - `report test` — assemble and send one now, and say what came back.
 - `report set` — ask for the address and its token, start the timers, send the first.
   Also how a token is changed (one compromised, say): the receiver issues a
-  new one, `report set` takes it, then the receiver revokes the old one.
+  new one, `report set` takes it, then the receiver revokes the old one. A
+  restore keeps the install's current token; a refused one (HTTP 401/403)
+  is a doctor failure at once.
 - `report new-id` — a cloned install's own identity: a new install ID, its
   counters started again under a new `seq_epoch`. A clone keeps the
   original's token: give it its own at the receiver, then `report set`.

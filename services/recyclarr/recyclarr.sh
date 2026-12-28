@@ -228,27 +228,27 @@ trash_sentinel() { # $1 = svc
     key=$(arr_key "$s") || true; [[ -n "$key" ]] || return 0
     url=$(arr_url "$s")
     cur=$(api GET "$url/api/$(arr_apiver "$s")/customformat" "$key") \
-        || { wfail "$s: could not read its custom formats — sentinel banner not checked [$(oneline "$cur")]"; return 1; }
+        || { wfail "$s: could not read its custom formats — managed-by notice not checked [$(oneline "$cur")]"; return 1; }
     old=$(jq -c --arg n "$TRASH_SENTINEL_BEFORE" 'first(.[] | select(.name == $n)) // empty' <<<"$cur")
     if jq -e --arg n "$TRASH_SENTINEL" 'any(.[]; .name == $n)' <<<"$cur" >/dev/null 2>&1; then
-        ok "$s: sentinel banner present"
+        ok "$s: managed-by notice present"
     elif [[ -n "$old" ]]; then   # renamed in place: the same custom format, so profiles keep it
-        if w_would "$s: rename the sentinel banner to point at custom/trash-overrides.yml"; then
+        if w_would "$s: rename its managed-by notice to point at custom/trash-overrides.yml"; then
             local rresp
             if rresp=$(api PUT "$url/api/$(arr_apiver "$s")/customformat/$(jq -r .id <<<"$old")" "$key" \
                 "$(jq -c --arg n "$TRASH_SENTINEL" '.name = $n' <<<"$old")"); then
-                ok "$s: sentinel banner renamed"
+                ok "$s: managed-by notice renamed"
             else
-                wfail "$s: sentinel rename rejected — API said: $(head -c160 <<<"$rresp")"
+                wfail "$s: managed-by notice rename rejected — API said: $(head -c160 <<<"$rresp")"
             fi
         fi
-    elif w_would "$s: create sentinel banner custom format"; then
+    elif w_would "$s: add the managed-by notice (a custom format that never matches, listed first: what nightly sync owns, edit custom/trash-overrides.yml instead)"; then
         local sresp
         if sresp=$(api POST "$url/api/$(arr_apiver "$s")/customformat" "$key" "$(jq -nc --arg n "$TRASH_SENTINEL" \
             '{name:$n, includeCustomFormatWhenRenaming:false, specifications:[{name:"Never matches", implementation:"ReleaseTitleSpecification", negate:false, required:true, fields:[{name:"value", value:"\\b\\B"}]}]}')"); then
-            ok "$s: sentinel banner created"
+            ok "$s: managed-by notice added"
         else
-            wfail "$s: sentinel creation rejected — API said: $(head -c160 <<<"$sresp")"
+            wfail "$s: managed-by notice rejected — API said: $(head -c160 <<<"$sresp")"
         fi
     fi
 }
@@ -472,18 +472,23 @@ cmd_trash_sync() { # trash-sync [--dry-run]
     while (( rc != 0 )) && trash_cf_race "$cur" && (( tries < TRASH_RACE_TRIES )); do
         now=$(trash_race_cfs "$cur")
         if [[ "$now" == "$last" ]]; then
-            warn "recyclarr: Radarr answered 500 again on the same custom format(s) ($now) after a restart — not its cache race passing; the sync fails"
+            warn "recyclarr: $(trash_race_arrs "$cur" | paste -sd, | sed 's/,/, /g') answered 500 again on the same custom format(s) ($now) after a restart — not the cache race passing; the sync fails"
             break
         fi
         last=$now; tries=$((tries + 1))
-        warn "recyclarr: Radarr answered 500 on custom format(s) it saved ($now: its cache — docs/trash-sync.md) — restarting it, then syncing again ($tries of $TRASH_RACE_TRIES)"
+        warn "recyclarr: $(trash_race_arrs "$cur" | paste -sd, | sed 's/,/, /g') answered 500 on custom format(s) it had just saved ($now: the arrs' cache race — docs/trash-sync.md) — restarting it, then syncing again ($tries of $TRASH_RACE_TRIES)"
         nlog=$(mktemp)
         if trash_race_restart "$cur"; then rc=0; trash_recyclarr "$nlog" sync || rc=$?; fi
         { echo "── sync $((tries + 1)) (Radarr's cache race above) ──"; cat "$nlog"; } >> "$slog"
         [[ "$cur" == "$slog" ]] || rm -f "$cur"
         cur=$nlog
     done
-    summary=$(trash_summarize "$cur")
+    # every run's changes, not the last one's: a retry finds the first run's work already done (found live
+    # 28 Dec 2026: a fresh install's summary named only the retried instance)
+    summary=$(trash_summarize "$slog")
+    # the retry adopts what the first run made before the 500: Recyclarr's "already existed … replaced" is that
+    (( tries == 0 )) || ! grep -q 'already existed in the service and were replaced' "$cur" \
+        || info "recyclarr: the formats it says \"already existed … replaced\" are the ones its first run made before the 500 — expected after a retry"
     [[ "$cur" == "$slog" ]] || rm -f "$cur"
     mkdir -p "$LOCAL_DIR"
     install -m 644 "$slog" "$TRASH_LOG"; rm -f "$slog"

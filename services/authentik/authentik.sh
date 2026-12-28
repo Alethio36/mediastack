@@ -1549,6 +1549,13 @@ ak_group_pk() { # ak_group_pk NAME -> its pk (exact name, not a lookalike)
     jq -r --arg n "$1" '[.results[]? | select(.name == $n) | .pk][0] // empty' <<<"$g"
 }
 
+ak_group_name() { # ak_group_name PK -> its name (the pk itself when it cannot be read: a message's label, never a key)
+    local g n=""
+    if [[ -n "$AK_SNAP_GROUPS" ]]; then g=$AK_SNAP_GROUPS; n=$(jq -r --arg p "$1" '[.results[]? | select(.pk == $p) | .name][0] // empty' <<<"$g"); fi
+    [[ -n "$n" ]] || n=$(ak_api GET "/core/groups/$1/" 2>/dev/null | jq -r '.name // empty' 2>/dev/null) || n=""
+    echo "${n:-$1}"
+}
+
 ak_flow_pk() { # ak_flow_pk SLUG -> its pk
     local f; f=$(ak_api GET "/flows/instances/?slug=$1") || return 1
     jq -r '.results[0].pk // empty' <<<"$f"
@@ -1819,17 +1826,18 @@ ak_card_unbind() { # ak_card_unbind SLUG GROUP-PK [NAME] — that group's bindin
 
 AK_LDAP_APP=mediastack-ldap   # the LDAP application Jellyfin signs people in through (the blueprint's app-ldap)
 ak_rule_bind() { # ak_rule_bind SLUG NAME GROUP-PK... — each group bound to an application that exists (read back), the rest left
-    local app pk bind g
+    local app pk bind g gname
     app=$(ak_app_of "$1") || { wfail "authentik: $2 is unreadable (has the portal's setup applied? ./mediastack.sh doctor): $(oneline "$app")"; return 1; }
     pk=$(jq -r '.pk // empty' <<<"$app"); [[ -n "$pk" ]] || { wfail "authentik: $2 has no application yet"; return 1; }
     bind=$(ak_bindings_of "$pk") || { wfail "authentik: $2's rule is unreadable: $(oneline "$bind")"; return 1; }
     for g in "${@:3}"; do
         jq -e --arg g "$g" 'any(.results[]?; .group == $g)' <<<"$bind" >/dev/null && continue
-        w_would "authentik: $2 admits one more group (its rule)" || continue
+        gname=$(ak_group_name "$g")
+        w_would "authentik: $2 admits the group $gname (its rule)" || continue
         ak_api POST /policies/bindings/ "$(jq -cn --arg t "$pk" --arg g "$g" '{target:$t, group:$g, order:0}')" >/dev/null \
             || { wfail "authentik refused a group on $2"; return 1; }
         ak_written "$1" "$pk"
-        ok "authentik: $2 admits one more group (its rule)"
+        ok "authentik: $2 admits the group $gname (its rule)"
     done
     (( WIRE_DRY )) || ak_card_bound "$1" "${@:3}" || { wfail "authentik answered, but $2 does not carry its rule"; return 1; }
 }

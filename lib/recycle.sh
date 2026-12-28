@@ -4,9 +4,10 @@
 # upgrade — into it instead of deleting it, and empties it itself after
 # RECYCLE_DAYS (the arrs' own housekeeping; 0 = never). mediastack sets it up
 # (wire arr: one folder per arr under RECYCLE_ROOT), checks it (doctor), and
-# watches the space it takes (nightly, with the manifest), but NEVER deletes
-# from it: freeing space early is the operator's call, and the warnings say
-# how. Covers arr-made deletes only — a delete by Jellyfin, a person or another
+# watches the space it takes (nightly, with the manifest: a digest of what
+# moved in, a warning when it grows), but NEVER deletes from it on its own:
+# freeing space early is the operator's call (recycle empty), and the
+# warnings say how. Covers arr-made deletes only — a delete by Jellyfin, a person or another
 # tool is gone (the deletion log, lib/audit.sh, still says who).
 # Sourced by the entrypoint; relies on lib/common.sh, lib/doctor.sh (d_fail),
 # lib/manifest.sh (manifest_root), lib/wire.sh (api, w_would, wfail, oneline),
@@ -88,9 +89,9 @@ recycle_arr_split() { # recycle_arr_split <svc> -> the reason when that arr's li
 }
 
 recycle_advice() { # what to do about a full bin — the operator decides, mediastack never deletes from it
-    echo "Files older than RECYCLE_DAYS=$(env_get RECYCLE_DAYS) are removed by the arrs on their own. To free space now,
-  look through $(recycle_root) and delete what you no longer need yourself (mediastack never empties it),
-  or lower RECYCLE_DAYS in .env and run: ./mediastack.sh wire arr"
+    echo "Files older than RECYCLE_DAYS=$(env_get RECYCLE_DAYS) are removed by the arrs on their own. To free space now:
+  ./mediastack.sh recycle empty [<arr>] [--older-than <days>] (it shows what goes and asks first),
+  or keep files fewer days: ./mediastack.sh recycle days <N>"
 }
 
 # ------------------------------------------------------------------ wire --
@@ -108,7 +109,8 @@ and upgrades: a 4K remux can be 50+ GB, and a quality-profile change can
 replace a whole library at once. doctor and the nightly manifest warn when
 the bin grows large or the drive runs low; mediastack never deletes from it.
 
-Turn it off: set RECYCLE_ENABLED=false in .env, then ./mediastack.sh wire arr"
+See it, change how long it keeps files, or empty it: ./mediastack.sh recycle
+Turn it off: ./mediastack.sh recycle off"
 }
 
 recycle_prepare() { # before any arr: the bin may live where RECYCLE_ROOT says; rc 1 (reported) when it may not
@@ -150,7 +152,7 @@ arr_recycle() { # arr_recycle <svc> <url> <key> — that arr's recycle bin, per 
     days=$(recycle_days)
     # its folder whenever the bin is ours, set now or before: a restored
     # config names a bin the new host never had (found live Nov 2026)
-    if ! sudo test -d "$(recycle_root)/$s" && w_would "$s: recycle bin folder $(recycle_root)/$s (missing)"; then
+    if ! sudo test -d "$(recycle_root)/$s" && w_would "$s: make its recycle bin folder $(recycle_root)/$s"; then
         dir_ensure "$(recycle_root)/$s" 2775 "" mediacenter
         # the arr checked before the folder existed and says so until its next
         # scheduled check (hours): it checks again now (found live Nov 2026)
@@ -199,8 +201,9 @@ recycle_problems() { # recycle_problems BIN DRIVE FREE -> one line per problem (
     return 0
 }
 
-recycle_watch() { # nightly (with the manifest): warn and notify ops when the bin or the drive needs attention
+recycle_watch() { # nightly (with the manifest): the day's digest, and a warning to ops when the bin or the drive needs attention
     recycle_on || return 0
+    recycle_digest
     sudo test -d "$(recycle_root)" || return 0   # not set up yet: doctor says so
     local u problems
     u=$(recycle_usage) || { warn "recycle bin: its size or the drive's free space could not be read"; return 0; }
@@ -267,4 +270,137 @@ _doctor_recycle_arrs() { # each running arr's setting matches what wire sets
         fi
     done
     return 0
+}
+
+# ------------------------------------------------------------------ verb --
+# recycle: the bin at a glance, its keeping time, on and off, and emptying it.
+# Emptying is the operator's call, made here on purpose: mediastack still
+# never deletes from the bin on its own.
+RECYCLE_USAGE="recycle [status | days <N> | on | off | empty [<arr>] [--older-than <days>] [--yes]]"
+RECYCLE_DIGEST_STATE=recycle-digest   # local/state: when the last digest counted up to
+
+cmd_recycle() {
+    load_env
+    local sub=${1:-status}; (( $# )) && shift
+    [[ "$sub" == status ]] || maint_lock "recycle $sub" 0   # a change: never beside an update, a backup or wire
+    case "$sub" in
+        status) (( $# == 0 )) || die "usage: $RECYCLE_USAGE"; recycle_status ;;
+        days)   (( $# == 1 )) || die "usage: recycle days <N> (0 = the arrs never empty it)"; recycle_set_days "$1" ;;
+        on|off) (( $# == 0 )) || die "usage: recycle $sub"; recycle_set_on "$sub" ;;
+        empty)  recycle_empty "$@" ;;
+        *) die "recycle: unknown '$sub' — usage: $RECYCLE_USAGE" ;;
+    esac
+}
+
+recycle_bin_stats() { # recycle_bin_stats DIR -> "FILES BYTES OLDEST-EPOCH" (moved in: ctime — a move keeps a file's own time); rc 1 unreadable
+    sudo test -d "$1" || { echo "0 0 0"; return 0; }
+    sudo find "$1" -type f -printf '%s %C@\n' 2>/dev/null \
+        | awk 'BEGIN { o = 0 } { n++; b += $1; t = int($2); if (!o || t < o) o = t } END { printf "%d %d %d\n", n, b, o }'
+}
+
+recycle_status() {
+    hr "recycle bin"
+    if ! recycle_on; then info "off (RECYCLE_ENABLED=false) — files an arr deletes are gone at once. On: ./mediastack.sh recycle on"; return 0; fi
+    local days s n b o root u
+    days=$(recycle_days) || die "fix RECYCLE_DAYS in .env"
+    root=$(recycle_root)
+    info "on — $root, one folder per arr; the arrs empty it after $( (( days )) && echo "$days days" || echo "never (RECYCLE_DAYS=0)")"
+    [[ -n "$(arr_instances)" ]] || { info "no arr enabled — no bin"; return 0; }
+    printf '  %-16s %8s %10s  %s\n' arr files size "oldest in"
+    for s in $(arr_instances); do
+        read -r n b o < <(recycle_bin_stats "$root/$s")
+        printf '  %-16s %8s %10s  %s\n' "$s" "$n" "$(recycle_h "$b")" "$( (( o )) && date -d "@$o" '+%d %b %H:%M' || echo -)"
+    done
+    if u=$(recycle_usage); then
+        # shellcheck disable=SC2086  # three numbers
+        set -- $u
+        info "the bin holds $(recycle_h "$1"); the media drive has $(recycle_h "$3") free of $(recycle_h "$2")"
+    fi
+    info "empty it now: ./mediastack.sh recycle empty [<arr>] [--older-than <days>]"
+}
+
+recycle_apply() { # the arrs' bins as .env now says (wire's own step for each running arr)
+    local s
+    if recycle_on; then recycle_prepare || die "recycle: not applied (above)"; fi
+    for s in $(arr_instances); do
+        [[ "$(c_state "$(svc_cname "$s")")" == running ]] || { info "$s: not running — its bin follows at its next: ./mediastack.sh wire arr"; continue; }
+        arr_recycle "$s" "$(arr_url "$s")" "$(arr_key "$s")"
+    done
+    (( ! WIRE_FAILS )) || die "recycle: $WIRE_FAILS arr(s) not changed (above)"
+}
+
+recycle_set_days() { # recycle_set_days N
+    [[ "$1" =~ ^(0|[1-9][0-9]*)$ ]] || die "recycle days: '$1' is not a whole number of days (0 = the arrs never empty it)"
+    env_set RECYCLE_DAYS "$1"
+    ok "RECYCLE_DAYS=$1 — $( (( $1 )) && echo "the arrs empty their bins after $1 days" || echo "the arrs never empty their bins")"
+    recycle_on && recycle_apply
+}
+
+recycle_set_on() { # recycle_set_on on|off
+    local want; [[ "$1" == on ]] && want=true || want=false
+    env_set RECYCLE_ENABLED "$want"
+    ok "the recycle bin is $1 (RECYCLE_ENABLED=$want)$([[ "$1" == off ]] && echo " — files an arr deletes are gone at once; what is in the bin stays until you empty it")"
+    recycle_apply
+}
+
+recycle_empty() { # recycle_empty [ARR] [--older-than DAYS] [--yes] — what goes is named and counted first; asked at a terminal
+    local arr="" older="" yes=0 root s n b o total_n=0 total_b=0 bins=() lines="" age
+    while (( $# )); do
+        case "$1" in
+            --older-than) [[ "${2:-}" =~ ^[0-9]+$ ]] || die "recycle empty: --older-than takes a whole number of days"; older=$2; shift 2 ;;
+            --yes) yes=1; shift ;;
+            -*) die "recycle empty: unknown option '$1' — usage: $RECYCLE_USAGE" ;;
+            *) [[ -z "$arr" ]] || die "usage: $RECYCLE_USAGE"; arr=$1; shift ;;
+        esac
+    done
+    root=$(recycle_root)
+    if [[ -n "$arr" ]]; then
+        [[ " $(arr_instances | paste -sd' ') " == *" $arr "* ]] || die "recycle empty: '$arr' is not an enabled arr ($(arr_instances | paste -sd' '))"
+        bins=("$arr")
+    else
+        mapfile -t bins < <(arr_instances)
+    fi
+    # what goes: by the time it entered the bin (a moved file keeps its own mtime; its ctime is the move)
+    age=(); (( ${older:-0} == 0 )) || age=(-cmin "+$(( older * 1440 ))")   # 0: everything (-cmin +0 would spare what moved in this minute)
+    for s in "${bins[@]}"; do
+        sudo test -d "$root/$s" || continue
+        read -r n b o < <(sudo find "$root/$s" -type f "${age[@]}" -printf '%s %C@\n' 2>/dev/null \
+            | awk 'BEGIN { o = 0 } { n++; b += $1; t = int($2); if (!o || t < o) o = t } END { printf "%d %d %d\n", n, b, o }')
+        (( n )) || continue
+        total_n=$((total_n + n)); total_b=$((total_b + b))
+        lines+="  $s: $n file(s), $(recycle_h "$b")"$'\n'
+    done
+    if (( total_n == 0 )); then ok "recycle bin: nothing to empty${older:+ older than $older days}${arr:+ in $arr}"; return 0; fi
+    info "to delete for good${older:+ (in the bin more than $older days)}:"; printf '%s' "$lines"
+    if (( ! yes )); then
+        [[ -t 0 ]] || die "recycle empty: $total_n file(s), $(recycle_h "$total_b") — not deleted without a terminal to ask; add --yes"
+        confirm "Delete these $total_n file(s), $(recycle_h "$total_b"), for good?" || { info "nothing deleted"; return 0; }
+    fi
+    for s in "${bins[@]}"; do
+        sudo test -d "$root/$s" || continue
+        sudo find "$root/$s" -type f "${age[@]}" -delete || die "recycle empty: $s's bin could not be emptied whole — see: ./mediastack.sh recycle"
+        sudo find "$root/$s" -mindepth 1 -type d -empty -delete 2>/dev/null || true   # its folders left empty; the arr's own folder stays
+    done
+    ok "recycle bin: $total_n file(s), $(recycle_h "$total_b"), deleted"
+    notify ops "Recycle bin emptied" "$total_n file(s), $(recycle_h "$total_b"), deleted by hand (${SUDO_USER:-${USER:-?}})${arr:+ from $arr}${older:+, in the bin more than $older days}:"$'\n'"$lines" info
+}
+
+recycle_digest() { # nightly (with the manifest): what the arrs moved in since the last digest, to ops — nothing moved, nothing said
+    recycle_on || return 0
+    local root since now mins s n b lines="" total_n=0 total_b=0 u
+    root=$(recycle_root); sudo test -d "$root" || return 0
+    now=$EPOCHSECONDS; since=$(state_get "$RECYCLE_DIGEST_STATE"); [[ "$since" =~ ^[0-9]+$ ]] || since=$(( now - 86400 ))
+    mins=$(( (now - since + 59) / 60 ))
+    for s in $(arr_instances); do
+        sudo test -d "$root/$s" || continue
+        read -r n b < <(sudo find "$root/$s" -type f -cmin "-$mins" -printf '%s\n' 2>/dev/null | awk '{ n++; b += $1 } END { printf "%d %d\n", n, b }')
+        (( n )) || continue
+        total_n=$((total_n + n)); total_b=$((total_b + b)); lines+="$s $n, "
+    done
+    state_set "$RECYCLE_DIGEST_STATE" "$now"
+    (( total_n )) || return 0
+    u=$(recycle_usage) || u=""
+    # shellcheck disable=SC2086  # three numbers (or none)
+    set -- $u
+    notify ops "Recycle bin" "$total_n file(s) moved in since $(date -d "@$since" '+%a %H:%M') (${lines%, }), $(recycle_h "$total_b") — an upgrade's old copy or a delete, kept $(recycle_days) days.${1:+ The bin holds $(recycle_h "$1"); the media drive has $(recycle_h "$3") free.}"$'\n'"See: \`./mediastack.sh recycle\`" info
 }

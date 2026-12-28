@@ -294,6 +294,7 @@ wire_section_set() { # wire_section_set NAME — WIRE_SECTION: the family `wire 
 # none: it needs no sign-in). `wire <family>`: its setup and every pair it is
 # in, either side.
 WIRE_SECTION=all   # what `wire` was given: all, or one family
+WIRE_TURN_TAG=""   # the running turn's place, "3 of 17" (wire_run): its header carries it (hr)
 WIRE_HALT=0
 wire_halt() { WIRE_HALT=1; }
 declare -A WIRE_OWN=() WIRE_FOR=()
@@ -334,16 +335,27 @@ wire_plan() { # wire_plan SECTION — the turns (WIRE_TURNS) and each one's pair
     done
 }
 wire_run() { # wire_run SECTION — `all`, or a family: every turn it is in, in order
-    local sec=$1 fam
+    local sec=$1 fam n=0 i=0
     WIRE_SECTION=$sec
     wire_plan "$sec"
     # a section not enabled has no turn: its setup says so, and its pairs (undone where code for it exists) run at theirs
     if [[ "$sec" != all && " ${WIRE_TURNS[*]} " != *" $sec "* ]]; then wire_turn "$sec" 1; fi
+    # the turns that will show, counted first: each one's header says where the run is ("3 of 17")
+    for fam in "${WIRE_TURNS[@]}"; do wire_turn_shows "$sec" "$fam" && n=$((n + 1)); done
     for fam in "${WIRE_TURNS[@]}"; do
+        WIRE_TURN_TAG=""; if wire_turn_shows "$sec" "$fam"; then i=$((i + 1)); WIRE_TURN_TAG="$i of $n"; fi
         if [[ "$sec" == all || "$fam" == "$sec" ]]; then wire_turn "$fam" 1
         elif [[ -n "${WIRE_OWN[$fam]:-}${WIRE_FOR[$fam]:-}" ]]; then wire_turn "$fam" 0; fi
     done
-    WIRE_STEP=""
+    # shellcheck disable=SC2034  # read by hr (lib/common.sh): a turn's header carries its place
+    WIRE_TURN_TAG=""; WIRE_STEP=""
+}
+wire_turn_shows() { # wire_turn_shows SECTION FAMILY — rc 0 when its turn runs and says something (its setup, or pairs of its own)
+    if [[ "$1" == all || "$2" == "$1" ]]; then
+        declare -F "${2//-/_}_wire" >/dev/null || [[ -n "${WIRE_OWN[$2]:-}${WIRE_FOR[$2]:-}" ]]
+    else
+        [[ -n "${WIRE_OWN[$2]:-}${WIRE_FOR[$2]:-}" ]]
+    fi
 }
 wire_turn() { # wire_turn FAMILY SETUP — its setup (SETUP 1), then its pairs
     local fam=$1 fn c r stop=" " line

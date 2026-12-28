@@ -211,6 +211,11 @@ sect() { sed -n "/^\[$1\]$/,/^\[/p" "$ini" | grep -v '^\[' | grep -v '^$'; }
 [[ "$(sect GEN_0)" == "host = https://libgen.li" && "$(grep -c '^\[' "$ini")" == 9 ]] || fail_ "another section's 'host' untouched, each section once: $(cat "$ini")"; pass
 ! grep -qF "$LLPW" "$T/sudo-argv" || fail_ "the password reached a command line (sudo logs it)"; pass
 [[ "$(lla qbittorrent)" == "rc=0 dc=0 fails=0" ]] || fail_ "nothing changed: not stopped again: $(lla qbittorrent)"; pass
+# the settings it writes are named section.key (a key alone repeats: each notifier's dispname and url), never a value
+sed -i '/^qbittorrent_label = books$/d; /^telemetry_enable = 0$/d' "$ini"
+said=$( WIRE_DRY=1; ll_settings_apply qbittorrent 2>&1 || true )
+[[ "$said" == *"2 setting(s) to write: qbittorrent.qbittorrent_label telemetry.telemetry_enable"* && "$said" != *books* ]] || fail_ "drift named section.key, no value: $said"; pass
+lla qbittorrent >/dev/null
 sed -i 's/^tor_downloader_qbittorrent = 1/tor_downloader_qbittorrent = True/' "$ini"
 [[ "$(lla qbittorrent)" == "rc=0 dc=0 fails=0" ]] || fail_ "a switch it saved as True, or left out while off, is no change: $(lla qbittorrent)"; pass
 [[ "$(lla deluge)" == "rc=0 dc=2 fails=0" ]] || fail_ "Deluge as the client: $(lla deluge)"; pass

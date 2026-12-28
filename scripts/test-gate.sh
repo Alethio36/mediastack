@@ -528,6 +528,18 @@ RJ=$T/rejoin; : > "$RJ"; rm -f "$T"/joined.*
   c_id() { echo ""; }
   vpn_reattach_guard ) > "$T/ng2.out" 2>&1 && fail_ "an enabled service in a gluetun that is not there: still refused"; pass
 grep -q 'cannot resolve the live gluetun' "$T/ng2.out" || fail_ "refused, saying why: $(cat "$T/ng2.out")"; pass
+# the count: of the list it checked — Unbound is in gluetun's namespace but not in the VPN group
+# (found live 28 Dec 2026: "1 running dependent(s) (9 not running)", ten named not running)
+( unset -f vpn_reattach_guard; eval "$(awk '/^vpn_reattach_guard\(\)/,/^}/' services/gluetun/vpn.sh)"
+  render() { :; }; c_inspect_all() { :; }; env_get() { echo gluetun,unbound,radarr,sonarr; }; ok() { echo "OK $*"; }
+  RENDERED_JSON='{"services":{"gluetun":{},"unbound":{"network_mode":"service:gluetun"},"radarr":{"network_mode":"service:gluetun"},"sonarr":{"network_mode":"service:gluetun"}}}'
+  c_id() { echo gid; }; c_netns() { echo "net:[1]"; }; c_state() { [[ "$1" == *unbound ]] && echo running || echo exited; }
+  vpn_join() { echo ok; }; vpn_group() { printf '%s\n' radarr sonarr; }
+  vpn_reattach_guard ) > "$T/cnt.out" 2>&1
+grep -q '1 running dependent(s) on the live gluetun (2 not running' "$T/cnt.out" || fail_ "the count: one running, two not ($(cat "$T/cnt.out"))"; pass
+# the leak test's port sweep names this host's services only (found live 28 Dec 2026: deluge and transmission, not installed)
+awk '/hr "leak-test: host port sweep"/,/^    done/' services/gluetun/vpn.sh | grep 'svc_enabled "\$s" || continue' >/dev/null \
+    || fail_ "the port sweep skips what is not enabled"; pass
 
 # ---- stopped while gluetun was recreated: recreated onto the live one, not started ----
 RJ=$T/rejoin2; : > "$RJ"

@@ -47,6 +47,7 @@ nothing is exposed to the internet — the hostnames resolve to your LAN.
 * [The household](#the-household)
   * [The portal and the gate (authentik)](#the-portal-and-the-gate-authentik)
   * [Invites (Wizarr)](#invites-wizarr)
+  * [Your household's look](#your-households-look)
 * [How it's built](#how-its-built)
   * [The rules the tooling enforces](#the-rules-the-tooling-enforces)
   * [Where things live](#where-things-live)
@@ -262,7 +263,9 @@ authentik portal needs Traefik and a domain: pick **everything**, or
 After the summary of your answers, configure asks **"Start everything
 now?"** — Enter runs, in order: the web panel's install (when you chose
 it), `up`, `wire` and `trash-sync`, then `doctor` and `leak-test`, and
-lists what is still yours to do. Expect ~15-20 minutes on a first run.
+lists what is still yours to do — each step headed "Step N of M", each
+action on its own line as it happens. A first run takes a while (the
+portal's setup is most of it).
 Over SSH, run it in tmux or screen: configure warns when you are not, and
 if the connection drops, running `./mediastack.sh configure` again carries
 on — every step is safe to repeat. A step that fails stops the rest, and
@@ -512,20 +515,23 @@ deletes — including the old copy it replaces on an upgrade — are *moved* to
 `RECYCLE_ROOT/<arr>` (default `DATA_ROOT/recycle`) instead of deleted, and the
 arrs remove them after `RECYCLE_DAYS` (default 7; 0 = never). `wire arr` sets
 it up; a recycle bin you set in an arr's own UI is left alone.
+`./mediastack.sh recycle` shows each arr's bin, and changes or empties it
+([commands.md](docs/commands.md#recycle)).
 
 **It costs disk.** The bin lives on the media drive and needs room for
 `RECYCLE_DAYS` of deletes and upgrades — a 4K remux can be 50+ GB, and a
 quality-profile change can replace a whole library at once. `doctor` and the
 nightly manifest warn (and notify the ops stream) when the bin holds more than
-10% of the media drive or the drive is under 10% free. mediastack never
-deletes from the bin: free space early by deleting what you no longer need
-from it yourself, or lower `RECYCLE_DAYS` and run `wire arr`.
+10% of the media drive or the drive is under 10% free; each night something
+moved in, ops gets one line saying what. mediastack never deletes from the bin
+on its own: free space early with `recycle empty [<arr>] [--older-than <days>]`
+(it shows what goes and asks first), or keep files fewer days: `recycle days <N>`.
 
 **Where it may live:** inside `DATA_ROOT` (the arrs already see it), outside
 `DATA_ROOT/media` (the library must not see recycled files), on the same drive
 as the media (a recycle is a move; across drives it would be a full copy).
-Anything else is refused with the reason. Turn it off: `RECYCLE_ENABLED=false`
-in `.env`, then `./mediastack.sh wire arr` (it clears only what it set).
+Anything else is refused with the reason. Turn it off: `./mediastack.sh recycle
+off` (it clears only what it set).
 
 It covers arr deletes only — a delete by Jellyfin, a person or another tool is
 gone at once (deletion attribution, `audit`, still says who made it). When the
@@ -713,6 +719,14 @@ link — the person picks a username and password on it and has a Jellyfin
 account; `reset-password <user>` makes them a single-use reset link. Wizarr's
 one-time first run is the only hands-on step, and `wire` walks you through it
 with the exact values to paste: [services/wizarr/README.md](services/wizarr/README.md).
+
+### Your household's look
+
+Your household's name, icon, logo, background and colours, carried into the
+notification cards, the portal, Jellyfin's sign-in page and Seerr. Set with
+`./mediastack.sh brand`: each change is checked, then applied at once, and a
+value set in an app's own screens stays yours. What reaches where:
+[docs/branding.md](docs/branding.md).
 
 ## How it's built
 
@@ -977,6 +991,7 @@ what would reopen it, in [docs/watchlist.md](docs/watchlist.md).
 * [docs/commands.md](docs/commands.md) — every command: what it does, its options and sub-commands, examples (`./mediastack.sh help <command>` prints the same)
 * [docs/edge.md](docs/edge.md) — HTTPS, hostnames, certificates, proxying non-stack hosts
 * [docs/email.md](docs/email.md) — adding email (SMTP): picking a sender, the settings, testing, troubleshooting
+* [docs/branding.md](docs/branding.md) — your household's look: its name, icon, logo, background and colours, and where each one shows
 * [docs/certificates.md](docs/certificates.md) — where the certificate comes from: Let's Encrypt, your own, staging; renewal
 * [docs/trash-sync.md](docs/trash-sync.md) — quality profiles, overrides, ownership
 * [docs/vpn-membership.md](docs/vpn-membership.md) — moving services in/out of the VPN

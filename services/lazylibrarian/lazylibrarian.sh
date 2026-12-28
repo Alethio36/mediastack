@@ -226,7 +226,8 @@ ll_settings_apply() { # ll_settings_apply CLIENT — wire's settings, written wh
     stale=$(ll_settings_stale < "$spec")
     if [[ -z "$stale" ]]; then rm -f "$spec"; return 0; fi
     n=$(wc -l <<<"$stale")
-    w_would "lazylibrarian: $n setting(s) to write: $(cut -f2 <<<"$stale" | tr '\n' ' ')" || { rm -f "$spec"; return 1; }   # dry: the drift said, nothing written
+    # section.key: a key alone repeats (each notifier's dispname and url) — names only, never a value
+    w_would "lazylibrarian: $n setting(s) to write: $(awk -F'\t' '{ printf "%s%s.%s", (NR > 1 ? " " : ""), tolower($1), $2 }' <<<"$stale")" || { rm -f "$spec"; return 1; }   # dry: the drift said, nothing written
     printf '%s\n' "$stale" > "$spec"
     ll_settings_write "$spec"; local rc=$?
     rm -f "$spec"; return $rc

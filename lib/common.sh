@@ -18,7 +18,10 @@ ok()    { echo "${C_GRN}OK${C_RST} $*"; [[ -z "${DOCTOR_REC:-}" ]] || doctor_rec
 warn()  { echo "${C_YLW}WARN${C_RST} $*"; [[ -z "${DOCTOR_REC:-}" ]] || doctor_rec warn "$*"; }
 fail()  { echo "${C_RED}FAIL${C_RST} $*"; [[ -z "${DOCTOR_REC:-}" ]] || doctor_rec fail "$*"; }
 die()   { echo "${C_RED}ERROR${C_RST} $*" >&2; exit 1; }
-hr()    { echo "── $* ────────────────────────────────────────────"; [[ -z "${DOCTOR_REC:-}" || "$*" != "doctor: "* ]] || DOCTOR_SECTION=${*#doctor: }; }
+hr()    { # a section's header; a wire turn's carries where the run is (WIRE_TURN_TAG: "3 of 17")
+    local t="$*"; [[ -z "${WIRE_TURN_TAG:-}" || "$t" != "wire: "* ]] || t+=" ($WIRE_TURN_TAG)"
+    echo "── $t ────────────────────────────────────────────"; [[ -z "${DOCTOR_REC:-}" || "$*" != "doctor: "* ]] || DOCTOR_SECTION=${*#doctor: }
+}
 
 # The entrypoint's ERR trap (set -E carries it into functions). An unguarded
 # command that fails ends the run under set -e; this names it in one line.

@@ -207,12 +207,12 @@ jf_plugin_task() { # TOKEN — mediastack|off: its "Update Plugins" task runs ne
                 && ok "jellyfin: its own plugin updater on (at start, every 24 hours)" || wfail "jellyfin refused its plugin updater's schedule [HTTP $(jf_code)]" ;;
         *)
             if [[ "$trig" == "[]" ]]; then
-                ok "jellyfin: its own plugin updater is off — $( [[ "$mode" == mediastack ]] && echo "the update run updates every plugin, when nobody is watching" || echo "no plugin is updated (JELLYFIN_PLUGIN_UPDATES=off)")"
+                ok "jellyfin: its built-in plugin updater is off — $( [[ "$mode" == mediastack ]] && echo "the update run updates every plugin, when nobody is watching" || echo "no plugin is updated (JELLYFIN_PLUGIN_UPDATES=off)")"
                 return 0
             fi
-            w_would "jellyfin: its own plugin updater off (it restarts nobody, but would race the update run: JELLYFIN_PLUGIN_UPDATES=$mode)" || return 0
+            w_would "jellyfin: switch off its built-in plugin updater — $( [[ "$mode" == mediastack ]] && echo "the stack's update run updates the plugins instead, while nobody is watching" || echo "no plugin is updated") (JELLYFIN_PLUGIN_UPDATES=$mode)" || return 0
             jf_api POST "/ScheduledTasks/$id/Triggers" "$1" '[]' >/dev/null \
-                && ok "jellyfin: its own plugin updater off — $( [[ "$mode" == mediastack ]] && echo "the update run updates every plugin, when nobody is watching" || echo "no plugin is updated")" \
+                && ok "jellyfin: its built-in plugin updater is off" \
                 || wfail "jellyfin refused switching its plugin updater off [HTTP $(jf_code)]" ;;
     esac
 }

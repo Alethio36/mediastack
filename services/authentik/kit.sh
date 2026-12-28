@@ -85,7 +85,9 @@ authentik_kit_field() { # authentik_kit_field LABEL STATE-KEY CUR WANT DEFAULT -
     case "$d" in
         same)  return 1 ;;
         yours) ok "authentik: $1 was set in its own screens — yours, untouched"; return 1 ;;
-        set)   w_would "authentik: $1 — $([[ "$4" == "$5" ]] && echo "authentik's own" || echo "the kit's")" ;;
+        set)   # AK_KIT_QUIET: a list that says itself in one line after (the cards' icons); a dry run still says each
+               if [[ -n "${AK_KIT_QUIET:-}" ]] && (( ! WIRE_DRY )); then WIRE_CHANGES=$((WIRE_CHANGES + 1)); return 0; fi
+               w_would "authentik: $1 — $([[ "$4" == "$5" ]] && echo "authentik's own" || echo "the kit's")" ;;
     esac
 }
 
@@ -146,7 +148,7 @@ authentik_brand_apply() { # the kit onto the portal: its brand, the sign-in titl
 }
 
 authentik_app_icons() { # every mediastack card shows its app's icon (yours, else the shipped one; none: authentik's letter) — after authentik_kit_collect and _files
-    local all s app want src p n=0
+    local all s app want src p n=0 named=()
     all=$(ak_api_all "/core/applications/?superuser_full_list=true") || { wfail "authentik: applications unreadable — the cards' icons unchecked"; return 0; }
     for s in "${AK_ICON_APPS[@]}"; do
         app=$(jq -c --arg sl "$(authentik_card_slug "$s")" '[.results[] | select(.slug == $sl)][0] // empty' <<<"$all"); [[ -n "$app" ]] || continue
@@ -156,12 +158,12 @@ authentik_app_icons() { # every mediastack card shows its app's icon (yours, els
             if [[ -n "$p" ]]; then wfail "authentik: $s's icon is unusable, its card keeps what it shows — $p"; continue; fi
             want=$(authentik_kit_name "$src" "icons/$s")
         fi
-        authentik_kit_field "$([[ "$s" == getting-started ]] && echo "the Start here card's icon" || echo "$s's card icon")" "icon-$s" "$(jq -r '.meta_icon // ""' <<<"$app")" "$want" "" || continue
+        AK_KIT_QUIET=1 authentik_kit_field "$([[ "$s" == getting-started ]] && echo "the Start here card's icon" || echo "$s's card icon")" "icon-$s" "$(jq -r '.meta_icon // ""' <<<"$app")" "$want" "" || continue
         ak_api PATCH "/core/applications/$(authentik_card_slug "$s")/" "$(jq -cn --arg i "$want" '{meta_icon:$i}')" >/dev/null \
-            && { state_set "authentik-kit-icon-$s" "$want"; n=$((n + 1)); } \
+            && { state_set "authentik-kit-icon-$s" "$want"; n=$((n + 1)); named+=("$([[ "$s" == getting-started ]] && echo "Start here" || echo "$s")"); } \
             || wfail "authentik refused $s's card icon"
     done
-    (( n == 0 )) || ok "authentik: $n card icon(s) set"
+    (( n == 0 )) || ok "authentik: $n card icon(s) set — $(printf '%s, ' "${named[@]}" | sed 's/, $//')"
 }
 
 authentik_kit_icons() { # the cards' icons alone (after the cards change: access, wire's cards)

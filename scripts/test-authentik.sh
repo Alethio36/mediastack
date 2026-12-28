@@ -2560,4 +2560,13 @@ grep -q 'slug: mediastack-getting-started' services/authentik/blueprints/mediast
     && ! awk '/name: mediastack-guide-apps/,/order:/' services/authentik/blueprints/mediastack-portal.yaml | grep 'initial_value' >/dev/null \
     || fail_ "the card opens the page; the blueprint leaves its apps field's text to wire (not in attrs)"; pass
 
+# a rule that admits a group names it (found live 28 Dec 2026: "admits one more group" twice, the same words)
+out=$( AK_SNAP_GROUPS='{"results":[{"pk":"g-1","name":"frontend"},{"pk":"g-2","name":"app-jellyfin"}]}'
+       ak_app_of() { echo '{"pk":"app-1"}'; }; ak_bindings_of() { echo '{"results":[]}'; }
+       ak_api() { :; }; ak_written() { :; }; ak_card_bound() { :; }; WIRE_DRY=0
+       ok() { echo "OK $*"; }; info() { echo "INFO $*"; }
+       ak_rule_bind mediastack-ldap "Jellyfin's sign-in" g-1 g-2 2>&1 )
+[[ "$out" == *"OK authentik: Jellyfin's sign-in admits the group frontend (its rule)"*"OK authentik: Jellyfin's sign-in admits the group app-jellyfin (its rule)"* ]] \
+    || fail_ "each group a rule admits, named: $out"; pass
+
 echo "OK authentik: $checks checks"

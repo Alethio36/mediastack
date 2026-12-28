@@ -205,7 +205,7 @@ chain_left() { # chain_left STEP... — what is left to run by hand, in order
 
 chain_ssh_warn() { # over SSH outside tmux or screen, a dropped session stops the chain
     [[ -n "${SSH_CONNECTION:-}" && -z "${TMUX:-}" && -z "${STY:-}" ]] || return 0
-    warn "you are connected over SSH outside tmux or screen: if the connection drops, the steps stop where they are (expect ~15-20 min on a first run)."
+    warn "you are connected over SSH outside tmux or screen: if the connection drops, the steps stop where they are (a first run takes a while)."
     warn "  Running ./mediastack.sh configure again carries on — every step is safe to repeat."
 }
 
@@ -214,7 +214,8 @@ chain_run() { # chain_run STEP... — each in turn, stopping at the first that f
     chain_ssh_warn
     for (( i = 1; i <= $#; i++ )); do
         hr "Step $i of $#: ${!i}"
-        rc=0; bash "$SCRIPT_DIR/mediastack.sh" "${!i}" || rc=$?
+        # MS_CHAIN: a step of a chain, its "next, run …" advice is the next step's header instead
+        rc=0; MS_CHAIN=1 bash "$SCRIPT_DIR/mediastack.sh" "${!i}" || rc=$?
         if (( rc )); then
             fail "'${!i}' stopped (exit $rc, above) — nothing was undone."
             chain_left "${@:i}"

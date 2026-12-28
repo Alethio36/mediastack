@@ -10,7 +10,12 @@
 #     writes nothing; days go out as a number
 #   * space: the bin's share of the drive and the drive's free space warn at
 #     their thresholds, the nightly watch notifies ops with the advice, and
-#     mediastack never deletes from the bin itself
+#     mediastack never deletes from the bin on its own: only the operator's
+#     recycle empty does
+#   * the verb: status per arr; days and on/off written and applied; empty
+#     names what goes, asks (or needs --yes), keeps what is younger than
+#     --older-than, and tells ops; the nightly digest says what moved in
+#     since the last one, once, and nothing when nothing did
 #
 #   scripts/test-recycle.sh     run (exit 1 on the first failed check)
 set -euo pipefail
@@ -119,15 +124,52 @@ p=$(recycle_problems $((2*GB)) $((100*GB)) $((5*GB)))
 recycle_usage() { echo $((20*GB)) $((100*GB)) $((5*GB)); }
 notify() { printf '%s\n%s\n' "$2" "$3" > "$T/notified"; }
 recycle_watch
-grep -q 'Recycle bin needs attention' "$T/notified" && grep -q 'delete what you no longer need yourself' "$T/notified" \
+grep -q 'Recycle bin needs attention' "$T/notified" && grep -q 'recycle empty' "$T/notified" \
     || fail_ "the nightly watch must notify ops with the advice: $(cat "$T/notified" 2>/dev/null)"; pass
 envf false; rm -f "$T/notified"; recycle_watch
 [[ ! -e "$T/notified" ]] || fail_ "off: the watch stays quiet"; pass
 
-# ---- mediastack never deletes from the bin ----
-if grep -nE '(^|[^a-z_-])rm( |$)|find .*-delete|unlink ' lib/recycle.sh; then
-    fail_ "lib/recycle.sh deletes something (above) — emptying the bin is the operator's call"
-fi; pass
+# ---- mediastack never deletes from the bin on its own: only recycle empty, the operator's verb ----
+dels=$(awk '/^[a-z_]+\(\) *\{/ { fn = $1 } /(^|[^a-z_-])rm( |$)|find .*-delete|unlink / { print fn ": " $0 }' lib/recycle.sh)
+[[ -z "$(grep -v '^recycle_empty()' <<<"$dels")" ]] || fail_ "lib/recycle.sh deletes outside recycle empty — emptying the bin is the operator's call: $dels"; pass
+[[ "$(grep -rn 'recycle_empty ' lib services mediastack.sh | grep -v '^lib/recycle.sh:.*recycle_empty() {' | cut -d: -f1 | sort -u)" == lib/recycle.sh ]] \
+    && grep -q 'empty)  recycle_empty "$@"' lib/recycle.sh || fail_ "recycle_empty is reached by the verb alone"; pass
+
+# ---- the verb ----
+STATE_DIR=$T/state; mkdir -p "$STATE_DIR"
+maint_lock() { :; }; load_env() { :; }; hr() { :; }
+arr_instances() { printf '%s\n' radarr sonarr; }
+envf true; rm -rf "$T/data/recycle"; mkdir -p "$T/data/recycle/radarr/Movie (2020)" "$T/data/recycle/sonarr"
+head -c 3000 /dev/zero > "$T/data/recycle/radarr/Movie (2020)/old.mkv"; head -c 500 /dev/zero > "$T/data/recycle/sonarr/ep.mkv"
+recycle_usage() { echo 3500 $((100*GB)) $((50*GB)); }
+st=$(cmd_recycle 2>&1; cat "$T/out" 2>/dev/null); rm -f "$T/out"
+[[ "$st" =~ radarr[[:space:]]+1[[:space:]]+3.0KiB && "$st" =~ sonarr[[:space:]]+1[[:space:]]+500B && "$st" == *"after 7 days"* ]] || fail_ "status: per arr, files and size: $st"; pass
+( cmd_recycle days x ) >/dev/null 2>&1 && fail_ "days: a number or nothing"; pass
+applied=0; recycle_apply() { applied=$((applied + 1)); }
+cmd_recycle days 14 >/dev/null 2>&1
+[[ "$(env_get RECYCLE_DAYS)" == 14 && $applied == 1 ]] || fail_ "days 14: written, and applied to the arrs"; pass
+cmd_recycle off >/dev/null 2>&1
+[[ "$(env_get RECYCLE_ENABLED)" == false && $applied == 2 ]] || fail_ "off: written, and applied (ours cleared)"; pass
+cmd_recycle on >/dev/null 2>&1; [[ "$(env_get RECYCLE_ENABLED)" == true ]] || fail_ "on"; pass
+unset -f recycle_apply
+notify() { printf '%s\n%s\n' "$2" "$3" > "$T/notified"; }
+# empty: nothing older than a day yet — nothing deleted
+out=$(recycle_empty --older-than 1 --yes 2>&1; cat "$T/out" 2>/dev/null); rm -f "$T/out"
+[[ "$out" == *"nothing to empty older than 1 days"* && -e "$T/data/recycle/radarr/Movie (2020)/old.mkv" ]] || fail_ "--older-than: what moved in since stays: $out"; pass
+# without a terminal and without --yes: named, refused, nothing deleted
+rc=0; out=$( ( recycle_empty radarr </dev/null ) 2>&1 ) || rc=$?
+[[ $rc != 0 && "$out" == *"1 file(s), 3.0KiB — not deleted without a terminal"* && -e "$T/data/recycle/radarr/Movie (2020)/old.mkv" ]] || fail_ "no terminal, no --yes: refused, nothing deleted: $out"; pass
+( recycle_empty nosuch --yes ) >/dev/null 2>&1 && fail_ "an arr that is not enabled is refused"; pass
+rm -f "$T/notified"; recycle_empty radarr --yes >/dev/null 2>&1; cat "$T/out" > /dev/null 2>&1; rm -f "$T/out"
+[[ ! -e "$T/data/recycle/radarr/Movie (2020)" && -d "$T/data/recycle/radarr" && -e "$T/data/recycle/sonarr/ep.mkv" ]] \
+    || fail_ "empty radarr: its files and emptied folders gone, its own folder and sonarr's bin kept: $(find "$T/data/recycle")"; pass
+grep -q 'Recycle bin emptied' "$T/notified" && grep -q 'radarr: 1 file(s), 3.0KiB' "$T/notified" || fail_ "ops told what went: $(cat "$T/notified" 2>/dev/null)"; pass
+# the digest: what moved in since the last one, once
+rm -f "$T/notified"; state_del "$RECYCLE_DIGEST_STATE"; recycle_digest
+grep -q '1 file(s) moved in since' "$T/notified" && grep -q '(sonarr 1)' "$T/notified" || fail_ "the digest: what moved in, per arr: $(cat "$T/notified" 2>/dev/null)"; pass
+rm -f "$T/notified"   # at once: since the last digest, nothing moved in
+recycle_digest
+[[ ! -e "$T/notified" ]] || fail_ "nothing moved in since: no digest: $(cat "$T/notified")"; pass
 
 # no arr enabled: no recycle bin to have, and doctor does not ask for one
 # (the install matrix: Jellyfin alone failed doctor on its missing folder, 30 Nov 2026)

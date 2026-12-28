@@ -396,6 +396,9 @@ grep -q '^    prowlarr_indexers_retest' <(awk '/^cmd_up\(\)/,/^}/' mediastack.sh
   RT_OUT=([http://prowlarr]='[{"id":2,"isValid":true}]' [http://radarr]='[]' [http://sonarr]='[]'); prowlarr_indexers_retest >/dev/null 2>&1
   [[ "$(grep -m2 radarr "$T/rt.order" | tr '\n' '|')" == "ready http://radarr/ping|key radarr|" ]] || fail_ "an arr's key is read once it answers: $(tr '\n' '|' < "$T/rt.order")"
   http_ready() { return 0; }; arr_key() { echo k; }
+  # arrs with none yet (a new install): one line for them all, not one each (found live 28 Dec 2026: six, twice)
+  RT_OUT=([http://prowlarr]='[{"id":2,"isValid":true}]' [http://radarr]='[]' [http://sonarr]='[]'); out=$(prowlarr_indexers_retest 2>&1)
+  [[ "$out" == *"no indexers yet in radarr, sonarr — nothing to re-test"* && "$out" != *"radarr: no indexers yet"* ]] || fail_ "the arrs with none: one line: $out"
   RT_OUT=([http://prowlarr]='[]'); [[ "$(prowlarr_indexers_retest 2>&1)" == *"prowlarr: no indexers yet"* ]] || fail_ "none is not 'all good'"
   wait_verdict() { declare -gA VERDICT_WHY=([flaresolverr]="is unhealthy"); return 1; }; : > "$T/rt.calls"
   [[ "$(prowlarr_indexers_retest 2>&1)" == *"not re-tested — flaresolverr is unhealthy"* && ! -s "$T/rt.calls" ]] || fail_ "an unhealthy flaresolverr: no test, and said why"

@@ -10,7 +10,7 @@
 #     adds Seerr's entries that waited for the profiles
 #   * a failed provision, a tunnel that cannot reach out, or a failed sync:
 #     the run fails (trash_stop), no record of a sync
-#   * Radarr's cache race (a 500 on a custom format it saved), alone: the
+#   * the arrs' cache race (a 500 on a custom format just saved), alone: the
 #     instance restarted (its cache read afresh — else a 409), then one
 #     more sync, said, every run in the log; again on other formats: again,
 #     up to TRASH_RACE_TRIES; on the same format twice, beside any other
@@ -50,7 +50,7 @@ trash_recyclarr() { # RR_RC: its exit code; RR_LOG: what it printed (RR_RC2 / RR
     local l="RR_LOG$((n + 1))" r="RR_RC$((n + 1))"
     printf '%s\n' "${!l:-recyclarr output}" > "$1"; return "${!r:-0}"
 }
-trash_summarize() { if grep -q '^── sync' "$1"; then echo "wrong log summarized"; else echo "2 profiles updated"; fi; }
+trash_summarize() { echo "summary of $(( $(grep -c '^── sync' "$1" || true) + 1 )) run(s)"; }   # every run's changes: the whole log
 trash_preview_summarize() { echo "${PREVIEW:-3|3 changes previewed}"; }
 state_get() { echo "${SEERR_WAITS:-}"; }; svc_enabled() { [[ "$1" == seerr ]]; }; seerr_wire() { rec seerr; }
 STUBS
@@ -67,7 +67,7 @@ INSTS="" ts; [[ $rc == 0 && -z "$(calls)" ]] && grep -q 'nothing to sync' "$T/ou
 ts
 [[ $rc == 0 && "$(calls)" == "gate radarr sonarr|profiles|provision|gen recyclarr.yml|banner radarr|egress recyclarr|DC pull -q recyclarr|recyclarr sync" ]] \
     || fail_ "a sync: the gate, profiles, provisioning, the config, radarr's banner (sonarr on skip), the tunnel, the pull, then the sync (rc=$rc): $(calls)"; pass
-[[ -s "$TRASH_STAMP" && "$(cat "$TRASH_SUMMARY")" == "2 profiles updated" && "$(cat "$TRASH_LOG")" == "recyclarr output" ]] && grep -q 'trash-sync complete' "$T/out" \
+[[ -s "$TRASH_STAMP" && "$(cat "$TRASH_SUMMARY")" == "summary of 1 run(s)" && "$(cat "$TRASH_LOG")" == "recyclarr output" ]] && grep -q 'trash-sync complete' "$T/out" \
     || fail_ "a sync that ends 0: when, what and its log recorded"; pass
 P_SONARR=720p DOWN_ARR=radarr ts; [[ "$(calls)" == *"gen recyclarr.yml|banner sonarr|egress"* ]] || fail_ "an arr not answering: its banner skipped, the rest go on: $(calls)"; pass
 SEERR_WAITS=yes ts; [[ "$(calls)" == *"recyclarr sync|seerr" ]] || fail_ "Seerr's entries that waited for the profiles: added after a sync: $(calls)"; pass
@@ -79,13 +79,13 @@ NO_EGRESS=1 ts; [[ $rc == 1 && "$(calls)" != *recyclarr\ * && ! -e "$TRASH_STAMP
 RR_RC=1 SEERR_WAITS=yes ts; [[ $rc == 1 && ! -e "$TRASH_STAMP" && -s "$TRASH_LOG" && "$(calls)" != *seerr ]] && grep -q 'recyclarr sync failed' "$T/out" && grep -q 'finished with 1 failure' "$T/out" \
     || fail_ "a failed sync: the run fails, its log kept, no record of a sync, Seerr left waiting (rc=$rc): $(calls)"; pass
 
-# ---- Radarr's cache race (500 on a custom format it saved): one more sync, said; anything else fails as before ----
+# ---- the arrs' cache race (500 on a custom format just saved: Radarr, and Sonarr since): one more sync, said; anything else fails as before ----
 RACE="[ERR] radarr: HTTP 500: The given key '23' was not present in the dictionary.
 [ERR] radarr: Request body: {\"id\":0,\"name\":\"x265 (HD)\"}"
 RR_RC=1 RR_LOG="$RACE" ts
-[[ $rc == 0 && "$(calls)" == *"recyclarr sync|DC restart radarr|recyclarr sync" && -s "$TRASH_STAMP" && "$(cat "$TRASH_SUMMARY")" == "2 profiles updated" ]] \
-    && grep -q 'Radarr answered 500 on custom format(s) it saved (x265 (HD): its cache' "$T/out" && grep -q "The given key '23'" "$TRASH_LOG" && grep -q '^── sync 2 ' "$TRASH_LOG" \
-    || fail_ "the cache race: the instance restarted (its cache read afresh), then a second sync, said; both runs in the log, the second one summarized (rc=$rc): $(calls)"; pass
+[[ $rc == 0 && "$(calls)" == *"recyclarr sync|DC restart radarr|recyclarr sync" && -s "$TRASH_STAMP" && "$(cat "$TRASH_SUMMARY")" == "summary of 2 run(s)" ]] \
+    && grep -q "radarr answered 500 on custom format(s) it had just saved (x265 (HD): the arrs' cache race" "$T/out" && grep -q "The given key '23'" "$TRASH_LOG" && grep -q '^── sync 2 ' "$TRASH_LOG" \
+    || fail_ "the cache race: the instance restarted (its cache read afresh), then a second sync, said by the instance it hit; both runs in the log, both summarized (found live 28 Dec 2026: the first run's changes went unsaid) (rc=$rc): $(calls)"; pass
 # the instance not answering after its restart: no second sync, the sync fails (a 409 would follow otherwise: 02-library, 13 Dec 2026)
 RR_RC=1 RR_LOG="$RACE" DOWN_ARR=radarr ts
 [[ $rc == 1 && "$(grep -c '^recyclarr sync' "$T/calls")" == 1 && ! -e "$TRASH_STAMP" ]] && grep -q 'radarr did not answer after its restart' "$T/out" \
@@ -99,9 +99,12 @@ RR_RC=1 RR_LOG="$RACE" RR_RC2=1 RR_LOG2="$RACE" ts
 RACE2="[ERR] radarr: HTTP 500: The given key '34' was not present in the dictionary.
 [ERR] radarr: Request body: {\"id\":0,\"name\":\"iT\",\"specifications\":[]}"
 RR_RC=1 RR_LOG="$RACE" RR_RC2=1 RR_LOG2="$RACE2" ts
-[[ $rc == 0 && "$(grep -c '^recyclarr sync' "$T/calls")" == 3 && -s "$TRASH_STAMP" && "$(cat "$TRASH_SUMMARY")" == "2 profiles updated" ]] \
-    && grep -q '(iT: its cache' "$T/out" && grep -q '^── sync 3 ' "$TRASH_LOG" \
-    || fail_ "the race on another format next time: a third sync, done, the last one summarized (rc=$rc): $(calls)"; pass
+[[ $rc == 0 && "$(grep -c '^recyclarr sync' "$T/calls")" == 3 && -s "$TRASH_STAMP" && "$(cat "$TRASH_SUMMARY")" == "summary of 3 run(s)" ]] \
+    && grep -q "(iT: the arrs' cache race" "$T/out" && grep -q '^── sync 3 ' "$TRASH_LOG" \
+    || fail_ "the race on another format next time: a third sync, done, every run summarized (rc=$rc): $(calls)"; pass
+# the retry's "already existed … replaced" is the first run's work: said to be expected
+RR_RC=1 RR_LOG="$RACE" RR_LOG2="[WRN] radarr: 3 custom format(s) already existed in the service and were replaced by Recyclarr: a, b, c" ts
+grep -q 'its first run made before the 500 — expected after a retry' "$T/out" || fail_ "after a retry, the replaced-formats warning explained: $(cat "$T/out")"; pass
 RACE3=${RACE2//iT/AV1}; RACE4=${RACE2//iT/LQ}
 RR_RC=1 RR_LOG="$RACE" RR_RC2=1 RR_LOG2="$RACE2" RR_RC3=1 RR_LOG3="$RACE3" RR_RC4=1 RR_LOG4="$RACE4" ts
 [[ $rc == 1 && "$(grep -c '^recyclarr sync' "$T/calls")" == 4 && ! -e "$TRASH_STAMP" ]] \

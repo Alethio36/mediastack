@@ -1454,5 +1454,6 @@ timer_write() { # timer_write UNIT DESCRIPTION VERB ONCALENDAR — write, enable
     timer_service_render "$desc" "$verb" | sudo tee "$SYSTEMD_DIR/$unit.service" >/dev/null
     timer_timer_render "$desc" "$sched"   | sudo tee "$SYSTEMD_DIR/$unit.timer" >/dev/null
     sudo systemctl daemon-reload
-    sudo systemctl enable --now "$unit.timer"
+    # quiet: its "Created symlink …" is no news; a failure is, with systemd's own words
+    local out; out=$(sudo systemctl enable --now "$unit.timer" 2>&1) || die "could not enable $unit.timer: $(oneline "$out") — check: systemctl status $unit.timer"
 }

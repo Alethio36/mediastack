@@ -164,7 +164,7 @@ rm -f "$T/posts"; jf_plugin_task k >/dev/null
 eq "mediastack: its own updater off" "$(cat "$T/posts")" "POST /ScheduledTasks/f9b057c0/Triggers []"; pass
 WIRE_DRY=1; rm -f "$T/posts"; jf_plugin_task k >/dev/null; [[ ! -e "$T/posts" ]] || fail_ "a dry run changes nothing"; WIRE_DRY=0; pass
 TASKS=$(jq '.[0].Triggers = []' <<<"$TASKS"); rm -f "$T/posts"
-[[ "$(jf_plugin_task k)" == *"its own plugin updater is off"* && ! -e "$T/posts" ]] || fail_ "already off: said, nothing written"; pass
+[[ "$(jf_plugin_task k)" == *"its built-in plugin updater is off"* && ! -e "$T/posts" ]] || fail_ "already off: said, nothing written"; pass
 sed -i 's/=mediastack/=jellyfin/' "$ENV_FILE"; jf_plugin_task k >/dev/null
 eq "jellyfin, none left: its default schedule back" "$(cat "$T/posts")" "POST /ScheduledTasks/f9b057c0/Triggers $JF_PLUGIN_TASK_DEFAULT"; pass
 TASKS=$(jq '.[0].Triggers = [{"Type":"DailyTrigger","TimeOfDayTicks":1}]' <<<"$TASKS"); rm -f "$T/posts"

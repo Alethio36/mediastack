@@ -245,11 +245,12 @@ the way. **agreed**
 | `up` | renders, starts what is not running, recreates what changed, the leak gate before the VPN group | already re-run nightly by backups; the gate proven by three soaks |
 | panel install | the `olivetin` user, key, sudo rule and config exist and match | re-run on an installed panel changes nothing |
 | `wire` | every role compares before it writes (`wire --verify` is the same code without the writes) | a second `wire` right after the first reports no changes |
-| `trash-sync` | recyclarr is idempotent; the sentinel banners are created once | a second run reports no changes |
+| `trash-sync` | recyclarr is idempotent; the managed-by notices are created once | a second run reports no changes |
 
 - **A dropped SSH session:** before it starts, the chain checks for an SSH
   session outside tmux or screen (`SSH_CONNECTION` set, `TMUX` and `STY`
-  not) and says so: the time to expect (~15–20 min) and that running
+  not) and says so: that a first run takes a while (no number: a fixed
+  estimate was wrong by half, 28 Dec 2026) and that running
   `./mediastack.sh configure` again carries on. **agreed** (a background
   systemd job was considered and rejected: root context and terminal
   handling for no gain over re-running)

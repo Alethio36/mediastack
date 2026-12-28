@@ -181,6 +181,9 @@ logo=$(jq -r '.results[0].branding_logo' "$AKB")
 [[ "$(jq -r '.results[] | select(.slug == "mediastack-getting-started") | .meta_icon' "$AKA")" =~ ^mediastack/icons/getting-started-[0-9a-f]{12}\.png$ ]] \
     || fail_ "the Start here card: the kit's icon (found live: a bare letter)"; pass
 ! grep -q other-card "$AKP" || fail_ "a card that is not mediastack's: left alone"; pass
+# the cards' icons in one line, not one each (found live 28 Dec 2026: 21 lines)
+grep -qE "OK authentik: [0-9]+ card icon\(s\) set — .*jellyfin.*Start here|OK authentik: [0-9]+ card icon\(s\) set — .*Start here.*jellyfin" "$T/out" && ! grep -q "jellyfin's card icon — " "$T/out" \
+    || fail_ "the icons set: one line naming them: $(grep -i icon "$T/out")"; pass
 : > "$AKP"; authentik_brand_apply > "$T/out" 2>&1
 [[ ! -s "$AKP" ]] || fail_ "the same kit again: nothing sent ($(cat "$AKP"))"; pass
 jq -c '.results[0].branding_default_flow_background = "uploads/mine.jpg"' "$AKB" > "$AKB.n" && mv "$AKB.n" "$AKB"

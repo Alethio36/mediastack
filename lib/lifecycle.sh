@@ -86,7 +86,7 @@ your VPN — HAVE THIS READY: a NordVPN access token (nordvpn.com -> Services
 -> NordVPN -> "Set up NordVPN manually"), or your provider's WireGuard key
 or OpenVPN login (some also give a certificate file), or your own config file.
 With HTTPS: your domain and its Cloudflare token. Then it starts everything,
-connects the apps and checks the result (~15-20 min on a first run).
+connects the apps and checks the result, step by step.
 EOT
     # install carries on into configure (docs/design-install.md, "The flow"); answers given: without asking
     if (( ${#ANSWERS_OPTS[@]} )); then

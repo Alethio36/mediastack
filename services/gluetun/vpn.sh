@@ -87,8 +87,10 @@ vpn_reattach_guard() {
         ok "re-pinned ${#stale[@]} dependent(s) onto the live gluetun"
     fi
     # what was checked, not what the config lists: a stopped member is not
-    # verified (recyclarr, run only by trash-sync, is not a member)
-    local idle; idle=$(( $(vpn_group | wc -l) - running ))
+    # verified (recyclarr, run only by trash-sync, is not a member). Counted
+    # from the list checked: the VPN group leaves out Unbound, which runs in
+    # gluetun's namespace too (found live 28 Dec 2026: "9 not running", ten named)
+    local idle=$(( ${#vdeps[@]} - running ))
     if (( idle <= 0 )); then ok "VPN attachment verified: all $running dependent(s) on the live gluetun"
     else ok "VPN attachment verified: $running running dependent(s) on the live gluetun ($idle not running — checked when they start)"; fi
 }
@@ -329,6 +331,7 @@ leak_test_run() { # leak_test_run KILLSWITCH LOCAL -> returns the verdict (0/1/2
     hr "leak-test: host port sweep"
     render
     for s in $(svc_managed_where mediastack.vpn true); do
+        svc_enabled "$s" || continue   # the catalogue's others are not on this host (CI checks every compose file)
         if jq -e --arg s "$s" '.services[$s].ports // [] | length == 0' <<<"$RENDERED_JSON" >/dev/null; then
             lt_pass "$s publishes no ports of its own"
         else lt_fail "$s publishes host ports directly — must go through gluetun"; fi

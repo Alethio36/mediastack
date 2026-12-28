@@ -56,8 +56,11 @@ malformed override fails the sync loudly rather than being skipped.
 ## Mechanics
 
 `trash-sync` regenerates `${CONFIG_ROOT}/recyclarr/recyclarr.yml` from `.env` +
-overrides on every run (generated file — never edit it), pushes the sentinel
-banner (idempotent), then runs the one-shot recyclarr container
+overrides on every run (generated file — never edit it), adds each arr's
+managed-by notice (idempotent: a custom format named "[!] Synced by mediastack —
+tune via custom/trash-overrides.yml" that never matches a release and sorts
+first, a "don't touch here" sign for anyone opening the arr's custom formats),
+then runs the one-shot recyclarr container
 (`services/recyclarr/compose.yml`, profile-gated so `up` never starts it; it shares
 gluetun's namespace, so instance URLs are localhost and guide fetches ride
 the tunnel). Success stamps `local/trash-last-sync`; `doctor` warns when it
@@ -65,22 +68,24 @@ is missing, or when the last scheduled update ran (more than 6h ago) without
 the sync stamping after it. The sync's age follows the update schedule — a
 weekly schedule syncs weekly — so age alone is never the warning.
 
-**Radarr's cache race.** Radarr can answer HTTP 500 ("The given key '23'
-was not present in the dictionary") on a custom format it did save: it reads
-the new one back from a cache that does not have it yet (seen once in 22
-installs, Radarr v7.0.3, Dec 2026). When that is the sync's only error,
+**The arrs' cache race.** Radarr and Sonarr can answer HTTP 500 ("The given
+key '23' was not present in the dictionary") on a custom format they did
+save: they read the new one back from a cache that does not have it yet
+(seen once in 22 installs, Radarr v7.0.3, Dec 2026; Sonarr's anime instance,
+28 Dec 2026). When that is the sync's only error,
 trash-sync says so, restarts that instance — its cache still lacks the
 format, and a second sync straight after would create it again and be refused
 (HTTP 409 "constraint failed", seen once in 36 installs) — and syncs once
-more: Recyclarr adopts the saved format by name. The race can meet another
+more: Recyclarr adopts the saved format by name (and says that it "already
+existed … replaced", which trash-sync explains as expected). The race can meet another
 format in that next sync (seen Dec 2026), so it restarts and syncs again,
 up to three times, as long as each time is on formats not met before; every
-run is in `local/trash-sync.log`. On the same format twice, or beside any
+run is in `local/trash-sync.log`, and the summary counts every run's changes. On the same format twice, or beside any
 other error, the sync fails as it always does.
 
 The pinned `recyclarr:8` image is refreshed (patch releases) at the start of every trash-sync; a major version bump is a schema migration and stays a deliberate manual tag change in `services/recyclarr/compose.yml`.
 
-Preview without applying: `./mediastack.sh trash-sync --dry-run`. It regenerates the config to a scratch copy (`recyclarr.preview.yml`, removed afterwards), reports whether the live `recyclarr.yml` would change, previews the sentinel banners, and runs `recyclarr sync --preview` against the scratch copy — nothing is written to the arrs, `.env`, or the run records in `local/`. It needs a prior real run (recyclarr provisioned, profile choices answered) and a terminal, and refuses otherwise: recyclarr renders its preview only on a TTY (any redirected stdout, or `--debug`, switches it to log mode and the preview is discarded), so the preview container is run with a forced pseudo-TTY.
+Preview without applying: `./mediastack.sh trash-sync --dry-run`. It regenerates the config to a scratch copy (`recyclarr.preview.yml`, removed afterwards), reports whether the live `recyclarr.yml` would change, previews the managed-by notices, and runs `recyclarr sync --preview` against the scratch copy — nothing is written to the arrs, `.env`, or the run records in `local/`. It needs a prior real run (recyclarr provisioned, profile choices answered) and a terminal, and refuses otherwise: recyclarr renders its preview only on a TTY (any redirected stdout, or `--debug`, switches it to log mode and the preview is discarded), so the preview container is run with a forced pseudo-TTY.
 
 ## Nightly pipeline
 

@@ -1062,6 +1062,7 @@ cmd_up()   {
     prowlarr_indexers_retest
     if svc_enabled gluetun && ! leak_gate_closed; then vpn_pf_sync; fi   # the forwarded port into the download client (services/gluetun/portfwd.sh)
     (( repointed )) || exit 1
+    [[ -z "${MS_CHAIN:-}" ]] || return 0   # a step of configure's chain: what comes next is its next step
     cat <<'EOT'
 Check on it:   ./mediastack.sh status    (what's running, health, versions)
 Verify it:     ./mediastack.sh doctor    (full audit with fixes)
@@ -1686,6 +1687,7 @@ VERBS=(
     "trash-sync~trash-sync [--dry-run]~allow=--dry-run~Connect~Sync TRaSH Guides quality profiles to the arrs (--dry-run previews drift).~lock"
     "support~support [--note TEXT] [--logs SVC,...] [--custom] [--host-events]~free~Check~One text file to send to whoever helps you: the system, settings (no secrets), the stack, reachability, doctor, wire --verify and recent runs — redacted, checked, never sent by itself (--logs, --custom, --host-events add more).~read"
     "doctor~doctor [--scheduled]~allow=--scheduled~Check~Full health/permission/port/backup audit; every failure states its fix (--scheduled: the timer's run — problems go to ops, the run itself succeeds).~read"
+    "recycle~recycle [status | days <N> | on | off | empty [<arr>] [--older-than <days>] [--yes]]~free~Maintain~The arrs' recycle bin: what it holds per arr, how many days it keeps files, on or off, and emptying it now (it shows what goes and asks first).~own"
     "log-errors~log-errors [list | show <app> <number> | ack <app> <number>... | unack <app> <number>...]~free~Check~The apps' errors by kind: what waits for acknowledgement, one kind's line and days, acknowledge or put back.~read"
     "audit~audit [status|on|off|report [--since DATE] [--path TEXT]]~free~Check~Deletion attribution (opt-in): who deleted or renamed media; 'report' reads the history, 'status' proves it live.~own"
     "crowdsec~crowdsec [decisions|unban <address>]~max=2~Check~CrowdSec at the edge: the addresses it has stopped (decisions), or let one through again (unban) — someone of yours locked out.~read"

@@ -476,7 +476,7 @@ indexer_test_report() { # indexer_test_report APP API-BASE KEY TESTALL-RESULTS â
 }
 
 arr_indexers_retest() { # after Prowlarr's indexers pass: each arr re-tests its own, clearing the backoff a cold start left in it
-    local s key base out
+    local s key base out none=()
     for s in $(arr_instances); do
         [[ "$(c_state "$(svc_cname "$s")")" == running ]] || continue
         # a new arr writes its key on its first start, before it answers: the
@@ -487,8 +487,11 @@ arr_indexers_retest() { # after Prowlarr's indexers pass: each arr re-tests its 
         base="$(arr_url "$s")/api/$(arr_apiver "$s")"
         http_ready "$s" "$base/system/status" '^200$' -H "X-Api-Key: $key" || continue
         out=$(API_TIMEOUT=$PROWLARR_TEST_WAIT api POST "$base/indexer/testall" "$key" '{}') || true   # soft read: a failing indexer answers 400 with the results; the report reads them
+        # none yet (a new install): said once for them all below, not a line each
+        if [[ "$(jq 'if type == "array" then length else -1 end' <<<"$out" 2>/dev/null)" == 0 ]]; then none+=("$s"); continue; fi
         indexer_test_report "$s" "$base" "$key" "$out" || true   # named in the report; the next arr is still re-tested
     done
+    (( ${#none[@]} == 0 )) || info "no indexers yet in $(printf '%s, ' "${none[@]}" | sed 's/, $//') â€” nothing to re-test (they come from Prowlarr)"
 }
 
 # ---- rotate-secrets (lib/rotate.sh) ----

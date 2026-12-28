@@ -478,12 +478,13 @@ cmd_frontdoor_install() {
     fi
     if signin_is authentik; then signin="Sign in through the portal ($PORTAL_ADMIN group); its own admin, $(env_get PANEL_ADMIN_USER), is the way in without it."
     else signin="Log in as $(env_get PANEL_ADMIN_USER) — its password: ./mediastack.sh credentials (change it: set-credentials panel)."; fi
+    # a step of configure's chain: up is its next step
+    [[ -n "${MS_CHAIN:-}" ]] || echo "Bring it up:   ./mediastack.sh up        (starts the 'olivetin' container)"
     cat <<EOT
-Bring it up:   ./mediastack.sh up        (starts the 'olivetin' container)
 Reach it:      $url  (LAN)
 $signin
 
-Host-side checks worth confirming once (needs the live box):
+Worth confirming once, with the panel up:
   * sshd accepts the olivetin key from containers (host-gateway reachable, sshd up)
   * dropdowns are filled now and every 5 min by mediastack-frontdoor-refresh.timer
 EOT

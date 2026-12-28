@@ -267,6 +267,13 @@ out=$(ON=" alpha beta delta " loop gamma)
 out=$( WIRE_VERIFY=1; wire_is_blind() { [[ $1 == beta ]]; }; loop all )
 [[ "$out" == *"SKIPPED beta "* && "$out" != *"SETUP beta"* && "$out" != *"CONN beta"* && "$out" == *"IDX gamma beta"* ]] \
     || fail_ "--verify: a blind family's turn skipped and listed; another's code still reads its pairs: $out"; pass
+# each turn's header says where the run is: "wire: beta (2 of 4)" — the turns that show, counted first
+tags=$( alpha_wire() { echo "T alpha $WIRE_TURN_TAG"; }; beta_wire() { echo "T beta $WIRE_TURN_TAG"; }
+        gamma_wire() { echo "T gamma $WIRE_TURN_TAG"; }; delta_wire() { echo "T delta $WIRE_TURN_TAG"; }; loop all )
+[[ "$tags" == "T alpha 1 of 4|"*"2 of 4|"*"3 of 4|"*"T gamma 4 of 4|"* ]] || fail_ "each turn knows its place, n of m: $tags"; pass
+realhr=$(sed -n '/^hr() /,/^}/p' lib/common.sh)
+[[ "$( eval "$realhr"; WIRE_TURN_TAG="2 of 4" hr "wire: beta")" == "── wire: beta (2 of 4) ──"* && "$( eval "$realhr"; WIRE_TURN_TAG="2 of 4" hr "doctor: x")" == "── doctor: x ──"* ]] \
+    || fail_ "a wire header carries its place; no other header does"; pass
 # a connect is called bare: in a condition, errexit would be off inside it (a step's failure hidden)
 ! grep -qE 'relation_connect [^;]*(\|\||&&)' <(declare -f wire_turn) && ! grep -qE '"\$fn"[^;]*(\|\||&&)' <(declare -f wire_turn rel_connect_one wire_session) \
     || fail_ "the loop calls setups, sessions and connects bare, never in a condition"; pass
@@ -312,7 +319,7 @@ out=$(own eval 'svc_enabled() { [[ $1 == authentik ]]; }; wire_authentik_alerts(
 out=$(own eval 'svc_enabled() { [[ $1 == sonarr ]]; }; svc_cname() { echo "$1"; }; c_state() { echo running; }; clamav_gate_set() { echo "GATE $1 $2"; }; relation_connect sonarr virus-scan')
 [[ "$out" == "GATE sonarr off" ]] || fail_ "ClamAV off: the import gate switched off in the arr: $out"; pass
 out=$(own eval 'svc_label() { echo lidarr; }; seerr_media_manager_connect lidarr seerr')
-[[ "$out" == *"seerr does not manage lidarr — skipped"* ]] || fail_ "Seerr asks for films and series only: $out"; pass
+[[ -z "$out" ]] || fail_ "Seerr asks for films and series only — the others pass in silence (found live 28 Dec 2026: a line each, twice): $out"; pass
 
 # every connect named in the code is one that exists (12b stage 2 left a renamed one called on an error path)
 while read -r fn; do
