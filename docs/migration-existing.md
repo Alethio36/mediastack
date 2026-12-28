@@ -72,16 +72,49 @@ sides (docs/commands.md).
 
 **Two ways in:**
 - *The same host*, the old stack's folders where they are: sections 1–4 —
-  nothing moves, `.env` points at your existing paths.
+  `.env` points at your existing paths. The apps' folders are used in place,
+  so the cold copy of section 1 is your way back: the stack's images may be
+  newer than the old ones, and an app's first start on a newer image
+  upgrades its database, one way — the old image may refuse it after.
 - *A new host*: section 5 — each app's folder copied across, the media
   visible on both (one NAS share mounted on each), or moved by you first.
+  The old host's folders are only read: they are the way back.
+
+Another web app on the same host (Nextcloud, a dashboard) with a proxy of its
+own: [Other services on the same host](#other-services-on-the-same-host),
+before you cut over.
 
 ## 1. Safety net
+Three things, all before anything of mediastack starts.
+
+**The old stack's definition, in Git, its secrets kept out.** Its `.env` (and
+any secrets files) hold every password it has; a repo of them is a copy of
+every secret, kept for good:
 ```
 cd /path/to/old-stack
-git init 2>/dev/null; git add -A; git commit -m "pre-migration state"
-sudo docker compose config > /tmp/before.yaml
+git init -q 2>/dev/null
+printf '%s\n' '.env' '*.env' 'secrets/' '*.key' '*.pem' >> .gitignore
+git add -A && git status --short      # check the list: no .env, no secrets — or unstage them (git rm --cached <file>)
+git commit -qm "pre-migration state"
+sudo docker compose images > ~/before-images.txt   # what ran: a floating tag (:latest) may pull something newer on the way back
+( umask 077; sudo docker compose config > ~/before.yaml )   # the rendered definition holds its secrets: yours alone, deleted after section 3
 ```
+
+**A cold copy of every app's config** — the old stack stopped while it is
+taken (an app's database copied while the app writes is not a copy you can
+start from), its auto-updater first:
+```
+cd /path/to/old-stack && sudo docker compose stop
+( umask 077; sudo tar -C /your/config -cpzf ~/config-before-mediastack.tgz . )   # every app's keys and passwords: keep it private
+sudo docker compose start        # only if you are not cutting over yet
+```
+It needs room for the configs once more (Jellyfin's art can be gigabytes). On
+a new host the old host's folders, only ever read, are this copy already.
+
+**Rehearse the way back once** (section 4): after mediastack's first `up` and
+a look, go back — the old stack on the cold copy, its images as
+`before-images.txt` names them — check it works as it did, then cut over
+again. A way back you have used is one you can trust.
 
 ## 2. Bring in mediastack
 Clone this repo (separate directory), `./mediastack.sh install`, then
@@ -93,10 +126,11 @@ matching UIDs means zero chown, zero data movement.
 ## 3. Prove equivalence before touching anything
 ```
 ./mediastack.sh doctor          # permissions vs your existing tree
-sudo docker compose --project-directory . config > /tmp/after.yaml
-diff /tmp/before.yaml /tmp/after.yaml | less
+( umask 077; sudo docker compose --project-directory . config > ~/after.yaml )
+diff ~/before.yaml ~/after.yaml | less
 ```
-Iterate on `.env` (ports, names, paths) until differences are intentional.
+Iterate on `.env` (ports, names, paths) until differences are intentional,
+then `rm ~/before.yaml ~/after.yaml` — both hold secrets.
 If your old project name differs from `mediastack`, stop the old stack
 (`docker compose down` in the OLD directory) before step 4, or ports
 collide.
@@ -106,8 +140,17 @@ collide.
 ./mediastack.sh up
 ./mediastack.sh doctor && ./mediastack.sh status
 ```
-Rollback at any point: `down` here, `up` in the old directory — state never
-moved, so both definitions point at the same configs.
+**The way back, at any point:** the configs back as the cold copy had them —
+mediastack's tries kept aside, never mixed in — then the old stack:
+```
+./mediastack.sh down
+sudo mv /your/config /your/config.mediastack-tried
+sudo mkdir /your/config && sudo tar -C /your/config -xpzf ~/config-before-mediastack.tgz
+cd /path/to/old-stack && sudo docker compose up -d
+```
+`down` and `up` alone are not a way back once mediastack's images have
+started on the old folders: a newer image upgrades an app's database, and
+the old image may not open it again.
 
 ## 5. Onto a new host
 Install and configure the new host first — its UID map matched to the old
@@ -141,20 +184,45 @@ database at `/config/data/jellyfin.db` and its settings files in
 `/config/config/`. The linuxserver image nests the database one level deeper
 (`/config/data/data/jellyfin.db`) and keeps the settings files (`system.xml`,
 `network.xml`, `encoding.xml`, `branding.xml` …) at the top of `/config`.
-One-time fix, stack stopped — both halves move:
+
+**First, the versions.** The new Jellyfin's first start upgrades the
+database to its own version, one way. The old one's version (Dashboard →
+About) must be the same as the stack's or older — the stack's is the tag in
+`services/jellyfin/compose.yml` (`grep 'image: jellyfin/' services/jellyfin/compose.yml`).
+Newer than the stack's: update the stack first, never downgrade Jellyfin.
+
+One-time conversion, both stacks stopped — **built from a copy**: the
+original is only renamed, its contents untouched, so the old image still
+starts on it:
 ```
-sudo mv /your/config/jellyfin /your/config/jellyfin-lsio
-sudo mv /your/config/jellyfin-lsio/data /your/config/jellyfin
+sudo mv /your/config/jellyfin /your/config/jellyfin-lsio          # the original: renamed, never changed
+sudo cp -a --reflink=auto /your/config/jellyfin-lsio/data /your/config/jellyfin
 sudo mkdir -p /your/config/jellyfin/config
-sudo mv /your/config/jellyfin-lsio/*.xml /your/config/jellyfin/config/
+sudo cp -a /your/config/jellyfin-lsio/*.xml /your/config/jellyfin/config/
 # check: /your/config/jellyfin/data/jellyfin.db and /your/config/jellyfin/config/system.xml exist
 ```
+It needs room for Jellyfin's folder twice (instant on btrfs or XFS: the
+reflink shares the blocks). Jellyfin's way back alone: `down`, then
+`sudo mv /your/config/jellyfin /your/config/jellyfin-tried && sudo mv /your/config/jellyfin-lsio /your/config/jellyfin`.
 Keep `jellyfin-lsio` until the new Jellyfin has run and its settings look
-right (server name, network, transcoding): what is left in it is the old
-image's logs and cache, nothing the new one reads. Then
+right (server name, network, transcoding), then delete it. Then
 `./mediastack.sh fix-perms jellyfin`. To keep the linuxserver image
 instead, override the jellyfin image and the jellysearch mount in
 `custom/override.yml`.
+
+## Other services on the same host
+mediastack's edge (Traefik) takes ports 80 and 443. Another web app on the
+host with a proxy of its own on them — Nextcloud, a dashboard — keeps the
+edge from starting. Settle it before cutting over:
+- **Behind mediastack's edge:** the other app's proxy moved off 80 and 443
+  (or off), and a route for the app in `custom/proxy.d/` — one file, its
+  name and the address it answers on, a sign-in in front of it if it needs
+  one ([edge.md](edge.md#proxying-something-that-isnt-in-the-stack)). Yours:
+  applied by the next `up`, kept by every upgrade, in every restore point.
+- **Apart:** on another host, or its proxy on other ports.
+
+mediastack never starts, stops or updates another compose project; only the
+ports are shared.
 
 ## Jellyfin: when its paths must change
 Copied with the media at the same container paths, Jellyfin keeps
