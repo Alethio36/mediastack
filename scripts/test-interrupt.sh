@@ -156,8 +156,11 @@ traefik_router_requests_total{code="401",method="GET",protocol="http",router="ac
 traefik_router_requests_total{code="200",method="POST",protocol="http",router="activity-audiobookshelf@file",service="audiobookshelf@file"} 1.5e+06
 traefik_router_requests_total{code="200",method="GET",protocol="http",router="navidrome@file",service="navidrome@file"} 999'
 svc_enabled() { [[ "$1" == traefik ]]; }; svc_cname() { echo "ms-$1"; }
-sudo() { [[ "$1 $2" == "docker exec" ]] && printf '%s\n' "$METRICS"; }
+sudo() { case "$1 $2" in "docker exec") printf '%s\n' "$METRICS" ;; "docker inspect") echo "${TRAEFIK_RUNNING:-true}" ;; esac; }
 eq "the activity routes' answers below 400, summed; others ignored" "$(activity_read | sort | paste -sd'|')" "activity-audiobookshelf 1500000|activity-navidrome-api 15"; pass
+# Traefik not running (an install's first start: not made yet) is its own answer, asked of Docker before any exec
+rc=0; why=$(TRAEFIK_RUNNING=false activity_read) || rc=$?
+[[ "$rc" == 2 && "$why" == "Traefik is not running" ]] || fail_ "Traefik not running: rc 2, said [$rc $why]"; pass
 
 ROUTERS="activity-navidrome-api"
 activity_routers() { printf '%s\n' $ROUTERS; }
@@ -198,6 +201,14 @@ activity_read() { echo "activity-navidrome-api 30"; }
 svc_label() { [[ "$1 $2" == "navidrome mediastack.activity" ]] && echo "/rest/stream"; return 0; }
 jellyfin_playing() { echo "alice, bob"; }
 eq "who is using what" "$(inuse_lines jellyfin navidrome kavita | paste -sd'|')" $'jellyfin\talice, bob playing in Jellyfin|navidrome\tsomeone in Navidrome (0 min ago)'; pass
+# Traefik not running: nobody reaches an app through it — no one behind it, and no warning (found live 28 Dec
+# 2026: an install's first start warned "No such container: mediastack-traefik")
+activity_read() { echo "Traefik is not running"; return 2; }
+out=$(inuse_lines jellyfin navidrome 2>&1)
+[[ "$out" == $'jellyfin\talice, bob playing in Jellyfin' ]] || fail_ "Traefik not running: Jellyfin still asked, nobody behind Traefik, nothing warned [$out]"; pass
+activity_read() { echo "Traefik's counters are unreadable: wget: bad address"; return 1; }
+out=$(inuse_lines navidrome 2>&1)
+[[ "$out" == *"cannot tell who uses the apps behind Traefik — Traefik's counters are unreadable"* ]] || fail_ "Traefik running and unreadable: still warned [$out]"; pass
 # counters unreadable (Traefik before its new config loads, found live 8 Dec 2026: the
 # warning was read as someone in use, and the upgrade refused): said on stderr, nobody counted
 activity_read() { echo "Traefik's counters are unreadable: connection refused"; return 1; }

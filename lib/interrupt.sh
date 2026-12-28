@@ -41,10 +41,13 @@ activity_routers() { # the activity routers in the generated routes, one per lin
 }
 activity_router_svc() { local r=${1#activity-}; echo "${r%-api}"; }   # activity-navidrome-api -> navidrome
 
-activity_read() { # -> "ROUTER COUNT" per activity router Traefik has counted (answers below 400); rc 1 with the reason
-    local out
+activity_read() { # -> "ROUTER COUNT" per activity router Traefik has counted (answers below 400); rc 1 with the reason; rc 2: Traefik is not running
+    local out c
     svc_enabled traefik || { echo "Traefik is not enabled"; return 1; }
-    out=$(sudo docker exec "$(svc_cname traefik)" wget -qO- "http://127.0.0.1:$ACTIVITY_PORT/metrics" 2>&1) \
+    c=$(svc_cname traefik)
+    # asked of Docker now, not the inspect cache: a run that is starting or recreating the stack changes it under us
+    [[ "$(sudo docker inspect --type container -f '{{.State.Running}}' "$c" 2>/dev/null)" == true ]] || { echo "Traefik is not running"; return 2; }
+    out=$(sudo docker exec "$c" wget -qO- "http://127.0.0.1:$ACTIVITY_PORT/metrics" 2>&1) \
         || { echo "Traefik's counters are unreadable: $(oneline "$out")"; return 1; }   # addr-ok: Traefik's own loopback, asked from inside its container
     awk '/^[a-z]+_router_requests_total\{/ {
             if (!match($0, /router="activity-[^"@]*/)) next
@@ -55,10 +58,11 @@ activity_read() { # -> "ROUTER COUNT" per activity router Traefik has counted (a
          END { for (r in n) printf "%s %d\n", r, n[r] }' <<<"$out"
 }
 
-activity_sample() { # read the counters into local/state (activity-<router>: COUNT CHANGED FIRST-SEEN); rc 1 with the reason
-    local routers counts r now cur pc pchg pfirst chg
+activity_sample() { # read the counters into local/state (activity-<router>: COUNT CHANGED FIRST-SEEN); rc 1 with the reason; rc 2: Traefik is not running
+    local routers counts r now cur pc pchg pfirst chg rc=0
     routers=$(activity_routers); [[ -n "$routers" ]] || return 0
-    counts=$(activity_read) || { echo "$counts"; return 1; }
+    counts=$(activity_read) || rc=$?
+    (( rc == 0 )) || { echo "$counts"; return "$rc"; }
     now=$(date +%s)
     for r in $routers; do
         cur=$(awk -v r="$r" '$1 == r { print $2 }' <<<"$counts"); cur=${cur:-0}
@@ -155,7 +159,7 @@ interrupt_expand() { # interrupt_expand SVC...|everyone -> the enabled services 
 }
 
 inuse_lines() { # inuse_lines SVC... -> "SVC<TAB>who" for each that someone is using (sampled now)
-    local s who t why sampled=0
+    local s who t why sampled=0 rc edge_down=0
     for s in "$@"; do
         if [[ "$s" == jellyfin ]]; then
             who=$(jellyfin_playing)
@@ -164,10 +168,15 @@ inuse_lines() { # inuse_lines SVC... -> "SVC<TAB>who" for each that someone is u
         fi
         [[ -n "$(svc_label "$s" mediastack.activity)" ]] && svc_enabled traefik || continue
         if (( ! sampled )); then
-            sampled=1
+            sampled=1; rc=0
+            why=$(activity_sample) || rc=$?
+            # Traefik not running (not made yet at an install's first start, or being recreated): nobody reaches
+            # an app through it, so there is no one behind it to wait for — no warning (found live 28 Dec 2026)
+            if (( rc == 2 )); then edge_down=1
             # said on stderr: what this prints is read as who is using what
-            why=$(activity_sample) || warn "cannot tell who uses the apps behind Traefik — $why (only Jellyfin is asked)" >&2
+            elif (( rc )); then warn "cannot tell who uses the apps behind Traefik — $why (only Jellyfin is asked)" >&2; fi
         fi
+        (( ! edge_down )) || continue
         t=$(activity_recent "$s") || continue
         printf '%s\t%s\n' "$s" "someone in ${s^} ($(( t / 60 )) min ago)"
     done
