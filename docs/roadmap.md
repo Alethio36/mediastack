@@ -2103,6 +2103,38 @@ others run the local ones. Added when an urgent fix has waited behind a batch
 or a weekly run outgrows the week; the canary's nights are not shortened by
 more boxes.
 
+**The test box itself — set up before it runs unattended** *(27 Dec 2026)*.
+Today it is set up by hand, and nuked dozens of times a day. Before it runs
+on its own (the hourly check, scale-out), it needs to be rebuildable and to
+ask nothing of upstream services per nuke:
+- **Certificates.** *Today:* the edge passes already reuse one real
+  certificate for the test box's domain and its wildcard, made once (`--edge`
+  with `TLS_SOURCE=own`; `scripts/matrix.sh`'s header) — no pass asks Let's
+  Encrypt, whose production limit is 5 identical certificates a week and
+  whose staging certificates the apps that check the portal's refuse. *The
+  gap:* it is made and renewed by hand, and a lapsed one fails every edge
+  pass. *To build:* a renewal job on the test box, outside the stack (it
+  survives every nuke): DNS-01 through a Cloudflare token scoped to the test
+  box's own zone, renewing at 30 days left — one issuance about every 60
+  days, whatever the number of passes — writing the files `--edge` points
+  at (key mode 600, never leaving the box); a failed renewal said on the
+  releases channel at once, and 14 days left is critical. Scale-out VMs get
+  no certificate of their own: the edge passes stay on the box that holds it.
+  The canary is a household: its own Traefik renews its own, like any
+  install.
+- **Other upstream asks per nuke.** Every install pulls images (pinned:
+  cached on the box, so a pull asks the registry for the manifest only), the
+  VPN provider's server list and a login (one tunnel per pass), Cloudflare's
+  tunnel (one connector, reused), Discord (the verdicts). To check before it
+  runs unattended: none of them is asked more than a household would in a
+  week, or the box is the one being rate-limited — the registry's limit
+  already cost a night's update once (25 Dec 2026).
+- **The test box as code.** Its setup written down and scripted, so it (or a
+  scale-out VM) is rebuilt the same way: the base snapshot and its packages,
+  the matrix's files (`--secrets`, `--edge`, `--tunnel`, `--notify`, mode
+  600, outside the repo), the certificate job, later the hourly check — in
+  `docs/testing.md`, with a check that says what a box is missing.
+
 **Where it stands (27 Dec 2026).**
 - *Stands as is:* CI (with an upgrade from every past schema); the matrix
   (ledger, `--status`/`--rerun` plans, `--stop --now` for a dead run, Discord
@@ -2121,7 +2153,8 @@ more boxes.
   kavita, unbound, ersatztv, wizarr, jellysearch, npm, watchstate) — before
   Renovate's trial, so it sees versions; the fallback as above (was: after
   ~3 weeks to floating tags, any).
-- *Build:* `candidate`; the self-rollback; the walk; `attended` and its
+- *Build:* the test box's certificate job and its setup as code;
+  `candidate`; the self-rollback; the walk; `attended` and its
   helpers; `SCRIPT_UPDATES=auto`; the canary box; the releases channel and
   its silence alarm; the test box's hourly check and verdicts; the urgent
   hotfix flow; Renovate (report-only, then automerge); Trivy; signing, the
@@ -2135,8 +2168,9 @@ more boxes.
 3. The walk; `attended`; `SCRIPT_UPDATES=auto` (opt-in).
 4. The canary box; the releases channel and its silence alarm.
 5. The pins' tags (gluetun's release first); Renovate report-only.
-6. The test box's hourly check and verdicts; `--urgent`'s pass choice; the
-   hotfix flow.
+6. The test box itself (its certificate job, the upstream asks checked,
+   its setup as code), then its hourly check and verdicts; `--urgent`'s pass
+   choice; the hotfix flow.
 7. Automerge; Trivy.
 8. Signing, the recovery key, revocation; the handover.
 9. The veto (it moves `stable` while the owner is away: signing first).
