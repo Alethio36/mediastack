@@ -6,6 +6,8 @@
 #     root's until it ends (found live, 2 Dec 2026: doctor ran inside the
 #     5-minute leak check and failed on them)
 #   * the same files left behind (older than RUNS_WORKING_MIN) are named
+#   * a run's record is written under a working name, handed to the owner,
+#     then moved into place: never seen root's (the matrix, 27 Dec 2026)
 # Sources the real entrypoint (minus its last line, main "$@"); the repo's
 # owner is stubbed to an id nobody here has, so every file counts as another's.
 #
@@ -39,5 +41,13 @@ eq "a working file's name outside local/runs/ is a stray" "$(strays)" "local/x.e
 rm "$LOCAL_DIR/x.end"; touch "$r"
 eq "the record itself is never a working file" "$(strays)" "local/runs/20261202-193527-vpn-watch-1.log"; pass
 grep -q 'stray=$(repo_state_strays' lib/doctor.sh || fail_ "doctor's check reads repo_state_strays"; pass
+# a root run's record is handed over before it has its name: never seen root's, even by a doctor
+# that runs the moment a timer starts (the matrix, household, 27 Dec 2026)
+rs=$(declare -f run_record_start)
+[[ "$rs" == *'mktemp "$f.XXXXXX"'*'> "$tmp"'*'repo_owned "$tmp"'*'mv -f "$tmp" "$f"'* ]] || fail_ "the record: written as a working file, handed over, then moved into place"; pass
+re='(^|[^>])> "\$f"'; [[ ! "$rs" =~ $re ]] || fail_ "the record is never written under its own name before it is handed over"; pass
+touch -d '-11 minutes' "$r.Ab12Cd"
+eq "a working copy left behind (a run killed between write and move) is named" "$(strays)" "local/runs/20261202-193527-vpn-watch-1.log local/runs/20261202-193527-vpn-watch-1.log.Ab12Cd"; pass
+rm -f "$r.Ab12Cd"
 
 echo "OK doctor-strays: $checks checks"

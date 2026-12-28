@@ -251,16 +251,21 @@ run_record_start() { # run_record_start VERB ARG... — record this run, or carr
     run_prune "$key"   # its own verb's records: the only ones this run adds to (every verb's: doctor)
     [[ -r "$ENV_FILE" ]] && RUN_TZ=$(env_get TZ)
     f="$RUNS_DIR/$(run_date +%Y%m%d-%H%M%S)-$key-$BASHPID.log"
-    if ! ( umask 077
-           { echo "# mediastack run"
-             printf 'verb:     %s\n' "$*"
-             printf 'commit:   %s\n' "$(run_commit)"
-             printf 'by:       %s\n' "$(run_by)"
-             printf 'started:  %s\n' "$(run_date --iso-8601=seconds)"
-             echo '---'; } > "$f" ) 2>/dev/null; then
+    # written under a working name (doctor's strays check passes over those while young), handed to the repo's
+    # owner, then moved into place: a root run's record is never seen root's — doctor ran the moment a timer
+    # started and failed on it (the matrix, household, 27 Dec 2026: "not owned by the repo owner: …vpn-watch….log")
+    local tmp
+    if ! tmp=$(umask 077; mktemp "$f.XXXXXX" 2>/dev/null) \
+        || ! { echo "# mediastack run"
+               printf 'verb:     %s\n' "$*"
+               printf 'commit:   %s\n' "$(run_commit)"
+               printf 'by:       %s\n' "$(run_by)"
+               printf 'started:  %s\n' "$(run_date --iso-8601=seconds)"
+               echo '---'; } > "$tmp" 2>/dev/null \
+        || ! repo_owned "$tmp" || ! mv -f "$tmp" "$f"; then
+        [[ -z "${tmp:-}" ]] || rm -f "$tmp"
         warn "this run is not recorded: $f cannot be written" >&2; return 0
     fi
-    repo_owned "$f"
     export MS_RUN_RECORD="$f" MS_RUN_PID=$BASHPID MS_RUN_T0=$EPOCHSECONDS MS_RUN_FDS="" MS_RUN_TEES="" MS_RUN_STAMPERS=""
     RUN_OWNER=1; run_signals_arm
     if run_header_only "$1"; then
