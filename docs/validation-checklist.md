@@ -6,7 +6,12 @@ on real clients. Copy it, tick as you go, and note anything odd beside the
 line, even when it passed. Run it once on the configuration you will live
 in, and again after the pins move.
 
-Each line is **what to do → what must happen**.
+Each line is **what to do → what must happen**. Lines that say *(the
+portal)*, *(Wizarr)*, *(the VPN)* or *(no VPN)* apply only to that setup; the
+rest apply to every one.
+
+The automated run covers each line's mechanics on a test box. This list is
+what it cannot see: real clients, real hardware failing, real time passing.
 
 ## Install
 - [ ] A fresh install from the answers file → finishes; `doctor` shows no FAIL beyond "no indexers".
@@ -19,10 +24,14 @@ Each line is **what to do → what must happen**.
 - [ ] Invite a person (Wizarr or `invite`) → they sign up from the link, then reach Jellyfin and the readers without another password.
 - [ ] `link-account` an existing Jellyfin account → the person signs in through the portal and finds their own history.
 - [ ] Two people watching at once → each has their own *Continue watching*.
+- [ ] *(the portal)* A phone companion app (nzb360, LunaSea) with a device's app password (the portal: Settings → Credentials → *New App Password*; [README](../README.md)) → it reaches the arrs; that app password deleted → refused within a minute.
+- [ ] *(Wizarr, or no sign-in)* The panel from a signed-out browser, and its API by `curl` with no login → refused, both.
 
 ## Requests to playback
 - [ ] A request in Seerr → it reaches the right arr (a 4K request: the 4K one).
 - [ ] The arr finds a release through Prowlarr → the client downloads it, behind the VPN.
+- [ ] *(the VPN)* The download client's own settings → bound to the tunnel (qBittorrent: *Network interface* `tun0`); `leak-test` → every check proven.
+- [ ] *(no VPN)* The same settings → any interface, never `tun0`; `leak-test` → says there is no VPN to test, and nothing fails.
 - [ ] The import → the file lands in the library folder, renamed, owned by the arr and the media group.
 - [ ] Jellyfin → the title appears without a manual scan; it plays on a TV client, a phone and a browser.
 - [ ] Subtitles (Bazarr) → found for the new title.
@@ -50,9 +59,15 @@ Each line is **what to do → what must happen**.
 - [ ] A backup by hand → a restore point listed.
 - [ ] Restore one app from it → the app back as it was at that point.
 - [ ] `restore --all` on the test box → the whole stack back.
+- [ ] A real outage of the share (on the test box: switch the NAS off, or stop its NFS service) → every service that mounts the data root stops and stays stopped; `doctor` names the share; nothing writes into the empty folder underneath.
+- [ ] The share back → those services start again by themselves within ~15 minutes; nothing on the share lost.
 
 ## Keeping it running
 - [ ] Notifications → a household message and an ops message each arrive where they should (phone).
+- [ ] The next morning → the 06:00 doctor report arrives on the ops stream, on the phone, and reads true.
+- [ ] Unplug the box's internet for a few minutes → `doctor` says *this box does not reach the internet* (not a VPN or app fault); plugged back → everything recovers by itself.
+- [ ] A reboot of the host → the stack comes back by itself; *(CrowdSec)* a visit from outside still gets through Traefik (CrowdSec answering it), and `./mediastack.sh crowdsec` lists its decisions.
+- [ ] A certificate inside its renewal window (Traefik renews ~30 days before expiry) → renewed by itself; the browser shows the new expiry date.
 - [ ] `update --dry-run` → with the pins, nothing to change.
 - [ ] `upgrade` to the next commit → its steps run; the stack healthy after.
 - [ ] `leak-test` → every check proven.
