@@ -333,7 +333,7 @@ lock_holders() { # lock_holders FILE -> lines naming who holds, waits on or has 
         [[ -n "$pid" ]] || continue
         [[ "$seen" == *" $pid "* ]] && continue
         seen+="$pid "
-        [[ -n "$(tr -d '\0' < "/proc/$pid/cmdline" 2>/dev/null)" ]] || continue   # gone since, or a kernel thread (/proc sizes read 0: no -s)
+        [[ -n "$(tr -d '\0' 2>/dev/null < "/proc/$pid/cmdline")" ]] || continue   # gone since, or a kernel thread (/proc sizes read 0: no -s)
         echo "  pid $pid $(lock_proc "$pid") — has it open (holds it by inheritance, or waits)"
     done < <(sed -E 's#^/proc/([0-9]+)/fd/.*#\1#' <<<"$fds" | sort -un)
     [[ -z "$note" ]] || echo "$note"
@@ -343,7 +343,7 @@ lock_proc() { # lock_proc PID -> "(user, running H:MM:SS): command line"
     local who age cmd
     who=$(stat -c %U "/proc/$1" 2>/dev/null) || who="?"
     age=$(ps -o etime= -p "$1" 2>/dev/null) || age="?"
-    cmd=$(tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null | cut -c1-160) || cmd="?"
+    cmd=$(tr '\0' ' ' 2>/dev/null < "/proc/$1/cmdline" | cut -c1-160) || cmd="?"
     echo "($who, running ${age// /}): ${cmd% }"
 }
 

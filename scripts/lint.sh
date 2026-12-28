@@ -27,4 +27,9 @@ shellcheck -S warning -x "${files[@]}"
 # the code must not mean two things by bash version. Quote it. Found: Jellyfin's sign-in line turned "<" into "<lt;" (29 Nov 2026)
 bare=$(grep -nP '\$\{\w+/{1,2}+(?:[^}/\\]|\\.)*/(?:[^}"\x27\\]|\\.)*&' "${files[@]}" || true)
 [[ -z "$bare" ]] || { echo "lint: a bare & in a replacement (quote it: \"&...\"):" >&2; echo "$bare" >&2; exit 1; }
+# a process's /proc files go when it ends: a read of one is quiet only with 2>/dev/null BEFORE the <
+# (bash applies redirects in order — a failed < is said before a later 2> exists). Found: "No such
+# file" lines from lock_holders when a process ended mid-look (28 Dec 2026)
+proc=$(grep -nP '(?<!2>/dev/null )< "/proc/\$' "${files[@]}" || true)
+[[ -z "$proc" ]] || { echo "lint: a read of a process's /proc file without 2>/dev/null before the < (it may be gone):" >&2; echo "$proc" >&2; exit 1; }
 echo "OK lint: shellcheck $have, as CI runs it"

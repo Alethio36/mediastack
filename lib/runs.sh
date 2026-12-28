@@ -222,7 +222,7 @@ run_record_tail() { # run_record_tail FILE N -> its last N lines of output, with
 run_alive() { # run_alive PID — that run's process is still going (a live mediastack.sh, not a reused pid)
     [[ -r "/proc/$1/cmdline" ]] || return 1
     [[ "$(grep '^State:' "/proc/$1/status" 2>/dev/null)" != *Z* ]] || return 1
-    [[ "$(tr '\0' ' ' < "/proc/$1/cmdline")" == *mediastack.sh* ]]
+    [[ "$(tr '\0' ' ' 2>/dev/null < "/proc/$1/cmdline")" == *mediastack.sh* ]]
 }
 run_unfinished() { # run_unfinished DAYS -> one line per run from the last DAYS days that never finished: FILE<TAB>verb<TAB>by<TAB>started
     local f pid since=$(( EPOCHSECONDS - $1 * 86400 ))

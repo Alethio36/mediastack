@@ -381,7 +381,7 @@ LIB_RESERVED=(media torrent usenet recycle intake .staging jellyfin "$DATA_MARK"
 pool_args() { # pool_args MOUNTPOINT -> the mergerfs command line that mounts it; rc 1 when none does
     local mp=$1 pid args
     for pid in $(pgrep -x mergerfs 2>/dev/null || true); do
-        args=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null) || continue
+        args=$(tr '\0' ' ' 2>/dev/null < "/proc/$pid/cmdline") || continue
         [[ " $args" == *" $mp "* || "$args" == *" $mp" ]] && { echo "$args"; return 0; }
     done
     return 1
