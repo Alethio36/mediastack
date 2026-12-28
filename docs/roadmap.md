@@ -1768,7 +1768,9 @@ agreed first:
     gate and the hand-over to each release's script. *Rings, automated
     (agreed 10 Dec 2026):* the canary, then the owner's household,
     then every other — each ring's own judges move a release on or hold it,
-    so no one has to read a message to stop a bad one; see its section.
+    so no one has to read a message to stop a bad one. *Superseded by the
+    design agreed 27 Dec 2026: "Releases and updates" below — `candidate`
+    between them, the veto, signing, the fallback, and the order to build.*
 15. **The first household moved** — by docs/migration-existing.md (a clean
     build recommended; an app kept is its folder copied, `migrate check` saying
     whether that is a plain copy — docs/design-migrate.md, agreed 17 Dec 2026).
@@ -1952,113 +1954,206 @@ drift from the providers.
 project, frozen. Promotion is a fast-forward once a change is proven and CI
 is green on it: `scripts/promote.sh` waits for the checks on `unstable`'s
 tip, refuses on any red one, then fast-forwards `stable` and pushes.
-`upgrade` follows the checked-out branch.
+`upgrade` follows the checked-out branch. *27 Dec 2026:* a `candidate`
+branch between them, followed by the owner's household — see "Releases and
+updates" below.
 
-### Versions from the repo — direction agreed (Oct 2026); the MVP plan's final step (Nov 9 2026)
-*Nov 9 2026:* the last step before the first household — it locks in a
-configuration known to work. Renovate's report-only trial runs here, not
-earlier (moved from step 1, Nov 2026): Renovate lists nothing for a `latest`
-tag without a digest, so before the fragments carry versions it would see only
-the six versioned images and no cadence for the rest — the data the grace
-window below needs. Order: versions/digests in the fragments, then the trial
-(Dependency Dashboard, no pull requests), then automerge. Installs must not
-freeze: patch and security bumps promote themselves after CI and a canary
-night; doctor warns when an install is behind; and a grace window (about three
-weeks, set after the report-only trial) before a stale install falls back to
-its floating tags, announced every night it applies — the owner would rather
-an install update and break than not update.
+### Releases and updates — the design agreed 27 Dec 2026 (replaces "Versions from the repo", Oct–Dec 2026)
+*The pins are done (step 14, 20 Dec 2026); everything here follows the first
+household, in the build order at the end.* The aim: every install runs only
+what was validated, updates still arrive without anyone watching, and a bad
+one is stopped by the ring before it, not by someone reading a message.
 
-Today the image an install runs is whatever its upstream tag points at the
-night it updates (26 of 28 images float; on 6 Oct a Jellyfin minor and a
-PostgreSQL patch landed unattended). The direction: **git is the source of
-truth for versions.** Every install on a commit runs byte-identical images,
-and only versions the repo owner promoted reach `stable` — updates still
-arrive on their own, as with watchtower, but validated first.
-- **Digest pins in the fragments** — `image: <repo>:<tag>@sha256:<digest>`,
-  every image, shard members included (a database bump becomes a visible
-  commit). Versioned tags wherever upstream publishes them; `latest`-only
-  images get digest pins. `local/pins.yml` (rollback) still layers on top.
-- **Renovate edits the lines** — the FOSS CLI in the repo's own GitHub Actions
-  (token: a GitHub App scoped to this repo), weekly. Minor/patch/digest bumps
-  as one group, auto-merged into `unstable` once CI is green (branch automerge:
-  history stays linear); majors and authentik wait for the owner; PostgreSQL
-  and Recyclarr majors frozen; lsio tags need a versioning rule. Its config
-  is read from the default branch (`stable`), so config changes take effect on
-  promotion. The Dependency Dashboard issue is the view of what upstream has.
-- **Rings, each moved by the one before it** *(agreed 10 Dec 2026)* — a
-  release reaches a household only after every ring before it judged it
-  green; nothing waits on a person reading a message:
-  1. **The canary**, long-lived and built from the owner's
-     household answers file (fresh installs are the matrix's, on the test box:
-     the canary is the other half, a stack with history — weeks of
-     restore points, databases and settings, where migrations break). It
-     follows `unstable` nightly, runs the judges (doctor, `wire
-     --verify`, leak-test, containers, drift) and posts its verdict to
-     ops; synthetic media and a test person on it close part of what a
-     canary misses (load, real data, hardware, real clients).
-  2. **The owner's household** follows a `candidate` branch, moved by a
-     scheduled Action once CI and two canary nights in a row are green
-     (`promote.sh`'s rule, on a schedule).
-  3. **Every other household** follows `stable`, moved by the owner's box
-     after three green days on it, and signed there.
-  Each box records its verdict on the commit as a GitHub commit status,
-  with a token that can write statuses on this repo and nothing else.
-  `promote.sh` stays as the owner's override; a hold flag in the repo
-  stops every ring at once.
-- **A household rolls itself back** — the walk's health gate failing is
-  undone at once (`restore --all` to the pre-walk point) and the install
-  holds at its last good release, said in its own ops stream. Households
-  never report to the owner (the privacy rule stands): a bump that only
-  breaks one household's setup is caught by that household's box.
-- **CVE scanning, beside Renovate** *(agreed 4 Dec 2026)* — a weekly
-  scheduled workflow scans every pinned digest with Trivy (FOSS) and reports
-  the critical and high CVEs that have a fix, split into "fixed in a newer
-  upstream tag: bump" and "upstream has not rebuilt: wait"; what faces people
-  (Traefik, authentik, Jellyfin, Seerr) first. On a Renovate bump it scans the
-  new digest against the old one, so the pull request says what the bump fixes
-  or adds. Never a CI gate (third-party base layers carry CVEs nobody can fix),
-  and not on the households' boxes (its database is large; every box would
-  repeat the same work). Built with the pins, not before: a scan of a floating
-  `latest` describes no image any install provably runs.
-- **Every commit that changes a pin is a release** — `promote.sh` tags each
-  one in the range, not just the tip.
-- **`upgrade` walks the releases in order** (fast-forward to each tag, hand
-  over to that release's script, apply the services whose pin changed, gate,
-  next). Installs replay the channel's history, not upstream's: every version
-  the channel shipped runs, in order; a jump the channel took is taken.
-  Stepping every upstream release was rejected — it would run versions
-  upstream pulled for bugs. A stale install walks every hop (print hops and
-  download size first; doctor warns when it is ~8+ releases behind); a failed
-  hop halts on the last good one, undo is `restore --all` to the pre-walk
-  point. authentik keeps `authentik_step` as the runtime net.
-- **Installs follow their channel nightly** — the update timer runs the walk;
-  `UPDATE_CHANNEL=manual` opts out.
-- **Signed releases — before any household follows automatically**
-  *(moved up from the second phase, 10 Dec 2026)* — auto-follow means
-  whoever can push `stable` gets root on every install (the timers run the
-  tree as root). The owner's box signs a release when it moves `stable`
-  (ring 3), so the box that approves is the box that signs and the key is
-  never on GitHub; `upgrade` verifies against a key pinned in `local/` at
-  install, never one read from the repo. A stolen GitHub account cannot
-  ship to a household. Costs: the key on an always-on box at home, a
-  rotation procedure, an offline copy (the box lost: no release until it
-  is restored).
-- **Renovate's commits are the owner's** — its git author set to the
-  owner's noreply address, so the repo keeps one contributor; the GitHub
-  App's token only pushes them.
-- **Jellyfin plugins the same way** *(third phase)* — a tracked lock (plugin,
-  version, checksum) bumped in the same commit as the server, for the plugins
-  mediastack itself installs only (LDAP, Webhook — see "Jellyfin plugins"
-  below: the rest are watched, never managed); `wire` installs exactly
-  those, doctor reports drift. A third-party repo can prune a locked
-  version: install fails loud.
-- **Costs** — the owner reviews majors (a few times a year per app, 30-60
-  min each; authentik most often) and reads the canary's red nights; most
-  weeks need nothing. If promotion stops, installs hold, then take their
-  floating tags after the grace window. Estimated 800-1200 lines with
-  tests (pins, Renovate, tags, the walk, the rings' statuses and Action,
-  the rollback, signing) — several batches, not one; the self-rollback
-  first, worth having alone.
+**Branches and boxes.**
+
+| Branch | Followed by | Its job |
+|---|---|---|
+| `unstable` | the **test box** (the matrix: fresh installs, every combination, disturbances) and the **canary** (a long-lived stack built from the owner's household answers, with history: weeks of restore points, databases and settings) | catch what is broken, fresh and lived-in |
+| `candidate` | the **owner's household** | real use before anyone else: `stable` is public, every new install takes it |
+| `stable` | every other household and every new install | the release |
+| `legacy` | nobody | frozen |
+
+The test box answers "does it work everywhere, fresh?", the canary "does it
+work on a stack that has lived?" — the canary never runs the matrix (its
+history is the point), it runs `upgrade` like a household, then the judges
+(doctor, `wire --verify`, leak-test, containers, drift).
+
+**A change's way through.**
+1. **It appears** — a commit, or **Renovate**: run daily in the repo's own
+   GitHub Actions (the FOSS CLI, a GitHub App token scoped to this repo, its
+   commits authored as the owner); minor, patch and digest bumps grouped into
+   one weekly branch; a bump fixing a critical or high CVE (the daily Trivy
+   scan) skips the batch for the urgent path. Majors and authentik wait for
+   the owner; PostgreSQL and Recyclarr majors frozen; linuxserver tags get a
+   versioning rule.
+2. **CI** — lint, tests, the snapshot, the pin check. Red: it stops.
+3. **The test box** — checks GitHub hourly (`git ls-remote`: no API cost;
+   one API call, for CI's verdict, when the commit changed), only a commit
+   CI passed; runs what the change owes **against the last green commit**
+   (so a commit that lands mid-run owes everything since), and posts green or
+   red **on that commit** (a token that writes statuses and nothing else).
+   One run at a time: urgent first, then the newest `unstable` commit, then
+   Renovate's branch; a run in progress finishes, superseded commits are
+   skipped.
+4. **Into `unstable`** — Renovate's minor and patch bumps merge on their own
+   once CI and the test box are green; majors and authentik on the owner's
+   approval.
+5. **The canary** — takes `unstable` each night; **two green nights on the
+   same commit**. Docs and harness commits do not restart its count.
+6. **→ `candidate`** — when the test box and the canary are green on **the
+   same commit**; `promote.sh` takes the commit id and refuses a verdict for
+   any other (otherwise a commit pushed during night two rides along
+   untested). An older commit green on its own can be promoted while a newer
+   one is still judged: branches only move forward.
+7. **The owner's household** — takes `candidate` in its update window,
+   lives on it; red, or not liked: it rolls back, `stable` never moves.
+8. **→ `stable`** — the owner clears it, or **nobody vetoes** within
+   `VETO_DAYS` (a repo setting, default 21); a security fix 48 hours. **Majors
+   and `attended` releases never move on their own.** The owner is told when
+   the clock starts, 3 days before, and 24 hours before; `promote.sh --hold
+   "<reason>"` stops every ring until lifted.
+9. **Every other household** — takes it on its next update.
+
+**Fast paths.**
+- **`--urgent`** (a critical CVE): the matrix picks from the diff the 3–5
+  passes that cover the changed service's real variations (sign-in none,
+  Wizarr, portal; VPN on and off; its edges) — about an hour — the canary
+  runs it at once, no wait at `candidate`, a 48-hour veto: 2–3 hours end to
+  end, every ring still in the path. **An urgent fix is built on validated
+  code** (`candidate` or `stable`, a hotfix branch), never on `unstable`, and
+  merged back after: `promote.sh --urgent` refuses a commit carrying anything
+  the test box and the canary have not passed.
+- **`--scope smoke --reason "…"`** — the owner's call, written into the
+  release: a change judged small (a typo in shared code owes the 12-hour
+  short run otherwise) goes on CI and a 3-pass smoke run (01-minimal,
+  12-portal, household); the full run follows in the next weekly batch.
+- **`promote.sh --freeze-unstable`** — merges held for a few days so one
+  commit can settle when commits keep restarting the canary's count.
+
+**On each install.**
+- `update` (images) — as built: on its timer, a restore point first, held
+  while someone is using an app, the pins only. New: **nothing moves
+  backwards on its own** — a pin older than what runs is left alone, the
+  service marked "ahead of pins", until the pins pass it.
+- `upgrade` (mediastack) — as built: every migration in order from the
+  recorded version, `wire` catching up skipped versions, a restore point,
+  the way back printed. New: **the walk** — a box behind takes each release
+  (a tag on every move of a branch) in order, never a jump, so a one-way
+  database migration upstream is never skipped; and **`SCRIPT_UPDATES=auto`**,
+  opt-in, in the update window after the images, with four guards: a restore
+  point then a health gate and, failed, a **self-rollback** (`restore --all`
+  to that point, held at the last good release, ops told); it stops at
+  `attended` releases; the walk; its own branch only.
+- **`attended` releases** — a structural change (a folder layout, a moved
+  root) is flagged: automatic updates stop there and say what needs a
+  person; a small tested helper does the moves the stack can validate (dry
+  run, restore point, refuses a layout it does not recognise) — never a
+  general "fix anything" tool.
+- **A downgrade by hand** (`update <svc> --to <older>`) — not blocked: the
+  user's call, made knowingly. At a terminal it says the data may have been
+  migrated one way, points to `rollback` (the image back *with* its data),
+  and asks for `yes`; without a terminal, `--yes`. Recorded in the run.
+
+**Trust and continuity.**
+- **Signed releases** — the timers run the tree as root, so whoever can
+  push `stable` could run anything on every install. Each move of `stable`
+  is signed at home; installs verify against keys pinned in `local/` at
+  install (never read from the repo) and check revocations, and refuse and
+  say so otherwise. Keys: two signing keys (the owner's household box and the
+  canary, either signs under the rules) and one **cold recovery key**
+  (offline, kept in two places) whose only use is "revoke X, trust Y". A box
+  lost: nothing noticed. A key stolen: revoked. Both boxes lost: the recovery
+  key vouches for new ones. Everything lost: installs keep running their
+  release and re-trust a new key by hand against a fingerprint published out
+  of band — the same path an attacker would need, slow on purpose.
+- **Handing over** — `docs/handover.md` (access, keys, branches, secrets,
+  what a new maintainer checks first) and a trust statement signed by the
+  current key, so installs accept the new maintainer's key on their own.
+  Unplanned: each household re-trusts by hand, as above.
+- **The fallback to floating tags** — on by default: after a window with no
+  release (default 3 weeks, configurable), an install follows its upstream
+  tags **within the same major**, announced every night it applies; a
+  household can turn it off. It ends at the next signed release; with the
+  no-backwards rule, an install that floated ahead stays put until the pins
+  pass it. The maintainer's first release back is a **catch-up release**
+  (pins collected fresh, at or past anything a floating install could have
+  reached). No telemetry tells the maintainer who floated where; each
+  install records its own (`local/state`), and its doctor says it.
+
+**Notifications: a "releases" channel** — its own Discord webhook, apart from
+every household's ops: the test box (the matrix's notify file), the canary
+(its ops stream is this channel) and a GitHub Action post to it.
+**Critical:** the canary red (the judge, whether it rolled back), an urgent
+CVE fix waiting, a promotion refused (bad signature, a verdict for another
+commit), the pipeline silent. **Warning:** the test box red (the passes,
+the first problem, the evidence path), a major waiting, the owner's
+household rolling back. **Action:** the veto countdown, holds.
+**Info:** Renovate's batch, promotions. Greens go in one daily digest; red at
+once. **Silence is an alarm:** no verdict from the test box or the canary in
+48 hours is critical (a scheduled Action), since a quiet pipeline lets a
+veto clock run with nothing validating.
+
+**Scale-out, when the queue backs up** — more test boxes as VMs cloned from
+the test box's base snapshot, not several stacks on one host (host ports,
+unit and container names, mounts, and every disturbance — internet-down,
+docker-restart, nas-empty — are host-wide; a multi-stack host is also a
+setup nobody runs). A coordinator splits the passes (`--only`) and merges the
+ledgers; the edge passes (real names and certificates) stay on one box, the
+others run the local ones. Added when an urgent fix has waited behind a batch
+or a weekly run outgrows the week; the canary's nights are not shortened by
+more boxes.
+
+**Where it stands (27 Dec 2026).**
+- *Stands as is:* CI (with an upgrade from every past schema); the matrix
+  (ledger, `--status`/`--rerun` plans, `--stop --now` for a dead run, Discord
+  verdicts); every image pinned by digest and `pins.sh`; `update` on its
+  timer (restore point, held while watched, longer pull waits); `upgrade`
+  (71 migrations, the version applied recorded, missing steps said, restore
+  point, the way back); `rollback` with data, `restore --all`, `unpin`; each
+  household's ops stream; authentik's own step-through.
+- *Refurbish:* `promote.sh` — two directions, a judged commit id, `--hold`,
+  `--urgent`, `--scope`, `--freeze-unstable`; `update --to`'s downgrade
+  warning; the no-backwards rule in `update`; `matrix.sh` — `--urgent`'s own
+  pass choice, plans against the last green commit, a status posted on the
+  commit, the releases channel; `SCRIPT_UPDATES` gains `auto`; gluetun's pin
+  from its master build (`latest`) to a release tag, and version tags for
+  the other eight `latest` images where upstream has them (cloudflared,
+  kavita, unbound, ersatztv, wizarr, jellysearch, npm, watchstate) — before
+  Renovate's trial, so it sees versions; the fallback as above (was: after
+  ~3 weeks to floating tags, any).
+- *Build:* `candidate`; the self-rollback; the walk; `attended` and its
+  helpers; `SCRIPT_UPDATES=auto`; the canary box; the releases channel and
+  its silence alarm; the test box's hourly check and verdicts; the urgent
+  hotfix flow; Renovate (report-only, then automerge); Trivy; signing, the
+  recovery key and revocation; the handover; the veto; the fallback;
+  scale-out only when needed.
+
+**Build order** — each step useful alone, safety first:
+1. `candidate` and `promote.sh` refurbished (the commit check first: without
+   it the gates do not gate); the downgrade warning; the no-backwards rule.
+2. The self-rollback.
+3. The walk; `attended`; `SCRIPT_UPDATES=auto` (opt-in).
+4. The canary box; the releases channel and its silence alarm.
+5. The pins' tags (gluetun's release first); Renovate report-only.
+6. The test box's hourly check and verdicts; `--urgent`'s pass choice; the
+   hotfix flow.
+7. Automerge; Trivy.
+8. Signing, the recovery key, revocation; the handover.
+9. The veto (it moves `stable` while the owner is away: signing first).
+10. The fallback, with the catch-up rules.
+
+**Costs.** About 3,000 lines with tests over 8–10 batches; with the canary
+and Renovate needing real weeks to show their worth, 2–3 months to all of it
+running. The owner: a canary VM, a GitHub App, a Discord webhook, a key
+ceremony (an hour, the recovery key stored twice), and after that majors
+(30–60 minutes each, a few a year per app, authentik most), the red
+messages, and nothing in most weeks.
+
+*Earlier on record, kept:* rings each moved by the one before (10 Dec 2026),
+CVE scanning beside Renovate never a gate (4 Dec), every pin change a
+release tagged by `promote.sh`, Jellyfin plugins locked the same way for the
+plugins mediastack installs (third phase), a household's own rollback; the
+households never report to the maintainer (the privacy rule stands).
 
 ### Jellyfin plugins — watch every one, guard what mediastack owns, manage none (agreed 30 Nov 2026)
 *7 Dec 2026: step 12a.* Plugin updates are checked every night on their own,
