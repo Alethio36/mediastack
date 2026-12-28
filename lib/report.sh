@@ -21,6 +21,13 @@ REPORT_UNIT=mediastack-report
 REPORT_HB_UNIT=mediastack-heartbeat
 REPORT_HWMON=/sys/class/hwmon   # the kernel's sensors (a test points it at its own)
 REPORT_STALE_RUNS=3         # a report or heartbeat last tried more than this many of its intervals ago: stopped
+REPORT_LABEL_MAX=64         # bytes: the one free text the minimal report keeps
+
+report_bytes() { local LC_ALL=C; echo "${#1}"; }   # report_bytes TEXT -> its size in bytes (under a UTF-8 locale ${#} counts characters)
+report_label_problem() { # -> why REPORT_LABEL cannot be sent ("" when fine)
+    local n; n=$(report_bytes "$(env_get REPORT_LABEL)")
+    (( n <= REPORT_LABEL_MAX )) || echo "REPORT_LABEL is $n bytes — $REPORT_LABEL_MAX at most (it rides in every payload)"
+}
 
 report_on()        { [[ -n "$(env_get REPORT_URL)" ]]; }
 report_token_file() { echo "$LOCAL_DIR/report-token"; }
@@ -434,15 +441,18 @@ REPORT_TRIM=(log_errors.items app_health.items doctor.findings smart.disks stora
 report_fit() { # report_fit JSON -> the report as sent: itself when under the cap, trimmed when not
     local json=$1 p sec
     for p in "${REPORT_TRIM[@]}"; do
-        (( ${#json} > REPORT_MAX_BYTES )) || break
+        (( $(report_bytes "$json") > REPORT_MAX_BYTES )) || break
         sec=${p%%.*}
         json=$(jq -c --arg s "$sec" --arg k "${p#*.}" 'if (.[$s] | type) == "object" and ((.[$s][$k] // []) | length) > 0 then .[$s][$k] = [] | .truncated += [$s] else . end' <<<"$json")
     done
-    if (( ${#json} > REPORT_MAX_BYTES )); then
+    if (( $(report_bytes "$json") > REPORT_MAX_BYTES )); then
         json=$(jq -c --argjson secs "$(printf '%s\n' "${REPORT_SECTIONS[@]}" | jq -cR . | jq -cs .)" '
             . as $r | reduce $secs[] as $k ({schema, kind, install_id, label, seq, seq_epoch, boot_id, sent_at, status, unavailable, assembly_ms};
                 .[$k] = ($r[$k] | {observed_at, source, status} + (if has("reason") then {reason} else {} end)))
             | .truncated = ["*"]' <<<"$json")
+        # the minimal report holds no list: only an outsized value (the label is capped) could keep it over
+        (( $(report_bytes "$json") <= REPORT_MAX_BYTES )) \
+            || warn "report: $(report_bytes "$json") bytes even as the minimal report, over its $REPORT_MAX_BYTES-byte cap — sent as it is; a receiver may refuse it" >&2
     fi
     printf '%s' "$json"
 }
@@ -542,6 +552,7 @@ cmd_report() {
 report_send_now() { # build, keep locally, send; said
     local json f code why
     why=$(report_url_problem "$(env_get REPORT_URL)"); [[ -z "$why" ]] || die "$why"
+    why=$(report_label_problem); [[ -z "$why" ]] || die "$why"
     json=$(report_build) || die "report: it could not be assembled"
     json=$(jq -c --arg n "$(report_seq_next report)" '.seq = ($n | tonumber)' <<<"$json")
     report_write_local "$json"   # whole: local/report.json is never trimmed
@@ -599,6 +610,12 @@ report_identity_restore() { # report_identity_restore POINT — the point's ID a
     mkdir -p "$LOCAL_DIR" && repo_owned "$LOCAL_DIR"
     for f in report-id report-token; do
         [[ -s "$1/$f" ]] || continue
+        # the token: the newest wins — this install's, when it has one (a point's may be one rotated out since);
+        # the point's only where there is none (a rebuilt host). No database needs the old one, unlike the apps' keys
+        if [[ "$f" == report-token && -s "$LOCAL_DIR/$f" ]]; then
+            sudo cmp -s "$1/$f" "$LOCAL_DIR/$f" || info "the report: this install's token kept — the point's is older (rotated since?)"
+            continue
+        fi
         # shellcheck disable=SC2024  # sudo reads the point (root's alone); the copy is written as this user, the repo's owner
         ( umask 077; sudo cat "$1/$f" > "$LOCAL_DIR/$f" ) || return 1
         repo_owned "$LOCAL_DIR/$f" 2>/dev/null || true
@@ -641,7 +658,7 @@ report_hb_write() { # report_hb_write ONCALENDAR — the heartbeat: its own scri
     { echo "[Unit]"; echo "Description=Mediastack heartbeat (scheduled)"; echo "[Timer]"; echo "OnCalendar=$1"; echo "AccuracySec=1s"
       echo "[Install]"; echo "WantedBy=timers.target"; } | sudo tee "$SYSTEMD_DIR/$REPORT_HB_UNIT.timer" >/dev/null
     sudo systemctl daemon-reload
-    sudo systemctl enable --now "$REPORT_HB_UNIT.timer"
+    local out; out=$(sudo systemctl enable --now "$REPORT_HB_UNIT.timer" 2>&1) || die "could not enable $REPORT_HB_UNIT.timer: $(oneline "$out")"
 }
 
 # ---- doctor ----
@@ -651,11 +668,18 @@ _doctor_report() {
     local why k last code at n
     why=$(report_url_problem "$(env_get REPORT_URL)")
     [[ -z "$why" ]] || d_fail "$why" "the report would travel where it can be read or changed" "./mediastack.sh report set"
+    why=$(report_label_problem)
+    [[ -z "$why" ]] || d_fail "$why" "no report is sent until it is shorter" "shorten REPORT_LABEL in .env"
     for k in report heartbeat; do
         last=$(state_get "report-last-$k"); n=$(state_get "report-fails-$k")
         if [[ -z "$last" ]]; then info "report: no $k sent yet"; continue; fi
         read -r at code <<<"$last"
-        if (( ${n:-0} >= REPORT_FAILS_WARN )); then
+        if [[ "$code" == 401 || "$code" == 403 ]]; then
+            # a refusal is the receiver's verdict on the token, at once — not a receiver down that the next send may pass
+            d_fail "report: the receiver refuses this install's token (HTTP $code to the $k, $(date -d "@$at" '+%d %b %H:%M'))" \
+                "nothing sent is accepted — a token rotated at the receiver, or an older one a restore brought back" \
+                "get a current token from the receiver, then: ./mediastack.sh report set"
+        elif (( ${n:-0} >= REPORT_FAILS_WARN )); then
             warn "report: the last $n ${k}s were not delivered (HTTP $code, last tried $(date -d "@$at" '+%d %b %H:%M')) — is the receiver up? ./mediastack.sh report test"
         elif [[ "$code" =~ ^2 ]]; then ok "report: $k delivered $(date -d "@$at" '+%d %b %H:%M') (HTTP $code)"
         else info "report: the last $k was not delivered (HTTP $code) — the next one may be"; fi
@@ -675,17 +699,27 @@ report_secs_human() { local n=$1; if (( n % 3600 == 0 )); then echo "$((n / 3600
 
 report_stale_check() { # report_stale_check KIND UNIT SCHEDULE-KEY — its timer running, and its last try within REPORT_STALE_RUNS of its runs
     # a timer that stopped sends nothing, so its failures are never counted: the silence itself is the finding
-    local sched iv at
+    local sched iv at since
     sched=$(env_get "$3")
     if [[ -z "$sched" ]]; then info "report: no ${1}s ($3 is empty)"; return 0; fi
     if ! systemctl is-active --quiet "$2.timer" 2>/dev/null; then
         d_fail "report: the $1's timer is not running ($2.timer)" "nothing is sent: a watchdog reads the silence as this host down" "./mediastack.sh apply-timer"
         return 0
     fi
-    read -r at _ <<<"$(state_get "report-last-$1")"
-    [[ -n "$at" ]] || return 0   # none tried yet: the timer has not come round
     iv=$(report_interval "$sched")
     if [[ -z "$iv" ]] || (( iv <= 0 )); then warn "report: cannot tell how often the $1 runs from $3='$sched' — its silence is not checked"; return 0; fi
+    read -r at _ <<<"$(state_get "report-last-$1")"
+    if [[ -z "$at" ]]; then
+        # never tried: fine while the timer is new, a finding once it has had its runs (it fires, but the run never sends)
+        since=$(systemctl show "$2.timer" -p ActiveEnterTimestamp --value 2>/dev/null) || since=""
+        if [[ -n "$since" && "$since" != n/a ]]; then since=$(date -d "$since" +%s 2>/dev/null) || since=""; else since=""; fi   # date -d "" is today's midnight
+        if [[ -n "$since" ]] && (( EPOCHSECONDS - since > REPORT_STALE_RUNS * iv )); then
+            d_fail "report: the $1's timer has run since $(date -d "@$since" '+%d %b %H:%M') (every $(report_secs_human "$iv")), and no $1 was ever tried" \
+                "the timer fires but its run sends nothing: a watchdog never hears from this install" \
+                "systemctl status $2.service — then: ./mediastack.sh report test"
+        fi
+        return 0
+    fi
     if (( EPOCHSECONDS - at > REPORT_STALE_RUNS * iv )); then
         d_fail "report: the $1 has stopped — last tried $(date -d "@$at" '+%d %b %H:%M'), and it runs every $(report_secs_human "$iv")" \
             "its timer is active but has not run it: a watchdog reads the silence as this host down" \

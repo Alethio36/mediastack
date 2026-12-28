@@ -47,9 +47,17 @@ stack sends now.
 
 **Identity and its counting.** The ID and the token are in every full
 restore point (`report-id`, `report-token`, mode 600, beside `env`, which
-already holds every secret the stack has). `restore --all` puts them back,
-so a rebuilt host reports as the install it was; its counters start again
-under a new epoch. A clone is another matter: the stack cannot tell a copy
+already holds every secret the stack has). `restore --all` puts the ID
+back, so a rebuilt host reports as the install it was; its counters start
+again under a new epoch. The token: the newest wins. A restore keeps the
+install's own when it has one — a point's may be one rotated out since — and
+brings the point's back only where there is none (a rebuilt host). Unlike
+the apps' keys, no database needs the old one.
+
+**Re-enrolling** (a rebuilt host, a token refused): the receiver issues the
+install a token, `report set` takes it and sends a report at once. A refused
+token (HTTP 401 or 403) is a doctor failure at once — not after 3 failed
+sends, as a receiver that is down is — naming the fix. A clone is another matter: the stack cannot tell a copy
 from a restore, so a clone runs `report new-id` (a new ID, its counting from
 1 under a new epoch) and gets its own token from the receiver. Two live
 streams on one ID are the receiver's to flag.
@@ -69,16 +77,20 @@ streams on one ID are the receiver's to flag.
   in a row (reports and heartbeats each). No retry loop: the next payload
   replaces the missed one; `seq` shows the gap.
 - A timer that stops sends nothing, so it never counts a failure: doctor
-  fails when the report's or the heartbeat's timer is not running, or its
+  fails when the report's or the heartbeat's timer is not running, its
   last try is more than 3 of its intervals old (systemd's own reading of
-  the schedule).
-- **The cap: 64 KiB, enforced.** Over it, detail goes, the least telling
+  the schedule), or it has been active that long and never tried once.
+- **The cap: 64 KiB, enforced, in bytes** (not characters: accented text is
+  more bytes than it looks). Over it, detail goes, the least telling
   first — log-error counts per app, each app's samples, doctor's findings,
   the disks, the roots, the apps, the containers — each list emptied and
   named in `truncated`. Never the envelope, the overall status,
   `unavailable`, or any section's `status` and counts. Still over: the
   minimal report — each section's `observed_at`, `source` and `status`
-  alone, `truncated: ["*"]`. `local/report.json` keeps the whole one.
+  alone, `truncated: ["*"]` — still over (only an outsized value could do
+  it), it is sent and said. `REPORT_LABEL`, the one free text it keeps, is 64
+  bytes at most: longer, no report is sent and doctor fails.
+  `local/report.json` keeps the whole one.
 - **The token** is changed by the receiver issuing a new one, `report set`
   taking it, and the receiver revoking the old.
 - One way only. Nothing a receiver says changes what the stack does; the

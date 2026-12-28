@@ -257,6 +257,12 @@ e2=$(report_epoch); report_identity_restore "$T/point" >/dev/null
 printf 'bbbbbbbb-1111-2222-3333-444444444444' > "$T/point/report-id"; report_identity_restore "$T/point" >/dev/null
 [[ "$(cat "$LOCAL_DIR/report-id")" == bbbbbbbb-1111-2222-3333-444444444444 && "$(report_epoch)" != "$e2" && ! -e "$STATE_DIR/report-seq-report" ]] \
     || fail_ "another ID back (a rebuilt host): it, and its counting started again under a new epoch"; pass
+# the token: the newest wins — a point's older one never displaces the install's (a restore must not bring a revoked one back)
+printf 'TOKENrotated99' > "$(report_token_file)"; printf 'TOKENold11' > "$T/point/report-token"
+out=$(report_identity_restore "$T/point" 2>&1)
+[[ "$(cat "$(report_token_file)")" == TOKENrotated99 && "$out" == *"this install's token kept"* ]] || fail_ "a restore keeps this install's token, and says so: $out"; pass
+rm -f "$(report_token_file)"; report_identity_restore "$T/point" >/dev/null
+[[ "$(cat "$(report_token_file)")" == TOKENold11 ]] || fail_ "no token here (a rebuilt host): the point's comes back"; pass
 grep -q 'report_identity_save "$dest"' lib/backup.sh && grep -q 'report_identity_restore "$broot/$from"' lib/backup.sh \
     || fail_ "a whole restore point saves the identity, restore --all puts it back"; pass
 
@@ -300,11 +306,23 @@ jf=$(report_fit "$jb")
         and ([.[] | objects | select(has("status")) | .status] == [$o[] | objects | select(has("status")) | .status])' <<<"$jf" >/dev/null \
     || fail_ "over the cap: the bulkiest detail out, named, every status and count kept: $(jq -c '{truncated, size: (tostring | length)}' <<<"$jf")"; pass
 printf '%s' "$jf" > "$T/fit.json"; validate "$T/fit.json" || fail_ "a trimmed report validates"; pass
-jt=$(REPORT_MAX_BYTES=600; report_fit "$jb")
+jt=$(REPORT_MAX_BYTES=600; report_fit "$jb" 2>/dev/null)   # 600: the minimal report is past it too (said, tested below)
 jq -e --argjson o "$jb" '.truncated == ["*"] and .status == $o.status and .seq_epoch == $o.seq_epoch
         and (.containers | keys) == ["observed_at", "source", "status"] and .updates.status == $o.updates.status' <<<"$jt" >/dev/null \
     || fail_ "still over: the minimal report, each section's status alone: $jt"; pass
 printf '%s' "$jt" > "$T/min.json"; validate "$T/min.json" || fail_ "the minimal report validates"; pass
+# bytes, not characters: under a UTF-8 locale ${#} counts characters, and a report of accented text is far more bytes
+ju=$(jq -c '.doctor.findings = [range(400) | {status: "warn", section: "host", message: ("é" * 80)}]' <<<"$j")
+uf=$( export LC_ALL=C.UTF-8; echo "chars=${#ju}"; report_fit "$ju" | { IFS= read -r x; LC_ALL=C; echo "bytes=${#x}"; } )
+[[ "$uf" =~ chars=([0-9]+).*bytes=([0-9]+) ]] && (( BASH_REMATCH[1] < REPORT_MAX_BYTES && BASH_REMATCH[2] <= REPORT_MAX_BYTES )) \
+    || fail_ "accented text: under the cap in characters, trimmed by its bytes: $uf"; pass
+[[ "$(REPORT_MAX_BYTES=100; report_fit "$jb" 2>&1 >/dev/null)" == *"even as the minimal report"* ]] || fail_ "still over as the minimal report: said"; pass
+# the label: capped in bytes, refused loudly
+[[ -z "$(report_label_problem)" ]] || fail_ "a short label is fine"; pass
+env_set REPORT_LABEL "$(printf 'ü%.0s' {1..40})"
+[[ "$(report_label_problem)" == *"80 bytes — 64 at most"* ]] || fail_ "40 characters, 80 bytes: refused by its bytes: $(report_label_problem)"; pass
+( report_send_now ) >/dev/null 2>&1 && fail_ "a long label: no report is sent"; pass
+env_set REPORT_LABEL test-box
 
 # ---- the schema holds each kind to its contents: an empty report is not a healthy one ----
 jq -c '{schema, kind, install_id, label, seq, seq_epoch, boot_id, sent_at}' <<<"$j" > "$T/bare.json"
@@ -322,9 +340,18 @@ dr=$( systemctl() { [[ "$*" != *"is-active"*heartbeat* ]] || return "${HB_INACTI
       report_stale_check heartbeat "$REPORT_HB_UNIT" REPORT_HEARTBEAT 2>&1; echo "fails=$D_FAILS"
       state_set report-last-heartbeat "$((EPOCHSECONDS - 30)) 204"
       report_stale_check heartbeat "$REPORT_HB_UNIT" REPORT_HEARTBEAT 2>&1; echo "fails=$D_FAILS"
-      HB_INACTIVE=3 report_stale_check heartbeat "$REPORT_HB_UNIT" REPORT_HEARTBEAT 2>&1; echo "fails=$D_FAILS" )
-[[ "$dr" == *"the heartbeat has stopped — last tried"*"runs every 1m"*"fails=1"*"the heartbeat runs"*"fails=1"*"timer is not running"*"fails=2" ]] \
-    || fail_ "doctor: stopped (3 runs missed), running, its timer down: $dr"; pass
+      HB_INACTIVE=3 report_stale_check heartbeat "$REPORT_HB_UNIT" REPORT_HEARTBEAT 2>&1; echo "fails=$D_FAILS"
+      # never tried at all: fine while the timer is new; a finding once it has had its runs
+      state_del report-last-heartbeat
+      systemctl() { [[ "$*" != *"-p ActiveEnterTimestamp"* ]] || date -d "@$ACTIVE_SINCE" '+%a %F %T %Z'; }
+      ACTIVE_SINCE=$((EPOCHSECONDS - 60)) report_stale_check heartbeat "$REPORT_HB_UNIT" REPORT_HEARTBEAT 2>&1; echo "fails=$D_FAILS"
+      ACTIVE_SINCE=$((EPOCHSECONDS - 900)) report_stale_check heartbeat "$REPORT_HB_UNIT" REPORT_HEARTBEAT 2>&1; echo "fails=$D_FAILS" )
+[[ "$dr" == *"the heartbeat has stopped — last tried"*"runs every 1m"*"fails=1"*"the heartbeat runs"*"fails=1"*"timer is not running"*"fails=2"*"fails=2"*"no heartbeat was ever tried"*"fails=3" ]] \
+    || fail_ "doctor: stopped (3 runs missed), running, its timer down, never once tried: $dr"; pass
+# a refused token is said at once — not after 3 failures like a receiver that is down
+rt=$( report_on() { true; }; state_set report-last-heartbeat "$EPOCHSECONDS 401"; state_del report-fails-heartbeat
+      report_stale_check() { :; }; _doctor_report 2>&1; echo "fails=$D_FAILS" )
+[[ "$rt" == *"refuses this install's token (HTTP 401 to the heartbeat"*"report set"*"fails=1" ]] || fail_ "a 401: the token refused, said at once: $rt"; pass
 
 # ---- the examples in docs/report-examples/: the shape a report has now, every one valid ----
 ex() { # ex JSON -> the example: this box's values swapped for fixed ones (the keys stay)

@@ -36,7 +36,9 @@ rebuilds like this:
    starts the stack as `up` does (its checks, gluetun proven, then the VPN
    group). With the report on, it brings back its install ID and token: the
    watchdog sees the same install, its counters started again under a new
-   `seq_epoch`. Restoring onto a second machine while the first still runs
+   `seq_epoch`. A token rotated since the point was taken is refused by the
+   receiver (doctor says so): ask it for a current one, then
+   `./mediastack.sh report set`. Restoring onto a second machine while the first still runs
    is a clone, not a recovery: run `./mediastack.sh report new-id` there.
 7. `./mediastack.sh wire`, then `./mediastack.sh trash-sync` if you use TRaSH
    profiles — the steps configure would have run after `up`.
