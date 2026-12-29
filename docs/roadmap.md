@@ -3031,6 +3031,18 @@ all built; what each still leaves open is noted below.
   commits to those branches.
 
 ### Maybe
+- **Backup and update buttons back in the panel** *(28 Dec 2026, the
+  owner's: non-critical, reconsider later)* — both were taken out of the
+  panel because their restore point stops every service, the panel
+  included, so the page loses its job (found on the test box: the backup
+  finished, the page said "Still running" for good). Options weighed: the
+  panel rebuilt from code rather than backed up (never stopped, never
+  archived — everything in its folder is regenerated, and its host key has
+  to be made again on a new host anyway); stack-stopping actions run as
+  host units, their output followed from the run record (a `runs follow`
+  verb and button); a live copy of its folder (tar's "file changed"
+  exception and atomic entity writes — judged clunky). The same applies to
+  "Apply / reconcile" when it recreates the panel itself.
 - **Kavita's and Audiobookshelf's grants by script** *(24 Dec 2026, the
   owner's: a good idea, not now)* — the library access design leaves them
   in those apps. Kavita can do it two ways: its admin API sets a person's
