@@ -236,6 +236,7 @@
         "mediastack.conflicts": "wizarr",
         "mediastack.desc": "one login for every app — sign-up by invitation, groups as permissions",
         "mediastack.errors": "\"level\": ?\"(error|critical|fatal|panic)\"",
+        "mediastack.errors.fatal": "\"level\": ?\"(fatal|panic)\"",
         "mediastack.links": "authentik-db",
         "mediastack.managed": "true",
         "mediastack.people": "source",
@@ -305,6 +306,7 @@
       "labels": {
         "com.centurylinklabs.watchtower.enable": "false",
         "mediastack.errors": "(FATAL|PANIC):",
+        "mediastack.errors.except": "terminating connection due to administrator command|the database system is shutting down",
         "mediastack.links": "authentik-db",
         "mediastack.shard": "authentik"
       },
@@ -348,6 +350,7 @@
       "labels": {
         "com.centurylinklabs.watchtower.enable": "false",
         "mediastack.errors": "\"level\": ?\"(error|critical|fatal|panic)\"",
+        "mediastack.errors.fatal": "\"level\": ?\"(fatal|panic)\"",
         "mediastack.shard": "authentik",
         "mediastack.zone": "backend",
         "traefik.enable": "true",
@@ -414,6 +417,7 @@
       "labels": {
         "com.centurylinklabs.watchtower.enable": "false",
         "mediastack.errors": "\"level\": ?\"(error|critical|fatal|panic)\"",
+        "mediastack.errors.fatal": "\"level\": ?\"(fatal|panic)\"",
         "mediastack.links": "authentik-db",
         "mediastack.shard": "authentik",
         "mediastack.zone": "backend"

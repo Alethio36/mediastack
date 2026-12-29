@@ -222,4 +222,31 @@ J=$'[00:06:29.030] [ERR] [28] Jellyfin.Api.Middleware.ExceptionMiddleware: Error
   ST=([logerr-at-radarr]=111 [logerr-at-kavita]=222); [[ -z "$(logerr_baseline 2>&1)" ]] || fail_ "every app read before: nothing moved, nothing said" ) || exit 1; pass
 awk '/^chain_run\(\)/,/^}/' lib/configure.sh | grep -B1 'All \$# steps done' | grep 'logerr_baseline' >/dev/null || fail_ "a chain that finished (configure's, enable's) sets the baseline; one that failed does not"; pass
 
+# ---- authentik's labels, as its compose file has them (the test box's 06:00 report, Dec 2026) ----
+# Postgres ends each connection with FATAL at a normal stop — every backup stops it — and authentik's
+# processes quote that "FATAL:" when they lose it: both read as fatal, so every morning said "fatal".
+ak_label() { # ak_label SERVICE LABEL -> its value in services/authentik/compose.yml
+    awk -v s="  $1:" -v l="      $2: " '
+        $0 == s { on = 1; next }
+        on && /^  [a-z]/ { on = 0 }
+        on && index($0, l) == 1 { v = substr($0, length(l) + 1); sub(/[[:space:]]+#.*/, "", v); print v; exit }' services/authentik/compose.yml \
+        | sed "s/^'//; s/'\$//"
+}
+( svc_label() { ak_label "$1" "$2"; }
+  out=$(printf '%s\n' \
+      '2026-12-29 05:00:12.123 PST [77] FATAL:  terminating connection due to administrator command' \
+      '2026-12-29 05:00:12.456 PST [80] FATAL:  the database system is shutting down' \
+      '2026-12-29 05:00:13.001 PST [12] FATAL:  could not open file "base/16384/2601": No such file or directory' \
+      | logerr_lines authentik-db)
+  [[ "$out" == $'F\t2026-12-29 05:00:13.001 PST [12] FATAL:  could not open file "base/16384/2601": No such file or directory' ]] \
+      || { echo "authentik-db: a stop's two FATALs left out, a real one still fatal: $out"; exit 1; }
+  for s in authentik authentik-worker authentik-ldap; do
+      out=$(printf '%s\n' \
+          '{"event": "Consumer encountered a connection error: connection failed: FATAL:  the database system is shutting down", "level": "critical", "logger": "dramatiq"}' \
+          '{"event": "worker gone", "level": "fatal", "logger": "authentik"}' \
+          | logerr_lines "$s")
+      [[ "$out" == $'F\t{"event": "worker gone", "level": "fatal", "logger": "authentik"}\nE\t{"event": "Consumer encountered a connection error: connection failed: FATAL:  the database system is shutting down", "level": "critical", "logger": "dramatiq"}' ]] \
+          || { echo "$s: fatal by its level, a quoted Postgres FATAL an error: $out"; exit 1; }
+  done ) || fail_ "authentik's labels: a stop is not fatal, a fatal level is"; pass
+
 echo "test-logerrors: $checks checks passed"

@@ -96,6 +96,9 @@ services:
       # every boot (gunicorn's logger is named gunicorn.error, the router's
       # startup probes carry an error field), ~26 lines a start (7 Oct 2026)
       mediastack.errors: '"level": ?"(error|critical|fatal|panic)"'
+      # fatal by its level alone: a line quoting Postgres's own "FATAL:" (the
+      # database shutting down under it, at every stop) is an error, not fatal
+      mediastack.errors.fatal: '"level": ?"(fatal|panic)"'
       mediastack.port: "9000"
       mediastack.vpn: "false"
       mediastack.config: "true"
@@ -163,6 +166,7 @@ services:
       mediastack.shard: "authentik"
       # its logs carry a level: count by it (the word "error" fills its warnings)
       mediastack.errors: '"level": ?"(error|critical|fatal|panic)"'
+      mediastack.errors.fatal: '"level": ?"(fatal|panic)"'   # by its level: Postgres's "FATAL:" quoted in a line is not
     healthcheck: *authentik-health
     logging: *logging
     dns_search: ["."]   # no host search domain: docs/adding-a-service.md
@@ -208,6 +212,7 @@ services:
       mediastack.shard: "authentik"
       # its logs carry a level: count by it (the word "error" fills its warnings)
       mediastack.errors: '"level": ?"(error|critical|fatal|panic)"'
+      mediastack.errors.fatal: '"level": ?"(fatal|panic)"'   # by its level: Postgres's "FATAL:" quoted in a line is not
       traefik.enable: "true"
       traefik.tcp.routers.authentik-ldap.rule: "HostSNI(`${AUTHENTIK_LDAP_HOST:-ldap}.${STACK_DOMAIN:-unset.invalid}`)"
       traefik.tcp.routers.authentik-ldap.entrypoints: "websecure"
@@ -244,6 +249,9 @@ services:
       # handles it — a first boot logs dozens (a table queried before its
       # migration, two first-time inserts colliding on a name), seen live
       mediastack.errors: '(FATAL|PANIC):'
+      # FATAL is also how it ends each connection at a normal stop — every
+      # backup stops it, so these two were a "fatal" every morning (the test box, Dec 2026)
+      mediastack.errors.except: 'terminating connection due to administrator command|the database system is shutting down'
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -d authentik -U authentik"]
       interval: 30s
