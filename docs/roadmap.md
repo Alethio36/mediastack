@@ -2606,6 +2606,35 @@ Promotion is a matrix fixture and a review. (Not the *label* catalogue,
   breakage is reported; whether own services may carry code when
   catalogue ones may not.
 
+### Changing the stack's domain — agreed (29 Dec 2026), after the household migration and Renovate
+`STACK_DOMAIN` is set at install and nothing handles it changing: about 30
+files read it, and several apps keep URLs built from it in their own
+databases. A verb, `domain set <new>`:
+1. **Preflight, before anything changes** — the name is a valid domain;
+   `portal.<new>` and a never-seen `*.<new>` name resolve to this host (or
+   the tunnel); the certificate covers `<new>` and `*.<new>` (your own), or
+   the Cloudflare token can write the new zone (Let's Encrypt). Any miss:
+   refuse, naming it.
+2. **A restore point**, the old domain recorded, the way back printed at the
+   end (as `upgrade` does).
+3. **`STACK_DOMAIN` set, then `up`** — Traefik's routes, pages and guard
+   regenerated, every container whose labels or environment carry the
+   domain recreated, the new wildcard requested.
+4. **`wire`, rewriting every value built from the domain** — the portal's
+   base URL and cookie domain, every proxy provider's external host, the
+   outposts, `ldap.<domain>` (Jellyfin checks its certificate), each app's
+   portal sign-in, Seerr's application URL. The real work: every wire step
+   that reports "already set — untouched" is audited first; each that holds
+   a domain-derived value becomes "kept current".
+5. **Doctor, then what stays yours, printed** — TV and phone apps, companion
+   apps, a Cloudflare tunnel's public hostnames, an upstream proxy,
+   bookmarks; everyone signs in again.
+6. **Tests** — a guard that every wire write derived from `STACK_DOMAIN` is
+   overwritten on a change, not only filled when missing; live on the test
+   box: change to a second domain, doctor clean, change back.
+
+Order: the wire audit (step 4) first, as its own batch; then the verb.
+
 ### Decisions pending
 - **Updating mediastack itself** — *`notify` done (step 7, 19 Nov 2026);
   `auto` is step 14*. Doctor and the update run's ops message say "N commits
