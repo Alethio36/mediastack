@@ -1063,6 +1063,7 @@ cmd_up()   {
     svc_enabled authentik && authentik_release_record
     sudo rm -f "$STOP_MARKER"   # everything is up: a cut-off backup's marker is settled
     net_retired_remove   # a network the stack no longer makes, its containers gone with --remove-orphans above
+    dns_heal             # one Docker started before the host had its resolver (a boot): restarted (services/gluetun/vpn.sh)
     ok "Stack started."
     # a VPN toggle moved a service: re-point what calls it. A failure is said
     # there and kept for the next up; the rest of up still runs, the forwarded

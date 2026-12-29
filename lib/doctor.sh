@@ -225,15 +225,24 @@ repo_state_strays() { # -> up to five paths under local/ and custom/ the repo's 
 
 _doctor_containers() {
     hr "doctor: containers"
-    local s cn st h held=""
+    local s cn st h held="" booting=""
     local pending=()
     local p
     if leak_gate_closed; then held=" $(vpn_group | paste -sd' ') "; fi
+    # just after a boot the guard is still proving gluetun before it starts the VPN group: not down, not yet
+    # started (the checklist on the test box, Dec 2026: a FAIL for each, a minute after the reboot)
+    if vpnguard_running; then
+        booting=" $(vpn_group | paste -sd' ') "
+        info "the boot guard is still running: the VPN'd services start once the leak gate has proven gluetun (systemctl status mediastack-vpnguard)"
+    fi
     for p in $(svc_managed); do
       for s in $(svc_shard "$p"); do   # a shard's members are checked with it
         cn=$(svc_cname "$s"); st=$(c_state "$cn"); h=$(c_health "$cn")
         if [[ "$held" == *" $s "* && "$st" != running ]]; then
             info "$s held stopped by the leak gate (counted once, at the top)"; continue
+        fi
+        if [[ "$booting" == *" $s "* && "$st" != running ]]; then
+            info "$s waits for the boot guard (said once, at the top)"; continue
         fi
         case "$st:$h" in
             running:healthy) ok "$s ($st, $h)" ;;
@@ -524,7 +533,13 @@ _doctor_internet() {
             "the line, the router or this box's own network is down — nothing in the stack fixes it, and every check of the internet below fails with it" \
             "check the router and this box: ip route; resolvectl status — then doctor again"
     fi
-    # 2. the stack: Docker's way out, asked from inside
+    # 2. the stack: Docker's resolver for each container, then its way out, asked from inside
+    local defaulted; defaulted=$(dns_defaulted | paste -sd' ' -)
+    if [[ -n "$defaulted" ]] && host_resolver_usable; then
+        d_fail "Docker gave $defaulted its default resolvers: it started them before this host had its own (at boot, the network came after Docker) — they cannot resolve names" \
+            "Docker hands a container the host's resolver as it was when it started it, and never changes it after; the boot guard restarts them once the host has one" \
+            "./mediastack.sh up   (restarts them on the host's resolver)"
+    fi
     read -r s cn <<<"$(net_prober)"
     if [[ -z "${cn:-}" ]]; then
         info "the stack's way out: not checked — no running stack container outside the VPN has curl or wget to ask from"
@@ -535,7 +550,7 @@ _doctor_internet() {
         warn "the stack does not reach the internet either (asked from $s) — this box's own failure above explains it"
     else
         d_fail "the stack does not reach the internet, though this box does (asked from $s in $VPN_TRIES tries: $(oneline "${out:-no reply within 8 s}"))" \
-            "Docker's way out is broken: its firewall rules (a firewall that reset them), its networking, or the containers' DNS — every app outside the VPN is cut off" \
+            "Docker's way out is broken: its firewall rules (a firewall that reset them), its networking, or the containers' DNS (above, when Docker gave them its defaults) — every app outside the VPN is cut off" \
             "sudo systemctl restart docker (it writes its rules again), then ./mediastack.sh up and doctor again"
     fi
     if vpn_off; then info "the tunnel: none (VPN=off)"; else info "the tunnel: checked in the vpn section, from inside gluetun"; fi

@@ -20,7 +20,9 @@ tested live so far.
 - **The leak gate**: the apps behind the VPN start only after the tunnel is
   proven, every time — at `up`, after an update, at boot (`vpn-guard`), and in
   the 5-minute check (`vpn-watch`). A proven leak stops them until `up` proves
-  it again.
+  it again. At boot the guard also waits for the host's resolver and restarts
+  any app outside the VPN that Docker started before it (those would resolve
+  nothing until restarted).
 - **`leak-test`** proves the chain: who the internet sees over TCP and UDP,
   every resolver that answers, gluetun's DNS, firewall and control server, and
   the traffic the host itself sees leaving gluetun. A check it cannot run is

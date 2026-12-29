@@ -164,7 +164,7 @@ $bare"; pass
 UP_LOG="$T/up"
 for f in load_env vpn_gen vpn_endpoint_refresh vpn_provider_ready require_mounts data_root_mark libraries_require reconcile_disabled require_free_ports frontdoor_require provision \
          uid_handover traefik_ensure authentik_prepare network_ensure vpnguard_ensure authentik_release_record \
-         wire_repoint_pending prowlarr_indexers_retest; do eval "$f() { :; }"; done
+         wire_repoint_pending prowlarr_indexers_retest dns_heal; do eval "$f() { :; }"; done
 svc_enabled_managed() { printf '%s\n' gluetun jellyfin qbittorrent sonarr; }
 wait_verdict() { echo "wait $*" >> "$UP_LOG"; echo "$START_WAIT" > "$T/waitmax"; }
 vpn_reattach_guard() { echo "guard" >> "$UP_LOG"; }
@@ -410,6 +410,12 @@ grep -q "qbittorrent held stopped by the leak gate" "$T/out" || fail_ "they are 
 state_del "$LEAK_GATE"; : > "$T/doc"
 _doctor_containers > /dev/null 2>&1
 grep -q "DFAIL qbittorrent is exited" "$T/doc" || fail_ "gate open: a stopped member is a problem again ($(cat "$T/doc"))"; pass
+# just after a boot: the guard still proving gluetun — the group waits for it, not down (the checklist, Dec 2026: a FAIL each)
+( vpnguard_running() { return 0; }; : > "$T/doc"; _doctor_containers > "$T/out" 2>&1
+  ! grep -q DFAIL "$T/doc" && grep -q "the boot guard is still running" "$T/out" && grep -q "qbittorrent waits for the boot guard" "$T/out" ) \
+    || fail_ "the boot guard running: the VPN group waits for it, said once, no FAIL ($(cat "$T/doc") / $(cat "$T/out"))"; pass
+( systemctl() { [[ "$*" == "show -p ActiveState --value mediastack-vpnguard.service" ]] && echo "$AS"; }
+  AS=activating; vpnguard_running || exit 1; AS=inactive; ! vpnguard_running ) || fail_ "vpnguard_running: a oneshot is activating while it runs"; pass
 # an image that dropped the healthcheck its label promised (mediastack.health: image): a finding
 ( svc_label() { [[ "$1:$2" == jellyfin:mediastack.health ]] && echo image; return 0; }; : > "$T/doc"
   _doctor_containers > /dev/null 2>&1; grep 'healthcheck' "$T/doc" | paste -sd'|' - ) > "$T/img"   # qbittorrent and sonarr: exited, above

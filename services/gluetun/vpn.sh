@@ -140,6 +140,56 @@ EOF
     rm -f "$tmp"
 }
 
+vpnguard_running() { # rc 0 while the boot guard runs (a oneshot is "activating" until it ends)
+    [[ "$(systemctl show -p ActiveState --value mediastack-vpnguard.service 2>/dev/null)" == activating ]]
+}
+
+# ---- Docker's resolver for the containers ----
+# Docker hands each container the host's resolver as it was when it started
+# that container, and never changes it after. At boot, Docker can start the
+# stack before the host has its resolver (DHCP's lease after Docker): every app
+# outside the VPN is then left without DNS until it is restarted (the
+# checklist on the test box, Dec 2026: "Used default nameservers", nothing
+# resolving 10 minutes after boot). The VPN group and gluetun ask gluetun's own.
+DNS_WAIT=120   # at boot: how long the host's resolver is waited for
+
+host_resolver_usable() { # rc 0 when the host's resolv.conf names a resolver Docker can hand on (not loopback; systemd-resolved's stub counts: Docker reads its servers)
+    local ns
+    while read -r ns; do
+        case "$ns" in 127.0.0.53) return 0 ;; 127.*|::1) ;; *) return 0 ;; esac
+    done < <(sed -n 's/^nameserver[[:space:]][[:space:]]*\([^[:space:]]*\).*/\1/p' "${HOST_RESOLV_CONF:-/etc/resolv.conf}" 2>/dev/null)
+    return 1
+}
+
+dns_defaulted() { # -> the running services Docker gave its default resolvers (it found none usable when it started them)
+    local s f vg; vg=" gluetun $(vpn_group | paste -sd' ') "
+    INSPECT_JSON=""; c_inspect_all
+    for s in $(DC ps --services --status running); do
+        [[ "$vg" == *" $s "* ]] && continue
+        f=$(c_get "$(svc_cname "$s")" '.ResolvConfPath')
+        [[ -n "$f" ]] || continue
+        if sudo grep -q 'Used default nameservers' "$f"; then echo "$s"; fi
+    done
+}
+
+dns_heal() { # dns_heal [--wait] — restart what Docker started before the host had its resolver; --wait (boot): wait for it first
+    local t list
+    if [[ "${1:-}" == --wait ]]; then
+        for (( t = 0; t < DNS_WAIT; t += 5 )); do host_resolver_usable && break; sleep 5; done
+    fi
+    if ! host_resolver_usable; then
+        list=$(dns_defaulted | paste -sd' ' -)
+        [[ -z "$list" ]] || warn "this host names no resolver Docker can hand on (${HOST_RESOLV_CONF:-/etc/resolv.conf}: loopback only, or none) — $list cannot resolve names"
+        return 0
+    fi
+    list=$(dns_defaulted | paste -sd' ' -)
+    [[ -n "$list" ]] || return 0
+    # shellcheck disable=SC2086  # a word list
+    DC restart $list >/dev/null || { fail "restarting $list for the host's resolver failed — they cannot resolve names: ./mediastack.sh up"; return 1; }   # gate-ok: none of the VPN group (dns_defaulted leaves it out)
+    INSPECT_JSON=""
+    ok "restarted $list: Docker started them before this host had its resolver (the network came up after Docker) — they resolve names again"
+}
+
 cmd_vpn_guard() {
     load_env
     local boot=0; [[ "${1:-}" == --boot ]] && boot=1
@@ -148,6 +198,7 @@ cmd_vpn_guard() {
     if (( boot )); then maint_lock "the boot guard" "$MAINT_WAIT" || die "vpn-guard: an update or backup held the stack for $(( MAINT_WAIT / 3600 )) hours"
     else maint_lock vpn-guard 0; fi
     (( boot )) && stopped_recover
+    (( boot )) && dns_heal --wait
     local gcn; gcn=$(svc_cname gluetun)
     if [[ $(c_state "$gcn") == absent ]]; then
         (( boot )) && { info "vpn-guard: gluetun not present — stack not up, nothing to guard"; return 0; }
@@ -230,9 +281,11 @@ killswitch_tunnel_drop() { # killswitch_tunnel_drop GLUETUN-CONTAINER — the tu
 }
 
 KS_PROBE="https://1.1.1.1/cdn-cgi/trace"   # an address, not a name: no lookup to wait on; it answers with the address it saw ("ip=")
-killswitch_exit() { # killswitch_exit GLUETUN-CONTAINER -> the address the probe got out from, from inside gluetun's namespace (its own wget, 3 s); rc 1 nothing got out
+KS_PROBE_WAIT=5   # the whole probe, from the host: wget's -T bounds its reads, not its connect — with the tunnel down
+                  # the connect waited until gluetun put the tunnel back (the checklist on the test box, Dec 2026: ~25 s)
+killswitch_exit() { # killswitch_exit GLUETUN-CONTAINER -> the address the probe got out from, from inside gluetun's namespace; rc 1 nothing got out within KS_PROBE_WAIT s
     local out
-    out=$(sudo docker exec "$1" wget -q -T 3 -O - "$KS_PROBE" 2>/dev/null) || return 1
+    out=$(timeout "$KS_PROBE_WAIT" sudo docker exec "$1" wget -q -T 3 -O - "$KS_PROBE" 2>/dev/null) || return 1
     out=$(sed -n 's/^ip=//p' <<<"$out")
     [[ -n "$out" ]] || return 1
     echo "$out"

@@ -447,8 +447,9 @@ V=203.0.113.7 ISP=198.51.100.9
 [[ "$(ks $V "" 0 1)" == "DROP|UNPROVEN tunnel drop: nothing got out, but the tunnel was back up by the end of the probe|WITNESS|DC restart gluetun" ]] \
     || fail_ "blocked, but tun0 back by the end: not proven with it down: $(ks $V "" 0 1)"; pass
 [[ "$KS_PROBE" =~ ^https://[0-9.]+/ ]] || fail_ "the probe asks an address, not a name (no lookup to wait on): $KS_PROBE"; pass
-grep -q 'wget -q -T 3 ' <<<"$(declare -f killswitch_exit)" || fail_ "the probe waits 3 seconds at most"; pass
-( sudo() { echo "$KS_PROBE_OUT"; }
+grep -q 'timeout "$KS_PROBE_WAIT" sudo docker exec "$1" wget -q -T 3 ' <<<"$(declare -f killswitch_exit)" && (( KS_PROBE_WAIT <= 5 )) \
+    || fail_ "the whole probe bounded from the host (wget's -T bounds reads, not its connect — the checklist, Dec 2026: ~25 s with the tunnel down)"; pass
+( sudo() { echo "$KS_PROBE_OUT"; }; timeout() { echo "$1" > "$T/ks.t"; shift; "$@"; }
   KS_PROBE_OUT=$'fl=1f1\nh=1.1.1.1\nip=203.0.113.7\nts=1'; [[ "$(killswitch_exit g)" == 203.0.113.7 ]] || exit 1
   KS_PROBE_OUT='garbage'; ! killswitch_exit g >/dev/null ) || fail_ "killswitch_exit: the trace's ip= line; nothing readable is nothing got out"; pass
 ( sudo() { echo "$F"; }; F=0x1091; killswitch_tun_up g || exit 1; F=0x1090; ! killswitch_tun_up g || exit 1; F=""; ! killswitch_tun_up g ) \
