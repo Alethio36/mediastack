@@ -182,7 +182,11 @@ that call a service you moved in or out of the VPN), retrying until it
 succeeds. An app Docker started before this host had its resolver (at boot,
 when the network comes up after Docker) is restarted, so it can resolve
 names: Docker never hands a running container a new one. The boot guard does
-the same at every boot, once the host's resolver is there.
+the same at every boot, once the host's resolver is there and the app has
+finished starting. `up` also places (or refreshes) a drop-in that holds
+Docker's own start at boot until the host has a usable DNS server, so that
+restart is only a backstop — at most 2 minutes, never failing Docker's start,
+and never placed where it could not pass ([gluetun's README](../services/gluetun/README.md)).
 
 **Examples**
 ```

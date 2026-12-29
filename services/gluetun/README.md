@@ -20,9 +20,24 @@ tested live so far.
 - **The leak gate**: the apps behind the VPN start only after the tunnel is
   proven, every time — at `up`, after an update, at boot (`vpn-guard`), and in
   the 5-minute check (`vpn-watch`). A proven leak stops them until `up` proves
-  it again. At boot the guard also waits for the host's resolver and restarts
-  any app outside the VPN that Docker started before it (those would resolve
-  nothing until restarted).
+  it again.
+- **Docker waits for the host's DNS at boot**: each container keeps the DNS
+  server the host had when the container started. On a host whose network
+  comes up after Docker — Debian's default, a DHCP interface marked
+  `allow-hotplug`, where systemd calls the network online before the lease —
+  Docker used to start the stack seconds before the host had one, and every
+  app outside the VPN resolved nothing until restarted. `up` places a small
+  drop-in for `docker.service` that holds Docker's start until
+  `/etc/resolv.conf` names a usable server, at most 2 minutes, and never
+  stops Docker starting. It is left out where the wait could never pass or
+  could fail Docker's start: a resolver on this host's loopback (a local
+  dnsmasq, or a Pi-hole on this host, which runs inside Docker itself), Snap
+  or rootless Docker, a start timeout on `docker.service`. `doctor` says which.
+  The host-level fix is `auto` in place of `allow-hotplug` for that
+  interface in `/etc/network/interfaces`; doctor names it, the stack never
+  changes it. As a backstop, the boot guard still restarts any app Docker
+  started without a resolver — once that app has finished starting, never
+  in the middle of it.
 - **`leak-test`** proves the chain: who the internet sees over TCP and UDP,
   every resolver that answers, gluetun's DNS, firewall and control server, and
   the traffic the host itself sees leaving gluetun. A check it cannot run is

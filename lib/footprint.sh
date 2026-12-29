@@ -5,11 +5,12 @@
 # uninstall removes through it, doctor shows it, and CI fails a write outside
 # the repo that no provider owns (scripts/test-footprint.sh).
 # Sourced by the entrypoint; relies on lib/common.sh, lib/frontdoor.sh
-# (FRONTDOOR_*), services/gluetun/vpn.sh (VPNGUARD_UNIT), services/gluetun/leak.sh
+# (FRONTDOOR_*), services/gluetun/vpn.sh (VPNGUARD_UNIT, DOCKERWAIT_*), services/gluetun/leak.sh
 # (LEAK_TOOLS) and lib/audit.sh at call time.
 #
 # One line per entry:  feature <TAB> kind <TAB> path <TAB> action
-#   kind   unit (a systemd unit file) | file | user | group | fstab | pkg
+#   kind   unit (a systemd unit file) | dropin (a file in another unit's .d:
+#          systemd reads it again once removed) | file | user | group | fstab | pkg
 #   action remove  uninstall removes it
 #          audit   removed by the audit feature's own teardown (it unloads
 #                  kernel rules and knows whether it installed the package)
@@ -33,8 +34,9 @@ FOOTPRINT_PREFIXES=(
     /etc/apt/apt.conf.d/52mediastack- /etc/apt/apt.conf.d/20auto-upgrades
     /etc/logrotate.d/mediastack-
     "$TIMER_STAMP_DIR/stamp-mediastack-"
+    "$SYSTEMD_DIR/docker.service.d/50-mediastack-" /usr/local/libexec/mediastack-
 )
-FOOTPRINT_FEATURES=(timers panel audit mounts mountpkgs users deps leakcheck system edgelog smart)
+FOOTPRINT_FEATURES=(timers panel audit mounts mountpkgs users deps leakcheck system edgelog smart dockerwait)
 
 # the packages `install` added because they were missing — only these are
 # purged on uninstall; one you already had stays yours. Inside the repo, so
@@ -131,6 +133,11 @@ fp_smart() { # SMART (lib/smart.sh): smartmontools, when this install put it the
     return 0
 }
 
+fp_dockerwait() { # Docker's start held until the host has its resolver (services/gluetun/vpn.sh: DOCKERWAIT_*)
+    printf 'dockerwait\tdropin\t%s\tremove\n' "$DOCKERWAIT_DROPIN"
+    printf 'dockerwait\tfile\t%s\tremove\n' "$DOCKERWAIT_SCRIPT"
+}
+
 fp_leakcheck() { # the host tools leak-test reads the traffic with (services/gluetun/leak.sh: LEAK_TOOLS)
     local p
     for p in $LEAK_TOOLS; do
@@ -153,7 +160,7 @@ footprint_list() { # footprint_list [feature...] -> every entry (all features by
 
 fp_present() { # fp_present KIND PATH -> 0 when it is on this host
     case "$1" in
-        unit|file) sudo test -e "$2" ;;
+        unit|dropin|file) sudo test -e "$2" ;;
         user)  getent passwd "$2" >/dev/null ;;
         group) getent group "$2" >/dev/null ;;
         fstab) fstab_marked | cut -f1 | grep -xF -- "$2" >/dev/null ;;
@@ -177,6 +184,7 @@ footprint_remove() { # footprint_remove feature... — remove every present entr
         case "$kind" in
             unit) sudo systemctl disable --now "${path##*/}" >/dev/null 2>&1 || true   # a unit that was never enabled
                   sudo rm -f "$path"; reload=1 ;;
+            dropin) sudo rm -f "$path"; reload=1 ;;
             file) sudo rm -f "$path" ;;
             user) sudo userdel -r "$path" 2>/dev/null || sudo userdel "$path" ;;
             pkg)  host_apt purge -y -qq "$path" >/dev/null || die "apt could not remove $path (its error is above)."

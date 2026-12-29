@@ -14,6 +14,8 @@
 #   * leak-test's tools: only a package install added is purged on uninstall,
 #     and its mark goes with it; one already on the host is kept
 #   * uninstall removes every docker network docker-compose.yml names
+#   * Docker's wait for the host's resolver: listed, under the prefixes, removed
+#     by uninstall and nuke with a daemon-reload (a drop-in)
 #
 #   scripts/test-footprint.sh     run (exit 1 on the first failed check)
 set -euo pipefail
@@ -36,7 +38,7 @@ bad=$(grep -nE 'sudo (tee( -a)?|install|cp|mv|mkdir|ln)( |$)' mediastack.sh lib/
       | while read -r loc p; do under_prefix "$p" || echo "$loc $p"; done)
 [[ -z "$bad" ]] || fail_ "a write outside the repo that no footprint provider owns (add it to a provider and FOOTPRINT_PREFIXES):
 $bad"; pass
-for v in FRONTDOOR_SUDOERS FRONTDOOR_WRAPPER AUDIT_RULES VPNGUARD_UNIT AUDIT_LOGDIR FSTAB; do
+for v in FRONTDOOR_SUDOERS FRONTDOOR_WRAPPER AUDIT_RULES VPNGUARD_UNIT DOCKERWAIT_DROPIN DOCKERWAIT_SCRIPT AUDIT_LOGDIR FSTAB; do
     under_prefix "${!v}" || fail_ "$v=${!v} is outside FOOTPRINT_PREFIXES"; pass
 done
 for u in "${AUDIT_FOOTPRINT[@]}" "$SYSTEMD_DIR/mediastack-x.timer"; do under_prefix "$u" || fail_ "$u is outside FOOTPRINT_PREFIXES"; pass; done
@@ -99,6 +101,16 @@ userdel() { echo "userdel $*" >> "$T/log"; }
 : > "$T/log"; footprint_remove timers panel deps
 [[ "$(cat "$T/log")" == $'systemctl disable --now mediastack-a.timer\nrm /etc/systemd/system/mediastack-a.timer\nrm /etc/sudoers.d/mediastack-x\nuserdel -r olivetin\nsystemctl daemon-reload' ]] \
     || fail_ "registry removal: $(cat "$T/log")"; pass
+# Docker's wait for the host's resolver: its drop-in and script go, systemd reads docker.service again
+[[ "$( (unset -f fp_present; DOCKERWAIT_DROPIN=/x/docker.service.d/50-mediastack-wait-resolver.conf DOCKERWAIT_SCRIPT=/x/libexec/mediastack-wait-resolver; fp_dockerwait) )" \
+   == $'dockerwait\tdropin\t/x/docker.service.d/50-mediastack-wait-resolver.conf\tremove\ndockerwait\tfile\t/x/libexec/mediastack-wait-resolver\tremove' ]] || fail_ "fp_dockerwait: its drop-in and script, both removed"; pass
+[[ " ${FOOTPRINT_FEATURES[*]} " == *" dockerwait "* ]] || fail_ "the registry lists Docker's wait"; pass
+fp_dockerwait() { printf 'dockerwait\tdropin\t/etc/systemd/system/docker.service.d/50-mediastack-wait-resolver.conf\tremove\ndockerwait\tfile\t/usr/local/libexec/mediastack-wait-resolver\tremove\n'; }
+: > "$T/log"; footprint_remove dockerwait
+[[ "$(cat "$T/log")" == $'rm /etc/systemd/system/docker.service.d/50-mediastack-wait-resolver.conf\nrm /usr/local/libexec/mediastack-wait-resolver\nsystemctl daemon-reload' ]] \
+    || fail_ "Docker's wait removed, then systemd reloaded (a drop-in is read only on a reload): $(cat "$T/log")"; pass
+grep -qw 'footprint_remove dockerwait' <(declare -f cmd_uninstall) && grep -qw 'footprint_remove dockerwait' <(declare -f cmd_nuke) \
+    || fail_ "uninstall and nuke both take Docker's wait away"; pass
 
 # a network the stack creates is one uninstall removes (mediastack-panel was added later)
 # ---- leak-test's tools: purged only when install put them there ----

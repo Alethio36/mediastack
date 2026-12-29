@@ -411,7 +411,8 @@ cmd_nuke() {
         if [[ -z "$why" ]]; then echo "           $r"; else echo "           (kept: $r — $why)"; fi
     done
     echo "         the deletion-attribution watch (and auditd, if mediastack installed it),"
-    echo "         leak-test's tools (conntrack, tcpdump) if mediastack installed them."
+    echo "         leak-test's tools (conntrack, tcpdump) if mediastack installed them,"
+    echo "         Docker's wait for this host's DNS at boot."
     echo "Keeps  : DATA_ROOT (your media), BACKUP_ROOT (restore points),"
     echo "         .env, this repo folder, and pulled docker images (shared"
     echo "         cache — 'docker image prune -a' reclaims them)."
@@ -438,6 +439,7 @@ cmd_nuke() {
     nuke_step "smartmontools" footprint_remove smart    # when this install put it there
     nuke_step "system-updates' glue" footprint_remove system   # its glue only — nothing upgraded is rolled back, the OS keeps its own security updates
     nuke_step "CrowdSec's log trimming" footprint_remove edgelog
+    nuke_step "Docker's wait for the host's resolver" footprint_remove dockerwait
     footprint_mounts_list
     nuke_step "the share clients" footprint_remove mountpkgs   # nuke keeps every mount: a client one needs stays
     rm -f "$PINS_FILE"
@@ -524,6 +526,7 @@ cmd_uninstall() {
     echo "Tier 1: remove containers + docker network + the deletion-attribution watch"
     echo "        + leak-test's tools if mediastack installed them (configs, data, users kept)"
     echo "        + system-updates' own setting (nothing upgraded is rolled back; the OS keeps its own security updates)"
+    echo "        + Docker's wait for this host's DNS at boot (Docker starts as it did before)"
     confirm "Proceed with tier 1?" || return 0
     DC down --remove-orphans --volumes; ok "containers removed (anonymous volumes included)"   # gate-ok: uninstall, by request
     systemd_units_teardown
@@ -533,6 +536,7 @@ cmd_uninstall() {
     footprint_remove smart    # smartmontools, when this install put it there
     footprint_remove system   # system-updates: its glue only — nothing upgraded is rolled back, the OS keeps its own security updates
     footprint_remove edgelog  # CrowdSec's trimming of Traefik's access log
+    footprint_remove dockerwait   # Docker's start held for the host's resolver: Docker starts as it did before
     echo; echo "Mounts added by add-mount (each kept unless you say otherwise):"
     footprint_mounts_offer
     footprint_remove mountpkgs   # the share clients add-mount installed, unless a mount kept above needs one

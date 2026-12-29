@@ -873,6 +873,7 @@ through the same list:
 | `install` | Docker's apt source and key, the packages it installed | kept — your host may use them |
 | `system-updates` | with `os-tool`: `/etc/apt/apt.conf.d/52mediastack-updates` (its update window runs unattended-upgrades); unattended-upgrades and `20auto-upgrades` if they were missing | the window's file removed — nothing upgraded is rolled back, and unattended-upgrades and its switch are kept: the OS goes on with its own security updates |
 | `enable crowdsec` | `/etc/logrotate.d/mediastack-edge-log` (Traefik's access log trimmed daily, a week kept); logrotate itself is the host's | removed, with `disable crowdsec` too |
+| `up` | `/etc/systemd/system/docker.service.d/50-mediastack-wait-resolver.conf` and `/usr/local/libexec/mediastack-wait-resolver`: at boot, Docker's start waits (at most 2 minutes, never failing it) until the host has a DNS server its containers can use — not placed where that wait could never pass (a resolver on loopback, Snap or rootless Docker) | removed — Docker starts as it did before |
 
 CI fails a change that writes anywhere else outside the repo.
 

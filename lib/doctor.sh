@@ -540,6 +540,7 @@ _doctor_internet() {
             "Docker hands a container the host's resolver as it was when it started it, and never changes it after; the boot guard restarts them once the host has one" \
             "./mediastack.sh up   (restarts them on the host's resolver)"
     fi
+    dockerwait_doctor    # the cause: Docker held for the host's resolver at boot, or why not
     read -r s cn <<<"$(net_prober)"
     if [[ -z "${cn:-}" ]]; then
         info "the stack's way out: not checked — no running stack container outside the VPN has curl or wget to ask from"

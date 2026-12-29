@@ -1058,6 +1058,7 @@ cmd_up()   {
     crowdsec_after_up    # Traefik's key registered with CrowdSec, its log trimmed (services/crowdsec)
     vpn_reattach_guard   # fail-closed: no service may run pinned to a dead gluetun
     vpnguard_ensure      # (re)install the boot/daemon guard unit
+    dockerwait_ensure    # Docker's start held until the host has its resolver (services/gluetun/vpn.sh)
     gate_timers_ensure   # and the leak checks: local every 5 minutes (the VPN group's supervisor), full hourly, the host's address daily
     activity_timer_ensure   # who is using what, from Traefik's counters, every 5 minutes (lib/interrupt.sh)
     svc_enabled authentik && authentik_release_record

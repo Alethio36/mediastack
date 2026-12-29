@@ -161,6 +161,127 @@ host_resolver_usable() { # rc 0 when the host's resolv.conf names a resolver Doc
     return 1
 }
 
+host_resolver_loopback_only() { # rc 0 when the host's resolv.conf names resolvers, every one on loopback (a local dnsmasq, unbound, a Pi-hole on this host) — none Docker can hand on, ever
+    grep -qE '^nameserver[[:space:]]' "${HOST_RESOLV_CONF:-/etc/resolv.conf}" 2>/dev/null && ! host_resolver_usable
+}
+
+# ---- Docker held until the host has its resolver: the cause above, removed ----
+# Docker's own unit waits for network-online.target, but with a hotplug
+# interface (Debian's default: allow-hotplug, DHCP) systemd reaches that target
+# as DHCP starts, not when it has its lease: on the test box (Dec 2026) Docker
+# started 1.1 s after it and the lease came 6.6 s later. A drop-in holds
+# Docker's start until resolv.conf names a server containers can use, at most
+# DNS_WAIT seconds. It can never keep Docker from starting: its script stands
+# alone (never this folder — a moved repo must not break Docker), always exits
+# 0, and the unit ignores its failure (the leading -). dns_heal stays as the
+# backstop. Not placed where the wait could never pass or could fail Docker's
+# start: a resolver on loopback (a Pi-hole on this host runs inside Docker
+# itself), no system docker.service (Snap, rootless), or a start timeout on
+# docker.service (Docker's own packages set none).
+DOCKERWAIT_SCRIPT=/usr/local/libexec/mediastack-wait-resolver
+DOCKERWAIT_DROPIN=$SYSTEMD_DIR/docker.service.d/50-mediastack-wait-resolver.conf
+DOCKERWAIT_UNIT=docker.service
+IFUPDOWN_INTERFACES=/etc/network/interfaces
+
+dockerwait_script() { # the wait, as the file Docker's start runs (standalone POSIX sh)
+    cat <<EOF
+#!/bin/sh
+# mediastack: holds Docker's start until /etc/resolv.conf names a DNS
+# server containers can use — not loopback; systemd-resolved's 127.0.0.53
+# counts — at most $DNS_WAIT seconds. Never fails: Docker starts either way.
+# Placed by mediastack (services/gluetun/vpn.sh); its uninstall removes it.
+f=\${MEDIASTACK_RESOLV_CONF:-/etc/resolv.conf}
+wait=\${MEDIASTACK_RESOLVER_WAIT:-$DNS_WAIT}
+usable() {
+    awk '\$1 == "nameserver" && (\$2 == "127.0.0.53" || (\$2 !~ /^127\\./ && \$2 != "::1")) { found = 1 } END { exit !found }' "\$f" 2>/dev/null
+}
+n=0
+while [ "\$n" -lt "\$wait" ]; do
+    if usable; then
+        [ "\$n" -eq 0 ] || echo "mediastack: \$f names a DNS server after \${n}s — Docker starts"
+        exit 0
+    fi
+    sleep 1
+    n=\$((n + 1))
+done
+echo "mediastack: \$f named no DNS server containers can use within \${wait}s — Docker starts anyway (the stack's boot guard restarts what started without one)"
+exit 0
+EOF
+}
+
+dockerwait_dropin() {
+    cat <<EOF
+# mediastack: Docker's start held until this host names a DNS server its
+# containers can use (services/gluetun/vpn.sh); its uninstall removes it.
+[Service]
+ExecStartPre=-$DOCKERWAIT_SCRIPT
+EOF
+}
+
+dockerwait_skip_reason() { # -> why Docker is not held here ("" when it is)
+    local ld to
+    ld=$(systemctl show -p LoadState --value "$DOCKERWAIT_UNIT" 2>/dev/null || true)
+    if [[ "$ld" != loaded ]]; then echo "no system $DOCKERWAIT_UNIT (Docker from Snap, or rootless) — nothing to hold"; return 0; fi
+    to=$(systemctl show -p TimeoutStartUSec --value "$DOCKERWAIT_UNIT" 2>/dev/null || true)
+    if [[ "$to" != infinity ]]; then echo "$DOCKERWAIT_UNIT gives its start ${to:-a limit} to finish — a wait inside it could make Docker fail to start"; return 0; fi
+    if host_resolver_loopback_only; then echo "this host's resolver is on loopback (${HOST_RESOLV_CONF:-/etc/resolv.conf}) — Docker's containers can never be handed it, so a wait for it could never pass"; return 0; fi
+    return 0
+}
+
+dockerwait_ensure() { # place (or refresh) Docker's wait for the host's resolver; take it away where it must not be. Never restarts Docker: the next boot uses it
+    local why tmp changed=0
+    why=$(dockerwait_skip_reason)
+    if [[ -n "$why" ]]; then
+        if sudo test -e "$DOCKERWAIT_DROPIN" || sudo test -e "$DOCKERWAIT_SCRIPT"; then
+            sudo rm -f "$DOCKERWAIT_DROPIN" "$DOCKERWAIT_SCRIPT"
+            sudo systemctl daemon-reload
+            info "Docker no longer waits for this host's resolver at boot: $why"
+        fi
+        return 0
+    fi
+    tmp=$(mktemp)
+    dockerwait_script > "$tmp"
+    if ! sudo cmp -s "$tmp" "$DOCKERWAIT_SCRIPT" 2>/dev/null; then
+        sudo mkdir -p "${DOCKERWAIT_SCRIPT%/*}"
+        sudo install -m 755 "$tmp" "$DOCKERWAIT_SCRIPT"; changed=1
+    fi
+    dockerwait_dropin > "$tmp"
+    if ! sudo cmp -s "$tmp" "$DOCKERWAIT_DROPIN" 2>/dev/null; then
+        sudo mkdir -p "${DOCKERWAIT_DROPIN%/*}"
+        sudo install -m 644 "$tmp" "$DOCKERWAIT_DROPIN"; changed=1
+    fi
+    rm -f "$tmp"
+    (( changed )) || return 0
+    sudo systemctl daemon-reload
+    info "at boot, Docker now waits for this host's DNS server (up to ${DNS_WAIT}s) before it starts the stack — from the next boot; Docker is not restarted for it"
+}
+
+dockerwait_hotplug_dhcp() { # -> the interfaces ifupdown brings up on hotplug with DHCP, space-separated ("" when none, or no ifupdown)
+    local files=() f
+    for f in "$IFUPDOWN_INTERFACES" "$IFUPDOWN_INTERFACES".d/*; do [[ -f "$f" ]] && files+=("$f"); done
+    (( ${#files[@]} )) || return 0
+    awk '$1 == "allow-hotplug" { for (i = 2; i <= NF; i++) h[$i] = 1 }
+         $1 == "iface" && $3 == "inet" && $4 == "dhcp" { d[$2] = 1 }
+         END { for (n in h) if (n in d) printf "%s%s", (o++ ? " " : ""), n }' "${files[@]}" 2>/dev/null || true
+}
+
+dockerwait_doctor() { # doctor: Docker held for the host's resolver — placed and loaded, or why not; the host-level cause, when it is there
+    local why nic
+    why=$(dockerwait_skip_reason)
+    if [[ -n "$why" ]]; then
+        info "at boot Docker is not held for this host's resolver: $why"
+    elif ! sudo test -x "$DOCKERWAIT_SCRIPT" || ! sudo test -f "$DOCKERWAIT_DROPIN"; then
+        warn "at boot Docker is not held for this host's resolver: its drop-in is missing (${DOCKERWAIT_DROPIN}, ${DOCKERWAIT_SCRIPT}) — Docker can start the stack before the host has a DNS server. Put back: ./mediastack.sh up"
+    elif [[ " $(systemctl show -p DropInPaths --value "$DOCKERWAIT_UNIT" 2>/dev/null || true) " != *" $DOCKERWAIT_DROPIN "* ]]; then
+        warn "Docker's wait for this host's resolver is written but systemd has not read it — sudo systemctl daemon-reload"
+    else
+        ok "at boot Docker waits for this host's DNS server (up to ${DNS_WAIT}s) before it starts the stack"
+    fi
+    nic=$(dockerwait_hotplug_dhcp)
+    [[ -z "$nic" ]] || info "the cause on this host: $nic is allow-hotplug with DHCP, so systemd calls the network online before the lease — the host-level fix is 'auto' in place of 'allow-hotplug' in $IFUPDOWN_INTERFACES (the stack never changes it; the wait above covers it either way)"
+    return 0
+}
+
 dns_defaulted() { # -> the running services Docker gave its default resolvers (it found none usable when it started them)
     local s f vg; vg=" gluetun $(vpn_group | paste -sd' ') "
     INSPECT_JSON=""; c_inspect_all
@@ -170,6 +291,18 @@ dns_defaulted() { # -> the running services Docker gave its default resolvers (i
         [[ -n "$f" ]] || continue
         if sudo grep -q 'Used default nameservers' "$f"; then echo "$s"; fi
     done
+}
+
+DNS_HEAL_SETTLE=180   # how long a container still starting is waited for before its restart
+dns_settle() { # dns_settle SVC... — wait (at most DNS_HEAL_SETTLE) until none of them is still starting: a restart mid-start cancels it (Jellyfin's, the test box, Dec 2026)
+    local t s busy=""
+    for (( t = 0; t < DNS_HEAL_SETTLE; t += 5 )); do
+        busy=""; INSPECT_JSON=""; c_inspect_all
+        for s in "$@"; do [[ "$(c_health "$(svc_cname "$s")")" == starting ]] && busy+=" $s"; done
+        [[ -n "$busy" ]] || return 0
+        sleep 5
+    done
+    info "still starting after ${DNS_HEAL_SETTLE}s:$busy — restarted anyway (without the host's resolver they resolve nothing)"
 }
 
 dns_heal() { # dns_heal [--wait] — restart what Docker started before the host had its resolver; --wait (boot): wait for it first
@@ -184,6 +317,8 @@ dns_heal() { # dns_heal [--wait] — restart what Docker started before the host
     fi
     list=$(dns_defaulted | paste -sd' ' -)
     [[ -n "$list" ]] || return 0
+    # shellcheck disable=SC2086  # a word list
+    dns_settle $list
     # shellcheck disable=SC2086  # a word list
     DC restart $list >/dev/null || { fail "restarting $list for the host's resolver failed — they cannot resolve names: ./mediastack.sh up"; return 1; }   # gate-ok: none of the VPN group (dns_defaulted leaves it out)
     INSPECT_JSON=""
