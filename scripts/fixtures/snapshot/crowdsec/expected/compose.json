@@ -226,6 +226,7 @@
         "mediastack.datadirs": "jellyfin/metadata jellyfin/trickplay",
         "mediastack.desc": "the media server your users watch",
         "mediastack.errors": "\\[(ERR|FTL)\\]",
+        "mediastack.errors.except": "/Videos/0{32}/stream",
         "mediastack.errors.fatal": "\\[FTL\\]",
         "mediastack.guide": "Watch films and shows: here in your browser, or in the Jellyfin app on your phone, tablet, TV, Fire TV or Roku (give it the address above as its server).",
         "mediastack.guide.order": "10",

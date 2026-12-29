@@ -171,28 +171,6 @@ actions:
         type: confirmation
 
   # -- maintenance --
-  - title: Update stack
-    icon: "⬆️"
-    timeout: 300
-    maxConcurrent: 1
-    onclick: execution-dialog
-    shell: ssh -i /config/ssh/id_ed25519 -o UserKnownHostsFile=/config/ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes olivetin@host.docker.internal update
-    arguments:
-      - title: Confirm
-        type: confirmation
-        description: "Takes a restore point, then pulls and applies new images for every service."
-
-  - title: Backup now
-    icon: "💾"
-    timeout: 300
-    maxConcurrent: 1
-    onclick: execution-dialog
-    shell: ssh -i /config/ssh/id_ed25519 -o UserKnownHostsFile=/config/ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes olivetin@host.docker.internal backup
-    arguments:
-      - title: Confirm
-        type: confirmation
-        description: "Stops the stack briefly and writes a new restore point."
-
   - title: Verify backup
     icon: "🔍"
     timeout: 120
@@ -345,8 +323,6 @@ dashboards:
       - title: Maintenance
         type: fieldset
         contents:
-          - title: Update stack
-          - title: Backup now
           - title: Verify backup
           - title: Rollback service
           - title: Release a held service

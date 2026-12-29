@@ -1133,13 +1133,34 @@ update_targets() { # (one to_tag) -> targets: toggles and pins honoured, a shard
     mapfile -t targets < <(svc_shard "${targets[@]}")
 }
 
-update_dry_report() { # (targets to_tag) — what each would pull
-    local s cur
+svc_runs_shipped() { # svc_runs_shipped SVC — rc 0 when its container runs the build the stack names (its @sha256 digest); needs c_inspect_all
+    local want img d
+    want=$(svc_image "$1"); [[ "$want" == *@sha256:* ]] || return 1
+    want=${want##*@}
+    img=$(c_get "$(svc_cname "$1")" '.Image'); [[ -n "$img" ]] || return 1
+    image_store_init
+    # the containerd store: the container's image IS the index the stack names (svc_digest, above)
+    if [[ "$IMAGE_STORE" == containerd ]]; then [[ "$img" == "$want" ]]; return; fi
+    # the classic store: an image ID, whose repo digests name the index it was pulled by
+    d=$(sudo docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$img" 2>/dev/null) || return 1
+    [[ $'\n'"$d"$'\n' == *"@$want"$'\n'* ]]
+}
+
+update_dry_report() { # (targets to_tag) — what each would pull; one running what the stack ships already, counted, not listed
+    local s cur same=0 n=0
     hr "update --dry-run"
+    # shellcheck disable=SC2034  # the inspect cache lives in the entrypoint (CACHE RULE at c_inspect)
+    INSPECT_JSON=""
+    c_inspect_all
     for s in "${targets[@]}"; do
+        # every line said "would pull", the digest the one it ran (the checklist on the test box, Dec 2026)
+        if [[ -z "$to_tag" ]] && svc_runs_shipped "$s"; then same=$((same + 1)); continue; fi
+        n=$((n + 1))
         cur=$(svc_version "$s" "$(svc_cname "$s")")
-        echo "$s: would pull $( [[ -n "$to_tag" ]] && echo "$(svc_image "$s" | cut -d: -f1):$to_tag" || svc_image "$s" ) (currently ${cur:-unknown})"
+        echo "$s: would pull $( [[ -n "$to_tag" ]] && echo "$(svc_image "$s" | cut -d: -f1):$to_tag" || svc_image "$s" ) (now ${cur:-a build with no version label})"
     done
+    if (( n == 0 )); then ok "nothing to pull: every service runs the build the stack ships ($same)"
+    elif (( same )); then info "the other $same run the build the stack ships already"; fi
 }
 
 update_gate() { # (one targets) — who is using what this run stops: a timer's run waits for them, yours asks (lib/interrupt.sh)

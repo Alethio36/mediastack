@@ -41,8 +41,25 @@ update_trash_sync() { step trash-sync; UPDATE_SYNC="done"; }; update_summary() {
 system_update_step() { step host; }; system_reboot_last() { step reboot; }   # lib/system.sh: a full update only
 run() { rm -f "$T"/steps "$T"/version-* "$T"/digest-*; ( cmd_update "$@" ) > "$T/out" 2>&1; echo "rc=$?" >> "$T/steps"; paste -sd'|' "$T/steps"; }
 
-[[ "$(run --dry-run)" == "rc=0" ]] && grep -F "jellyfin: would pull img/jellyfin:latest (currently 1.0)" "$T/out" >/dev/null \
+c_inspect_all() { :; }
+[[ "$(run --dry-run)" == "rc=0" ]] && grep -F "jellyfin: would pull img/jellyfin:latest (now 1.0)" "$T/out" >/dev/null \
     || fail_ "--dry-run: each target and what it would pull, nothing taken: $(run --dry-run) $(cat "$T/out")"; pass
+# one running the build the stack names: counted, not listed (the checklist, Dec 2026: every line "would pull", none would change)
+( svc_image() { echo "img/$1:1@sha256:aaa"; }; IMAGE_STORE=containerd
+  c_get() { [[ "$2" == .Image ]] && case "$1" in c-radarr) echo sha256:bbb ;; *) echo sha256:aaa ;; esac; }
+  ok() { echo "OK $*"; }; info() { echo ":: $*"; }; hr() { :; }; targets=(jellyfin sonarr radarr); to_tag=""
+  update_dry_report ) > "$T/dry"
+[[ "$(grep -c 'would pull' "$T/dry")" == 1 ]] && grep -q '^radarr: would pull img/radarr:1@sha256:aaa (now 1.0)$' "$T/dry" && grep -q '^:: the other 2 run the build the stack ships already$' "$T/dry" \
+    || fail_ "--dry-run: only what differs listed, the rest counted: $(cat "$T/dry")"; pass
+( svc_image() { echo "img/$1:1@sha256:aaa"; }; IMAGE_STORE=containerd; c_get() { echo sha256:aaa; }
+  ok() { echo "OK $*"; }; info() { echo ":: $*"; }; hr() { :; }; targets=(jellyfin sonarr); to_tag=""
+  update_dry_report ) > "$T/dry"
+[[ "$(cat "$T/dry")" == "OK nothing to pull: every service runs the build the stack ships (2)" ]] || fail_ "--dry-run, nothing differs: one line: $(cat "$T/dry")"; pass
+# the classic store: an image ID, its repo digests name the index it was pulled by
+( svc_image() { echo "img/x:1@sha256:aaa"; }; IMAGE_STORE=classic; c_get() { echo sha256:imgid; }
+  sudo() { printf 'img/x@sha256:zzz\nimg/x@sha256:%s\n' "$D"; }
+  D=aaa; svc_runs_shipped x || exit 1; D=aaab; ! svc_runs_shipped x ) || fail_ "svc_runs_shipped, classic store: an exact repo digest, not a prefix"; pass
+( svc_image() { echo "img/x:latest"; }; ! svc_runs_shipped x ) || fail_ "svc_runs_shipped: an image the stack names with no digest is never 'the same'"; pass
 want="lock update|gate|household: Mediastack maintenance|point full update|host|DC pull jellyfin sonarr radarr|apply jellyfin sonarr radarr|retest|ok All updated services healthy.|household: Mediastack maintenance complete|verify|trash-sync|summary jellyfin: 1.0 -> 2.0 sonarr: 1.0 -> 2.0 radarr: 1.0 -> 2.0|rc=0"
 got=$(run); got=$(sed -E 's/summary .*\|reboot\|rc=0$/SUMMARY|reboot|rc=0/' <<<"$got")
 [[ "$got" == "${want%%|summary*}|SUMMARY|reboot|rc=0" ]] || fail_ "a full update, step by step — the host's updates after the point, the reboot last:

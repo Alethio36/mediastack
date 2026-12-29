@@ -52,9 +52,14 @@ A single dashboard, grouped into sections:
   (read-only), and Test notifications (sends one to the stream you pick, or all).
 - **Services** — Enable, Disable, Toggle VPN, Wire (pick a service from a
   dropdown; state-changers confirm first).
-- **Maintenance** — Update stack, Backup now, Verify backup, Restore points,
-  Rollback, Release a held service, Apply/reconcile, Fix perms, TRaSH preview, TRaSH sync, and
-  Refresh panel.
+- **Maintenance** — Verify backup, Restore points, Rollback, Release a held
+  service, Apply/reconcile, Fix perms, TRaSH preview, TRaSH sync, and Refresh
+  panel. No backup or update button: either one's restore point stops every
+  service, the panel with them, and the page loses the job it ran (it goes on
+  on the host; its output is in `local/runs/`). Backups run nightly and before
+  every update, updates in the nightly window, and both from the terminal
+  (`backup`, `update`). Apply/reconcile loses its page the same way when what
+  it applies changed the panel itself — everything is still applied.
 - **People** — Invite someone (pick how many days the link lasts), Who has
   access, Accounts. Invite opens its output with the link alone on it: press
   the output's copy button and send the link; don't open it yourself. Who has

@@ -71,6 +71,15 @@ G=$'2026-12-22T08:31:00Z INFO [vpn] wireguard setup is complete. It may not work
 plain words: an error happened'
 out=$(logerr_lines plain <<<"$G")
 [[ "$(grep -c $'^E\t' <<<"$out")" == 3 && "$out" != *"wireguard setup"* && "$out" != *"unrecoverable"* ]] || fail_ "INFO and WRN lines left out, ERROR, ERR and plain words kept: $out"; pass
+# logfmt: level= names it, quoted or not, any case — OliveTin's warning with error="…" in it is no error (the test box, Dec 2026)
+L=$'time="2026-12-28T00:06:00Z" level="warning" msg="Failed to read sessions.yaml file" error="open /config/sessions.yaml: no such file"
+level=info msg="no error here"
+level=WARN msg="error budget low"
+level="error" msg="cannot exec" error="exit 1"
+level=error msg="failed"'
+out=$(logerr_lines plain <<<"$L")
+[[ "$(grep -c $'^E\t' <<<"$out")" == 2 && "$out" != *sessions.yaml* && "$out" != *"no error here"* && "$out" != *budget* ]] \
+    || fail_ "logfmt: a warning, info or WARN level is no error, level=error is: $out"; pass
 out=$(logerr_lines sonarr <<<"[Info] Started, no error so far")
 [[ -z "$out" ]] || fail_ "an app with its own pattern: its pattern alone decides: $out"; pass
 
@@ -191,6 +200,19 @@ K=$'[Kavita] [2026-12-28 00:01:02.123 -08:00 1] [Fatal] Kavita.Server.ManualMigr
 [[ "$(grep -iE -- "$(pat kavita errors)" <<<"$K" | grep -viE -- "$(pat kavita errors.except)" | grep -c .)" == 1 \
    && "$(grep -iE -- "$(pat kavita errors)" <<<"$K" | grep -viE -- "$(pat kavita errors.except)")" == *"Host terminated unexpectedly"* ]] \
     || fail_ "Kavita: its migration progress left out, a real Fatal kept"; pass
+
+# a kind its ignore pattern matches now — the pattern arrived after it was recorded (Kavita's migrations, the test box,
+# Dec 2026): gone from the list, doctor and the report, and from the file at the next read
+printf '#next\t3\n1\tF\t%s\t%s\t1\t1\t-\t1\tIndexer is disabled for <n> minutes\t[Fatal] Indexer is disabled for 5 minutes\n2\tE\t%s\t%s\t0\t0\tnew\t1\tTimeout <n>\t[Error] Timeout 5\n' \
+    "$EPOCHSECONDS" "$EPOCHSECONDS" "$EPOCHSECONDS" "$EPOCHSECONDS" > "$LOGERR_DIR/sonarr.tsv"
+[[ "$(logerr_current sonarr "$LOGERR_DIR/sonarr.tsv" | cut -f1 | paste -sd' ' -)" == "#next 2" ]] || fail_ "logerr_current: the header kept, the matched kind out: $(logerr_current sonarr "$LOGERR_DIR/sonarr.tsv")"; pass
+[[ "$(logerr_current plain "$LOGERR_DIR/sonarr.tsv" | grep -c .)" == 3 ]] || fail_ "logerr_current: no pattern, all of it"; pass
+[[ "$(logerr_summary | awk -F'\t' '$1 == "sonarr" { print $4 }')" == 0 ]] && [[ "$(logerr_list)" != *'Indexer is disabled'* ]] || fail_ "the summary (doctor, report) and the list read it less the matched kind"; pass
+grep -q 'logerr_current "$s" "$f" > "$tmp" && mv -f "$tmp" "$f"' lib/logerrors.sh || fail_ "the nightly read drops it from the file"; pass
+# Jellyfin: doctor's own probe (an all-zero item) is no error of Jellyfin's
+J=$'[00:06:29.030] [ERR] [28] Jellyfin.Api.Middleware.ExceptionMiddleware: Error processing request. URL GET /Videos/00000000000000000000000000000000/stream.
+[00:07:00.000] [ERR] [28] Jellyfin.Api.Middleware.ExceptionMiddleware: Error processing request. URL GET /Videos/4f1c2a/stream.'
+[[ "$(grep -iE -- "$(pat jellyfin errors)" <<<"$J" | grep -viE -- "$(pat jellyfin errors.except)" | grep -c .)" == 1 ]] || fail_ "Jellyfin: doctor's probe left out, a real one kept"; pass
 
 # the end of an install: each app never read starts reading from now — the install's own lines are its own to report
 ( ST=([logerr-at-radarr]=111); svc_enabled_managed() { printf '%s\n' radarr kavita; }; svc_shard() { printf '%s\n' "$@"; }

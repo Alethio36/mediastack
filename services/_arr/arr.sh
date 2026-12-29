@@ -187,8 +187,10 @@ arr_health_state() { # arr_health_state SVC KEY ID -> completed | failed | runni
     case "$st" in completed) echo completed ;; failed|aborted|cancelled) echo failed ;; *) echo running ;; esac
 }
 
+ARR_NO_INDEXER_CHECKS='IndexerRssCheck IndexerSearchCheck IndexerCheck'   # each app's "no indexers" check: Sonarr/Radarr/Lidarr's two, Prowlarr's one
+
 arr_doctor() { # doctor: apps — each arr's and Prowlarr's own health list (indexers, download client, root folders, its notification connection to the hub)
-    local s key out n id st i
+    local s key out n id st i none=0
     local -a apps=() pend=()
     local -A keys=() ids=() fresh=()
     for s in $(arr_instances) $(svc_enabled prowlarr && echo prowlarr); do
@@ -208,6 +210,13 @@ arr_doctor() { # doctor: apps — each arr's and Prowlarr's own health list (ind
         pend=("${still[@]}")
         (( ${#pend[@]} )) && sleep 1
     done
+    # Prowlarr has no indexers at all (a fresh install): one line, not two for each arr and one for it
+    # (the checklist on the test box, Dec 2026: 6 FAILs and 5 WARNs, a doctor that failed on a fresh install)
+    if [[ -n "${keys[prowlarr]:-}" ]] && out=$(api GET "$(arr_url prowlarr)/api/$(arr_apiver prowlarr)/indexer" "${keys[prowlarr]}") \
+        && [[ "$(jq 'if type == "array" then length else -1 end' <<<"$out" 2>/dev/null)" == 0 ]]; then
+        none=1
+        warn "no indexers yet: nothing can be searched or grabbed — add them in Prowlarr (it gives them to every arr)"
+    fi
     for s in "${apps[@]}"; do
         key=${keys[$s]}
         [[ -n "${fresh[$s]:-}" ]] || info "$s: could not have it re-check its health — its list may be from before its last restart"
@@ -219,6 +228,7 @@ arr_doctor() { # doctor: apps — each arr's and Prowlarr's own health list (ind
         # its own "update available" (UpdateCheck) is left out: the stack updates the
         # image (update), never the app in place — it was a WARN on every fresh install
         out=$(jq -c '[.[] | select(.source != "UpdateCheck")]' <<<"$out")
+        (( none == 0 )) || out=$(jq -c --arg c " $ARR_NO_INDEXER_CHECKS " '[.[] | select((.source // "") as $s | $c | contains(" " + $s + " ") | not)]' <<<"$out")
         n=0
         while IFS=$'\t' read -r type msg wiki; do
             n=$((n+1))

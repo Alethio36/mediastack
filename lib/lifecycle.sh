@@ -310,7 +310,8 @@ upgrade_restore_point() { # upgrade_restore_point <commit before the pull> -> UP
 upgrade_apply() { # upgrade_apply <commit before the pull> -> 0: up ran on this version; 1: the point stopped nothing (nothing running, or down) — nothing to apply
     [[ -n "$UPGRADE_POINT" && -f "$STOP_MARKER" ]] || return 1
     info "Starting the stack on this version (up): what changed is recreated, gluetun proven by the leak gate before the VPN group"
-    bash "$SCRIPT_DIR/mediastack.sh" up && return 0
+    # a step of upgrade: its own lines say what next, not up's advice (the checklist, Dec 2026: said mid-upgrade)
+    MS_CHAIN=1 bash "$SCRIPT_DIR/mediastack.sh" up && return 0
     upgrade_undo_say "$1"
     die "upgrade: up failed on this version (above) — the restore point is kept. Fix it and run ./mediastack.sh up, or take the way back above"
 }
@@ -323,7 +324,7 @@ upgrade_undo_say() { # upgrade_undo_say <commit before the pull> — the way bac
     # version generated (a stanza for a service it never knew) before its own
     # up would write them again; and the panel's config, which no point holds,
     # with the portal's setup on a worker the restore recreated, wait for wire.
-    # restore starts every container on its pinned digest: with the pins gone,
+    # restore starts every container on its held digest: with the holds gone,
     # the next up recreates them all on their tags (the same images) — found
     # live, the next upgrade restarted every service; up here does it now
     local code="  git -C $SCRIPT_DIR reset --hard $1"$'\n'
@@ -333,7 +334,7 @@ ${code}  sudo cat $UPGRADE_OLD_ENV > $ENV_FILE
   rm -f $OVERLAY_FILE $PROVIDER_FILE     # this version's generated compose files: the old one writes its own
   sudo rm -f $(edge_generated_files)     # this version's files in Traefik's watched folder: an older one reads its routes another way
   ./mediastack.sh restore --all --from $(basename "$UPGRADE_POINT")
-  $pins     # restore pins every service to its image in the point: the pins as they were
+  $pins     # restore holds every service at the point's image: released as they were (by file — an older version has no 'unhold all')
   ./mediastack.sh up       # the containers on their tags again (same images): now, not at the next up
   ./mediastack.sh wire     # the old version's setup in the apps again"
 }

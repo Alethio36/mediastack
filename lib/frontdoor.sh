@@ -148,8 +148,6 @@ PANEL=(
     "Services~Disable service~⏹️~180~disable {svc:entity=svc_disable:Service to disable}~Confirm~"
     "Services~Toggle VPN~🔒~300~vpn-apply {svc:entity=svc_vpn:Service} {state:choices=on,off:VPN}~Confirm|Restarts the VPN and every service behind it — about 1 minute; downloads resume.~"
     "Services~Wire service~🔗~180~wire {svc:entity=svc_wire:Service to wire}~Confirm~"
-    "Maintenance~Update stack~⬆️~300~update~Confirm|Takes a restore point, then pulls and applies new images for every service.~single"
-    "Maintenance~Backup now~💾~300~backup~Confirm|Stops the stack briefly and writes a new restore point.~single"
     "Maintenance~Verify backup~🔍~120~backup verify~~"
     "Maintenance~Rollback service~⏮️~300~rollback {svc:entity=svc_rollback:Service to roll back} --yes~Confirm|Returns it to the image it ran before, with its config from then (its data since is replaced; the current folder is kept), then holds it there.~"
     "Maintenance~Release a held service~📌~180~unhold {svc:entity=svc_held:Service to release}~Confirm|Back to the version the stack ships: the next update includes it again.~"

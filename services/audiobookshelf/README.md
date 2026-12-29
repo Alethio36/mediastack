@@ -107,7 +107,8 @@ With the portal:
   address the hub's, and an entry per event — a podcast episode downloaded to
   the household; a failed backup, a feed failing or turned off to ops. It has
   no event for a book added. An Apprise address of yours stays, and with it
-  mediastack's entries. `notify test` asks its own test through the hub.
+  mediastack's entries. `notify test` sends its own test event through the
+  hub, to ops ("Test Notification on Abs …"): an entry of mediastack's for it.
   It reaches the hub on a network of their own (`notify`) and nothing else of
   the tools behind the portal; the hub behind the VPN is out of its reach.
 - **Outside the VPN** by default; `vpn audiobookshelf on` moves it in, so

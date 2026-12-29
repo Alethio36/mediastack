@@ -29,9 +29,21 @@ LOGERR_WEEK=604800
 LOGERR_FATAL_DEFAULT='\b(fatal|panic)\b'
 # an app with no errors pattern of its own is read by the words; a line that names a level other than an
 # error's (gluetun's "INFO … without giving any error message", a WRN migration notice) is never one
-LOGERR_NOT_ERROR_LEVEL='(^|[] [])(INFO|DEBUG|TRACE|NOTICE|WARN|WARNING|INF|DBG|VRB|WRN|TRC)([] :]|$)'
+# error's (gluetun's "INFO … without giving any error message", a WRN migration notice) is never one —
+# in brackets, after a space, or as logfmt's level= (quoted or not, any case there: OliveTin's
+# level="warning" … error="…" read as an error on the test box, Dec 2026)
+LOGERR_NOT_ERROR_LEVEL='(^|[] ["=])(INFO|DEBUG|TRACE|NOTICE|WARN|WARNING|INF|DBG|VRB|WRN|TRC)([] :"]|$)|(^|[[:space:]])level="?([Ii][Nn][Ff][Oo]|[Dd][Ee][Bb][Uu][Gg]|[Tt][Rr][Aa][Cc][Ee]|[Nn][Oo][Tt][Ii][Cc][Ee]|[Ww][Aa][Rr][Nn]|[Ww][Aa][Rr][Nn][Ii][Nn][Gg])("|[[:space:]]|$)'
 
 logerr_file() { echo "$LOGERR_DIR/$1.tsv"; }   # logerr_file SVC
+
+logerr_current() { # logerr_current SVC FILE -> its state, less any kind its ignore pattern (mediastack.errors.except) matches now
+    # a pattern can arrive after the kinds it covers were recorded (Kavita's migrations, the test box, Dec 2026):
+    # they go, as if never read, rather than waiting to be acknowledged
+    local ex; ex=$(svc_label "$1" mediastack.errors.except)
+    if [[ -z "$ex" ]]; then cat "$2"; return 0; fi
+    awk -F'\t' 'NF < 10' "$2"
+    awk -F'\t' 'NF >= 10' "$2" | { grep -viE -- "$ex" || true; }
+}
 
 # state columns: NUM LEVEL(E|F|W) FIRST LAST ACKED(0|1) ACKDAY REASON COUNTS(day:n,...) SIGNATURE SAMPLE; one line "#next<TAB>N"
 LOGERR_AWK_NORM='
@@ -146,6 +158,7 @@ logerr_collect() { # the scheduled doctor: every running app's log since the las
         cn=$(svc_cname "$s")
         [[ "$(c_state "$cn")" == running ]] || continue
         f=$(logerr_file "$s"); [[ -f "$f" ]] || printf '#next\t1\n' > "$f"
+        logerr_current "$s" "$f" > "$tmp" && mv -f "$tmp" "$f" && repo_owned "$f"; tmp=$(mktemp "$LOGERR_DIR/.tmp.XXXXXX")
         since=$(state_get "logerr-at-$s"); [[ "$since" =~ ^[0-9]+$ ]] || since=$(( now - 86400 ))
         : > "$ev"
         sudo docker logs --since "$since" "$cn" 2>&1 | logerr_lines "$s" | logerr_merge "$f" "$now" "$ev" "$wfrom" > "$tmp" || continue
@@ -232,7 +245,7 @@ logerr_summary() { # -> SVC TAB WAITING TAB ACKNOWLEDGED TAB FATAL-24H TAB NEW-2
             NF >= 10 { if ($2 == "E" && $5 == 0) { w++; if ($7 ~ /^(spike|creep|return)$/) b++ } else if ($2 == "E") a++
                        if ($2 == "F" && $4 >= now - 86400) f++
                        if ($2 != "W" && $3 >= now - 86400) n++ }
-            END { printf "%s\t%d\t%d\t%d\t%d\t%d\n", s, w, a, f, n, b }' "$f"
+            END { printf "%s\t%d\t%d\t%d\t%d\t%d\n", s, w, a, f, n, b }' <(logerr_current "$(basename "$f" .tsv)" "$f")
     done
 }
 
@@ -305,7 +318,7 @@ logerr_list() {
             function ago(t) { return t ? int((now - t) / 86400) "d ago" : "never" }
             NF >= 10 && ($2 == "F" || $2 == "E") {
                 st = ($2 == "F" ? "fatal" : ($5 == 1 ? "acknowledged" : "WAITING (" $7 ")"))
-                printf "%-14s #%-4s %-24s last %-9s %s\n", s, $1, st, ago($4), $9 }' "$f"
+                printf "%-14s #%-4s %-24s last %-9s %s\n", s, $1, st, ago($4), $9 }' <(logerr_current "$s" "$f")
         any=1
     done
     (( any )) || info "no errors recorded"

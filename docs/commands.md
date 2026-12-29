@@ -179,7 +179,10 @@ the tunnel); a failed proof leaves them stopped. Applies whatever changed
 since the last `up` — a moved VPN setting, a renamed address, a new
 certificate — and finishes any pending one-time step (re-pointing the apps
 that call a service you moved in or out of the VPN), retrying until it
-succeeds.
+succeeds. An app Docker started before this host had its resolver (at boot,
+when the network comes up after Docker) is restarted, so it can resolve
+names: Docker never hands a running container a new one. The boot guard does
+the same at every boot, once the host's resolver is there.
 
 **Examples**
 ```
@@ -300,7 +303,7 @@ server, with one restart (`JELLYFIN_PLUGIN_UPDATES`).
 - `svc` — one service only; its restore point covers just it, and only it
   stops (a full update stops the whole stack for its restore point).
 - `--to TAG` — with a service: move it to that image tag and hold it there.
-- `--dry-run` — show what would update, change nothing.
+- `--dry-run` — show what would update, change nothing: a line for each service whose running build differs from the one the stack names, the rest counted ("nothing to pull" when none differs).
 - `--now` — don't wait for people to stop watching (any command takes it: see the top of this page).
 
 **Examples**

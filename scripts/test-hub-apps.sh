@@ -125,22 +125,24 @@ abs_fresh() { # its settings as a fresh install has them, and one entry of yours
                             {name: "onBackupCompleted", defaults: {title: "Backup Completed", body: "b"}, testData: {}},
                             {name: "onBackupFailed", defaults: {title: "Backup Failed", body: "f"}, testData: {errorMsg: "x"}},
                             {name: "onRSSFeedFailed", defaults: {title: "RSS Feed Failed", body: "r"}, testData: {}},
-                            {name: "onRSSFeedDisabled", defaults: {title: "RSS Feed Disabled", body: "d"}, testData: {}}]},
+                            {name: "onRSSFeedDisabled", defaults: {title: "RSS Feed Disabled", body: "d"}, testData: {}},
+                            {name: "onTest", defaults: {title: "Test Notification on Abs {{version}}", body: "t"}, testData: {version: "v2"}}]},
             settings: {appriseApiUrl: null, notifications: [{id: "u1", eventName: "onBackupCompleted", urls: ["ntfy://mine"], enabled: true}]}}' > "$ABS"
     rm -f "$STATE_DIR"/*
 }
 ab() { fresh; abs_hub TOK > "$T/out" 2>&1; echo "fails=$WIRE_FAILS writes=$(grep -cvE '^GET' "$T/calls")"; }
 ours() { jq -r --arg e "$1" '.settings.notifications[] | select(.eventName == $e and .id != "u1") | "\(.urls | join(",")) \(.enabled) \(.titleTemplate)"' "$ABS"; }
 abs_fresh
-[[ "$(ab)" == "fails=0 writes=5" && "$(jq -r .settings.appriseApiUrl "$ABS")" == "http://apprise:8000/notify" ]] && grep -q 'now tells the hub' "$T/out" \
-    || fail_ "audiobookshelf: the hub its address, four entries made, read back — $(cat "$T/out"; cat "$T/calls")"; pass
+[[ "$(ab)" == "fails=0 writes=6" && "$(jq -r .settings.appriseApiUrl "$ABS")" == "http://apprise:8000/notify" ]] && grep -q 'now tells the hub' "$T/out" \
+    || fail_ "audiobookshelf: the hub its address, five entries made, read back — $(cat "$T/out"; cat "$T/calls")"; pass
+[[ "$(ours onTest)" == "$OPS true Test Notification on Abs {{version}}" ]] || fail_ "audiobookshelf: its test event to ops, in its own wording (a test that reads as one)"; pass
 [[ "$(ours onPodcastEpisodeDownloaded)" == "apprise://apprise:8000/mediastack?tags=users true New {{podcastTitle}} Episode!" \
    && "$(ours onBackupFailed)" == "$OPS true Backup Failed" && "$(ours onRSSFeedDisabled)" == "$OPS true RSS Feed Disabled" ]] \
     || fail_ "audiobookshelf: a podcast episode to the household, the failures to ops, in its own wording — $(jq -c .settings.notifications "$ABS")"; pass
 [[ -z "$(ours onBackupCompleted)" && "$(jq -c '.settings.notifications[] | select(.id == "u1") | .urls' "$ABS")" == '["ntfy://mine"]' ]] \
     || fail_ "audiobookshelf: your entry untouched, no entry of ours for a backup completed"; pass
 [[ "$(ab)" == "fails=0 writes=0" ]] && grep -q 'OK audiobookshelf: tells the hub' "$T/out" || fail_ "audiobookshelf: current: nothing written — $(cat "$T/calls")"; pass
-[[ "$(ADDR=10.9.9.9:8000 ab)" == "fails=0 writes=5" && "$(jq -r .settings.appriseApiUrl "$ABS")" == "http://10.9.9.9:8000/notify" \
+[[ "$(ADDR=10.9.9.9:8000 ab)" == "fails=0 writes=6" && "$(jq -r .settings.appriseApiUrl "$ABS")" == "http://10.9.9.9:8000/notify" \
    && "$(ours onBackupFailed)" == "apprise://10.9.9.9:8000/mediastack?tags=ops true Backup Failed" ]] && ! grep -q '^POST' "$T/calls" \
     || fail_ "audiobookshelf: the hub moved: its address and each entry follow, none made twice — $(cat "$T/calls")"; pass
 # entries an earlier wire made without wording (their sends empty, refused by the hub: the test box,
@@ -149,7 +151,7 @@ ours() { jq -r --arg e "$1" '.settings.notifications[] | select(.eventName == $e
 abs_fresh; ab >/dev/null
 jq '(.settings.notifications[] | select(.id != "u1")) |= (.titleTemplate = null | .bodyTemplate = null)
     | (.settings.notifications[] | select(.eventName == "onRSSFeedFailed")) |= (.titleTemplate = "Mine" | .bodyTemplate = "my body")' "$ABS" > "$T/a" && mv "$T/a" "$ABS"
-[[ "$(ab)" == "fails=0 writes=3" && "$(ours onBackupFailed)" == "$OPS true Backup Failed" && "$(ours onRSSFeedFailed)" == "$OPS true Mine" ]] \
+[[ "$(ab)" == "fails=0 writes=4" && "$(ours onBackupFailed)" == "$OPS true Backup Failed" && "$(ours onRSSFeedFailed)" == "$OPS true Mine" ]] \
     && ! grep -q '^POST' "$T/calls" || fail_ "audiobookshelf: entries without wording given theirs, yours kept — $(cat "$T/calls"; jq -c .settings.notifications "$ABS")"; pass
 abs_fresh; jq '(.data.events[] | select(.name == "onBackupFailed")) |= del(.defaults)' "$ABS" > "$T/a" && mv "$T/a" "$ABS"
 [[ "$(ab)" == fails=1* ]] && grep -q 'no wording for it' "$T/out" || fail_ "audiobookshelf: an event without wording: a failure, never an empty entry — $(cat "$T/out")"; pass
@@ -167,13 +169,13 @@ vpn_effective() { case "$1" in apprise) (( HUBVPN )) ;; audiobookshelf) (( ${ABS
 abs_fresh
 [[ "$(HUBVPN=1 ab)" == "fails=0 writes=0" ]] && grep -q 'the hub is behind the VPN, out of its reach' "$T/out" \
     || fail_ "audiobookshelf: a hub behind the VPN: said, nothing written — $(cat "$T/out")"; pass
-[[ "$(HUBVPN=0 ab)" == "fails=0 writes=5" ]] || fail_ "audiobookshelf: the hub outside the VPN: wired"; pass
-abs_fresh; [[ "$(HUBVPN=1 ABSVPN=1 ab)" == "fails=0 writes=5" ]] || fail_ "audiobookshelf: both behind the VPN (one namespace): wired"; pass
+[[ "$(HUBVPN=0 ab)" == "fails=0 writes=6" ]] || fail_ "audiobookshelf: the hub outside the VPN: wired"; pass
+abs_fresh; [[ "$(HUBVPN=1 ABSVPN=1 ab)" == "fails=0 writes=6" ]] || fail_ "audiobookshelf: both behind the VPN (one namespace): wired"; pass
 unset -f vpn_effective
-# `notify test`: its own test, through the entry of ours for a failed backup
+# `notify test`: its own test event, so it reads as a test — never a failed backup's sample (the test box, Dec 2026)
 abs_fresh; ab >/dev/null
 c_state() { echo running; }; svc_cname() { echo "mediastack-$1"; }; abs_login() { echo TOK; }
-fresh; id=$(jq -r '.settings.notifications[] | select(.eventName == "onBackupFailed") | .id' "$ABS")
+fresh; id=$(jq -r '.settings.notifications[] | select(.eventName == "onTest") | .id' "$ABS")
 audiobookshelf_notify_test > "$T/out" 2>&1 && grep -qx "GET /api/notifications/$id/test" "$T/calls" && grep -q 'should arrive on ops' "$T/out" \
     || fail_ "audiobookshelf: notify test asks its own test through the hub — $(cat "$T/out" "$T/calls")"; pass
 grep -qxP 'want\tnotifications' services/audiobookshelf/wire.tsv && [[ "$(declare -f audiobookshelf_notifications_connect)" == *abs_hub* ]] \

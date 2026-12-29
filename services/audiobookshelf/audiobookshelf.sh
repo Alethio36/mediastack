@@ -165,10 +165,13 @@ audiobookshelf_wire() { # wire's setup (lib/wire.sh): its root account made, sig
 # /notify, and each entry of mediastack's holds one URL, the hub's own for its
 # stream. Its events: a podcast episode downloaded (the household), a backup
 # failed and a podcast feed failing or turned off (ops). It has none for a book
-# added — that comes from LazyLibrarian. An Apprise address of your own is left
+# added — that comes from LazyLibrarian. Its own test event (onTest) goes to ops
+# too: `notify test` sends it, so the test reads as a test — a failed backup's
+# test data ("Backup Failed … Example error message") read as a real failure on
+# the ops channel (the test box, Dec 2026). An Apprise address of your own is left
 # alone, and mediastack's entries with it. Its API checks nothing it is given:
 # every entry is read back.
-ABS_HUB_EVENTS=("onPodcastEpisodeDownloaded users" "onBackupFailed ops" "onRSSFeedFailed ops" "onRSSFeedDisabled ops")
+ABS_HUB_EVENTS=("onPodcastEpisodeDownloaded users" "onBackupFailed ops" "onRSSFeedFailed ops" "onRSSFeedDisabled ops" "onTest ops")
 abs_hub_wording() { # CURRENT-JSON EVENT -> {titleTemplate, bodyTemplate}: its own wording for EVENT ("" when it has none)
     # each event's defaults: {title, body} (utils/notifications.js, read 6 Dec 2026). An entry
     # with none sends an empty title and body, which the hub refuses ("Payload lacks minimum
@@ -240,10 +243,10 @@ audiobookshelf_notify_test() { # `notify test`: Audiobookshelf sends its own tes
     local tok cur m out
     tok=$(abs_login) || { fail "audiobookshelf: $tok"; return 1; }
     cur=$(abs_api GET /api/notifications "$tok") || { fail "audiobookshelf: its notification settings unreadable — $(oneline "$cur")"; return 1; }
-    m=$(abs_hub_mine "$cur" onBackupFailed)
-    [[ -n "$m" ]] || { info "audiobookshelf: no entry of mediastack's yet (wire audiobookshelf sets them up) — its test skipped"; return 0; }
+    m=$(abs_hub_mine "$cur" onTest)
+    [[ -n "$m" ]] || { info "audiobookshelf: no test entry of mediastack's yet (wire audiobookshelf sets it up) — its test skipped"; return 0; }
     out=$(abs_api GET "/api/notifications/$(jq -r '.id' <<<"$m")/test" "$tok") \
-        && ok "audiobookshelf: sent its own test through the hub — it should arrive on ops" \
+        && ok "audiobookshelf: sent its own test through the hub — it should arrive on ops (\"Test Notification on Abs …\")" \
         || { fail "audiobookshelf: its test failed — $(oneline "$out")"; return 1; }
 }
 

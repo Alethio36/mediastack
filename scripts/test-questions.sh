@@ -370,7 +370,9 @@ printf '#!/usr/bin/env bash\necho "STEP $1 chain=${MS_CHAIN:-}" >> "%s"\n' "$T/s
     && grep -q 'MS_CHAIN:-}" \]\] || echo "Bring it up' lib/frontdoor.sh || fail_ "up and frontdoor-install keep their next-step advice to runs of their own"; pass
 # "First time? wire" only until wire has run once; restore's up is a step of restore (the checklist, Dec 2026: said after every restore)
 grep -q '\[\[ -f "$WIRED_FILE" \]\] || printf .*First time? Connect the apps' <(awk '/^cmd_up\(\)/,/^}/' mediastack.sh) \
-    && grep -q 'MS_CHAIN=1 cmd_up' <(awk '/^cmd_restore\(\)/,/^}/' lib/backup.sh) || fail_ "up's first-time hint only before the first wire; restore runs up as its step"; pass
+    && grep -q 'MS_CHAIN=1 cmd_up' <(awk '/^cmd_restore\(\)/,/^}/' lib/backup.sh) \
+    && grep -q 'MS_CHAIN=1 bash "$SCRIPT_DIR/mediastack.sh" up' <(awk '/^upgrade_apply\(\)/,/^}/' lib/lifecycle.sh) \
+    || fail_ "up's first-time hint only before the first wire; restore and upgrade run up as their step (the checklist, Dec 2026: up's advice mid-upgrade)"; pass
 w() { ( SSH_CONNECTION=${1:-} TMUX=${2:-} STY=${3:-}; chain_ssh_warn ) 2>&1; }
 [[ "$(w '1.2.3.4 5 6.7.8.9 22')" == *"over SSH outside tmux or screen"*"configure again carries on"* && -z "$(w '1.2.3.4 5 6.7.8.9 22' /tmp/tmux-1)" \
    && -z "$(w '1.2.3.4 5 6.7.8.9 22' '' 123.pts)" && -z "$(w)" ]] || fail_ "the SSH warning: only over SSH outside tmux and screen"; pass

@@ -32,6 +32,7 @@ api() { # api METHOD URL KEY — answers $T/<app>.json; $T/<app>.down fails the 
     case "$1 $2" in
         "POST "*/command) echo '{"id": 7, "status": "queued"}' ;;
         "GET "*/command/7) if [[ -e "$T/$app.polled" ]]; then echo '{"id": 7, "status": "completed"}'; else : > "$T/$app.polled"; echo '{"id": 7, "status": "started"}'; fi ;;
+        "GET "*/prowlarr/api/v3/indexer) cat "$T/prowlarr.indexers" 2>/dev/null || echo '[{"id": 1}]' ;;
         *) cat "$T/$app.json" ;;
     esac
 }
@@ -62,6 +63,20 @@ reset; echo '{"message":"Unauthorized"}' > "$T/radarr.json"; echo '[]' > "$T/son
 doc
 grep -q 'WARN.*radarr: its health list is not a list' "$T/out" && ! grep -q 'radarr: its health list is clear' "$T/out" \
     || fail_ "a reply that is not a list is never read as clear: $(cat "$T/out")"; pass
+
+# Prowlarr with no indexers at all (a fresh install): one line, not each app's "no indexers" (the checklist, Dec 2026: 6 FAILs, 5 WARNs)
+reset
+echo '[{"source":"IndexerRssCheck","type":"error","message":"No indexers available with RSS sync enabled","wikiUrl":"x"},
+      {"source":"IndexerSearchCheck","type":"warning","message":"No indexers available with Automatic Search enabled","wikiUrl":"x"}]' > "$T/radarr.json"
+echo '[{"source":"NotificationStatusCheck","type":"error","message":"Notifications unavailable due to failures: mediastack-hub","wikiUrl":""}]' > "$T/sonarr.json"
+echo '[{"source":"IndexerCheck","type":"error","message":"No indexers enabled, Prowlarr will not return search results","wikiUrl":"x"}]' > "$T/prowlarr.json"
+echo '[]' > "$T/prowlarr.indexers"
+doc
+(( D_FAILS == 1 )) && [[ "$(grep -c 'no indexers yet' "$T/out")" == 1 ]] && grep -q '^WARN no indexers yet: nothing can be searched or grabbed — add them in Prowlarr' "$T/out" \
+    && ! grep -qi 'No indexers available\|No indexers enabled' "$T/out" && grep -q 'OK.*radarr: its health list is clear' "$T/out" && grep -q 'FAIL.*sonarr: Notifications unavailable' "$T/out" \
+    || fail_ "no indexers in Prowlarr: one WARN, each app's indexer checks left out, anything else still said (fails=$D_FAILS): $(cat "$T/out")"; pass
+echo '[{"id": 1}]' > "$T/prowlarr.indexers"; D_FAILS=0; doc
+(( D_FAILS == 3 )) && ! grep -q 'no indexers yet' "$T/out" || fail_ "Prowlarr has some: each app's own indexer checks said as they are (fails=$D_FAILS): $(cat "$T/out")"; pass
 
 # its own "update available" is not the stack's: the image is updated by update (a WARN on every fresh install, Dec 2026)
 reset; echo '[]' > "$T/sonarr.json"; echo '[]' > "$T/prowlarr.json"

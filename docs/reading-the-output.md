@@ -76,7 +76,9 @@ FAIL watchstate has no account: its sign-up page is open to whoever reaches it f
 
 **Normal on a fresh install** (each a `WARN` or `::`, not a problem):
 
-- the arrs and Prowlarr have **no indexers yet** — you add them in Prowlarr;
+- **no indexers yet** — one line while Prowlarr has none (you add them in
+  Prowlarr, which gives them to every arr); each app's own indexer checks
+  come back once it has some;
 - a **reboot pending** after the host's own updates;
 - **backups on the same disk** as the configs — fine to start, but a second
   disk or a NAS share protects against losing that disk;
@@ -87,6 +89,10 @@ FAIL watchstate has no account: its sign-up page is open to whoever reaches it f
   the host's, said so that you know;
 - **held services**, with how long each has been held; after 14 days doctor
   asks whether it is still meant.
+
+**Right after a boot**, the VPN'd services wait for the boot guard: it proves
+gluetun first, then starts them (about a minute). Doctor says so instead of
+calling them down.
 
 The scheduled run (`DOCTOR_SCHEDULE`) sends what is new to the ops stream
 rather than failing.
@@ -133,12 +139,14 @@ one `rollback` would take.
 ## update --dry-run
 
 ```
-radarr: would pull lscr.io/linuxserver/radarr:6.0.4@sha256:… (currently 6.0.4.10291)
+OK nothing to pull: every service runs the build the stack ships (29)
 ```
 
-What an update would pull for each service, changing nothing. The images
-come from the stack's code: until a stack upgrade moves them, the same
-digest comes back and nothing changes. Held services are skipped and say so.
+Each service whose running build differs from the one the stack names gets
+a line — `radarr: would pull lscr.io/linuxserver/radarr:…@sha256:… (now
+6.0.4.10291)` — and the rest are counted. The builds come from the stack's
+code: until a stack upgrade moves them, there is nothing to pull. Held
+services are skipped and say so.
 
 ## leak-test
 
