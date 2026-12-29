@@ -13,6 +13,8 @@
 #   * dns_heal: those restarted once the host has a resolver (--wait: waited for,
 #     at boot); none usable: said, nothing restarted; nothing defaulted: silent
 #   * the boot guard runs it (--wait), up runs it, doctor names it with up as the fix
+#   * every path the code asks c_get for is in the inspect cache's projection — .ResolvConfPath
+#     was not: the cache gave "" and nothing was ever found (the reboot on the test box, Dec 2026)
 #
 #   scripts/test-dockerdns.sh     run (exit 1 on the first failed check)
 set -euo pipefail
@@ -74,6 +76,27 @@ host_resolver_usable() { n=$((n + 1)); (( n >= 3 )); }
 unset -f host_resolver_usable
 # shellcheck source=services/gluetun/vpn.sh
 source services/gluetun/vpn.sh
+
+# ---- the cache: every path the code asks c_get for is in c_inspect_all's projection ----
+# dns_defaulted asked for .ResolvConfPath, which the projection left out: c_get gave "" for every
+# container, nothing was ever found to heal — the reboot on the test box, Dec 2026 (its tests stubbed c_get)
+( unset -f c_get c_inspect_all svc_cname
+  # shellcheck disable=SC1090
+  source <(sed -n '/^c_inspect_all() {/,/^}/p; /^C_TAB_PATHS=/,/^declare -gA C_TAB/p; /^c_tab_build() {/,/^}/p; /^c_get() {/,/^}/p' mediastack.sh)
+  render() { :; }
+  RENDERED_JSON='{"services":{"x":{"container_name":"mediastack-x","labels":{"mediastack.managed":"true"}}}}'
+  c_inspect() { jq -n '[{Name: "/mediastack-x", Id: "id1", Image: "sha256:aa", RestartCount: 2, ResolvConfPath: "/var/lib/docker/containers/id1/resolv.conf",
+      State: {Status: "running", StartedAt: "2026-12-28T00:00:00Z", Health: {Status: "healthy"}, Pid: 42},
+      HostConfig: {NetworkMode: "mediastack_default", Memory: 1024},
+      Config: {User: "1000", Image: "img/x:1", Labels: {"org.opencontainers.image.version": "1.0", "com.docker.compose.image": "sha256:bb"}},
+      Mounts: [{Source: "/a", Destination: "/b", RW: true}]}]'; }
+  c_inspect_all
+  miss=""
+  while IFS= read -r p; do
+      [[ "$p" == \(* ]] && continue   # an expression over Mounts, not a path
+      [[ -n "$(c_get /mediastack-x "$p" 2>/dev/null)$(c_get mediastack-x "$p" 2>/dev/null)" ]] || miss+=" $p"
+  done < <(grep -rhoE "c_get .+ '\.[^']+'" lib services mediastack.sh | sed -E "s/.*'(\.[^']+)'.*/\1/" | sort -u)
+  [[ -z "$miss" ]] || { echo "not in the projection:$miss"; exit 1; } ) || fail_ "every path asked of c_get is in c_inspect_all's projection (ADDING A FIELD rule)"; pass
 
 # ---- who runs it ----
 grep -q 'dns_heal --wait' <(declare -f cmd_vpn_guard) || fail_ "the boot guard waits for the host's resolver, then heals"; pass

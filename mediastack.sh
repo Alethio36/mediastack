@@ -1346,7 +1346,7 @@ c_inspect_all() { # fill the cache for every managed container and its shard's m
     # projected to the fields c_get reads: a full inspect of 30 containers is
     # hundreds of KB that every c_* would re-parse — this keeps it to a few
     # shellcheck disable=SC2086  # one name per word
-    INSPECT_JSON=$(c_inspect $names | jq -c '[ .[] | {Name, Id, Image, RestartCount,
+    INSPECT_JSON=$(c_inspect $names | jq -c '[ .[] | {Name, Id, Image, RestartCount, ResolvConfPath,
         State: {Status: .State.Status, StartedAt: .State.StartedAt, Health: .State.Health, Pid: .State.Pid},
         HostConfig: {NetworkMode: .HostConfig.NetworkMode, Memory: .HostConfig.Memory},
         Config: {User: .Config.User, Image: .Config.Image, Labels: {"org.opencontainers.image.version": .Config.Labels["org.opencontainers.image.version"],
@@ -1361,7 +1361,7 @@ c_inspect_all() { # fill the cache for every managed container and its shard's m
 # by INSPECT_JSON's length (one set by hand: status_one, a test), and only for
 # these paths — any other asks jq
 C_TAB_PATHS=('.State.Status' '.State.Health.Status' '.State.StartedAt' '.State.Pid' '.RestartCount'
-             '.HostConfig.NetworkMode' '.HostConfig.Memory' '.Id' '.Image' '.Config.User' '.Config.Image'
+             '.HostConfig.NetworkMode' '.HostConfig.Memory' '.Id' '.Image' '.Config.User' '.Config.Image' '.ResolvConfPath'
              '.Config.Labels["org.opencontainers.image.version"]' '.Config.Labels["com.docker.compose.image"]')
 declare -gA C_TAB=(); C_TAB_LEN=-1
 c_tab_build() {
