@@ -332,6 +332,7 @@ arr_wire() { # wire's setup (lib/wire.sh) for every arr instance: login, name, r
         arr_login "$s"
         arr_instance_name "$s"
         (( recycle_ok )) && arr_recycle "$s" "$url" "$key"
+        arr_naming "$s" "$url/api/$(arr_apiver "$s")" "$key" "$(svc_label "$s" mediastack.arrtype)"
         # root folder
         t=$(svc_label "$s" mediastack.arrtype)
         cur=$(api GET "$url/api/$(arr_apiver "$s")/rootfolder" "$key") \
@@ -350,6 +351,81 @@ arr_wire() { # wire's setup (lib/wire.sh) for every arr instance: login, name, r
             -- api POST "$url/api/$(arr_apiver "$s")/rootfolder" "$key" "$rbody"
         arr_library_folders "$s" "$url/api/$(arr_apiver "$s")" "$key" "$t" "$cur"   # the extra library folders of its kind (custom/libraries.ini)
     done
+}
+
+# ---- how each arr names what it imports (NAMING; services/_arr/README.md) ----
+# TRaSH's naming scheme (their naming JSON, TRaSH-Guides/Guides docs/json/
+# {radarr,sonarr}/naming, read Dec 2026), set while an arr still has the
+# formats it ships with — once set, or changed by you, it is yours: wire
+# never touches it again. Films: TRaSH's default folder (nothing after the
+# year: an ID there trips Radarr's import of a library it did not make) and
+# its standard file, the edition after " - " so Jellyfin groups two editions
+# in one folder as versions of one film. Series: its Jellyfin folder, with
+# the TVDB ID, so Jellyfin matches a show exactly; anime its own format (the
+# absolute number). Lidarr has no TRaSH scheme: its own formats, renaming on.
+# Files already there keep their names — renaming them is the arr's
+# Organize, by hand (Jellyfin tracks items by path: watch history).
+# shellcheck disable=SC2034  # read by name: arr_naming_set
+ARR_NAMING_SHIPPED_RADARR='{"renameMovies":false,"standardMovieFormat":"{Movie Title} ({Release Year}) {Quality Full}","movieFolderFormat":"{Movie Title} ({Release Year})"}'
+# shellcheck disable=SC2034  # read by name: arr_naming_set
+ARR_NAMING_SHIPPED_SONARR='{"renameEpisodes":false,"standardEpisodeFormat":"{Series Title} - S{season:00}E{episode:00} - {Episode Title} {Quality Full}","dailyEpisodeFormat":"{Series Title} - {Air-Date} - {Episode Title} {Quality Full}","animeEpisodeFormat":"{Series Title} - S{season:00}E{episode:00} - {Episode Title} {Quality Full}","seriesFolderFormat":"{Series Title}","seasonFolderFormat":"Season {season}"}'
+# shellcheck disable=SC2034  # read by name: arr_naming_set
+ARR_NAMING_SHIPPED_LIDARR='{"renameTracks":false,"standardTrackFormat":"{Album Title} ({Release Year})/{Artist Name} - {Album Title} - {track:00} - {Track Title}","multiDiscTrackFormat":"{Album Title} ({Release Year})/{Medium Format} {medium:00}/{Artist Name} - {Album Title} - {track:00} - {Track Title}","artistFolderFormat":"{Artist Name}"}'
+# shellcheck disable=SC2034  # read by name: arr_naming_set
+ARR_NAMING_TRASH_RADARR='{"renameMovies":true,"replaceIllegalCharacters":true,"standardMovieFormat":"{Movie CleanTitle} {(Release Year)} - {{Edition Tags}} {[MediaInfo 3D]}{[Custom Formats]}{[Quality Full]}{[Mediainfo AudioCodec}{ Mediainfo AudioChannels]}{[MediaInfo VideoDynamicRangeType]}{[Mediainfo VideoCodec]}{-Release Group}","movieFolderFormat":"{Movie CleanTitle} ({Release Year})"}'
+# shellcheck disable=SC2034  # read by name: arr_naming_set
+ARR_NAMING_TRASH_SONARR='{"renameEpisodes":true,"replaceIllegalCharacters":true,"standardEpisodeFormat":"{Series CleanTitleWithoutYear} {(Series Year)} - S{season:00}E{episode:00} - {Episode CleanTitle:90} {[Custom Formats]}{[Quality Full]}{[Mediainfo AudioCodec}{ Mediainfo AudioChannels]}{[MediaInfo VideoDynamicRangeType]}{[Mediainfo VideoCodec]}{-Release Group}","dailyEpisodeFormat":"{Series CleanTitleWithoutYear} {(Series Year)} - {Air-Date} - {Episode CleanTitle:90} {[Custom Formats]}{[Quality Full]}{[Mediainfo AudioCodec}{ Mediainfo AudioChannels]}{[MediaInfo VideoDynamicRangeType]}{[Mediainfo VideoCodec]}{-Release Group}","animeEpisodeFormat":"{Series CleanTitleWithoutYear} {(Series Year)} - S{season:00}E{episode:00} - {absolute:000} - {Episode CleanTitle:90} {[Custom Formats]}{[Quality Full]}{[Mediainfo AudioCodec}{ Mediainfo AudioChannels]}{MediaInfo AudioLanguages}{[MediaInfo VideoDynamicRangeType]}[{Mediainfo VideoCodec }{MediaInfo VideoBitDepth}bit]{-Release Group}","seriesFolderFormat":"{Series CleanTitleWithoutYear} {(Series Year)} [tvdbid-{TvdbId}]","seasonFolderFormat":"Season {season:00}"}'
+# shellcheck disable=SC2034  # read by name: arr_naming_set
+ARR_NAMING_TRASH_LIDARR='{"renameTracks":true,"replaceIllegalCharacters":true}'
+
+arr_naming_set() { # arr_naming_set TYPE KIND(SHIPPED|TRASH) -> its fields as JSON ("" for a type it has none for)
+    local v="ARR_NAMING_${2}_${1^^}"
+    printf '%s' "${!v:-}"
+}
+arr_naming_holds() { jq -e --argjson w "$2" '. as $c | $w | to_entries | all(.value == $c[.key])' <<<"$1" >/dev/null 2>&1; }   # CUR WANT -> rc 0: every field of WANT as CUR has it
+
+arr_naming_question() { # NAMING: the questionnaire's (recyclarr_questions asks it: the TRaSH step) — the arrs name new files TRaSH's way, or as they ship
+    [[ -n "$(arr_instances)" ]] || return 0
+    local cur; cur=$(env_get NAMING)
+    if answer NAMING; then
+        env_set NAMING "$REPLY_VAL"; q_answered "File names (the arrs)" "$REPLY_VAL"
+    elif q_quick; then
+        env_set NAMING "$cur"; q_took "File names (the arrs)" "$cur"
+    elif answers_checking; then
+        q_unasked "File names (the arrs)" NAMING
+    else
+        explain "How the arrs name what they import" \
+"  trash   TRaSH's scheme (recommended): films as \"Title (Year) - {Edition}
+           [quality]...\" — an Extended or Director's Cut named as such, two
+           editions in one folder shown by Jellyfin as one film — series in
+           \"Title (Year) [tvdbid-...]\" so Jellyfin matches each exactly.
+           Set once; after that it is yours to change in each arr.
+  keep    as the arrs ship: Radarr and Sonarr keep the download's own name.
+Files already in the library keep their names either way."
+        if [[ "$cur" == keep ]]; then
+            if confirm "Name files the TRaSH way?"; then cur=trash; else cur=keep; fi
+        elif confirm_yes "Name files the TRaSH way?"; then cur=trash; else cur=keep; fi
+        env_set NAMING "$cur"
+    fi
+}
+arr_summary() { [[ -n "$(arr_instances)" ]] || return 0; printf 'file names	%s
+' "$(env_get NAMING)"; }   # its line of configure's summary (recyclarr_summary prints it)
+
+arr_naming() { # arr_naming SVC API-BASE KEY TYPE — TRaSH's naming once, while the arr has its own; then never again
+    local s=$1 base=$2 key=$3 t=$4 cur trash shipped out way="the TRaSH way"
+    trash=$(arr_naming_set "$t" TRASH); shipped=$(arr_naming_set "$t" SHIPPED)
+    [[ -n "$trash" ]] || return 0
+    [[ "$t" != lidarr ]] || way="with renaming on (its own formats: TRaSH has none for music)"
+    if [[ "$(env_get NAMING)" == keep ]]; then info "$s: names files as it ships (NAMING=keep)"; return 0; fi
+    cur=$(api GET "$base/config/naming" "$key") || { wfail "$s: could not read how it names files — $(oneline "$cur")"; return 0; }
+    if arr_naming_holds "$cur" "$trash"; then ok "$s: names files $way (yours to change: wire leaves it)"; return 0; fi
+    if ! arr_naming_holds "$cur" "$shipped"; then ok "$s: names files your way (changed from how it ships) — untouched"; return 0; fi
+    w_would "$s: name new files $way (files already there keep their names)" || return 0
+    out=$(api PUT "$base/config/naming" "$key" "$(jq -c --argjson w "$trash" '. + $w' <<<"$cur")") \
+        || { wfail "$s: refused the naming — $(oneline "$out")"; return 0; }
+    cur=$(api GET "$base/config/naming" "$key") && arr_naming_holds "$cur" "$trash" \
+        || { wfail "$s: answered, but did not keep the naming: $(oneline "$cur")"; return 0; }
+    ok "$s: names new files $way from now on (files already there keep their names; NAMING=keep leaves an arr as it ships)"
 }
 
 # A client the provider lets sign in with its API key (qBittorrent's template

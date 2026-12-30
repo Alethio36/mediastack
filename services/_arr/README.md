@@ -95,6 +95,21 @@ With the portal:
 - **The download client** — the one `DOWNLOAD_CLIENT` names, else the first
   enabled — with its own category (the table above). Other clients' entries
   mediastack made are switched off, never deleted.
+- **How it names files** (`NAMING`, asked by `configure`; `trash` by default):
+  TRaSH's naming scheme, set once while the arr still names files as it ships.
+  - Films: `Title (Year)/Title (Year) - {Edition} [Custom Formats][Quality]…-Group`.
+    An Extended Edition or Director's Cut is named as such, and two editions
+    in one folder show in Jellyfin as one film with a version picker.
+  - Series: `Title (Year) [tvdbid-…]/Season 01/Title (Year) - S01E01 - Episode [Quality]…`,
+    so Jellyfin matches each show by its ID; anime adds the absolute number.
+  - Lidarr: TRaSH has no scheme for music, so it keeps its own formats with
+    renaming on.
+
+  Files already in the library keep their names (renaming them is the arr's
+  Organize, by hand: Jellyfin tracks watch history by path). Once set, or
+  once you change it, the naming is yours: `wire` never touches it again.
+  `NAMING=keep` leaves the arrs as they ship (Radarr and Sonarr then keep a
+  download's own name).
 
 And around them:
 
@@ -124,7 +139,9 @@ And around them:
 - **What to follow**: series, films, artists, and how each is monitored.
 - **Indexers** — in Prowlarr, not here.
 - Quality profiles other than the `[synced]` ones, custom formats beyond
-  TRaSH's, naming, import lists, release profiles, tags.
+  TRaSH's, naming once set (above), import lists, release profiles, tags.
+- Which edition Radarr prefers (one file per film: a second edition beside
+  it is yours to add, and Radarr leaves it alone).
 - Other download clients, other notifications, other root folders.
 
 ## What it stores where

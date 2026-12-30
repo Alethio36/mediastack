@@ -47,8 +47,9 @@ trash_preset_words() { # trash_preset_words PROFILE -> what an instance's preset
 
 trash_profile_problem() { case "$1" in 1080p|720p|4k|skip) ;; *) echo "Type 1080p, 720p, 4k or skip." ;; esac; }   # an arr's profile, asked
 
-recyclarr_questions() { # the questionnaire's hook: the TRaSH profile of each instance trash-sync manages
+recyclarr_questions() { # the questionnaire's hook: how the arrs name files (TRaSH's scheme or theirs), then the TRaSH profile of each instance trash-sync manages
     local s key cur pre rec p
+    arr_naming_question
     for s in $(trash_instances); do
         key=$(trash_envkey "$s"); cur=$(env_get "$key")
         rec=$(env_recommended "$key") || die "$key has no recommended profile in the schema (services/recyclarr/env.tsv)"
@@ -84,6 +85,8 @@ recyclarr_questions() { # the questionnaire's hook: the TRaSH profile of each in
         done
     done
 }
+
+recyclarr_summary() { arr_summary; }   # its line of configure's summary: the arrs' file names
 
 trash_profiles_ready() { # every managed instance has its profile: a preset from its label, or configure's answer — never asked here
     local s key pre miss=""

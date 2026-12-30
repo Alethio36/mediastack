@@ -239,6 +239,10 @@ STACK_PASSWORD=
 #   a secret on one line, with no control characters (a newline or a tab) — only with STACK_LOGINS=each, where blank asks it (generated otherwise, or STACK_PASSWORD's) — a secret: keep this file yours alone (chmod 600)
 ARR_PASSWORD=
 
+# how the arrs name what they import: trash (TRaSH's scheme, set once while an arr names files as it ships; Lidarr: its own, renaming on) or keep (as they ship)
+#   trash | keep — recommended: trash
+NAMING=
+
 # ------------------------------------------------------------ apprise --
 
 # the ops stream's Apprise URLs, comma-separated (one-shot: handed to the hub by wire apprise)

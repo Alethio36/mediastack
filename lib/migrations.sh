@@ -303,6 +303,14 @@ migrate_env_58_to_59() {
 }
 migrate_env_59_to_60() { :; } # UPDATE_DEFER_SKIP_MAX and JELLYFIN_PLUGIN_UPDATES added: their defaults (2; mediastack) stand for existing installs
 migrate_env_60_to_61() { :; } # SYSTEM_UPDATES, SYSTEM_UPDATES_ORIGINS and SYSTEM_REBOOT added: off, security, off — nothing changes on an existing host
+migrate_env_71_to_72() {
+    # how the arrs name what they import (NAMING, services/_arr/README.md):
+    # TRaSH's scheme, set by the next wire on an arr that still names files as
+    # it ships — one whose naming you changed is left as it is
+    grep -qE '^NAMING=' "$ENV_FILE" || env_set NAMING trash
+    [[ ",$(env_get COMPOSE_PROFILES)," =~ ,(radarr|sonarr|lidarr)[^,]*, ]] || return 0   # read directly: migrations run before anything renders
+    info "New: the arrs name new files the TRaSH way (films with their edition, series with their TVDB ID) — set once by the next wire where an arr still names files as it ships; files already there keep their names. NAMING=keep leaves the arrs as they ship"
+}
 migrate_env_70_to_71() { :; } # VPN added: on — an install that has a VPN keeps it; one without has its services refused at up until configure settles it (as before)
 migrate_env_69_to_70() {
     # Jellyfin's art and trickplay moved to the data drive (DATA_ROOT/jellyfin/,
