@@ -11,7 +11,7 @@
 # svc_* and state_*.
 
 APPHEALTH_DIR="$LOCAL_DIR/apphealth"
-APPHEALTH_SAMPLES="$APPHEALTH_DIR/samples.tsv"   # EPOCH TAB SERIES TAB VALUE TAB LIMIT: cpu/<svc> (% of one core), mem/<svc> (bytes), pids/<svc>
+APPHEALTH_SAMPLES="$APPHEALTH_DIR/samples.tsv"   # EPOCH TAB SERIES TAB VALUE TAB LIMIT: cpu/<svc> (% of one core), mem/<svc> (bytes), pids/<svc>, run/<svc> (when its container started: growth is judged within one run)
 APPHEALTH_DISK="$APPHEALTH_DIR/disk.tsv"         # EPOCH TAB disk/<svc>/<config|cache> TAB BYTES TAB -
 APPHEALTH_EVERY=840            # seconds between samples: every third 5-minute run (a run a little late still takes one)
 APPHEALTH_KEEP=172800          # 48 h of samples
@@ -43,7 +43,7 @@ apphealth_stats() { # apphealth_stats CONTAINER... -> NAME TAB CPU% TAB MEMUSAGE
 }
 
 health_sample() { # the 5-minute check: a sample of every running app, at most every APPHEALTH_EVERY seconds
-    local last s c line name cpu mem pids lim rows="" now=$EPOCHSECONDS
+    local last s c line name cpu mem pids lim st rows="" now=$EPOCHSECONDS
     local -A svc_of=()
     last=$(state_get apphealth-at); [[ "$last" =~ ^[0-9]+$ ]] || last=0
     (( now - last >= APPHEALTH_EVERY )) || return 0
@@ -58,6 +58,8 @@ health_sample() { # the 5-minute check: a sample of every running app, at most e
         s=${svc_of[$name]:-}; [[ -n "$s" ]] || continue
         cpu=${cpu%\%}; mem=$(apphealth_bytes "${mem%% /*}")
         lim=$(c_get "$name" '.HostConfig.Memory'); [[ "$lim" =~ ^[1-9][0-9]*$ ]] || lim=-
+        st=$(date -d "$(c_get "$name" '.State.StartedAt')" +%s 2>/dev/null || true)
+        [[ "$st" =~ ^[0-9]+$ ]] && rows+="$now"$'\t'"run/$s"$'\t'"$st"$'\t-\n'
         [[ "$cpu" =~ ^[0-9]+(\.[0-9]+)?$ ]] && rows+="$now"$'\t'"cpu/$s"$'\t'"$cpu"$'\t-\n'
         [[ "$mem" =~ ^[0-9]+$ ]] && rows+="$now"$'\t'"mem/$s"$'\t'"$mem"$'\t'"$lim"$'\n'
         [[ "$pids" =~ ^[0-9]+$ ]] && rows+="$now"$'\t'"pids/$s"$'\t'"$pids"$'\t-\n'
@@ -108,7 +110,9 @@ apphealth_judge() { # apphealth_judge SAMPLES DISK — doctor's findings on them
     if [[ ! -s "$samples" ]]; then
         info "no samples of the apps yet — the 5-minute check takes one every 15 minutes (its timer: ./mediastack.sh up)"; return 0
     fi
-    # growth with no levelling off: memory and processes over 48 h (judged from 24 h), the folders over 30 days (from 5 days)
+    # growth with no levelling off: memory and processes within one run of the container (judged from 12 h: the
+    # nightly backup restarts every app, and a restart drops both — judged across runs, an app that stepped up
+    # from idle to busy read as a leak: six on the test box, Dec 2026), the folders over 30 days (from 5 days)
     while IFS= read -r line; do
         [[ "$line" == "FAIL "* ]] || continue
         line=${line#FAIL }; what=${line%%:*}; rest=${line#*: }; s=${what#*/}; s=${s%%/*}
@@ -118,8 +122,8 @@ apphealth_judge() { # apphealth_judge SAMPLES DISK — doctor's findings on them
             pids/*) d_fail "$s: its processes keep growing — $rest" "processes started and never reaped: past the host's limit, nothing new starts" \
                         "sudo docker restart $(svc_cname "$s")   # then ./mediastack.sh logs $s for what it keeps starting" ;;   # gate-ok: a command shown, not run. cache-ok: the same
         esac
-    done < <({ "$SCRIPT_DIR/scripts/drift-report.sh" --min-span 24 --horizon 7 --rate 5 --only mem/ "$samples"
-               "$SCRIPT_DIR/scripts/drift-report.sh" --min-span 24 --horizon 7 --rate 5 --only pids/ "$samples"; } 2>/dev/null || true)
+    done < <({ "$SCRIPT_DIR/scripts/drift-report.sh" --min-span 12 --horizon 7 --rate 5 --runs --only mem/ "$samples"
+               "$SCRIPT_DIR/scripts/drift-report.sh" --min-span 12 --horizon 7 --rate 5 --runs --only pids/ "$samples"; } 2>/dev/null || true)
     if [[ -s "$disk" ]]; then
         while IFS= read -r line; do
             [[ "$line" == "FAIL "* ]] || continue

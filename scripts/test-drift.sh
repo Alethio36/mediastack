@@ -7,6 +7,7 @@
 #     within the horizon, a value past its limit, a series with an NA
 #   * not judged: a series of one hour (too short) — never a FAIL by itself
 #   * samples out of order are put in order; --only keeps one prefix
+#   * --runs: only a series' latest run (run/<name>) is judged; none recorded: all
 #   * over 20 seeds: a sawtooth and a slow start-up pass, a leak fails
 # and the sampler's size parser (scripts/drift-sample.sh --to-bytes).
 #
@@ -79,6 +80,16 @@ for seed in $(seq 1 20); do
 done; pass
 
 # the sampler's parser: docker's units (disk decimal, memory binary) and compose's log caps
+# --runs: with no run/ series every sample counts (samples from before it was recorded); a run/ series is never judged
+gen m leak > "$T/runs.tsv"
+out=$(scripts/drift-report.sh --runs "$T/runs.tsv" 2>&1) && rc=0 || rc=$?
+[[ $rc == 1 && "$out" == *"FAIL m: grows"* ]] || fail_ "--runs, no run/ series: judged as before: $out"; pass
+awk -F'\t' '{ printf "%s\trun/m\t%s\t-\n", $1, ($1 < 1764000000 + 30 * 3600 ? 1 : 2) }' "$T/runs.tsv" >> "$T/runs.tsv"
+out=$(scripts/drift-report.sh --runs "$T/runs.tsv" 2>&1) && rc=0 || rc=$?
+[[ "$out" == *"--   m: trend not judged"* && "$out" != *"run/m"* ]] || fail_ "--runs: only the latest run (18 h) of a 48 h series: $out"; pass
+out=$(scripts/drift-report.sh --runs --min-span 12 "$T/runs.tsv" 2>&1) && rc=0 || rc=$?
+[[ $rc == 1 && "$out" == *"FAIL m: grows"* ]] || fail_ "--runs: a leak within its latest run still FAILs: $out"; pass
+
 for p in 1.5GiB:1610612736 12.3MB:12300000 10m:10485760 0B:0 512k:524288 4096:4096 garbage:NA; do
     [[ "$(scripts/drift-sample.sh --to-bytes "${p%%:*}")" == "${p#*:}" ]] || fail_ "--to-bytes ${p%%:*} is ${p#*:}: $(scripts/drift-sample.sh --to-bytes "${p%%:*}")"; pass
 done

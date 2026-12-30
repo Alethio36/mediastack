@@ -31,7 +31,7 @@ svc_shard() { echo "$@"; }
 svc_cname() { echo "mediastack-$1"; }
 c_inspect_all() { :; }
 c_state() { [[ "$1" == mediastack-radarr ]] && echo exited || echo running; }
-c_get() { [[ "$1" == mediastack-sonarr ]] && echo 1073741824 || echo 0; }
+c_get() { [[ "$2" == .State.StartedAt ]] && { echo 2026-12-29T12:06:25.741914115Z; return 0; }; [[ "$1" == mediastack-sonarr ]] && echo 1073741824 || echo 0; }
 d_fail() { echo "DFAIL $1"; }
 STATS=$'mediastack-sonarr\t12.50%\t512.3MiB / 1GiB\t41\nmediastack-jellyfin\t3.1%\t1.2GiB / 7.6GiB\t60\nmediastack-stranger\t1%\t1MiB / 1GiB\t2'
 apphealth_stats() { echo "$*" > "$T/asked"; printf '%s\n' "$STATS"; }
@@ -47,6 +47,7 @@ grep -qP "^\d+\tcpu/sonarr\t12.50\t-$" "$APPHEALTH_SAMPLES" && grep -qP "^\d+\tm
     && grep -qP "^\d+\tpids/jellyfin\t60\t-$" "$APPHEALTH_SAMPLES" && grep -qP "^\d+\tmem/jellyfin\t1288490189\t-$" "$APPHEALTH_SAMPLES" \
     || fail_ "each app's CPU, memory (its limit beside it) and processes, by service: $(cat "$APPHEALTH_SAMPLES")"; pass
 ! grep -q stranger "$APPHEALTH_SAMPLES" || fail_ "a container not the stack's left out"; pass
+grep -qP "^\d+\trun/sonarr\t1798545985\t-$" "$APPHEALTH_SAMPLES" || fail_ "when each container started, beside its sample (its runs): $(grep run/ "$APPHEALTH_SAMPLES")"; pass
 n=$(wc -l < "$APPHEALTH_SAMPLES"); health_sample
 [[ "$(wc -l < "$APPHEALTH_SAMPLES")" == "$n" ]] || fail_ "a second run within 15 minutes takes none"; pass
 ST[apphealth-at]=$(( EPOCHSECONDS - 900 ))
@@ -79,6 +80,25 @@ out=$(apphealth_judge "$T/s.tsv" "$T/d.tsv" 2>&1)
 [[ "$out" != *"prowlarr: above"* && "$out" != *"jellyfin: above"* ]] || fail_ "2 hours, or a dip within the 3, does not: $out"; pass
 [[ "$out" == *"WARN sonarr: its config folder keeps growing"* && "$out" != *"jellyfin: its cache"* ]] || fail_ "a growing folder warns, a steady one does not: $out"; pass
 [[ "$out" == *"most memory now: jellyfin "*", sonarr "*", bazarr "* ]] || fail_ "who holds the memory, the most first: $out"; pass
+# ---- growth judged within one run (the test box, Dec 2026: six apps that stepped up from idle to busy across
+#      restarts read as leaks) — qBittorrent's real pattern, every 15 minutes over 48 h ----
+awk -v now="$EPOCHSECONDS" 'BEGIN { srand(3)
+    for (i = 192; i >= 0; i--) { t = now - i * 900; h = (192 - i) / 4
+        run = (h < 20 ? 1 : (h < 26 ? 2 : (h < 34 ? 3 : 4)))          # restarted at 20 h, 26 h, 34 h (the 14 h since: one run)
+        base = (run == 1 ? 19e6 : 57e6); if (run == 4) base = 21e6 + (h > 40 ? 36e6 : 0)   # a step up when it got work, then level
+        printf "%d\tmem/qbittorrent\t%d\t-\n", t, base + rand() * 2e6
+        printf "%d\trun/qbittorrent\t%d\t-\n", t, now - 200000 + run * 1000
+        printf "%d\tmem/sonarr\t%d\t-\n", t, (h < 34 ? 300e6 : 300e6 + (h - 34) * 12e6) + rand() * 3e6   # leaking within its run
+        printf "%d\trun/sonarr\t%d\t-\n", t, now - 200000 + (h < 34 ? 1 : 2) * 1000 } }' > "$T/r.tsv"
+out=$(apphealth_judge "$T/r.tsv" "$T/none-disk.tsv" 2>&1)
+[[ "$out" != *"qbittorrent: its memory"* ]] || fail_ "steps up across restarts, level within each run: no leak: $out"; pass
+[[ "$out" == *"DFAIL sonarr: its memory keeps growing"* ]] || fail_ "climbing within its 14-hour run: still a leak: $out"; pass
+# a run under 12 hours is not judged at all; samples from before runs were recorded are left out once they are
+awk -v now="$EPOCHSECONDS" 'BEGIN { for (i = 192; i >= 0; i--) { t = now - i * 900; h = (192 - i) / 4
+        printf "%d\tmem/lidarr\t%d\t-\n", t, 100e6 + h * 10e6
+        if (h >= 40) printf "%d\trun/lidarr\t%d\t-\n", t, now - 30000 } }' > "$T/r2.tsv"
+out=$(apphealth_judge "$T/r2.tsv" "$T/none-disk.tsv" 2>&1)
+[[ "$out" != *"lidarr: its memory"* ]] || fail_ "an 8-hour run: not judged, older samples (no run recorded) left out: $out"; pass
 out=$(apphealth_judge "$T/none.tsv" "$T/none2.tsv" 2>&1)
 [[ "$out" == *"no samples of the apps yet"* && "$out" != *DFAIL* ]] || fail_ "no samples: said, no failure: $out"; pass
 
