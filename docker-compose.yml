@@ -22,7 +22,6 @@ include:   # in name order (check-registries holds it)
   - services/flaresolverr/compose.yml
   - services/gluetun/compose.yml
   - services/jellyfin/compose.yml
-  - services/jellysearch/compose.yml
   - services/kavita/compose.yml
   - services/lazylibrarian/compose.yml
   - services/lidarr/compose.yml

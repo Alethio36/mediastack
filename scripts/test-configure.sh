@@ -48,15 +48,14 @@ RENDERED_JSON='{"services":{
   "radarr":      {"labels":{"mediastack.managed":"true","mediastack.preset":"standard","mediastack.desc":"films"}},
   "prowlarr":    {"labels":{"mediastack.managed":"true","mediastack.preset":"standard","mediastack.desc":"indexers"}},
   "jellyfin":    {"labels":{"mediastack.managed":"true","mediastack.preset":"standard","mediastack.desc":"media"}},
-  "meilisearch": {"labels":{"mediastack.managed":"true","mediastack.preset":"standard","mediastack.desc":"index"}},
-  "jellysearch": {"labels":{"mediastack.managed":"true","mediastack.preset":"standard","mediastack.desc":"search"},"depends_on":{"meilisearch":{}}},
+  "meilisearch": {"labels":{"mediastack.managed":"true","mediastack.preset":"standard","mediastack.desc":"search"},"depends_on":{"jellyfin":{}}},
   "seerr":       {"labels":{"mediastack.managed":"true","mediastack.preset":"standard","mediastack.desc":"requests"}},
   "traefik":     {"labels":{"mediastack.managed":"true","mediastack.desc":"https","mediastack.conflicts":"npm"}},
   "npm":         {"labels":{"mediastack.managed":"true","mediastack.desc":"gui proxy","mediastack.conflicts":"traefik"}},
   "authentik":   {"labels":{"mediastack.managed":"true","mediastack.desc":"portal","mediastack.conflicts":"wizarr"}},
   "wizarr":      {"labels":{"mediastack.managed":"true","mediastack.desc":"invites","mediastack.conflicts":"authentik"}},
   "cloudflared": {"labels":{"mediastack.managed":"true","mediastack.desc":"tunnel"}}}}'
-PRESET=gluetun,qbittorrent,sonarr,radarr,prowlarr,jellyfin,meilisearch,jellysearch,seerr
+PRESET=gluetun,qbittorrent,sonarr,radarr,prowlarr,jellyfin,meilisearch,seerr
 profiles() { env_get COMPOSE_PROFILES | tr ',' ' '; }
 has()      { [[ " $(profiles) " == *" $1 "* ]]; }
 
@@ -76,7 +75,7 @@ for s in ${PRESET//,/ }; do has "$s" || fail_ "fresh: Enter is standard (missing
 has traefik && has authentik || fail_ "the portal brings traefik: $(profiles)"; pass
 grep -q '+ traefik (required by authentik' "$T/out" || fail_ "and says why"; pass
 services '0\n0\n' 0; (( RC == 0 )) || fail_ "re-run: keep current runs"
-grep -q '0) keep current: 9 enabled' "$T/out" || fail_ "a configured .env offers to keep"; pass
+grep -q '0) keep current: 8 enabled' "$T/out" || fail_ "a configured .env offers to keep"; pass
 [[ "$(env_get COMPOSE_PROFILES)" == "$PRESET" ]] || fail_ "keep current changes nothing"; pass
 
 # ---- a typo is asked again; the portal needs a name ----

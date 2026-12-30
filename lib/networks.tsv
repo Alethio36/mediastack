@@ -22,10 +22,10 @@
 #
 # name	kind	internal	addresses	purpose
 edge	zone	no	CLOUDFLARED_EDGE_ADDRESS	the DMZ, what faces the internet: Traefik, NPM and Cloudflared (a hijacked tunnel reaches the edge alone); Cloudflared's address fixed, the one Traefik believes forwarded visitors from
-frontend	zone	no	TRAEFIK_FRONTEND_ADDRESS	what the household opens (TRAEFIK_FRONTEND_ADDRESS: the edge's, Traefik's or NPM's): Jellyfin, Seerr, Wizarr, Audiobookshelf, Kavita, Navidrome, JellySearch
+frontend	zone	no	TRAEFIK_FRONTEND_ADDRESS	what the household opens (TRAEFIK_FRONTEND_ADDRESS: the edge's, Traefik's or NPM's): Jellyfin, Seerr, Wizarr, Audiobookshelf, Kavita, Navidrome
 backend	zone	no	TRAEFIK_BACKEND_ADDRESS GLUETUN_ADDRESS	the tools behind the portal, gluetun and its namespace, the portal itself
 livetv	link	yes	auto	Jellyfin and its tuners (Dispatcharr, ErsatzTV)
-search	link	yes	auto	meilisearch, and JellySearch its one consumer
+search	link	yes	auto	Meilisearch, and Jellyfin its one consumer (its search plugin)
 authentik-db	link	yes	auto	authentik's database, and authentik and its worker
 pages	link	yes	auto	the edge's own pages (a down app, an unknown name) and Traefik, their one reader
 panel	link	no	auto	the web panel and the edge: while the portal runs, the panel's identity headers come from the gate alone

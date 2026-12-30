@@ -35,7 +35,7 @@ what it cannot see: real clients, real hardware failing, real time passing.
 - [ ] The import → the file lands in the library folder, renamed, owned by the arr and the media group.
 - [ ] Jellyfin → the title appears without a manual scan; it plays on a TV client, a phone and a browser.
 - [ ] Subtitles (Bazarr) → found for the new title.
-- [ ] Search (JellySearch) → finds it by a word from its title.
+- [ ] Search (Meilisearch plugin) → finds it at once by a word from its title, misspelt too; with Meilisearch stopped, Jellyfin's own search still finds it.
 
 ## The other media
 - [ ] Kavita, Audiobookshelf, Navidrome → each opens its library, signed in through the portal.

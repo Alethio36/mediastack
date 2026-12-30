@@ -148,9 +148,7 @@ services:
   ersatztv:
     networks: [mediastack-backend, mediastack-livetv]
   jellyfin:
-    networks: [mediastack-frontend, mediastack-livetv]
-  jellysearch:
-    networks: [mediastack-frontend, mediastack-search]
+    networks: [mediastack-frontend, mediastack-livetv, mediastack-search]
   kavita:
     networks: [mediastack-frontend]
   meilisearch:

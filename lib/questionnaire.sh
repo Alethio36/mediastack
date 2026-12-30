@@ -462,8 +462,8 @@ answers_enable_lines() { local k; for k in "${!ANSWER[@]}"; do [[ "$k" == ENABLE
 
 services_ask() { # the services question -> sel and mode (the caller's)
     local -a menu=("Pick exactly what runs — anything, à la carte. Dependencies are handled
-for you (picking qBittorrent brings the VPN; JellySearch brings its
-search engine). Change any of this later with enable/disable. How people
+for you (picking qBittorrent brings the VPN; instant search brings
+Jellyfin). Change any of this later with enable/disable. How people
 sign in (none, Wizarr or authentik) is asked next."
 "  1) standard    the recommended setup: VPN, qBittorrent, Sonarr, Radarr,"
 "                 Prowlarr, Jellyfin + instant search, request site."

@@ -59,7 +59,7 @@ mediastack.guide	text	extras	(required with `user_facing`) its entry on the port
 mediastack.guide.signin	text	extras	(required with `user_facing`) how the household signs in to it, for the Getting started page
 mediastack.guide.order	number	extras	where its Getting started entry sits (lowest first, else 50; Jellyfin 10, Seerr 20)
 mediastack.activity	paths	extras	the paths that mean someone is *consuming* (streaming, a reader's pages), not just connected: Traefik counts them, and anything that would restart the app first asks whoever used it in the last 10 minutes. `doctor` warns when one has counted nothing for a week
-mediastack.route.fallback	name	-	while it is down, its routes go to this other service (JellySearch's searches to Jellyfin's own); needs `route.health`
+mediastack.route.fallback	name	-	while it is down, its routes go to this other service (a service sitting in front of another's address answers that address while it is down); needs `route.health`
 mediastack.route.health	path	-	(with `route.fallback`) the path Traefik asks every 10 s — one it answers 200 without a sign-in
 mediastack.config	bool	folders	owns `${CONFIG_ROOT}/<service>`: made, its ownership checked, backed up
 mediastack.backup	true	-	its `${CONFIG_ROOT}/<service>` is in every restore point but neither made nor audited — a folder whose files the stack writes itself (Traefik)

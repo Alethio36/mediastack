@@ -1,4 +1,5 @@
-# Meilisearch: search engine backing JellySearch.
+# Meilisearch: Jellyfin's search engine — Jellyfin's Meilisearch plugin
+# (services/jellyfin/search.sh) indexes the library into it and asks it.
 # support: nothing yet — the stack part and doctor cover it (lib/support.sh)
 
 x-logging: &logging
@@ -16,6 +17,11 @@ services:
     container_name: ${MEILISEARCH_NAME:-mediastack-meilisearch}
     profiles: ["meilisearch"]
     user: "${MEILISEARCH_UID}:${MEDIA_GROUP_GID:-13000}"
+    # its one user: enabling it brings Jellyfin (resolve_deps). Started, not
+    # healthy: the plugin reconnects by itself once this answers
+    depends_on:
+      jellyfin:
+        condition: service_started
     environment:
       - TZ=${TZ:-Etc/UTC}
       - MEILI_ENV=production
@@ -25,15 +31,15 @@ services:
       - MEILI_MAX_INDEXING_MEMORY=${MEILI_MAX_INDEXING_MEMORY:-1Gb}
       - MEILI_MAX_INDEXING_THREADS=${MEILI_MAX_INDEXING_THREADS:-2}
     volumes:
-      # Index data is fully re-derivable from Jellyfin's DB: lives in CACHE_ROOT,
-      # excluded from backups, wipe freely on a bad upgrade.
+      # Index data is fully re-derivable from Jellyfin's library: lives in
+      # CACHE_ROOT, excluded from backups, wipe freely on a bad upgrade.
       - ${CACHE_ROOT}/meilisearch:/meili_data
-    # No ports, and on an internal network with JellySearch alone. Never publish 7700.
+    # No ports, and on an internal network with Jellyfin alone. Never publish 7700.
     labels:
       <<: *no-foreign-watchtower
-      mediastack.links: "search"
+      mediastack.links: "search"   # Jellyfin reaches it there, nothing else does
       mediastack.managed: "true"
-      mediastack.desc: "search engine backing JellySearch"
+      mediastack.desc: "instant, typo-tolerant Jellyfin search (Jellyfin's Meilisearch plugin)"
       mediastack.preset: "standard"
       mediastack.vpn: "false"
       mediastack.config: "false"

@@ -46,7 +46,7 @@ declare -A VALUES=(
 BASE="signin=none edge=traefik vpn=gluetun client=qbittorrent media=jellyfin arrs=base livetv=none readers=off dns=none"
 UPSTREAM_KITS=("nginx terminate" "traefik passthrough" "nginx-cache terminate")   # an upstream pass's stand-in VPS, in turn
 ENABLES=(APPRISE AUDIOBOOKSHELF BAZARR CLAMAV CLEANUPARR CLOUDFLARED CROWDSEC DELUGE DISPATCHARR ERSATZTV FLARESOLVERR GLUETUN
-         JELLYFIN JELLYSEARCH KAVITA LAZYLIBRARIAN LIDARR MEILISEARCH NAVIDROME NPM PIHOLE PROWLARR QBITTORRENT RADARR RADARR_4K
+         JELLYFIN KAVITA LAZYLIBRARIAN LIDARR MEILISEARCH NAVIDROME NPM PIHOLE PROWLARR QBITTORRENT RADARR RADARR_4K
          SEERR SONARR SONARR_ANIME TRAEFIK TRANSMISSION UNBOUND WATCHSTATE)
 
 val() { local w; for w in $1; do [[ "${w%%=*}" == "$2" ]] && { echo "${w#*=}"; return; }; done; }   # val ROW FACTOR -> its value

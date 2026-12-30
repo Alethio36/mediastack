@@ -126,6 +126,31 @@ a mirror port can feed it — then it is the router's job (OPNsense runs
 Suricata natively), or a profile here fed by that mirror, passive only,
 its alerts through the hub to ops.
 
+### JellySearch, a search proxy reading Jellyfin's database *(retired 30 Dec 2026)*
+
+**Verdict:** retired; search is Jellyfin's own Meilisearch plugin
+(Shadowghost/jellyfin-plugin-meilisearch, services/jellyfin/search.sh).
+
+Chosen in August 2026 over the plugins of the day, which hooked Jellyfin's
+internals and broke between its versions while the stack updated Jellyfin
+nightly. Each reason turned: Jellyfin 12 made search plugins an official
+interface (`IExternalSearchProvider`, jellyfin/jellyfin#16121 — by the plugin's
+author), the stack's updates became staged, and JellySearch's own coupling
+broke twice. It read Jellyfin's SQLite database from outside, read-only, and
+SQLite opens a WAL database read-only only while its `-wal` and `-shm` files
+exist — they go whenever Jellyfin's last connection closes. The test box
+proved it: the files gone 40 seconds with Jellyfin running, index runs failing
+after every start and on the timer (production too, once, at a restart). Its
+author archived it, pointing to the plugin. The plugin runs inside Jellyfin,
+keeps the index current within seconds, and falls back to Jellyfin's own
+search when it cannot answer.
+
+The other plugin (arnesacnussem/jellyfin-plugin-meilisearch: more used, more
+often released, its own rebuild on every Jellyfin start) is the ready
+alternative should this one go stale — the same repository, ID and settings
+shape to swap. **Reopen only if:** the plugin stops being built for the
+Jellyfin the stack ships, or its index proves unreliable on a large library.
+
 ### The code review's declined items *(Dec 2026)*
 
 **Verdict:** declined, each for its reason (from a full code-review pass,
@@ -162,6 +187,15 @@ Docker or userns-remap would shift them and break attribution by UID. An eBPF
 tool that names the container is the answer then.
 
 ## Parked
+
+### Semantic search ("something festive, not too festive") *(Dec 2026, parked)*
+
+Jellyfin 12's search interface also lets a plugin fill "More Like This", and
+Microsoft's .NET sample (Dec 2026) answers searches by meaning with a vector
+store and a local model. A sample, not a product: it needs an AI model and a
+vector database beside the stack. Meilisearch itself can search by meaning
+with an embedder. **Revisit when:** a maintained Jellyfin plugin offers it, or
+the search plugin adds it.
 
 ### WatchState through the portal's own sign-in *(Dec 2026)*
 

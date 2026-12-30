@@ -207,8 +207,7 @@ reflink shares the blocks). Jellyfin's way back alone: `down`, then
 Keep `jellyfin-lsio` until the new Jellyfin has run and its settings look
 right (server name, network, transcoding), then delete it. Then
 `./mediastack.sh fix-perms jellyfin`. To keep the linuxserver image
-instead, override the jellyfin image and the jellysearch mount in
-`custom/override.yml`.
+instead, override the jellyfin image in `custom/override.yml`.
 
 ## Other services on the same host
 mediastack's edge (Traefik) takes ports 80 and 443. Another web app on the

@@ -195,7 +195,7 @@ look up — and hard to change once written (a rename is a migration).
 | `virus-scan` | pair, all | ClamAV → the arrs, LazyLibrarian | the import gate |
 | `notifications` | pair, all | Apprise → authentik, Cleanuparr, Seerr, LazyLibrarian, Bazarr, Audiobookshelf | `WIRE_CALLERS[apprise]` today |
 | `media-manager` | pair, all | Sonarr, Radarr, Lidarr and their instances → Seerr, Bazarr, Cleanuparr | `WIRE_CALLERS[arr]` today |
-| `media-server` | pair, one | Jellyfin → Seerr, Wizarr | JellySearch and WatchState reach it by their settings, not by wire, today |
+| `media-server` | pair, one | Jellyfin → Seerr, Wizarr | WatchState reaches it by its settings, not by wire, today; search is Jellyfin's own plugin, pointed at Meilisearch by `wire jellyfin` |
 | `sign-in` | gather, one | authentik ← Kavita, Audiobookshelf, Cleanuparr (later ErsatzTV, ROMM, MAS) | OIDC; the hard one |
 | `user-directory` | pair, one | authentik → Jellyfin | LDAP; one consumer, a pair, no new shape |
 

@@ -252,7 +252,7 @@ services:
           create_host_path: false
       - {type: bind, source: "/srv/fixture-data/media", target: "/media", read_only: true, bind: {create_host_path: false}}
   jellyfin:
-    networks: [mediastack-frontend, mediastack-livetv]
+    networks: [mediastack-frontend, mediastack-livetv, mediastack-search]
     volumes:
       - type: bind   # data-root: Docker starts this only while the folder carries its marker
         source: "/srv/fixture-data/.mediastack-data"
@@ -263,8 +263,6 @@ services:
       - {type: bind, source: "/srv/fixture-data/jellyfin/metadata", target: "/config/metadata", bind: {create_host_path: false}}
       - {type: bind, source: "/srv/fixture-data/jellyfin/trickplay", target: "/config/data/trickplay", bind: {create_host_path: false}}
       - {type: bind, source: "/srv/fixture-data/media", target: "/media", read_only: true, bind: {create_host_path: false}}
-  jellysearch:
-    networks: [mediastack-frontend, mediastack-search]
   kavita:
     networks: [mediastack-frontend]
     volumes:

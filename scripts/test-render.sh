@@ -252,7 +252,7 @@ echo "OK $(jq '.services | length' <<<"$RENDERED_JSON") services cap their logs"
 
 echo ":: 9. a one-consumer data store: on an internal network with its consumer alone"
 for pair in "mediastack-authentik-db|authentik-db|authentik authentik-db authentik-worker" \
-            "mediastack-search|meilisearch|jellysearch meilisearch"; do
+            "mediastack-search|meilisearch|jellyfin meilisearch"; do
     IFS='|' read -r net store members <<<"$pair"
     [[ "$(jq -r --arg n "$net" '.networks[$n].internal' <<<"$RENDERED_JSON")" == true ]] \
         || t_fail "$net must be internal: the data store on it has no route out"

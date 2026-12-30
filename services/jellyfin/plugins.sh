@@ -221,6 +221,8 @@ jf_plugin_task() { # TOKEN — mediastack|off: its "Update Plugins" task runs ne
 jellyfin_doctor_plugins_others() { # PLUGINS-JSON — a plugin of yours that does not run is a problem, named with its state
     local line need name st plugins
     need=$(jf_needed_ids); plugins=$(jf_plugins_current "$1")
+    # the search plugin is the stack's, judged by its own check (jellyfin_doctor_search) — neither yours nor counted twice
+    ! jf_search_on || need=$(jq -c --arg g "$(jf_guid "$JF_MEILI_GUID")" '. + [$g]' <<<"$need")
     while IFS=$'\t' read -r name st; do
         [[ -n "$name" ]] || continue
         d_fail "jellyfin: the plugin $name is $st — it does not run" \

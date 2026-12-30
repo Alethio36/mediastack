@@ -5,8 +5,8 @@ the browser and in Jellyfin's TV and phone apps. The rest of the stack feeds
 it — the arrs file media into its libraries, Seerr takes requests against
 it, Wizarr and the portal make its accounts.
 
-mediastack runs the official image (`jellyfin/jellyfin`, not linuxserver's):
-it keeps its database where JellySearch reads it. Migrating from a linuxserver
+mediastack runs the official image (`jellyfin/jellyfin`, not linuxserver's).
+Migrating from a linuxserver
 install: [docs/migration-existing.md](../../docs/migration-existing.md).
 
 ## Turning it on
@@ -162,8 +162,10 @@ Its look:
   the portal, a line under the form saying the password is the portal's. Its
   logo stays Jellyfin's.
 
-Around it: with JellySearch on, searches on Jellyfin's address go to it
-instead (instant, typo-tolerant; nothing to set). Anything that would restart
+Around it: with Meilisearch on, its Meilisearch plugin makes search instant
+and typo-tolerant in every app, falling back to Jellyfin's own while it cannot
+answer ([services/meilisearch/README.md](../meilisearch/README.md); nothing to
+set). Anything that would restart
 it — an update, a backup, `wire`'s restart for its plugins — waits while
 someone is watching (asked at a terminal, deferred by a timer), and one that
 goes ahead anyway pauses `NOTIFY_GRACE` seconds for a viewer first. The

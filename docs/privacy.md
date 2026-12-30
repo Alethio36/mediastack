@@ -109,6 +109,7 @@ by your VPN provider.
 | GitHub | `upgrade`; `up` while CrowdSec is on (its Traefik plugin, once per version) | that a mediastack is updated; that one fetches the plugin |
 | CrowdSec (`api.crowdsec.net`; its hub, `hub-data.crowdsec.net`) | CrowdSec (`enable crowdsec`) — sharing unless `CROWDSEC_LOCAL_ONLY=true` | sharing: for each address it stops, the scenario (name, hash, version), the time, a random id for this install, and the address with its country; at sign-in, which scenarios run here (so which apps) and its parts' versions — never a log, a username or a path (not enrolled in its console; "alert context" off). Local only: nothing but the hub's parsers fetched at its start (that a CrowdSec runs) |
 | Jellyfin's plugin repository (`repo.jellyfin.org` and its mirrors) | Jellyfin | that a Jellyfin runs, and the plugins it installs (`wire jellyfin` installs Webhook and LDAP from it) |
+| The search plugin's repository (GitHub: `raw.githubusercontent.com` for its list, `github.com` for its download) — with Meilisearch on | Jellyfin | that a Jellyfin runs, and when it checks for the plugin's updates (`wire jellyfin` installs the Meilisearch plugin from its stable feed) |
 | RIPEstat (RIPE NCC) | `leak-test`, once a day | your home address, its network, that network's name (shown so you can tell it is yours) and its address blocks — so the tunnel can be compared against them locally |
 | Your host's own DNS resolver | `up`, the boot guard and the 5-minute check — only with your own WireGuard or OpenVPN config (`VPN_PROVIDER=custom`) whose server is given by name | the server's name: it is looked up before the tunnel exists, so outside it — the server your own config names |
 
@@ -183,7 +184,7 @@ Dispatcharr's plugin catalogue from dispatcharr.github.io, at start and every
 Not telemetry, and left on: the apps' lookups of metadata and artwork,
 Navidrome's optional music services (Last.fm, ListenBrainz, Deezer artwork),
 Seerr's anime lists (raw.githubusercontent.com, mapping anime between
-databases), and Jellyfin's plugin repository (above).
+databases), and Jellyfin's plugin repositories (above: its own, and the search plugin's with Meilisearch on).
 
 ## How `leak-test` keeps your two addresses apart
 

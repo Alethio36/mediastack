@@ -106,6 +106,8 @@ jf_plugins_wanted() { # the plugins this stack's Jellyfin needs, installed toget
     # Webhook: its only consumer is WatchState (the hub hears Seerr, not Jellyfin)
     if svc_enabled watchstate; then specs+=("Webhook|$JF_WEBHOOK_GUID|WatchState's webhooks need it"); fi
     if signin_is authentik && [[ -n "$(env_get AUTHENTIK_LDAP_TOKEN)" ]]; then specs+=("LDAP Authentication|$JF_LDAP_GUID|portal accounts sign in to Jellyfin"); fi
+    # search through Meilisearch: its plugin comes from its own repository, listed first (services/jellyfin/search.sh)
+    if jf_search_on && jf_meili_repo "$1"; then specs+=("Meilisearch|$JF_MEILI_GUID|instant, typo-tolerant search"); fi
     (( ${#specs[@]} )) || return 0
     jf_plugins_ensure "$1" "${specs[@]}" || true   # a failure is reported by it
 }
@@ -631,6 +633,7 @@ jellyfin_wire() { # wire's setup (lib/wire.sh): claimed, signed in (jellyfin_ses
     jf_plugins_wanted "$tok"
     jf_restart_pending "$tok" || true   # a failure is reported by it
     jf_plugin_task "$tok"   # its own plugin updater, as JELLYFIN_PLUGIN_UPDATES says (services/jellyfin/plugins.sh)
+    jf_search "$tok"        # search through Meilisearch, once its plugin is loaded (services/jellyfin/search.sh)
     unwire_restore jellyfin   # a live TV source enabled again: its tuner and guide back as they were (lib/unwire.sh)
 
     # --- libraries: create-if-path-missing, derived from the arrs' own
@@ -827,6 +830,7 @@ jellyfin_doctor() { # doctor: apps — claimed, and the stack key works
         esac
         jellyfin_doctor_proxies "$jkey"
         jellyfin_doctor_plugins "$jkey"
+        jellyfin_doctor_search "$jkey"
         jellyfin_doctor_store "$jkey"
     fi
 }

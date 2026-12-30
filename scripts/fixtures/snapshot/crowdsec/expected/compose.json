@@ -47,6 +47,9 @@
     },
     "mediastack-panel": {
       "name": "mediastack-panel"
+    },
+    "mediastack-search": {
+      "name": "mediastack-search"
     }
   },
   "services": {
@@ -231,7 +234,7 @@
         "mediastack.guide": "Watch films and shows: here in your browser, or in the Jellyfin app on your phone, tablet, TV, Fire TV or Roku (give it the address above as its server).",
         "mediastack.guide.order": "10",
         "mediastack.guide.signin": "your {portal} username and password",
-        "mediastack.links": "livetv",
+        "mediastack.links": "livetv search",
         "mediastack.managed": "true",
         "mediastack.people": "follow",
         "mediastack.port": "8096",
@@ -256,7 +259,8 @@
       },
       "networks": {
         "mediastack-frontend": {},
-        "mediastack-livetv": {}
+        "mediastack-livetv": {},
+        "mediastack-search": {}
       },
       "ports": [
         {

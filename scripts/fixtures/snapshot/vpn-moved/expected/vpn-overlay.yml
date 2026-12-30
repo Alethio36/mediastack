@@ -153,9 +153,7 @@ services:
   ersatztv:
     networks: [mediastack-backend, mediastack-livetv]
   jellyfin:
-    networks: [mediastack-frontend, mediastack-livetv, mediastack-backend]   # the backend too: dispatcharr behind the VPN
-  jellysearch:
-    networks: [mediastack-frontend, mediastack-search]
+    networks: [mediastack-frontend, mediastack-livetv, mediastack-search, mediastack-backend]   # the backend too: dispatcharr behind the VPN
   kavita:
     networks: [mediastack-frontend]
   meilisearch:

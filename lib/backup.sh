@@ -950,7 +950,7 @@ age_words() { # age_words HOURS -> "5 hours" / "3 days"
 
 # ------------------------------------------------------------------ update --
 update_change() { # update_change SVC VER-BEFORE DIGEST-BEFORE VER-AFTER DIGEST-AFTER -> "svc: a -> b", or nothing when unchanged
-    # an image without a version label (postgres, jellysearch) still changes:
+    # an image without a version label (postgres) still changes:
     # the digest says so, and stands in for the version it does not carry
     local s=$1 vb=$2 db=$3 va=$4 da=$5
     [[ "$vb" != "$va" || "$db" != "$da" ]] || return 0

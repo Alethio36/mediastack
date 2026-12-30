@@ -564,7 +564,7 @@ def fail($m): error($m);
         else fail("\(.by[$x[0]][$x[1]]): its \($x[0]) router \($x[1]) names no service, and its container defines \($own | length) — say which (traefik.\($x[0]).routers.\($x[1]).service)") end end)
 # an app that falls back to another while it is down (mediastack.route.fallback,
 # .health): Traefik asks it at that address, and its routers go through a
-# failover to the other app service (JellySearch to the search of Jellyfin itself)
+# failover to the other app service (a service in front of another app, to that app)
 | reduce ($fb | to_entries[]) as $x (.;
     (.owner.http[$x.key] // []) as $own
     | (.owner.http[$x.value.to] // []) as $to

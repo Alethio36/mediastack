@@ -65,8 +65,8 @@ nothing is exposed to the internet — the hostnames resolve to your LAN.
 
 Pick any combination — the wizard walks you through it, and
 `enable <service>` / `disable <service>` change it any time. Dependencies
-are automatic (qBittorrent brings the VPN; JellySearch brings its search
-engine; Seerr and Wizarr bring Jellyfin), and disabling something another
+are automatic (qBittorrent brings the VPN; instant search, Seerr and Wizarr
+bring Jellyfin), and disabling something another
 service needs is refused with an explanation.
 
 | service | what it is |
@@ -82,7 +82,7 @@ service needs is refused with an explanation.
 | [cleanuparr](services/cleanuparr/README.md) | stalled downloads struck and removed; fake releases skipped |
 | [clamav](services/clamav/README.md) | optional: the import gate — each download checked (its type, a virus scan) before it enters the library |
 | [jellyfin](services/jellyfin/README.md) | the media server the household watches |
-| [jellysearch](services/jellysearch/README.md) + [meilisearch](services/meilisearch/README.md) | instant, typo-tolerant Jellyfin search |
+| [meilisearch](services/meilisearch/README.md) | instant, typo-tolerant Jellyfin search (Jellyfin's Meilisearch plugin) |
 | [seerr](services/seerr/README.md) | the request site |
 | [navidrome](services/navidrome/README.md) | music, in any Subsonic app |
 | [audiobookshelf](services/audiobookshelf/README.md) | audiobooks and podcasts |
@@ -946,7 +946,7 @@ judges a leak against it.
 Shipped: one-fragment-per-service architecture · app wiring (`wire`) ·
 TRaSH Guides sync with ownership model and nightly automation · HTTPS edge
 with staging/production certificates and guided hostnames · tiered backup
-retention · Jellyfin + Seerr automated setup · JellySearch routing ·
+retention · Jellyfin + Seerr automated setup · instant search (Meilisearch plugin) ·
 invite management (Wizarr) · notification hub (Apprise) · download
 cleanup (cleanuparr) · credential rotation, including one-password mode
 (`set-credentials all`) · tunnel interface binding · runtime audits in

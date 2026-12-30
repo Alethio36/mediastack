@@ -19,6 +19,8 @@ ANSWERS_PASS=""                  # "" (none given) | check | apply
 ANSWERS_PROBLEMS=""              # pass 1: the file its problems are collected in
 declare -gA ANSWER=()            # KEY -> the written answer (only written ones are here)
 # words that stand for an empty value, which is never an answer itself
+# answers an older answers.example asked that no question asks any more: blank, skipped; answered, refused with what took its place
+declare -gA ANSWER_RETIRED=([ENABLE_JELLYSEARCH]="JellySearch is retired (schema 73): instant search is Jellyfin's Meilisearch plugin — answer ENABLE_MEILISEARCH instead")
 declare -gA ANSWER_WORDS=([UPDATE_SCHEDULE]=never [BACKUP_SCHEDULE]=never [VPN_SERVER_COUNTRIES]=auto [VPN_SERVER_REGIONS]=any [VPN_SERVER_CITIES]=any [VPN_SERVER_ISPS]=any [VPN_SERVER_CATEGORIES]=any [VPN_SERVER_FLAGS]=none)
 # names the questions take in any case and record lowercase: the file does the same
 ANSWER_LOWER=" SMTP_HOST STACK_DOMAIN VPN_PROVIDER "
@@ -124,6 +126,10 @@ answers_load() { # answers_load FILE — ANSWER from it; every problem with the 
         k=${BASH_REMATCH[1]}; v=${BASH_REMATCH[2]}
         [[ -z "${seen[$k]:-}" ]] || { answer_refused "$k is answered twice (lines ${seen[$k]} and $n)"; continue; }
         seen[$k]=$n
+        if [[ -n "${ANSWER_RETIRED[$k]:-}" ]]; then
+            [[ "$v" =~ ^[[:space:]]*$ ]] || answer_refused "$k: ${ANSWER_RETIRED[$k]} (then remove this line)"
+            continue
+        fi
         r=${rec[$k]:-}
         if [[ -z "$r" || "$r" == - ]]; then
             answer_refused "$k is no question configure asks (a typo, or a setting for .env itself)"; continue

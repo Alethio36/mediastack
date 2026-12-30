@@ -3116,9 +3116,9 @@ all built; what each still leaves open is noted below.
   (not yet proven live). Needs the folders made at boot before the
   containers start (or the mount's uid/gid options) before the wizard
   suggests it again; the hint was taken out of configure.
-- JellySearch + Meilisearch as one shard *(to discuss)* — Meilisearch only serves
-  JellySearch, but it is its own fragment today; merging changes existing
-  installs' profiles.
+- *Settled (30 Dec 2026): JellySearch retired (docs/watchlist.md) —* JellySearch
+  + Meilisearch as one shard: Meilisearch is now the search feature alone,
+  Jellyfin's Meilisearch plugin its one user.
 - *Superseded (7 Dec 2026) by step 12a's error pages, on Traefik's file
   routes:* a route stays when its app stops, so the error middleware turns
   its 502/503/504 into a page in the household's look (keeping the code),

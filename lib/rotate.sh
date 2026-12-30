@@ -26,7 +26,7 @@ declare -A ROTATE_COSTS=(
     [companion]="phone and companion apps (nzb360, LunaSea, …) and integrations you set up lose their access to the arrs, Prowlarr, Bazarr and Seerr until you give them the new keys"
     [portal]="the portal restarts (sign-in is down for about a minute), and Jellyfin's sign-in for a few seconds while its LDAP outpost restarts"
     [signout]="everyone is signed out of the portal and of every tool behind it, the panel included (apps with their own sign-in — Jellyfin, Navidrome — keep theirs)"
-    [search]="search answers nothing while Meilisearch and JellySearch restart (a minute)"
+    [search]="search is Jellyfin's own (slower, no typo forgiven) while Meilisearch restarts and the next wire gives Jellyfin's plugin its new key (a minute)"
     [vpn]="the VPN'd services restart through the leak gate (a minute or two)"
     [wizarr-jellyfin]="Wizarr keeps the old Jellyfin key until you paste the new one into it"
 )

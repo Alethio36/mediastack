@@ -81,10 +81,6 @@ ENABLE_GLUETUN=
 #   yes | no — recommended: yes
 ENABLE_JELLYFIN=
 
-# instant, typo-tolerant Jellyfin search
-#   yes | no — recommended: yes
-ENABLE_JELLYSEARCH=
-
 # reading server for ebooks, comics and manga
 #   yes | no — recommended: no
 ENABLE_KAVITA=
@@ -97,7 +93,7 @@ ENABLE_LAZYLIBRARIAN=
 #   yes | no — recommended: no
 ENABLE_LIDARR=
 
-# search engine backing JellySearch
+# instant, typo-tolerant Jellyfin search (Jellyfin's Meilisearch plugin)
 #   yes | no — recommended: yes
 ENABLE_MEILISEARCH=
 

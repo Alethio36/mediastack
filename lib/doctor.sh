@@ -377,7 +377,6 @@ _doctor_permissions() {
             elif [[ -z "$cfgbad" ]]; then ok "$s config ownership OK (write probe skipped: not running)"; fi
         fi
     done
-    jellysearch_doctor_read
     # artifact sweep
     ! path_in_hung "$(env_get DATA_ROOT)" && [[ $(sudo find "$(env_get DATA_ROOT)" -maxdepth 2 -name '*{*}*' 2>/dev/null | wc -l) -gt 0 ]] \
         && warn "literal '{...}' directories under DATA_ROOT — junk from an old installer; safe to remove"

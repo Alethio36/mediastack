@@ -12,8 +12,8 @@ x-armour: &no-foreign-watchtower
 services:
   jellyfin:
     # Official image (not linuxserver): dev-supported, honours `user:` directly,
-    # and keeps the DB at /config/data/jellyfin.db — exactly where jellysearch
-    # expects it. Migrating from a linuxserver deployment? See
+    # and keeps the DB at /config/data/jellyfin.db. Migrating from a
+    # linuxserver deployment? See
     # docs/migration-existing.md — the lsio layout nests data one level deeper.
     image: jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
     container_name: ${JELLYFIN_NAME:-mediastack-jellyfin}
@@ -46,7 +46,7 @@ services:
     labels:
       <<: *no-foreign-watchtower
       mediastack.zone: "frontend"   # its side of the stack (lib/networks.tsv; vpn_gen writes its networks)
-      mediastack.links: "livetv"
+      mediastack.links: "livetv search"   # its tuners (live TV); Meilisearch, its search plugin's engine (services/jellyfin/search.sh)
       mediastack.managed: "true"
       mediastack.port: "8096"
       # its console lines carry a level (Serilog: [INF] [WRN] [ERR] [FTL]): what doctor counts, by kind (lib/logerrors.sh)
@@ -85,7 +85,7 @@ services:
     healthcheck:
       # the real server's own page: since 10.11 a setup server answers /health
       # with 200 while Jellyfin starts, before the real one has bound its port
-      # (the test box, Dec 2026) — healthy then let Seerr and JellySearch start early
+      # (the test box, Dec 2026) — healthy then let Seerr start early
       test: ["CMD", "curl", "-fsS", "--max-time", "5", "http://127.0.0.1:8096/System/Info/Public"]
       interval: 30s
       timeout: 10s

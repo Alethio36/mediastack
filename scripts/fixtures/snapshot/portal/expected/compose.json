@@ -821,7 +821,7 @@
         "mediastack.guide": "Watch films and shows: here in your browser, or in the Jellyfin app on your phone, tablet, TV, Fire TV or Roku (give it the address above as its server).",
         "mediastack.guide.order": "10",
         "mediastack.guide.signin": "your {portal} username and password",
-        "mediastack.links": "livetv",
+        "mediastack.links": "livetv search",
         "mediastack.managed": "true",
         "mediastack.people": "follow",
         "mediastack.port": "8096",
@@ -846,7 +846,8 @@
       },
       "networks": {
         "mediastack-frontend": {},
-        "mediastack-livetv": {}
+        "mediastack-livetv": {},
+        "mediastack-search": {}
       },
       "ports": [
         {
@@ -893,64 +894,6 @@
           "read_only": true,
           "source": "@REPO@/services/jellyfin/data/media",
           "target": "/media",
-          "type": "bind"
-        }
-      ]
-    },
-    "jellysearch": {
-      "cap_drop": [
-        "NET_RAW"
-      ],
-      "container_name": "mediastack-jellysearch",
-      "depends_on": {
-        "jellyfin": "service_healthy",
-        "meilisearch": "service_healthy"
-      },
-      "dns_search": [
-        "."
-      ],
-      "environment": {
-        "INDEX_CRON": "0 0 0/2 ? * * *",
-        "JELLYFIN_URL": "http://jellyfin:8096",
-        "MEILI_MASTER_KEY": "fixture-secret-meili",
-        "MEILI_URL": "http://meilisearch:7700",
-        "TZ": "Etc/UTC"
-      },
-      "image": "domistyle/jellysearch:latest@sha256:e758fefa1020c0a6fb2504f48d150f9ed454a5155ca61bf2d89ff9df50ea171d",
-      "labels": {
-        "com.centurylinklabs.watchtower.enable": "false",
-        "mediastack.config": "false",
-        "mediastack.desc": "instant, typo-tolerant Jellyfin search",
-        "mediastack.links": "search",
-        "mediastack.managed": "true",
-        "mediastack.preset": "standard",
-        "mediastack.route.fallback": "jellyfin",
-        "mediastack.route.health": "/Items?searchTerm=mediastack-health",
-        "mediastack.vpn": "false",
-        "mediastack.zone": "frontend",
-        "traefik.enable": "true",
-        "traefik.http.routers.jellysearch.entrypoints": "websecure",
-        "traefik.http.routers.jellysearch.priority": "100",
-        "traefik.http.routers.jellysearch.rule": "Host(`jellyfin.media.example.com`) && (QueryRegexp(`searchTerm`, `(.*?)`) || QueryRegexp(`SearchTerm`, `(.*?)`))",
-        "traefik.http.routers.jellysearch.tls": "true",
-        "traefik.http.services.jellysearch.loadbalancer.server.port": "5000"
-      },
-      "networks": {
-        "mediastack-frontend": {},
-        "mediastack-search": {}
-      },
-      "profiles": [
-        "jellysearch"
-      ],
-      "security_opt": [
-        "no-new-privileges:true"
-      ],
-      "user": "13010:13000",
-      "volumes": [
-        {
-          "read_only": true,
-          "source": "@REPO@/services/jellysearch/config/jellyfin",
-          "target": "/config",
           "type": "bind"
         }
       ]
@@ -1148,6 +1091,9 @@
         "NET_RAW"
       ],
       "container_name": "mediastack-meilisearch",
+      "depends_on": {
+        "jellyfin": "service_started"
+      },
       "dns_search": [
         "."
       ],
@@ -1165,7 +1111,7 @@
         "com.centurylinklabs.watchtower.enable": "false",
         "mediastack.cache": "true",
         "mediastack.config": "false",
-        "mediastack.desc": "search engine backing JellySearch",
+        "mediastack.desc": "instant, typo-tolerant Jellyfin search (Jellyfin's Meilisearch plugin)",
         "mediastack.links": "search",
         "mediastack.managed": "true",
         "mediastack.preset": "standard",

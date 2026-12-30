@@ -57,8 +57,6 @@ The ones that touch NPM; every option is in
   route is yours to add.
 - **No portal**: the portal (authentik) needs Traefik; with NPM, sign-in is
   Wizarr's or each app's own.
-- **JellySearch's search routing** is Traefik's; behind NPM, Jellyfin answers
-  its own searches.
 
 ## Troubleshooting
 

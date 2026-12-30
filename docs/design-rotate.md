@@ -80,7 +80,7 @@ rewired. Each row's code lives in its service's folder.
 | `CLEANUPARR_API_KEY` | Cleanuparr (`POST /account/api-key/regenerate`; `wire cleanuparr` stores it) | the script only | — |
 | `QBITTORRENT_API_KEY` | qBittorrent (`POST /api/v2/app/rotateAPIKey`; `wire qbittorrent` stores it, or follows one its WebUI made) | the arrs, Prowlarr and Cleanuparr's download-client entries (Lidarr's and LazyLibrarian's have no key field: they keep the login) — each takes it at the full wire after the run | — |
 | `WIZARR_API_KEY` | — not rotated (`ROTATE_NOT`): made in Wizarr's UI, no API makes one; the end says how | — | — |
-| `MEILI_MASTER_KEY` | Meilisearch (compose) | JellySearch (compose; re-indexes from Jellyfin's database at every start) | search down until both are back |
+| `MEILI_MASTER_KEY` | Meilisearch (compose) | Jellyfin's Meilisearch plugin, through a key of its own whose value derives from the master key — the full wire after the run hands it the new one | search is Jellyfin's own until then |
 | `GLUETUN_CONTROL_APIKEY` | gluetun (compose: `.env`, then `up` through the leak gate) | — | **the VPN group restarts through the leak gate** |
 | **every session** (not a secret: the run's last step) | authentik (`DELETE /core/authenticated_sessions/<uuid>/` for each) | the gates' sessions end with them (authentik tells its outposts) | **everyone signed out**: portal, gated tools, panel, household gates |
 

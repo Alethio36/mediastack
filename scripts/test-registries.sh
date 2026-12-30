@@ -43,8 +43,8 @@ broken "a health label with no meaning" \
     "sed -i 's/mediastack.health: \"image\"/mediastack.health: \"trust me\"/' services/olivetin/compose.yml" \
     "FAIL health: olivetin says mediastack.health: \"trust me\""
 broken "an after-update check's service losing it" \
-    "sed -i 's/^jellysearch_update_probe()/jellysrch_probe_gone()/' services/jellysearch/jellysearch.sh" \
-    "FAIL health: jellysearch has no healthcheck and no jellysearch_update_probe"
+    "sed -i '/^    healthcheck:/,/^      start_period:/d' services/meilisearch/compose.yml; sed -i 's/^meilisearch_update_probe()/meili_probe_gone()/' services/meilisearch/meilisearch.sh" \
+    "FAIL health: meilisearch has no healthcheck and no meilisearch_update_probe"
 broken "a container without no-new-privileges" \
     "sed -i '/no-new-privileges:true/d' services/recyclarr/compose.yml" \
     "FAIL privileges: recyclarr runs without no-new-privileges"
@@ -80,8 +80,8 @@ broken "a service that says nowhere" \
     "sed -i '/mediastack.zone: \"frontend\"/d' services/navidrome/compose.yml" \
     "FAIL networks: navidrome says nowhere"
 broken "an update probe for no service" \
-    "printf 'jellysrch_update_probe() { :; }\\n' >> services/jellysearch/jellysearch.sh" \
-    "FAIL jellysrch_update_probe() is a hook found by its service's name, but no service is named jellysrch"
+    "printf 'meilisrch_update_probe() { :; }\\n' >> services/meilisearch/meilisearch.sh" \
+    "FAIL meilisrch_update_probe() is a hook found by its service's name, but no service is named meilisrch"
 broken "a kit hook outside its folder" \
     "printf 'seerr_notify_test() { :; }\\n' >> lib/notify.sh" \
     "FAIL seerr_notify_test() is seerr's hook, but lives in lib/notify.sh"

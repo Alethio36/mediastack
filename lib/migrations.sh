@@ -303,6 +303,30 @@ migrate_env_58_to_59() {
 }
 migrate_env_59_to_60() { :; } # UPDATE_DEFER_SKIP_MAX and JELLYFIN_PLUGIN_UPDATES added: their defaults (2; mediastack) stand for existing installs
 migrate_env_60_to_61() { :; } # SYSTEM_UPDATES, SYSTEM_UPDATES_ORIGINS and SYSTEM_REBOOT added: off, security, off — nothing changes on an existing host
+migrate_env_72_to_73() {
+    # JellySearch retired: search is Jellyfin's own Meilisearch plugin
+    # (services/jellyfin/search.sh). JellySearch read Jellyfin's database from
+    # outside and missed index runs whenever SQLite's WAL files were gone; its
+    # author archived it. Meilisearch stays (it is the plugin's engine); the
+    # next up removes JellySearch's container (an orphan now), the next wire
+    # installs the plugin and builds its index
+    local p was=0
+    p=$(env_get COMPOSE_PROFILES)
+    if [[ ",$p," == *,jellysearch,* ]]; then
+        was=1
+        p=$(tr ',' '\n' <<<"$p" | grep -vx jellysearch | awk 'NF' | paste -sd, -)
+        [[ ",$p," == *,meilisearch,* ]] || p="${p:+$p,}meilisearch"
+        env_set COMPOSE_PROFILES "$p"
+    fi
+    env_del JELLYSEARCH_INDEX_CRON; env_del JELLYSEARCH_UPDATE
+    # a hold on it would name a service compose no longer has: compose refuses the whole file
+    if [[ -f "$PINS_FILE" ]] && grep -q '^  jellysearch:' "$PINS_FILE"; then
+        sed -i '/^  jellysearch:/,+1d' "$PINS_FILE"
+        [[ $(grep -c ':' "$PINS_FILE") -le 1 ]] && rm -f "$PINS_FILE"
+    fi
+    (( was )) || return 0
+    info "New: instant search is Jellyfin's own Meilisearch plugin now — JellySearch is retired (archived by its author; it missed index runs). The next up removes its container; the next wire installs the plugin into Jellyfin and builds its index"
+}
 migrate_env_71_to_72() {
     # how the arrs name what they import (NAMING, services/_arr/README.md):
     # TRaSH's scheme, set by the next wire on an arr that still names files as
