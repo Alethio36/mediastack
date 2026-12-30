@@ -5,7 +5,8 @@
 # and ClamAV's at /mediastack/clamav in each app that imports downloads, while
 # ClamAV is enabled, and `wire clamav` points the app at it.
 #
-#   Sonarr, Radarr   "Import Using Script": the file in <App>_SourcePath
+#   Sonarr, Radarr   "Import Using Script": the file in <app>_sourcepath (the
+#                    name lowercased on Linux: arr_var below)
 #   Lidarr           the same setting, its own exit codes (3: let it move it)
 #   LazyLibrarian    its external preprocessor: TYPE FOLDER AUTHOR TITLE (its
 #                    settings page's test button: test "")
@@ -187,11 +188,24 @@ check() { # check KIND — what the gate needs in this app, as this app's user; 
     echo "ok: $v"
 }
 
+# An arr's variables, as they arrive. Sonarr, Radarr and Lidarr build them in
+# a .NET StringDictionary, which lowercases every name: on Linux the script
+# sees radarr_sourcepath, never the Radarr_SourcePath their code writes
+# (ScriptImportDecider in each). Read that way first, so an arr's import was
+# taken for LazyLibrarian's (two arguments) and its destination checked — "no
+# such file", every import waiting (the test box, Dec 2026). The documented
+# spelling is read too.
+arr_var() { # arr_var APP NAME -> its value ("" when unset)
+    local lc="${1,,}_${2,,}" mc="${1}_${2}"
+    printf '%s' "${!lc:-${!mc:-}}"
+}
+
 main() {
+    local src
     if [[ "${1:-}" == --check ]]; then check "${2:-}"; exit; fi
-    if [[ -n "${Sonarr_SourcePath:-}" ]]; then APP=${Sonarr_InstanceName:-Sonarr}; arr_gate video "$Sonarr_SourcePath"
-    elif [[ -n "${Radarr_SourcePath:-}" ]]; then APP=${Radarr_InstanceName:-Radarr}; arr_gate video "$Radarr_SourcePath"
-    elif [[ -n "${Lidarr_SourcePath:-}" ]]; then APP=${Lidarr_InstanceName:-Lidarr}; PASS_CODE=3; arr_gate audio "$Lidarr_SourcePath"
+    if src=$(arr_var Sonarr SourcePath); [[ -n "$src" ]]; then APP=$(arr_var Sonarr InstanceName); APP=${APP:-Sonarr}; arr_gate video "$src"
+    elif src=$(arr_var Radarr SourcePath); [[ -n "$src" ]]; then APP=$(arr_var Radarr InstanceName); APP=${APP:-Radarr}; arr_gate video "$src"
+    elif src=$(arr_var Lidarr SourcePath); [[ -n "$src" ]]; then APP=$(arr_var Lidarr InstanceName); APP=${APP:-Lidarr}; PASS_CODE=3; arr_gate audio "$src"
     elif [[ "${1:-}" == test ]]; then check books; exit   # LazyLibrarian's test button: what --check books proves
     elif [[ $# -ge 2 ]]; then APP=LazyLibrarian; books_gate "$2"
     else echo "mediastack import gate: called with nothing to check (see the top of $0)"; exit "$UNCHECKED"

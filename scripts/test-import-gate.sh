@@ -67,7 +67,8 @@ export MEDIASTACK_GATE_SHARE=$T/share MEDIASTACK_GATE_DL_ROOT=$T/dl MEDIASTACK_G
 gate() { # gate ENV... -- ARGS -> "rc|its output, one line"; the stubs first on PATH, no app's variables but the ones given
     local e=() o rc
     while [[ $1 != -- ]]; do e+=("$1"); shift; done; shift
-    o=$(env -u Sonarr_SourcePath -u Radarr_SourcePath -u Lidarr_SourcePath PATH="$T/bin:$PATH" "${e[@]}" "$GATE" "$@" 2>&1); rc=$?
+    o=$(env -u Sonarr_SourcePath -u Radarr_SourcePath -u Lidarr_SourcePath -u sonarr_sourcepath -u radarr_sourcepath -u lidarr_sourcepath \
+        PATH="$T/bin:$PATH" "${e[@]}" "$GATE" "$@" 2>&1); rc=$?
     printf '%s|%s' "$rc" "$(tr '\n' ' ' <<<"$o" | sed 's/ $//')"
 }
 hexfile() { printf '%b' "$2" > "$1"; head -c 200 /dev/zero >> "$1"; }   # hexfile PATH BYTES — a file starting with BYTES
@@ -369,5 +370,19 @@ o=$( printf 'CONFIG_ROOT=%s\n' "$T/pv" > "$ENV_FILE"; sudo() { if [[ $1 == sh ]]
      clamav_provision; stat -c %a "$T/pv/clamav/log/refused.tsv"; cat "$T/pv/clamav/log/refused.tsv" )
 [[ "$o" == $'660\nx' ]] || fail_ "provision: the log 0660, its lines kept: $o"; pass
 grep -q '^      mediastack.errors.except: .File tree walk aborted.' services/clamav/compose.yml || fail_ "a scan stopping at its find is routine, not an error line"; pass
+
+# ---- the arrs' variables as Linux delivers them: lowercased ----
+# Sonarr, Radarr and Lidarr put them in a .NET StringDictionary, which lowercases each name; the gate read
+# only Radarr_SourcePath, took the import for LazyLibrarian's (two arguments) and checked the destination:
+# "no such file", every import waiting (the test box, Dec 2026)
+o=$(gate MEDIASTACK_GATE_STAMPS="$T/stamps-lc" radarr_sourcepath="$T/dl/Movie.2020/m.mkv" radarr_instancename=Radarr -- "$T/dl/Movie.2020/m.mkv" "/data/media/movies/Movie (2020)/m.mkv")
+[[ "$o" == "0|[MoveStatus] DeferMove" && "$(tail -1 "$CALLS")" == "zSCAN $T/dl/Movie.2020" ]] || fail_ "Radarr's lowercased variables: its download checked, not its destination: $o"; pass
+o=$(FFPROBE=bad gate sonarr_sourcepath="$T/dl/tv/single.mkv" sonarr_instancename="Sonarr (Anime)" -- "$T/dl/tv/single.mkv" "/data/media/tv-anime/x.mkv")
+[[ "${o%%|*}" == 1 && "$(tail -1 "$T/share/log/refused.tsv" | cut -f2)" == "Sonarr (Anime)" ]] || fail_ "Sonarr's lowercased variables: its instance named in the log: $o / $(tail -1 "$T/share/log/refused.tsv")"; pass
+mkdir -p "$T/dl/music/Lc"; hexfile "$T/dl/music/Lc/01.flac" '\x66\x4c\x61\x43'
+o=$(gate lidarr_sourcepath="$T/dl/music/Lc/01.flac" -- "$T/dl/music/Lc/01.flac" "/data/media/music/x.flac")
+[[ "${o%%|*}" == 3 ]] || fail_ "Lidarr's lowercased variables: its own pass code (3): $o"; pass
+o=$(gate radarr_sourcepath="$T/dl/Movie.2020/m.mkv" -- "$T/dl/Movie.2020/m.mkv" "/data/media/movies/nowhere/m.mkv")
+[[ "$(tail -1 "$T/share/log/refused.tsv" 2>/dev/null | cut -f2)" != LazyLibrarian && "$o" == "0|"* ]] || fail_ "an arr's two arguments are never taken for LazyLibrarian's: $o"; pass
 
 echo "OK import gate: $checks checks"
