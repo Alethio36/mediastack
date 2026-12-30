@@ -185,6 +185,18 @@ shown on the denial — a change to how every app's access is decided, so
 proven live first. **Revisit when:** the next batch on the test box, with a
 denied and an allowed person, before and after.
 
+### A run you start waiting longer for the nightly backup *(Dec 2026, watched)*
+
+An `upgrade` started at 05:01 waited its 2 minutes (`MAINT_SHORT_WAIT`) for
+the lock and refused: the nightly backup, started at 05:00, still held it
+(the test box, 30 Dec 2026). Nothing broke; the upgrade went through when
+run again. A refusal now names the stack's run that holds the lock and when
+it started. Waiting by the holder — guessing from that run how long it has
+left (a backup's earlier durations, say) and retrying for that long instead
+of a fixed 2 minutes — would spare the retry, at the cost of guesswork in
+every lock's wait. **Revisit when:** it happens again, or a refusal like it
+costs more than a retry.
+
 ### Unpacking archived releases (Unpackerr) *(Dec 2026)*
 
 The arrs cannot import from a `.rar` or `.zip`, so a release that comes
