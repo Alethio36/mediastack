@@ -67,6 +67,17 @@ BOX=down STACK=down; o=$(run)
 [[ "$(grep -c '^FAIL' <<<"$o")" == 1 && "$o" == *"WARN the stack does not reach the internet either"*"explains it"* ]] \
     || fail_ "the box down: one FAIL, the stack's said as explained by it: $o"; pass
 
+# the box down marks the run offline: later checks that only fail with it say so (the unplug test, 30 Dec 2026)
+[[ "$(DOCTOR_OFFLINE=0; BOX=down STACK=down; run >/dev/null; echo "$DOCTOR_OFFLINE")" == 1 && "$(DOCTOR_OFFLINE=0; BOX=up STACK=up; run >/dev/null; echo "$DOCTOR_OFFLINE")" == 0 ]] \
+    || fail_ "the box down marks the run offline; up does not"; pass
+o=$( DOCTOR_OFFLINE=1; d_fail() { echo "FAIL $1"; }; vpn_egress_why mediastack-gluetun https://github.com "no reply" 2>&1 )
+[[ "$o" == "WARN no egress through the tunnel either (https://github.com) — this box reaches no internet (above), which explains it" ]] \
+    || fail_ "offline: the tunnel's egress explained by the box, no second FAIL, no probes: $o"; pass
+o=$( DOCTOR_OFFLINE=1; script_behind() { SB_STATE=unknown SB_WHY="git fetch failed: Could not resolve host" SB_AHEAD=0; }; _doctor_upstream 2>&1 )
+[[ "$o" == "INFO mediastack could not check its branch — this box reaches no internet (above), which explains it" ]] || fail_ "offline: the branch check explained, no warning: $o"; pass
+o=$( DOCTOR_OFFLINE=0; script_behind() { SB_STATE=unknown SB_WHY="git fetch failed: auth" SB_AHEAD=0; }; _doctor_upstream 2>&1 )
+[[ "$o" == "WARN mediastack could not check its branch: git fetch failed: auth" ]] || fail_ "online: the branch check's failure still a warning: $o"; pass
+
 # intermittent: one failed try, then through
 BOX=flaky STACK=flaky; o=$(run)
 [[ "$o" == *"OK this box reaches"* && "$o" == *"WARN this box's way out is intermittent: 1 of 2 tries failed"* \

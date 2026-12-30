@@ -80,6 +80,27 @@ doc
 echo '[{"id": 1}]' > "$T/prowlarr.indexers"; D_FAILS=0; doc
 (( D_FAILS == 3 )) && ! grep -q 'no indexers yet' "$T/out" || fail_ "Prowlarr has some: each app's own indexer checks said as they are (fails=$D_FAILS): $(cat "$T/out")"; pass
 
+# every indexer in Prowlarr failing: one line naming them, each app's indexer checks left out (the unplug test, 30 Dec 2026: 16 lines, one indexer)
+reset
+ALLDOWN='{"source":"IndexerLongTermStatusCheck","type":"error","message":"All indexers are unavailable due to failures for more than 6 hours","wikiUrl":"x"}'
+echo "[$ALLDOWN,
+      {\"source\":\"IndexerRssCheck\",\"type\":\"warning\",\"message\":\"All rss-capable indexers are temporarily unavailable due to recent indexer errors\",\"wikiUrl\":\"x\"},
+      {\"source\":\"IndexerSearchCheck\",\"type\":\"warning\",\"message\":\"All search-capable indexers are temporarily unavailable due to recent indexer errors\",\"wikiUrl\":\"x\"}]" > "$T/radarr.json"
+echo "[$ALLDOWN, {\"source\":\"NotificationStatusCheck\",\"type\":\"error\",\"message\":\"Notifications unavailable due to failures: mediastack-hub\",\"wikiUrl\":\"\"}]" > "$T/sonarr.json"
+echo "[${ALLDOWN/IndexerLongTermStatusCheck/IndexerStatusCheck}]" > "$T/prowlarr.json"
+echo '[{"id": 1, "name": "Internet Archive", "enable": true}, {"id": 2, "name": "Old One", "enable": false}]' > "$T/prowlarr.indexers"
+doc
+(( D_FAILS == 2 )) && [[ "$(grep -c 'every indexer in Prowlarr is failing (Internet Archive): nothing can be searched or grabbed' "$T/out")" == 1 ]] \
+    && ! grep -q 'All indexers are unavailable\|temporarily unavailable' "$T/out" && grep -q 'OK.*radarr: its health list is clear' "$T/out" \
+    && grep -q 'FAIL.*sonarr: Notifications unavailable' "$T/out" && grep -q 'OK.*prowlarr: its health list is clear' "$T/out" \
+    || fail_ "every indexer down: one problem naming the enabled ones, the apps' indexer lines left out, the rest still said (fails=$D_FAILS): $(cat "$T/out")"; pass
+D_FAILS=0; DOCTOR_OFFLINE=1 doc
+(( D_FAILS == 1 )) && grep -q "WARN every indexer in Prowlarr is failing (Internet Archive) — this box reaches no internet (above), which explains it" "$T/out" \
+    || fail_ "every indexer down with the box offline: explained by it, a warning, not a problem of its own (fails=$D_FAILS): $(cat "$T/out")"; pass
+echo '[{"source":"IndexerStatusCheck","type":"warning","message":"Indexers unavailable due to failures: Internet Archive","wikiUrl":"x"}]' > "$T/prowlarr.json"; D_FAILS=0; doc
+! grep -q 'every indexer in Prowlarr' "$T/out" && grep -q 'WARN.*prowlarr: Indexers unavailable due to failures: Internet Archive' "$T/out" && (( D_FAILS == 3 )) \
+    || fail_ "only some failing: each app says its own, as before (fails=$D_FAILS): $(cat "$T/out")"; pass
+
 # its own "update available" is not the stack's: the image is updated by update (a WARN on every fresh install, Dec 2026)
 reset; echo '[]' > "$T/sonarr.json"; echo '[]' > "$T/prowlarr.json"
 echo '[{"source":"UpdateCheck","type":"warning","message":"New update is available","wikiUrl":"x"}]' > "$T/radarr.json"

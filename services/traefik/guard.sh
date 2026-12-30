@@ -21,6 +21,7 @@
 
 GUARD_PORT=8080   # nginx-unprivileged's
 GUARD_ID_PROBE=00000000000000000000000000000000   # an item nobody has: the guard answers before Jellyfin would say so
+GUARD_PROBE_AGENT="mediastack/doctor"   # its probes say whose they are: the CrowdSec check leaves them out of the refused visitors it counts (each doctor run added three — the test box, 30 Dec 2026)
 
 guard_on() { [[ "$(env_get JELLYFIN_STREAM_GUARD)" != no ]]; }   # on unless said no (an install before the setting: on)
 edge_guard_dir() { echo "$(env_get CONFIG_ROOT)/traefik/guard"; }
@@ -95,9 +96,9 @@ guard_probe() { # guard_probe PATH [with-key] -> the HTTP code through the edge,
     local h; h="$(svc_subdomain jellyfin).$(env_get STACK_DOMAIN)"
     if [[ "${2:-}" == with-key ]]; then
         local auth; auth="Authorization: MediaBrowser Token=\"$(env_get JELLYFIN_API_KEY)\""
-        scurl -sS -o /dev/null -w '%{http_code}' -m 15 --resolve "$h:443:127.0.0.1" -H "$auth" "https://$h$1" 2>/dev/null || true   # addr-ok: this host's own edge, as a visitor reaches it
+        scurl -sS -o /dev/null -w '%{http_code}' -m 15 -A "$GUARD_PROBE_AGENT" --resolve "$h:443:127.0.0.1" -H "$auth" "https://$h$1" 2>/dev/null || true   # addr-ok: this host's own edge, as a visitor reaches it
     else
-        curl -sS -o /dev/null -w '%{http_code}' --max-time 15 --resolve "$h:443:127.0.0.1" "https://$h$1" 2>/dev/null || true   # curl-ok: no secret; addr-ok: this host's own edge
+        curl -sS -o /dev/null -w '%{http_code}' --max-time 15 -A "$GUARD_PROBE_AGENT" --resolve "$h:443:127.0.0.1" "https://$h$1" 2>/dev/null || true   # curl-ok: no secret; addr-ok: this host's own edge
     fi
 }
 

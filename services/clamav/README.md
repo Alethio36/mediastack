@@ -112,6 +112,7 @@ by its files' names, sizes and times, until the app is recreated.
 |---|---|---|
 | its socket | `config/clamav/run/` | no |
 | the gate's log: time, app, verdict, path, why | `config/clamav/log/refused.tsv` | no |
+| each app's last download checked fine (one line: when) | `config/clamav/log/passed-<app>` | no |
 | its signatures | inside its container: a new one starts from the image's, then fetches what changed | no |
 
 ## Known gaps
@@ -142,7 +143,10 @@ by its files' names, sizes and times, until the app is recreated.
 ## Troubleshooting
 
 - `./mediastack.sh doctor` — names each app not on the gate, and what the gate
-  refused or could not check in the last day, with why.
+  refused or could not check in the last day, with why and when the last one
+  was. A download tried again and again is named once. What an app could not
+  check is said as stale, not a problem, once that app has had a download
+  checked since (ClamAV back after the nightly backup, say).
 - **Every import fails, "Script exited with non-zero exit code: 4"** (or
   Lidarr's "Moving with script failed! Exit code 4"): ClamAV is not answering —
   `./mediastack.sh logs clamav`; after a start it loads for a minute or two.

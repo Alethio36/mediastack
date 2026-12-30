@@ -123,5 +123,6 @@ pr=$( svc_subdomain() { echo jellyfin; }; env_get() { case "$1" in STACK_DOMAIN)
 [[ "$pr" == *"--resolve|jellyfin.media.example.test:443:127.0.0.1|-H|Authorization: MediaBrowser Token=\"k3y\"|https://jellyfin.media.example.test/Videos/x/stream|"* ]] \
     || fail_ "the probe with the key: through this host's edge, the key in scurl's header: $pr"; pass
 [[ "$(sed -n 2p <<<"$pr")" == "curl|"* && "$(sed -n 2p <<<"$pr")" != *k3y* ]] || fail_ "the probe without: no key anywhere: $pr"; pass
+[[ "$(grep -c -- "-A|\(curl|\)\?mediastack/doctor|" <<<"$pr")" == 2 ]] || fail_ "both probes say whose they are (CrowdSec's check leaves them out): $pr"; pass
 
 echo "OK stream-guard: $checks checks"

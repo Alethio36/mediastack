@@ -70,15 +70,17 @@ notify_event() { # notify_event STREAM TITLE BODY TYPE WHY
 }
 
 NOTIFY_WARNED=0
+NOTIFY_UNDELIVERED=0    # after notify: 1 when the hub was there to carry it and did not (stopped, or a send refused) — a caller that remembers what it told reads it
 NOTIFY_TITLE_MAX=240    # characters: Discord's card title takes 256
 NOTIFY_BODY_MAX=3800    # characters: its card's text takes 4096 — a longer one would be refused whole
 notify() { # notify TAG TITLE BODY [TYPE] — never blocks, never fails the caller; the outcome is recorded
     local tag="$1" title="$2" body="$3" type="${4:-info}" ans why
     (( ${#title} <= NOTIFY_TITLE_MAX )) || title="${title:0:NOTIFY_TITLE_MAX}…"
     (( ${#body} <= NOTIFY_BODY_MAX )) || body="${body:0:NOTIFY_BODY_MAX}"$'\n'"… (cut: the rest is on the host)"
+    NOTIFY_UNDELIVERED=0
     report_event "$tag" "$title" "$body" "$type"   # ops alerts as data too, hub or none (lib/report.sh)
     hub_enabled 2>/dev/null || return 0
-    hub_running 2>/dev/null || return 0
+    hub_running 2>/dev/null || { NOTIFY_UNDELIVERED=1; return 0; }
     ans=$(hub_send "$tag" "$title" "$body" "$type") || true   # unreachable: judged just below
     # a hub with no endpoints at all (a choice: the hub with no URLs) is no failed send — nothing is
     # sent anywhere, as chosen; doctor says so as such (found by the matrix, 22 Dec 2026). `notify test` still fails loud
@@ -90,6 +92,8 @@ notify() { # notify TAG TITLE BODY [TYPE] — never blocks, never fails the call
     notify_record "$tag" "$why"
     notify_event "$tag" "$title" "$body" "$type" "$why"
     [[ -z "$why" ]] && return 0
+    # shellcheck disable=SC2034  # read by its callers (doctor_tell_ops)
+    NOTIFY_UNDELIVERED=1
     if (( ! NOTIFY_WARNED )); then
         warn "notification to '$tag' not delivered: $why (the stack keeps going; ./mediastack.sh notify status)"
         NOTIFY_WARNED=1
@@ -459,18 +463,31 @@ _doctor_notify() {
 
 NOTIFY_LOG_HOURS=168   # how far back doctor reads the hub's own record of failed sends (a week: some events are rare)
 _doctor_hub_failures() { # what the hub could not deliver, whoever sent it — an app posting straight to it is invisible to notify's record
-    local out n addr tags who why
+    # Each line says when the last such send failed; one a stream has delivered
+    # since (notify's own record: notify test, doctor's reports) is history,
+    # said as stale and no warning — it warned for a week after the cause was
+    # gone (the internet unplugged, then back: the test box, 30 Dec 2026)
+    local out n addr tags last who why s okt lastt
     out=$(hub_failed_sends "$NOTIFY_LOG_HOURS") || { warn "hub: $out"; return 0; }
     if [[ -z "$out" ]]; then ok "hub: every send in the last $((NOTIFY_LOG_HOURS / 24)) days was delivered"; return 0; fi
-    while read -r n addr tags; do
-        who=$(_hub_sender "$addr")
+    while IFS=$'\t' read -r n addr tags last; do
+        [[ "$tags" != - ]] || tags=""   # none given: a placeholder, so the tab-split keeps its fields
+        who=$(_hub_sender "$addr"); s=${tags%%,*}
+        lastt=$(date -d "$last" +%s 2>/dev/null || echo 0)
         case " ${NOTIFY_STREAMS[*]} " in
-            *" ${tags%%,*} "*) why="its URL(s) refused it — ./mediastack.sh notify test ${tags%%,*}" ;;
+            *" $s "*)
+                okt=$(state_get "notify-$s-ok")
+                if [[ "$okt" =~ ^[0-9]+$ ]] && (( okt > lastt )); then
+                    info "hub: $n send(s) from $who (tag: ${tags:-none}) not delivered in the last $((NOTIFY_LOG_HOURS / 24)) days, the last $(_hub_when "$lastt") — stale: $s delivered since ($(_hub_when "$okt"))"
+                    continue
+                fi
+                why="its URL(s) refused it — ./mediastack.sh notify test $s" ;;
             *) why="no stream carries that tag (mediastack's: ${NOTIFY_STREAMS[*]}) — an app mediastack wired still sending an old one is re-pointed by: ./mediastack.sh wire" ;;
         esac
-        warn "hub: $n send(s) from $who (tag: ${tags:-none}) not delivered in the last $((NOTIFY_LOG_HOURS / 24)) days: $why"
-    done < <(sort <<<"$out" | uniq -c | awk '{ c = $1; sub(/^ *[0-9]+ /, ""); split($0, f, "\t"); print c, f[1], f[2] }')
+        warn "hub: $n send(s) from $who (tag: ${tags:-none}) not delivered in the last $((NOTIFY_LOG_HOURS / 24)) days, the last $(_hub_when "$lastt"): $why"
+    done < <(awk -F'\t' '{ k = $1 FS ($2 == "" ? "-" : $2); n[k]++; if ($3 > t[k]) t[k] = $3 } END { for (k in n) print n[k] FS k FS t[k] }' <<<"$out" | sort -t$'\t' -k2,3)
 }
+_hub_when() { printf '%(%a %d %b %H:%M)T' "$1"; }   # _hub_when EPOCH -> local, for people
 _hub_sender() { # _hub_sender ADDR -> who that is, for people
     local o; o=$(addr_owner "$1")
     case "$o" in

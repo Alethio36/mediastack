@@ -856,6 +856,7 @@ jellyfin_doctor_plugins() { # jellyfin_doctor_plugins KEY — the plugins the st
         [[ -n "$url" ]] || continue
         r=$(jf_repo_reach "$url")
         if [[ -z "$r" ]]; then ok "jellyfin reaches its plugin repository ($url)"
+        elif (( ${DOCTOR_OFFLINE:-0} )); then info "jellyfin cannot reach its plugin repository ($url)$(doctor_offline_note)"
         else warn "jellyfin cannot reach its plugin repository ($url: $r) — plugin installs and updates fail; something on this network blocks it"; fi
     done < <(jq -r '.[] | select(.Enabled) | .Url' <<<"$repos" 2>/dev/null)
 }

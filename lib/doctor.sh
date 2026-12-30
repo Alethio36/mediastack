@@ -8,6 +8,11 @@
 # ------------------------------------------------------------------ doctor --
 D_FAILS=0
 D_FAIL_LINES=()
+# This box reaches no internet (the internet section, early): the checks after it that only fail
+# because of that say so and are no problem of their own — one cause, one failure (the unplug test
+# on the test box, 30 Dec 2026: the tunnel, the indexers, Jellyfin's plugins and the branch check each failed too)
+DOCTOR_OFFLINE=0
+doctor_offline_note() { (( ${DOCTOR_OFFLINE:-0} )) && echo " — this box reaches no internet (above), which explains it"; return 0; }
 d_fail() { D_WHY=$2 D_FIX=$3 fail "$1"; printf '     why : %s\n     fix : %s\n' "$2" "$3"; D_FAILS=$((D_FAILS+1)); D_FAIL_LINES+=("$1"); }
 
 # ---- doctor's record (docs/design-host-health.md, section 6) ----
@@ -118,8 +123,14 @@ doctor_hung_probe() { # -> HUNG_PATHS: each of the stack's folders that does not
 doctor_tell_ops() {
     local fp told at now=$EPOCHSECONDS list
     fp=$(doctor_fingerprint); told=$(state_get doctor-told); at=$(state_get doctor-told-at)
+    # what ops was told is remembered only once the hub delivered it: a report
+    # that never left (the internet down, the hub stopped) is sent again by the
+    # next run, not taken as told for a week (the unplug test, 30 Dec 2026)
     if [[ -z "$fp" ]]; then
-        [[ -n "$told" ]] && notify ops "Doctor: all clear" "Every check passed — the problems reported before are gone." info
+        if [[ -n "$told" ]]; then
+            notify ops "Doctor: all clear" "Every check passed — the problems reported before are gone." info
+            if (( ${NOTIFY_UNDELIVERED:-0} )); then info "ops not told all clear: the hub did not deliver it — the next doctor run tries again"; return 0; fi
+        fi
         rm -f "$STATE_DIR/doctor-told" "$STATE_DIR/doctor-told-at"
         return 0
     fi
@@ -130,6 +141,7 @@ doctor_tell_ops() {
     list=$(printf -- '- %s\n' "${D_FAIL_LINES[@]:0:10}")
     (( D_FAILS > 10 )) && list+=$'\n'"…and $(( D_FAILS - 10 )) more"
     notify ops "Doctor: $D_FAILS problem(s)" "$list"$'\n'"Fixes: \`./mediastack.sh doctor\` on the host." failure
+    if (( ${NOTIFY_UNDELIVERED:-0} )); then info "ops not told: the hub did not deliver the report — the next doctor run sends it again"; return 0; fi
     state_set doctor-told "$fp"; state_set doctor-told-at "$now"
 }
 
@@ -520,7 +532,7 @@ _doctor_internet() {
         ok "this box reaches the internet ($VPN_EGRESS_URL)"
         (( VPN_TRIED == 1 )) || warn "this box's way out is intermittent: $((VPN_TRIED - 1)) of $VPN_TRIED tries failed — the line or the router dropping for a while"
     else
-        box=0
+        box=0; DOCTOR_OFFLINE=1
         getent hosts "$host" >/dev/null 2>&1 && dns=1
         net_box_probe "$VPN_EGRESS_IP_URL" >/dev/null 2>&1 && conn=1
         case "$dns$conn" in
@@ -784,7 +796,8 @@ _doctor_upstream() { # mediastack itself against its branch (SCRIPT_UPDATES): be
         current) ok "mediastack is current with $SB_UP ($SB_TIP)" ;;
         behind)  warn "mediastack is $SB_N commit(s) behind $SB_UP — upgrade: ./mediastack.sh upgrade"
                  sed 's/^/      /' <<<"$SB_LOG"; (( SB_N <= 5 )) || echo "      …and $(( SB_N - 5 )) more" ;;
-        unknown) warn "mediastack could not check its branch: $SB_WHY" ;;
+        unknown) if (( DOCTOR_OFFLINE )); then info "mediastack could not check its branch$(doctor_offline_note)"
+                 else warn "mediastack could not check its branch: $SB_WHY"; fi ;;
     esac
     (( SB_AHEAD == 0 )) || warn "this checkout has $SB_AHEAD commit(s) that $SB_UP does not — upgrade cannot fast-forward past them (git -C $SCRIPT_DIR log $SB_UP..HEAD)"
 }

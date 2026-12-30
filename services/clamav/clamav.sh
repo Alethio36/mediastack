@@ -178,7 +178,7 @@ clamav_sigs_age() { # -> the age of its signatures in days; rc 1 when it does no
     echo $(( (EPOCHSECONDS - d) / 86400 ))
 }
 clamav_doctor() { # doctor: ClamAV answers with current signatures, each app imports through the gate, what it refused in the last day
-    local age s why since lines n ex v
+    local age s why since lines passed
     if ! clamav_answers; then
         d_fail "clamav: does not answer on its socket" "every app's imports wait: the gate cannot check them" "./mediastack.sh logs clamav   # then: ./mediastack.sh up"
         return 0
@@ -199,19 +199,51 @@ clamav_doctor() { # doctor: ClamAV answers with current signatures, each app imp
     done
     since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
     lines=$(sudo awk -F'\t' -v s="$since" '$1 >= s' "$(clamav_dir)/$CLAMAV_LOG" 2>/dev/null || true)   # no log yet: nothing refused
-    for v in refused unchecked; do
-        n=$(awk -F'\t' -v v="$v" '$3 == v' <<<"$lines" | grep -c . || true)
-        (( n )) || continue
-        ex=$(awk -F'\t' -v v="$v" '$3 == v { print $2 ": " $4 " (" $5 ")" }' <<<"$lines" | tail -3 | paste -sd'|' | sed 's/|/; /g')
-        if [[ "$v" == refused ]]; then
-            d_fail "import gate: refused $n download(s) in the last day — $ex" \
-                "not what they claimed, or ClamAV found something: they stay in the download client, out of the library" \
-                "remove them from the download client, and blocklist the release in its app (its queue). The log: $(clamav_dir)/$CLAMAV_LOG"
-        else
-            d_fail "import gate: could not check $n download(s) in the last day — $ex" \
-                "ClamAV did not answer, or a check could not run: they wait, unimported" \
-                "./mediastack.sh doctor once ClamAV answers, then import them again from the app's queue (Manual Import)"
-        fi
-    done
+    [[ -n "$lines" ]] || return 0
+    passed=$(clamav_gate_passed)
+    clamav_doctor_refused "$lines"
+    clamav_doctor_unchecked "$lines" "$passed"
     return 0
+}
+
+# The gate's log, as doctor tells it: each line says when (the last of its
+# kind), a path said once however often an arr tried it again (Radarr retries
+# a waiting import every few minutes: 40 lines, one film — the test box, Dec
+# 2026). A download not checked is history once its app has had one checked
+# since: the gate keeps each app's last pass (log/passed-<app>, import-gate.sh).
+gate_slug() { local s=${1,,}; printf '%s' "${s//[^a-z0-9]/-}"; }   # gate_slug APP -> its passed-<slug> name, as import-gate.sh spells it
+clamav_gate_passed() { # -> "slug<TAB>time" per app the gate has passed a download for
+    sudo sh -c 'cd "$1" 2>/dev/null || exit 0; for f in passed-*; do [ -f "$f" ] && printf "%s\t%s\n" "${f#passed-}" "$(head -n 1 "$f")"; done; exit 0' _ "$(clamav_dir)/log" 2>/dev/null || true
+}
+gate_when() { date -d "$1" '+%a %d %b %H:%M' 2>/dev/null || printf '%s' "$1"; }   # gate_when ISO -> local, for people
+gate_examples() { # gate_examples VERDICT [APP] < log lines -> the last 3 distinct "app: path (why)", newest last
+    awk -F'\t' -v v="$1" -v a="${2:-}" '$3 == v && (a == "" || $2 == a) { k = $2 ": " $4 " (" $5 ")"; if (!(k in at)) o[++n] = k; at[k] = NR }
+        END { for (i = 1; i <= n; i++) print at[o[i]] "\t" o[i] }' | sort -n | cut -f2- | tail -3 | paste -sd'|' | sed 's/|/; /g'
+}
+clamav_doctor_refused() { # clamav_doctor_refused LINES — a refusal stays a problem: the download waits in the client until someone removes it
+    local n last ex
+    n=$(awk -F'\t' '$3 == "refused"' <<<"$1" | grep -c . || true)
+    (( n )) || return 0
+    last=$(awk -F'\t' '$3 == "refused" { t = $1 } END { print t }' <<<"$1")
+    ex=$(gate_examples refused <<<"$1")
+    d_fail "import gate: refused $n download(s) in the last day, last $(gate_when "$last") — $ex" \
+        "not what they claimed, or ClamAV found something: they stay in the download client, out of the library" \
+        "remove them from the download client, and blocklist the release in its app (its queue). The log: $(clamav_dir)/$CLAMAV_LOG"
+}
+clamav_doctor_unchecked() { # clamav_doctor_unchecked LINES PASSED — per app: a problem while its last pass is older than its last download not checked
+    local app n last p open=() n_open=0 last_open="" ex=""
+    while IFS=$'\t' read -r app n last; do
+        [[ -n "$app" ]] || continue
+        p=$(awk -F'\t' -v s="$(gate_slug "$app")" '$1 == s { print $2 }' <<<"$2")
+        if [[ -n "$p" && "$p" > "$last" ]]; then
+            info "import gate: $app could not check $n download(s) in the last day, last $(gate_when "$last") — since checked fine ($(gate_when "$p")): stale, nothing waits for it"
+            continue
+        fi
+        open+=("$app"); n_open=$(( n_open + n )); [[ "$last" > "$last_open" ]] && last_open=$last
+        ex+="${ex:+; }$(gate_examples unchecked "$app" <<<"$1")"
+    done < <(awk -F'\t' '$3 == "unchecked" { n[$2]++; if ($1 > t[$2]) t[$2] = $1 } END { for (a in n) print a "\t" n[a] "\t" t[a] }' <<<"$1" | sort)
+    (( ${#open[@]} )) || return 0
+    d_fail "import gate: could not check $n_open download(s) in the last day, last $(gate_when "$last_open") — $ex" \
+        "ClamAV did not answer, or a check could not run: they wait, unimported" \
+        "./mediastack.sh doctor once ClamAV answers, then import them again from the app's queue (Manual Import)"
 }

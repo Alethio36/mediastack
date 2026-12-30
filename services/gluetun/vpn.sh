@@ -960,6 +960,7 @@ gluetun_probe() { # gluetun_probe CONTAINER CMD... — docker exec into gluetun,
 VPN_EGRESS_IP_URL=https://1.1.1.1   # addr-ok: Cloudflare answers HTTPS at its resolver's address — a connection that needs no DNS
 vpn_egress_why() { # GLUETUN URL ITS-ANSWER — no egress, said with which part failed: a name looked up alone, a connection by address alone
     local gcn=$1 url=$2 ans=$3 host mtu dns=0 conn=0 what why fix
+    if (( ${DOCTOR_OFFLINE:-0} )); then warn "no egress through the tunnel either ($url)$(doctor_offline_note)"; return 0; fi
     host=${url#*://}; host=${host%%/*}
     mtu=$(sudo docker exec "$gcn" cat /sys/class/net/tun0/mtu 2>/dev/null) || mtu="unreadable"
     gluetun_probe "$gcn" nslookup "$host" 127.0.0.1 >/dev/null 2>&1 && dns=1   # addr-ok: gluetun's own resolver, asked from inside its namespace

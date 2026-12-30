@@ -56,6 +56,10 @@ clean() { local s=${1//$'\t'/ }; printf '%s' "${s//$'\n'/ }"; }
 record() { # record VERDICT PATH WHY — a line in the gate's log; a log it cannot write changes no verdict
     { printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(clean "$APP")" "$1" "$(clean "$2")" "$(clean "$3")" >> "$LOG"; } 2>/dev/null || true
 }
+passed() { # this app's last pass, one line in its own file: doctor calls a download not checked before it history (clamav.sh, gate_slug spells the name the same)
+    local s=${APP,,}
+    { date -u +%Y-%m-%dT%H:%M:%SZ > "${LOG%/*}/passed-${s//[^a-z0-9]/-}"; } 2>/dev/null || true
+}
 refuse()    { record refused "$1" "$2"; echo "mediastack import gate: refused $1 — $2"; exit "$REFUSED"; }
 unchecked() { record unchecked "$1" "$2"; echo "mediastack import gate: NOT checked $1 — $2"; exit "$UNCHECKED"; }
 
@@ -210,6 +214,7 @@ main() {
     elif [[ $# -ge 2 ]]; then APP=LazyLibrarian; books_gate "$2"
     else echo "mediastack import gate: called with nothing to check (see the top of $0)"; exit "$UNCHECKED"
     fi
+    passed
     # Sonarr and Radarr read this line (Lidarr its exit code): they file it themselves, a hardlink as before
     (( PASS_CODE == 0 )) && [[ $APP != LazyLibrarian ]] && echo "[MoveStatus] DeferMove"
     exit "$PASS_CODE"

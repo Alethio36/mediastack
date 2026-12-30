@@ -81,6 +81,11 @@ ENABLED=""; doc '[]'
 ENABLED="authentik watchstate"; doc "[{\"Id\":\"$LDAP_ID\",\"Status\":\"Active\"},{\"Id\":\"$WH_ID\",\"Status\":\"Active\"}]" "curl: (7) refused"
 grep -q "WARN jellyfin cannot reach its plugin repository ($REPO: curl: (7) refused)" "$T/d" \
     || fail_ "a blocked repository is named — $(cat "$T/d")"; pass
+info() { echo "INFO $*" >> "$T/d"; }
+doc_off() { DOCTOR_OFFLINE=1; doc "$@"; DOCTOR_OFFLINE=0; }
+doc_off "[{\"Id\":\"$LDAP_ID\",\"Status\":\"Active\"},{\"Id\":\"$WH_ID\",\"Status\":\"Active\"}]" "curl: (6) Could not resolve host"
+grep -q "INFO jellyfin cannot reach its plugin repository ($REPO) — this box reaches no internet (above), which explains it" "$T/d" && ! grep -q '^WARN' "$T/d" \
+    || fail_ "the box offline: the repository's failure explained by it, no warning of its own — $(cat "$T/d")"; pass
 
 # ---- Prowlarr's FlareSolverr registration ----
 grep -q 'fout=$(API_TIMEOUT=$PROWLARR_TEST_WAIT api POST "$purl/api/v1/indexerproxy"' services/prowlarr/prowlarr.sh \

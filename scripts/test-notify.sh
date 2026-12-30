@@ -203,9 +203,11 @@ svc_enabled() { return 0; }; svc_cname() { echo x; }; c_state() { echo running; 
 CODE=200
 scurl() { printf 'body\n%s' "$CODE"; }
 notify ops "t" "b"
-[[ -n "$(state_get notify-ops-ok)" && -z "$(state_get notify-ops-fail)" ]] || fail_ "a 200 must be recorded as delivered"; pass
+[[ -n "$(state_get notify-ops-ok)" && -z "$(state_get notify-ops-fail)" && $NOTIFY_UNDELIVERED == 0 ]] || fail_ "a 200 must be recorded as delivered"; pass
 CODE=424; rm -f "$T/out"; notify users "t" "b"; notify users "t" "b"
+(( NOTIFY_UNDELIVERED == 1 )) || fail_ "a 424: the caller can tell it was not delivered"; pass
 [[ "$(state_get notify-users-fail)" == *"HTTP 424"* && -z "$(state_get notify-users-ok)" ]] || fail_ "a 424 is not delivered: $(state_get notify-users-fail)"; pass
+( hub_running() { return 1; }; NOTIFY_UNDELIVERED=0; notify ops t b; (( NOTIFY_UNDELIVERED == 1 )) ) || fail_ "the hub stopped: not delivered, and the caller can tell"; pass
 [[ "$(grep -c WARN "$T/out")" == 1 ]] || fail_ "one warning per run, not one per send"; pass
 [[ "$(hub_outcome 204 '')" == *"notify set"* ]] || fail_ "204: nothing set up for the stream — say how to fix it"; pass
 # a hub with no endpoints at all (the hub with no URLs, a choice): no failed send — doctor says nothing was sent (the matrix, 22 Dec 2026)
@@ -226,7 +228,7 @@ scurl() { printf '{"error": "not found"}\n404'; }; notify ops "t" "b" > /dev/nul
 [[ -n "$(state_get notify-ops-fail)" ]] || fail_ "another 404 (a wrong key, a hub gone): still a failure"; pass
 scurl() { printf 'body\n%s' "$CODE"; }; state_del notify-ops-fail
 CODE=200; state_del notify-ops-ok; svc_enabled() { return 1; }; notify ops t b
-[[ -z "$(state_get notify-ops-ok)" ]] || fail_ "the hub off: nothing sent, nothing recorded"; pass
+[[ -z "$(state_get notify-ops-ok)" && $NOTIFY_UNDELIVERED == 0 ]] || fail_ "the hub off: nothing sent, nothing recorded, nothing owed"; pass
 
 # ---- notify send: its arguments ----
 for bad in "" "ops" "ops t" "family t m" "ops t m --type loud" "ops t m --bogus"; do
@@ -408,21 +410,31 @@ jq -n '[{IPAM:{Config:[{Subnet:"172.31.250.0/24", Gateway:"172.31.250.128"}]},
          Containers:{a:{Name:"mediastack-jellyfin", IPv4Address:"172.31.250.129/24"},
                      b:{Name:"mediastack-gluetun", IPv4Address:"172.31.250.3/24"}}}]' > "$T/net"
 hub_doctor() { # -> doctor's lines about the hub's failed sends
-    ( sudo() { case "$*" in "docker logs --since 168h"*) cat "$T/hublog" ;; "docker network inspect mediastack-backend") cat "$T/net" ;; *) return 1 ;; esac; }
+    ( sudo() { case "$*" in "docker logs -t --since 168h"*) cat "$T/hublog" ;; "docker network inspect mediastack-backend") cat "$T/net" ;; *) return 1 ;; esac; }
       svc_cname() { echo "mediastack-$1"; }; vpn_group() { printf 'qbittorrent\nradarr\n'; }
-      ok() { echo "OK $*"; }; warn() { echo "WARN $*"; }
+      ok() { echo "OK $*"; }; warn() { echo "WARN $*"; }; info() { echo "INFO $*"; }
       _doctor_hub_failures )
 }
 got=$(hub_doctor)
 [[ "$(grep -c '^WARN' <<<"$got")" == 4 ]] || fail_ "one line per sender and tag, ours only (another key is not ours): $got"; pass
-grep -qF "WARN hub: 1 send(s) from mediastack-jellyfin (tag: doctor-probe) not delivered in the last 7 days: no stream carries that tag" <<<"$got" \
+grep -qE "WARN hub: 1 send\(s\) from mediastack-jellyfin \(tag: doctor-probe\) not delivered in the last 7 days, the last [A-Z][a-z]{2} [0-9]{2} [A-Z][a-z]{2} [0-9:]{5}: no stream carries that tag" <<<"$got" \
     || fail_ "a container by name, an unknown tag said so: $got"; pass
 grep -qF "WARN hub: 2 send(s) from the VPN group (qbittorrent radarr, all sending as gluetun) (tag: activity)" <<<"$got" \
     || fail_ "gluetun's address is the VPN group, counted: $got"; pass
-grep -qF "from mediastack itself (this host) (tag: ops) not delivered in the last 7 days: its URL(s) refused it — ./mediastack.sh notify test ops" <<<"$got" \
+grep -qE "from mediastack itself \(this host\) \(tag: ops\) not delivered in the last 7 days, the last .*: its URL\(s\) refused it — ./mediastack.sh notify test ops" <<<"$got" \
     || fail_ "the gateway is this host; a stream's tag: its URLs refused it: $got"; pass
 grep -qF "from 172.31.250.140 (nothing on the stack network holds it now) (tag: (an error))" <<<"$got" \
     || fail_ "a delivery error from an address nobody holds now: $got"; pass
+# the last of a kind said by Docker's stamp (UTC), shown in local time; delivered on that stream since: stale, not a warning
+grep -qF "the last $(printf '%(%a %d %b %H:%M)T' "$(date -d 2026-11-11T12:12:00Z +%s)"): no stream" <<<"$(grep 'tag: activity' <<<"$got")" \
+    || fail_ "two failed sends: the later one's time: $got"; pass
+got=$(state_set notify-ops-ok "$(date -d 2026-11-11T12:20:00Z +%s)"; hub_doctor; state_del notify-ops-ok)
+grep -qF "INFO hub: 1 send(s) from mediastack itself (this host) (tag: ops) not delivered in the last 7 days, the last" <<<"$got" && grep -q "stale: ops delivered since" <<<"$got" \
+    && [[ "$(grep -c '^WARN' <<<"$got")" == 3 ]] || fail_ "ops delivered since the failure: stale, said, no warning: $got"; pass
+got=$(state_set notify-ops-ok "$(date -d 2026-11-11T12:00:00Z +%s)"; hub_doctor; state_del notify-ops-ok)
+[[ "$(grep -c '^WARN' <<<"$got")" == 4 ]] || fail_ "delivered only before the failure: still a warning: $got"; pass
+printf '2026-11-11T12:16:00.000000000Z 2026-11-11 04:16:00,000 [WARNING] django: NOTIFY - 172.31.250.129 - One or more notifications not sent using KEY: mediastack\n' >> "$T/hublog"
+grep -q "from mediastack-jellyfin (tag: none) not delivered" <<<"$(hub_doctor)" || fail_ "a send with no tags: its line keeps its fields: $(hub_doctor)"; pass
 : > "$T/hublog"
 [[ "$(hub_doctor)" == "OK hub: every send in the last 7 days was delivered" ]] || fail_ "nothing failed: said so: $(hub_doctor)"; pass
 got=$( ( sudo() { echo "permission denied"; return 1; }; svc_cname() { echo "mediastack-$1"; }; warn() { echo "WARN $*"; }; _doctor_hub_failures ) )
@@ -577,9 +589,21 @@ grep -B1 'if hub_enabled; then hub_cfg_adopt; fi' mediastack.sh | grep '# before
     mapfile -t many < <(seq -f 'problem %g' 1 13); probs "${many[@]}"; : > "$SENT"
     doctor_tell_ops; grep -q '^- problem 10$' "$SENT" && ! grep -q '^- problem 11$' "$SENT" && grep -q '^…and 3 more$' "$SENT" \
         || fail_ "at most 10 listed, the rest counted: $(cat "$SENT")"; pass
+    # a report the hub did not deliver (the internet down): not remembered, sent again by the next run
+    rm -f "$STATE_DIR"/doctor-told*; : > "$SENT"; DOWN=1
+    notify() { printf '%s|%s|%s\n%s\n--\n' "$1" "$2" "$4" "$3" >> "$SENT"; NOTIFY_UNDELIVERED=$DOWN; }
+    probs "this box does not reach the internet"
+    doctor_tell_ops; doctor_tell_ops
+    [[ $(told) == 2 && -z "$(state_get doctor-told)" ]] || fail_ "undelivered: tried again by the next run, nothing remembered: $(cat "$SENT")"; pass
+    DOWN=0; doctor_tell_ops; doctor_tell_ops
+    [[ $(told) == 3 && -n "$(state_get doctor-told)" ]] || fail_ "delivered once the hub could: remembered, not sent again: $(cat "$SENT")"; pass
+    DOWN=1; probs; doctor_tell_ops
+    [[ -n "$(state_get doctor-told)" ]] || fail_ "an all clear not delivered: what was told is kept, so it is tried again"; pass
+    DOWN=0; doctor_tell_ops
+    [[ -z "$(state_get doctor-told)" && $(grep -c '^ops|Doctor: all clear' "$SENT") == 2 ]] || fail_ "the all clear sent again, delivered: forgotten: $(cat "$SENT")"; pass
     rm -rf "$STATE_DIR" "$SENT"
 )
-checks=$((checks + 7))
+checks=$((checks + 11))
 # the timer's run tells ops and succeeds (a non-zero exit would also set off unit-failed); a manual run still fails
 grep -qF '"mediastack-doctor|Mediastack scheduled doctor|doctor --scheduled|DOCTOR_SCHEDULE|' lib/backup.sh \
     && grep -q '(( scheduled )) || exit 1' <(awk '/^cmd_doctor\(\)/,/^}/' lib/doctor.sh) \

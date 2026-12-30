@@ -958,6 +958,16 @@ and the apps' errors by kind (`log-errors`). Run it whenever something seems
 off. The timer runs it daily (`DOCTOR_SCHEDULE`): ops hears its problems when
 they change, and once a week while they stand; that run also reads every
 app's log and tells ops what is new, back again or waiting (`log-errors`).
+A report the hub could not deliver (the internet down, the hub stopped) is
+not taken as told: the next run sends it again.
+
+One cause is one failure. With this box off the internet, the checks that
+only fail because of it (the tunnel's way out, the indexers, Jellyfin's
+plugin repository, the branch check) say so and are no problem of their own.
+Every indexer in Prowlarr failing is one line naming them, not each arr's
+own warnings. A failed send through the hub, or a download the import gate
+could not check, says when it last happened, and is said as stale once the
+stream has delivered (or the app has had a download checked) since.
 
 Every run also keeps what it found as data: `local/runs/<record>.json`
 beside its run record, and `local/doctor-latest.json`, a copy of the

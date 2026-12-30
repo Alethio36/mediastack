@@ -258,4 +258,26 @@ out=$( docker() { case "$*" in
        crowdsec_doctor 2>&1 || true )
 grep -q 'OK crowdsec: Traefik fetched its decisions 10s ago' <<<"$out" || fail_ "the newest fetch of traefik and traefik@<address>, never another bouncer's: $out"; pass
 
+# who it sees: the stack's own probes (doctor's stream-guard check, agent mediastack/) are no visitors (each run added three: the test box, 30 Dec 2026)
+mkdir -p "$T/cr/traefik/access-log"
+{ printf '{"ClientHost":"192.168.1.9","DownstreamStatus":401,"request_User-Agent":"curl/8.14.1"}\n'
+  for i in 1 2 3; do printf '{"ClientHost":"127.0.0.1","DownstreamStatus":401,"request_User-Agent":"mediastack/doctor"}\n'; done
+  printf '{"ClientHost":"203.0.113.7","DownstreamStatus":403}\n'; } > "$T/cr/traefik/access-log/access.log"
+who_sees() { ( docker() { case "$*" in *"bouncers list"*) echo '[]' ;; esac; return 0; }
+       crowdsec_live() { :; }; d_fail() { :; }; ok() { :; }; warn() { echo "WARN $*"; }; info() { echo "INFO $*"; }; host_pkg_installed() { return 0; }
+       hub_enabled() { return 0; }; sudo() { case "$1" in test) return 0 ;; *) "$@" ;; esac; }
+       env_get() { case "$1" in CONFIG_ROOT) echo "$T/cr" ;; esac; }
+       crowdsec_doctor 2>&1 || true ) | grep -i 'refused' || true; }
+out=$( ( docker() { case "$*" in *"bouncers list"*) echo '[]' ;; esac; return 0; }
+       crowdsec_live() { :; }; d_fail() { echo "FAIL $1"; }; ok() { :; }; warn() { :; }; info() { :; }; host_pkg_installed() { return 0; }
+       hub_enabled() { return 0; }; sudo() { case "$1" in test) return 0 ;; *) "$@" ;; esac; }
+       env_get() { case "$1" in CONFIG_ROOT) echo "$T/cr" ;; esac; }
+       crowdsec_doctor 2>&1 ) || echo "rc=$?" )
+[[ "$out" == "FAIL crowdsec: Traefik is not registered with it" ]] || fail_ "no Traefik among its bouncers: said, the check goes on (it stopped on an unset variable): $out"; pass
+out=$(who_sees)
+[[ "$out" != *"all came from local"* ]] || fail_ "an outside visitor among them: not 'all local': $out"; pass
+sed -i '$d' "$T/cr/traefik/access-log/access.log"
+out=$(who_sees)
+[[ "$out" == *"the last 1 refused requests all came from local addresses"* ]] || fail_ "the stack's own probes not counted as visitors: $out"; pass
+
 echo "test-crowdsec: $checks checks passed"

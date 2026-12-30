@@ -16,7 +16,7 @@
 #   hub_apprise_url STREAM          the hub's own Apprise URL for a stream, for an app that speaks Apprise itself
 #   hub_apprise_ours URL            rc 0 when URL is one hub_apprise_url wrote (any address)
 #   hub_stateless_url               the hub's plain /notify, for an app that posts its own URL list
-#   hub_failed_sends HOURS          the sends it could not deliver in that time, by anyone: "addr<TAB>tags" per send
+#   hub_failed_sends HOURS          the sends it could not deliver in that time, by anyone: "addr<TAB>tags<TAB>when" per send
 #
 #   hub_templates_sync              mediastack's Discord templates where the hub reads them (before storing a configuration that names them)
 #
@@ -153,14 +153,16 @@ hub_cfg_adopt() { # an install from before the lock: the configuration the hub's
     ok "notifications: the hub's configuration is now the file $(hub_cfg_file) (its API is locked from now on)"
 }
 
-hub_failed_sends() { # hub_failed_sends HOURS -> "addr<TAB>tags" per send the hub could not deliver (its log: the apps' sends and the script's); rc 1 + why when unreadable
+hub_failed_sends() { # hub_failed_sends HOURS -> "addr<TAB>tags<TAB>when" per send the hub could not deliver (its log: the apps' sends and the script's; when: Docker's UTC stamp); rc 1 + why when unreadable
     # Apprise logs the sender's address and the tags (apprise-api 2.1, checked
     # live Nov 2026): "NOTIFY - <addr> - One or more notifications not sent
     # (Tags: <t>) using KEY: <k>" (424: no URL carries the tag, or every URL
     # failed), "NOTIFY - <addr> - Notification delivery failed…" (an error).
-    # The log is only as long as Docker keeps it (LOG_MAX_SIZE x LOG_MAX_FILE).
+    # When is Docker's stamp on the line, not Apprise's own (its clock is the
+    # container's zone). The log is only as long as Docker keeps it
+    # (LOG_MAX_SIZE x LOG_MAX_FILE).
     local out
-    out=$(sudo docker logs --since "${1}h" "$(svc_cname "$HUB_SVC")" 2>&1) || { echo "its log is unreadable: $(oneline "$out")"; return 1; }
-    sed -nE "s/.*NOTIFY - ([0-9a-fA-F.:]+) - One or more notifications not sent( \(Tags: ([^)]*)\))? using KEY: $HUB_KEY.*/\1\t\3/p
-             s/.*NOTIFY - ([0-9a-fA-F.:]+) - Notification delivery failed using KEY: $HUB_KEY.*/\1\t(an error)/p" <<<"$out"
+    out=$(sudo docker logs -t --since "${1}h" "$(svc_cname "$HUB_SVC")" 2>&1) || { echo "its log is unreadable: $(oneline "$out")"; return 1; }
+    sed -nE "s/^([0-9T:.-]+Z) .*NOTIFY - ([0-9a-fA-F.:]+) - One or more notifications not sent( \(Tags: ([^)]*)\))? using KEY: $HUB_KEY.*/\2\t\4\t\1/p
+             s/^([0-9T:.-]+Z) .*NOTIFY - ([0-9a-fA-F.:]+) - Notification delivery failed using KEY: $HUB_KEY.*/\2\t(an error)\t\1/p" <<<"$out"
 }

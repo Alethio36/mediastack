@@ -491,7 +491,7 @@ crowdsec_local_addr() { # crowdsec_local_addr ADDR -> 0 when it is one of CROWDS
 }
 
 crowdsec_doctor() { # doctor (while it runs): its plugin loaded, Traefik fetching its decisions, sharing as set, the log trimmed, who it actually sees
-    local c list lp age log hosts h pub=0 n=0
+    local c list lp="" age log hosts h pub=0 n=0
     c=$(svc_cname crowdsec)
     crowdsec_live || d_fail "crowdsec: Traefik has not loaded its plugin yet (its restart was put off)" "no route asks CrowdSec: nobody is stopped" "./mediastack.sh up   # it restarts Traefik, asking first if someone is watching"
     if ! list=$(sudo docker exec "$c" cscli bouncers list -o json 2>/dev/null); then
@@ -520,9 +520,13 @@ crowdsec_doctor() { # doctor (while it runs): its plugin loaded, Traefik fetchin
     { host_pkg_installed logrotate && sudo test -f "$CROWDSEC_LOGROTATE"; } \
         || d_fail "crowdsec: Traefik's access log is not trimmed" "it grows without end, and keeps more than a week of who was refused" "sudo apt-get install logrotate; ./mediastack.sh up"
     hub_enabled || warn "crowdsec: no notification hub — what it stops is not told to ops (./mediastack.sh enable apprise)"
-    # who it sees: refused visitors, all from local addresses, means it judges nobody
+    # who it sees: refused visitors, all from local addresses, means it judges nobody.
+    # The stack's own probes (their agent says mediastack/: doctor's stream-guard
+    # check) are no visitors — counted, each doctor run added three
     log="$(env_get CONFIG_ROOT)/$EDGE_ACCESS_LOG/access.log"
-    hosts=$(sudo tail -n 500 "$log" 2>/dev/null | jq -Rr 'fromjson? | .ClientHost // empty' | awk -F', *' '{ print $NF }')   # soft read: no refusal logged yet
+    hosts=$(sudo tail -n 500 "$log" 2>/dev/null \
+        | jq -Rr 'fromjson? | select((."request_User-Agent" // "") | startswith("mediastack/") | not) | .ClientHost // empty' \
+        | awk -F', *' '{ print $NF }')   # soft read: no refusal logged yet
     for h in $hosts; do n=$((n + 1)); crowdsec_local_addr "$h" || pub=$((pub + 1)); done
     if (( n == 0 )); then info "crowdsec: no refused request logged yet — nothing to say about who it sees"
     elif (( pub == 0 )); then

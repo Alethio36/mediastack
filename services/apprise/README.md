@@ -152,7 +152,9 @@ own on a URL outside the markers. A notification that fails is recorded: `notify
 the last failure and why. `doctor` also reads the hub's own log for the
 past week: any send it could not deliver — the apps' own (the arrs, Seerr,
 Prowlarr) included — is named with its sender and tag (an app behind the
-VPN sends as gluetun, so those show as the VPN group).
+VPN sends as gluetun, so those show as the VPN group) and when the last one
+failed. Once that stream has delivered since (a `notify test`, doctor's own
+report), the failures are said as stale, not warned about.
 
 ### Seerr's events
 
@@ -213,6 +215,7 @@ it in Apprise's UI.
 - `./mediastack.sh notify` — each stream's last delivery and last failure, and
   why.
 - `./mediastack.sh doctor` — reads the hub's own log for the past week and
-  names every send it could not deliver, with its sender and tag.
+  names every send it could not deliver, with its sender, tag and when —
+  stale once the stream has delivered since.
 - **An app's notices never arrive**: `notify test` the stream; then `doctor`
   for that app's sends.

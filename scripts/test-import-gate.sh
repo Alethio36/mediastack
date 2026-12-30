@@ -337,6 +337,7 @@ sudo() {
         *"clamdscan --version"*) echo "$SIGS" ;;
         *"--check"*) echo "ok: x" ;;
         awk*) shift; awk "$@" ;;
+        sh*) shift; sh "$@" ;;
     esac
 }
 mm sonarr true /mediastack/gate/import-gate.sh; mm lidarr true /mediastack/gate/import-gate.sh; echo /mediastack/gate/import-gate.sh > "$T/ll-pre"
@@ -352,9 +353,24 @@ mm lidarr true /mediastack/gate/import-gate.sh
 { printf '%s\tSonarr\trefused\t/data/torrent/tv/Bad\tClamAV found: x.exe: Win.Trojan-1\n' "$(date -u -d '2 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
   printf '%s\tRadarr\trefused\t/data/torrent/movies/Old\tolder than a day\n' "$(date -u -d '3 days ago' +%Y-%m-%dT%H:%M:%SZ)"
   printf '%s\tLidarr\tunchecked\t/data/torrent/music/A\tClamAV did not answer\n' "$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)"; } > "$T/cfg/clamav/log/refused.tsv"
-[[ "$(d)" == dfails=2 ]] && grep -q "DFAIL import gate: refused 1 download(s) in the last day — Sonarr: /data/torrent/tv/Bad (ClamAV found: x.exe: Win.Trojan-1)" "$T/out" \
-    && grep -q "DFAIL import gate: could not check 1 download(s) in the last day — Lidarr: /data/torrent/music/A" "$T/out" && ! grep -q Old "$T/out" \
-    || fail_ "the last day's refusals and downloads not checked reach ops (doctor's problems), older ones not: $(cat "$T/out")"; pass
+[[ "$(d)" == dfails=2 ]] && grep -qE "DFAIL import gate: refused 1 download\(s\) in the last day, last [A-Z][a-z]{2} [0-9]{2} [A-Z][a-z]{2} [0-9:]{5} — Sonarr: /data/torrent/tv/Bad \(ClamAV found: x.exe: Win.Trojan-1\)" "$T/out" \
+    && grep -q "DFAIL import gate: could not check 1 download(s) in the last day, last .* — Lidarr: /data/torrent/music/A" "$T/out" && ! grep -q Old "$T/out" \
+    || fail_ "the last day's refusals and downloads not checked reach ops (doctor's problems), each saying when, older ones not: $(cat "$T/out")"; pass
+# an arr trying one import again and again: said once, with when it last tried (the test box, Dec 2026: 40 lines, one film)
+for m in 50 40 30 20; do printf '%s\tRadarr\tunchecked\t/data/torrent/movies/Film\tClamAV did not answer\n' "$(date -u -d "$m minutes ago" +%Y-%m-%dT%H:%M:%SZ)"; done > "$T/cfg/clamav/log/refused.tsv"
+[[ "$(d)" == dfails=1 ]] && grep -q "DFAIL import gate: could not check 4 download(s) in the last day, last .* — Radarr: /data/torrent/movies/Film (ClamAV did not answer)$" "$T/out" \
+    || fail_ "the same download tried 4 times: counted, its path said once: $(cat "$T/out")"; pass
+# once the app has had one checked since, the ones before are history: said, not a problem
+date -u -d '10 minutes ago' +%Y-%m-%dT%H:%M:%SZ > "$T/cfg/clamav/log/passed-radarr"
+[[ "$(d)" == dfails=0 ]] && grep -q "import gate: Radarr could not check 4 download(s) in the last day, last .* — since checked fine (.*): stale" "$T/out" \
+    || fail_ "a later pass by the same app: stale, not a problem: $(cat "$T/out")"; pass
+date -u -d '45 minutes ago' +%Y-%m-%dT%H:%M:%SZ > "$T/cfg/clamav/log/passed-radarr"
+[[ "$(d)" == dfails=1 ]] || fail_ "a pass older than the last try: still a problem: $(cat "$T/out")"; pass
+printf '%s\tSonarr (Anime)\tunchecked\t/data/torrent/tv-anime/A\tno ffprobe\n' "$(date -u -d '5 minutes ago' +%Y-%m-%dT%H:%M:%SZ)" >> "$T/cfg/clamav/log/refused.tsv"
+date -u -d '1 minute ago' +%Y-%m-%dT%H:%M:%SZ > "$T/cfg/clamav/log/passed-sonarr--anime-"
+[[ "$(d)" == dfails=1 ]] && grep -q "Sonarr (Anime) could not check 1 .*stale" "$T/out" && grep -q "DFAIL import gate: could not check 4 .* — Radarr" "$T/out" \
+    || fail_ "each app judged by its own pass (an instance name with spaces too): $(cat "$T/out")"; pass
+rm -f "$T/cfg/clamav/log/passed-"*
 grep -qE '^clamav_doctor\(\)' services/clamav/*.sh && grep -q 'declare -F "${s}_doctor"' <(awk '/^_doctor_apps\(\)/,/^}/' lib/doctor.sh) || fail_ "doctor runs clamav_doctor (found by its name)"; pass
 [[ "$(declare -f clamav_virus_scan_connect)" == *clamav_gate_set* ]] && ! declare -F arr_virus_scan_connect >/dev/null && ! declare -F lazylibrarian_virus_scan_connect >/dev/null \
     || fail_ "wire clamav after the arrs and LazyLibrarian (its own code connects them, with their keys — test-relations holds the order)"; pass
@@ -382,6 +398,10 @@ o=$(FFPROBE=bad gate sonarr_sourcepath="$T/dl/tv/single.mkv" sonarr_instancename
 mkdir -p "$T/dl/music/Lc"; hexfile "$T/dl/music/Lc/01.flac" '\x66\x4c\x61\x43'
 o=$(gate lidarr_sourcepath="$T/dl/music/Lc/01.flac" -- "$T/dl/music/Lc/01.flac" "/data/media/music/x.flac")
 [[ "${o%%|*}" == 3 ]] || fail_ "Lidarr's lowercased variables: its own pass code (3): $o"; pass
+[[ "$(cat "$T/share/log/passed-radarr" 2>/dev/null)" =~ ^20[0-9-]{8}T[0-9:]{8}Z$ ]] \
+    || fail_ "a pass: the app's last pass kept for doctor (log/passed-<app>): $(ls "$T/share/log")"; pass
+[[ "$(gate_slug 'Sonarr (Anime)')" == sonarr--anime- ]] && grep -qF 's=${APP,,}' "$GATE" && grep -qF 'passed-${s//[^a-z0-9]/-}' "$GATE" \
+    || fail_ "doctor and the gate spell an app's pass file the same"; pass
 o=$(gate radarr_sourcepath="$T/dl/Movie.2020/m.mkv" -- "$T/dl/Movie.2020/m.mkv" "/data/media/movies/nowhere/m.mkv")
 [[ "$(tail -1 "$T/share/log/refused.tsv" 2>/dev/null | cut -f2)" != LazyLibrarian && "$o" == "0|"* ]] || fail_ "an arr's two arguments are never taken for LazyLibrarian's: $o"; pass
 

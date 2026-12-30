@@ -188,9 +188,10 @@ arr_health_state() { # arr_health_state SVC KEY ID -> completed | failed | runni
 }
 
 ARR_NO_INDEXER_CHECKS='IndexerRssCheck IndexerSearchCheck IndexerCheck'   # each app's "no indexers" check: Sonarr/Radarr/Lidarr's two, Prowlarr's one
+ARR_INDEXER_DOWN_CHECKS='IndexerRssCheck IndexerSearchCheck IndexerStatusCheck IndexerLongTermStatusCheck'   # each app's "indexers failing" checks, Prowlarr's among them
 
 arr_doctor() { # doctor: apps — each arr's and Prowlarr's own health list (indexers, download client, root folders, its notification connection to the hub)
-    local s key out n id st i none=0
+    local s key out n id st i none=0 down=0 pidx names drop
     local -a apps=() pend=()
     local -A keys=() ids=() fresh=()
     for s in $(arr_instances) $(svc_enabled prowlarr && echo prowlarr); do
@@ -212,11 +213,24 @@ arr_doctor() { # doctor: apps — each arr's and Prowlarr's own health list (ind
     done
     # Prowlarr has no indexers at all (a fresh install): one line, not two for each arr and one for it
     # (the checklist on the test box, Dec 2026: 6 FAILs and 5 WARNs, a doctor that failed on a fresh install)
-    if [[ -n "${keys[prowlarr]:-}" ]] && out=$(api GET "$(arr_url prowlarr)/api/$(arr_apiver prowlarr)/indexer" "${keys[prowlarr]}") \
-        && [[ "$(jq 'if type == "array" then length else -1 end' <<<"$out" 2>/dev/null)" == 0 ]]; then
+    # Every indexer in Prowlarr failing: one line too, naming them — each arr searches through it and
+    # says the same three ways (the unplug test on the test box, 30 Dec 2026: 16 lines for one indexer down)
+    pidx=""
+    [[ -n "${keys[prowlarr]:-}" ]] && { pidx=$(api GET "$(arr_url prowlarr)/api/$(arr_apiver prowlarr)/indexer" "${keys[prowlarr]}") || pidx=""; }
+    if [[ "$(jq 'if type == "array" then length else -1 end' <<<"${pidx:-null}" 2>/dev/null)" == 0 ]]; then
         none=1
         warn "no indexers yet: nothing can be searched or grabbed — add them in Prowlarr (it gives them to every arr)"
+    elif [[ -n "$pidx" ]] && out=$(api GET "$(arr_url prowlarr)/api/$(arr_apiver prowlarr)/health" "${keys[prowlarr]}") \
+        && jq -e 'type == "array" and any(.[]; (.source == "IndexerStatusCheck" or .source == "IndexerLongTermStatusCheck") and ((.message // "") | test("^All indexers are unavailable")))' <<<"$out" >/dev/null 2>&1; then
+        down=1
+        names=$(jq -r '[.[]? | select(.enable != false) | .name] | join(", ")' <<<"$pidx" 2>/dev/null || true)
+        if (( ${DOCTOR_OFFLINE:-0} )); then UNTRUSTED=$names warn "every indexer in Prowlarr is failing (${names:-its indexers})$(doctor_offline_note)"
+        else UNTRUSTED=$names d_fail "every indexer in Prowlarr is failing (${names:-its indexers}): nothing can be searched or grabbed" \
+            "Prowlarr's own health check: each indexer failed its recent requests (the site down or blocking, or no internet here); the arrs search through it, so their own indexer warnings are the same news — said once" \
+            "open Prowlarr -> Indexers and test each; add one that answers (another public indexer, or your tracker's)"
+        fi
     fi
+    drop=""; (( none )) && drop=$ARR_NO_INDEXER_CHECKS; (( down )) && drop=$ARR_INDEXER_DOWN_CHECKS
     for s in "${apps[@]}"; do
         key=${keys[$s]}
         [[ -n "${fresh[$s]:-}" ]] || info "$s: could not have it re-check its health — its list may be from before its last restart"
@@ -228,7 +242,7 @@ arr_doctor() { # doctor: apps — each arr's and Prowlarr's own health list (ind
         # its own "update available" (UpdateCheck) is left out: the stack updates the
         # image (update), never the app in place — it was a WARN on every fresh install
         out=$(jq -c '[.[] | select(.source != "UpdateCheck")]' <<<"$out")
-        (( none == 0 )) || out=$(jq -c --arg c " $ARR_NO_INDEXER_CHECKS " '[.[] | select((.source // "") as $s | $c | contains(" " + $s + " ") | not)]' <<<"$out")
+        [[ -z "$drop" ]] || out=$(jq -c --arg c " $drop " '[.[] | select((.source // "") as $s | $c | contains(" " + $s + " ") | not)]' <<<"$out")
         n=0
         while IFS=$'\t' read -r type msg wiki; do
             n=$((n+1))
