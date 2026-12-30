@@ -33,7 +33,8 @@ wfail() {
     # that prefix (wire_unanswered_roles). The summary drops it where the
     # message already starts with its step — dropped here, the read-back took
     # "authentik refused the sign-in title" for four steps (found live, Nov 2026)
-    WIRE_FAIL_LIST+=("${WIRE_STEP:+$WIRE_STEP: }${1%%$'\n'*}")
+    local M; _mask "${1%%$'\n'*}"   # the summary is printed and notified too: no secret an app put in the message (lib/common.sh)
+    WIRE_FAIL_LIST+=("${WIRE_STEP:+$WIRE_STEP: }$M")
     wire_unanswered_take && WIRE_FAIL_UNANSWERED+=("$(( ${#WIRE_FAIL_LIST[@]} - 1 ))")   # this failure followed a call that got no answer
     return 0
 }

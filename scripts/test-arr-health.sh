@@ -6,6 +6,8 @@
 #   * an empty list is OK; an unreadable or non-list reply is a WARN, never "clear"
 #   * an app not running, or without its API key yet, is skipped or warned
 #   * its own "update available" (UpdateCheck) is left out: the stack updates the image
+#   * a secret URL parameter an app put in its own message (an indexer test's
+#     ?apikey=) is masked in every line the stack prints, the report included
 #   * each app re-checks its health first, and the list is read once that is done
 #     (found live Nov 2026: after a restart a list held 1 of its 3 findings)
 # Sources the real entrypoint (minus its last line, main "$@"); the service
@@ -89,5 +91,19 @@ reset; echo exited > "$T/state.radarr"; : > "$T/nokey.sonarr"; echo '[]' > "$T/p
 doc
 ! grep -q 'radarr' "$T/out" || fail_ "an app not running is skipped: $(cat "$T/out")"; pass
 grep -q 'WARN.*sonarr: no API key yet' "$T/out" || fail_ "an app without its key yet says so"; pass
+
+# ---- a secret in an app's own words never printed (an indexer re-test printed Prowlarr's API key, the test box, Dec 2026) ----
+RES='[{"id":3,"isValid":false,"validationFailures":[{"errorMessage":"Unable to connect to indexer: HTTP request failed: [429:TooManyRequests] [GET] at [http://gluetun:9696/1/api?t=tvsearch&cat=5000&extended=1&apikey=c0ffee0123456789&offset=0&limit=100]. Check the log"}]}]'
+api() { echo '[{"id":3,"name":"Internet Archive (Prowlarr)"}]'; }
+out=$(indexer_test_report sonarr http://stub/sonarr/api/v3 key "$RES" 2>&1) || true
+[[ "$out" == *"sonarr: indexers still failing after the start: Internet Archive (Prowlarr) (Unable to connect"*"&apikey=***&offset=0"* && "$out" != *c0ffee0123456789* ]] \
+    || fail_ "the indexer re-test names what failed, its key masked: $out"; pass
+for f in info ok warn fail; do
+    out=$("$f" "x at [http://h:9696/api?apikey=s3cr3t&token=t0k&q=1] and ?api_key=k3y" 2>&1)
+    [[ "$out" == *"?apikey=***&token=***&q=1]"*"?api_key=***" && "$out" != *s3cr3t* && "$out" != *t0k* && "$out" != *k3y* ]] || fail_ "$f masks a secret URL parameter: $out"; pass
+done
+out=$( (die "refused at http://h/x?password=hunter2") 2>&1 ) || true
+[[ "$out" == *"?password=***"* && "$out" != *hunter2* ]] || fail_ "die masks it too: $out"; pass
+[[ "$(ok 'nothing secret: a=1 key name in prose' 2>&1)" == *"nothing secret: a=1 key name in prose" ]] || fail_ "a line without one is unchanged"; pass
 
 echo "test-arr-health: $checks checks passed"

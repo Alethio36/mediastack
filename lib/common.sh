@@ -11,13 +11,20 @@ if [[ -t 1 ]]; then
 else
     C_RED=""; C_GRN=""; C_YLW=""; C_BLU=""; C_BLD=""; C_RST=""
 fi
+# A secret an app put in its own message — a URL's ?apikey=... in an arr's
+# error, relayed as it came — never reaches the screen, a run's record (local/
+# runs/) or a notification: an indexer re-test printed Prowlarr's API key (the
+# test box, Dec 2026). The value goes, the name stays (what failed still reads).
+# Only when one is there does sed run: the line is passed in M, no subshell.
+SECRET_PARAM_RE='[?&](apikey|api_key|apiKey|access_token|token|password|passkey|key)='
+_mask() { M=$*; [[ "$M" =~ $SECRET_PARAM_RE ]] || return 0; M=$(sed -E 's/([?&](apikey|api_key|apiKey|access_token|token|password|passkey|key)=)[^]&[:space:]"'"'"']+/\1***/g' <<<"$M"); }
 # while doctor runs, each line also goes into its record (doctor_rec, lib/doctor.sh):
 # no check reaches the screen without reaching the record
-info()  { echo "${C_BLU}::${C_RST} $*"; [[ -z "${DOCTOR_REC:-}" ]] || doctor_rec info "$*"; }
-ok()    { echo "${C_GRN}OK${C_RST} $*"; [[ -z "${DOCTOR_REC:-}" ]] || doctor_rec ok "$*"; }
-warn()  { echo "${C_YLW}WARN${C_RST} $*"; [[ -z "${DOCTOR_REC:-}" ]] || doctor_rec warn "$*"; }
-fail()  { echo "${C_RED}FAIL${C_RST} $*"; [[ -z "${DOCTOR_REC:-}" ]] || doctor_rec fail "$*"; }
-die()   { echo "${C_RED}ERROR${C_RST} $*" >&2; exit 1; }
+info()  { local M; _mask "$*"; echo "${C_BLU}::${C_RST} $M"; [[ -z "${DOCTOR_REC:-}" ]] || doctor_rec info "$M"; }
+ok()    { local M; _mask "$*"; echo "${C_GRN}OK${C_RST} $M"; [[ -z "${DOCTOR_REC:-}" ]] || doctor_rec ok "$M"; }
+warn()  { local M; _mask "$*"; echo "${C_YLW}WARN${C_RST} $M"; [[ -z "${DOCTOR_REC:-}" ]] || doctor_rec warn "$M"; }
+fail()  { local M; _mask "$*"; echo "${C_RED}FAIL${C_RST} $M"; [[ -z "${DOCTOR_REC:-}" ]] || doctor_rec fail "$M"; }
+die()   { local M; _mask "$*"; echo "${C_RED}ERROR${C_RST} $M" >&2; exit 1; }
 hr()    { # a section's header; a wire turn's carries where the run is (WIRE_TURN_TAG: "3 of 17")
     local t="$*"; [[ -z "${WIRE_TURN_TAG:-}" || "$t" != "wire: "* ]] || t+=" ($WIRE_TURN_TAG)"
     echo "── $t ────────────────────────────────────────────"; [[ -z "${DOCTOR_REC:-}" || "$*" != "doctor: "* ]] || DOCTOR_SECTION=${*#doctor: }
