@@ -311,14 +311,31 @@ env_del() { # env_del VAR — remove a variable entirely (no .env: nothing to re
 }
 
 # Who holds a lock file — said in a lock's refusal, so nobody needs fuser
-# (psmisc, not on a minimal Debian). /proc/locks names the process that took
-# the lock (world-readable, no root); a descriptor a child inherited keeps the
-# lock after that process exits (a sudo keepalive's sleep did, Dec 2026), so
-# every process with the file open is listed too — another user's only with
-# root or a sudo that asks nothing.
+# (psmisc, not on a minimal Debian). First the stack's own runs in progress
+# (its timers' services: systemctl, no root needed) — the likely holder, by
+# name. /proc/locks names the process that took the lock (world-readable, no
+# root): for the stack's locks that is the flock command, gone at once — the
+# shell that ran it holds the lock by its descriptor, and so does any child
+# that inherited it (a sudo keepalive's sleep did, Dec 2026), so every
+# process with the file open is listed too — another user's only with root
+# or a sudo that asks nothing. A refusal that said only "took the lock and
+# has exited" left the nightly backup to be found by hand (the test box, 30
+# Dec 2026).
+lock_units() { # -> a line for each of the stack's services running now (a timer's run: a oneshot is "activating" while it runs)
+    command -v systemctl >/dev/null 2>&1 || return 0
+    local u d t
+    while read -r u _; do
+        [[ "$u" == mediastack-*.service ]] || continue
+        d=$(systemctl show -p Description --value "$u" 2>/dev/null) || d=""
+        t=$(systemctl show -p ExecMainStartTimestamp --value "$u" 2>/dev/null | awk '{ print $3 }') || t=""
+        echo "  $u is running${t:+ (since $t)}${d:+: $d} — the likely holder (systemctl status $u)"
+    done < <(systemctl list-units --type=service --state=activating --no-legend --plain 'mediastack-*' 2>/dev/null || true)
+}
+
 lock_holders() { # lock_holders FILE -> lines naming who holds, waits on or has FILE open ('' when nobody)
     local f="$1" dev ino key pid state seen=" $BASHPID " pat fds="" note=""
     [[ -e "$f" ]] || return 0
+    lock_units
     read -r dev ino < <(stat -L -c '%d %i' "$f") || return 0
     # /proc/locks writes the device as MAJOR:MINOR in hex (the kernel's new_encode_dev split)
     key=$(printf '%02x:%02x:%s' $(( ((dev >> 8) & 0xfff) | ((dev >> 32) & ~0xfff) )) $(( (dev & 0xff) | ((dev >> 12) & ~0xff) )) "$ino")
@@ -327,7 +344,7 @@ lock_holders() { # lock_holders FILE -> lines naming who holds, waits on or has 
             [[ "$seen" == *" $pid "* ]] && continue
             echo "  pid $pid $(lock_proc "$pid") — $state"
         else
-            echo "  pid $pid took the lock and has exited: a process that inherited it holds it now (below)"
+            echo "  pid $pid took the lock and has exited (a flock run for its caller): its caller holds it now, or a process that inherited it"
         fi
         seen+="$pid "
     done < <(awk -v k="$key" '{ w = ($2 == "->"); if ($(6 + w) == k) print $(5 + w), (w ? "waiting for it" : "holds it") }' /proc/locks 2>/dev/null)

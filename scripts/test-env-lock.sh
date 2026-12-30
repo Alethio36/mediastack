@@ -57,6 +57,15 @@ exec {hold}<&-
 [[ "$out" == *"took the lock and has exited"* && "$out" == *"pid $$ "*"test-env-lock"*"has it open"* && "$out" != *fuser* ]] \
     || fail_ "it names who holds the lock: $out"; pass
 
+# the stack's own runs in progress named first, by unit, with when they started (a backup's hold was found by hand: the test box, 30 Dec 2026)
+out=$( systemctl() { case "$1 $*" in "list-units "*) printf 'mediastack-backup.service loaded activating start Mediastack nightly backup\nother.service loaded activating start x\n' ;;
+           *"-p Description"*) echo "Mediastack nightly backup" ;; *"-p ExecMainStartTimestamp"*) echo "Wed 2026-12-30 05:00:04 PST" ;; esac; }
+       exec {hold}<"$LOCAL_DIR/env.lock"; flock "$hold"; lock_holders "$LOCAL_DIR/env.lock" )
+[[ "$(sed -n 1p <<<"$out")" == "  mediastack-backup.service is running (since 05:00:04): Mediastack nightly backup — the likely holder (systemctl status mediastack-backup.service)" \
+    && "$out" != *other.service* && "$out" == *"took the lock and has exited (a flock run for its caller): its caller holds it now"* ]] \
+    || fail_ "the stack's run in progress named first, nothing else's: $out"; pass
+[[ -z "$( systemctl() { :; }; lock_units )" ]] || fail_ "no run of the stack's in progress: no line"; pass
+
 # ---- names ----
 out=$( ( env_set 'BAD NAME' x ) 2>&1 ) && fail_ "env_set refuses a name with a space"
 [[ "$out" == *"not a variable name"* ]] || fail_ "env_set says why: $out"; pass
