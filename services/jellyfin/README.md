@@ -151,7 +151,10 @@ Its look:
 - **Libraries**: one per arr root folder, with its default name (Movies,
   Shows, Music…), made only when no library already covers that folder —
   matched by the folder on disk, never by name, so renaming or merging
-  libraries in Jellyfin is safe. Jellyfin sees the media read-only.
+  libraries in Jellyfin is safe. Jellyfin sees the media read-only. Each
+  watches its folders (real-time monitoring), so an import shows without a
+  scan; a library made before Dec 2026 had it off — `doctor` names it, and
+  turning it on is yours (Dashboard → Libraries → the library).
 - **The stack's API key** (app `mediastack`, `JELLYFIN_API_KEY`): what `doctor`,
   the interruption gate's "is anyone watching" check, `people-sync` and Wizarr use.
 - **The household's look** (`brand`): the accent in its web client's custom

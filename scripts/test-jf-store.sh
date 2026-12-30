@@ -99,6 +99,15 @@ VF='[{"Name":"Movies","LibraryOptions":{"MetadataSavers":["Nfo"],"SaveLocalMetad
 # wire's libraries say every write beside the media is off
 [[ "$(jq -c '.LibraryOptions | [.MetadataSavers, .SaveLocalMetadata, .SaveTrickplayWithMedia, .SaveSubtitlesWithMedia, .SaveLyricsWithMedia]' <<<"$JF_LIB_OPTIONS")" == '[[],false,false,false,false]' ]] \
     || fail_ "wire's library options: nothing beside the media, each said"; pass
+# real-time monitoring: said, or the API's LibraryOptions starts it off — no import appeared until a scan (the test box, Dec 2026)
+[[ "$(jq -c '.LibraryOptions.EnableRealtimeMonitor' <<<"$JF_LIB_OPTIONS")" == true ]] || fail_ "wire's libraries watch their folders (EnableRealtimeMonitor said true)"; pass
+( VF='[{"Name":"Movies","LibraryOptions":{"MetadataSavers":[],"EnableRealtimeMonitor":false}},{"Name":"Anime","LibraryOptions":{"MetadataSavers":[]}},{"Name":"Music","LibraryOptions":{"MetadataSavers":[],"EnableRealtimeMonitor":true}}]'
+  out=$(jellyfin_doctor_store key 2>&1)
+  [[ "$out" == *"WARN jellyfin libraries that do not watch their folders (real-time monitoring off): Movies, Anime — "*"Enable real-time monitoring"* && "$out" != *"off): Movies, Anime, Music"* ]] \
+      || { echo "doctor: libraries not watching their folders named, with the way to turn it on: $out"; exit 1; }
+  VF='[{"Name":"Movies","LibraryOptions":{"MetadataSavers":[],"EnableRealtimeMonitor":true}}]'
+  out=$(jellyfin_doctor_store key 2>&1)
+  [[ "$out" == *"OK jellyfin libraries watch their folders"* ]] || { echo "doctor: all watching: OK: $out"; exit 1; } ) || fail_ "doctor: real-time monitoring judged per library"; pass
 grep -q '"$tok" "$JF_LIB_OPTIONS")' services/jellyfin/jellyfin.sh && ! grep -q "'{\"LibraryOptions\":{}}'" services/jellyfin/jellyfin.sh || fail_ "every library wire makes carries them"; pass
 CFG='{"MetadataPath":"/config/elsewhere"}'; VF='[]'
 out=$(jellyfin_doctor_store key 2>&1)

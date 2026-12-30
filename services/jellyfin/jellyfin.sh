@@ -379,8 +379,12 @@ jf_server_name() { # the name apps/casting show, set once: only while it is stil
 }
 
 # a library wire makes: nothing of it written beside the media, which is read-only
-# to Jellyfin — each said, never left to its defaults (docs/design-libraries.md, section 1)
-JF_LIB_OPTIONS='{"LibraryOptions":{"MetadataSavers":[],"SaveLocalMetadata":false,"SaveTrickplayWithMedia":false,"SaveSubtitlesWithMedia":false,"SaveLyricsWithMedia":false}}'
+# to Jellyfin — each said, never left to its defaults (docs/design-libraries.md, section 1).
+# Real-time monitoring said too: a LibraryOptions sent through the API starts
+# every flag it leaves out at false, so the libraries wire made never watched
+# their folders and an import showed only at the next scheduled scan (the test
+# box, Dec 2026) — Jellyfin's own "add a library" turns it on
+JF_LIB_OPTIONS='{"LibraryOptions":{"EnableRealtimeMonitor":true,"MetadataSavers":[],"SaveLocalMetadata":false,"SaveTrickplayWithMedia":false,"SaveSubtitlesWithMedia":false,"SaveLyricsWithMedia":false}}'
 JF_TRANSCODE_PATH=/cache/transcodes   # inside the container; ${TRANSCODE_ROOT}/jellyfin on the host
 jf_transcode_path() { # transcodes belong on the cache volume, not in /config
     # Jellyfin's default is <data>/transcodes = /config/data/transcodes: the
@@ -794,6 +798,12 @@ jellyfin_doctor_store() { # jellyfin_doctor_store KEY — its art where the stac
     if [[ -n "$bad" ]]; then
         warn "jellyfin libraries set to write beside the media, which is read-only to it — every write fails, in its log alone: $bad. Untick them (Dashboard -> Libraries -> the library); its art and trickplay are on the data drive already (services/jellyfin/README.md)"
     else ok "jellyfin libraries write nothing beside the media (read-only to it)"; fi
+    # not watching its folders: an import appears only at the scheduled scan (every 12 hours by default).
+    # A library is yours once made: named here, never switched by wire (one you turned off stays off)
+    unwatched=$(jq -r '[.[] | select((.LibraryOptions // {}).EnableRealtimeMonitor != true) | .Name] | join(", ")' <<<"$vf" 2>/dev/null)
+    if [[ -n "$unwatched" ]]; then
+        warn "jellyfin libraries that do not watch their folders (real-time monitoring off): $unwatched — a new import shows only at the next scheduled library scan (every 12 hours by default). Turn it on: Dashboard -> Libraries -> the library -> Enable real-time monitoring, save (wire made libraries with it off before Dec 2026)"
+    else ok "jellyfin libraries watch their folders: a new import appears without a scan"; fi
     [[ -z "$undeclared" ]] || warn "jellyfin libraries with no list of metadata savers, so Jellyfin's default decides whether it writes .nfo files beside the read-only media: $undeclared — open each one (Dashboard -> Libraries -> the library), untick Nfo under Metadata savers if it is ticked, and save: its choice is then stored"
 }
 
