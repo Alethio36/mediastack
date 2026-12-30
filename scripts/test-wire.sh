@@ -469,7 +469,7 @@ bw() { # bw DRY KEY-AFTER-N-LOOKS -> "fails=N looks=N"
     ( WIRE_DRY=$1 WIRE_FAILS=0 AFTER=$2; echo 0 > "$T/looks"
       svc_enabled() { [[ "$1" == bazarr ]]; }; wire_gate() { :; }; hr() { :; }; sleep() { :; }
       bazarr_key() { n=$(( $(cat "$T/looks") + 1 )); echo "$n" > "$T/looks"; (( n > AFTER )) && echo BK; return 0; }
-      arr_url() { echo http://b; }; scurl() { echo 200; }; bazarr_analytics_off() { :; }; bazarr_login() { :; }   # past the key: the rest is not this check's
+      arr_url() { echo http://b; }; scurl() { echo 200; }; bazarr_analytics_off() { :; }; bazarr_login() { :; }; bazarr_allowed_hosts() { :; }   # past the key: the rest is not this check's
       bazarr_wire >/dev/null 2>&1; echo "fails=$WIRE_FAILS looks=$(cat "$T/looks")" )
 }
 [[ "$(bw 0 3)" == "fails=0 looks=4" ]] || fail_ "no key yet: wire waits for it, then goes on: $(bw 0 3)"; pass
@@ -516,6 +516,39 @@ bl() { # bl TRUSTED(0|1) TYPE USER DRY NOTAKE [force] -> "fails=N posts=N type=T
 awk '/^bazarr_wire\(\)/,/^}/' services/bazarr/bazarr.sh | grep '^    bazarr_login$' >/dev/null && ! grep -q 'settings-auth-' <(awk '/^bazarr_wire\(\)/,/^}/' services/bazarr/bazarr.sh) \
     || fail_ "wire bazarr: its login is bazarr_login's, and the pairing form carries none"; pass
 declare -f bazarr_arr_login_follow | grep 'bazarr_login force' >/dev/null || fail_ "set-credentials arr: Bazarr takes the new login too"; pass
+
+# ---- Bazarr's host names (1.6: general.allowed_hosts) follow gate_trusted ----
+# empty, it answers any Host (DNS rebinding, its health list says); behind the portal its port is the host's own,
+# so the names it is reached by are known — with its port open to the network they are yours, never guessed
+bh() { # bh TRUSTED(0|1) HOSTS-JSON DRY NOTAKE -> "fails=N posts=N hosts=a,b"
+    ( WIRE_DRY=$3 WIRE_FAILS=0 TR=$1 NOTAKE=$4; rm -f "$T/bh-posts"
+      printf '{"general":{"allowed_hosts":%s,"ip":"*"}}' "$2" > "$T/bh"
+      bazarr_key() { echo BK; }; arr_url() { echo http://b; }; gate_trusted() { (( TR )); }; svc_subdomain() { echo bazarr; }
+      env_get() { [[ "$1" == STACK_DOMAIN ]] && echo media.example.com; return 0; }
+      scurl() { [[ " $* " == *" X-API-KEY: BK "* ]] || { echo 401; return 0; }
+          if [[ " $* " == *" -X POST "* ]]; then
+              local a v=(); for a in "$@"; do [[ "$a" == settings-general-allowed_hosts=* ]] && v+=("${a#*=}"); done
+              printf '%s\n' "${v[*]}" >> "$T/bh-posts"
+              (( NOTAKE )) || { jq -c --args '.general.allowed_hosts = ([$ARGS.positional[] | select(. != "")])' "${v[@]}" < "$T/bh" > "$T/bh.n" && mv "$T/bh.n" "$T/bh"; }
+              printf '{}\n200'
+          else cat "$T/bh"; fi; }
+      bazarr_allowed_hosts > "$T/bh-out" 2>&1
+      echo "fails=$WIRE_FAILS posts=$( [[ -f "$T/bh-posts" ]] && wc -l < "$T/bh-posts" || echo 0) hosts=$(jq -r '.general.allowed_hosts | join(",")' "$T/bh")" )
+}
+[[ "$(bh 1 '[]' 0 0)" == "fails=0 posts=1 hosts=bazarr.media.example.com,127.0.0.1,localhost" ]] && grep -q "OK bazarr: answers only the names it is reached by" "$T/bh-out" \
+    || fail_ "trusted, none set: its HTTPS name and loopback, read back: $(bh 1 '[]' 0 0) $(cat "$T/bh-out")"; pass
+[[ "$(bh 1 '["localhost","bazarr.media.example.com","127.0.0.1"]' 0 0)" == "fails=0 posts=0 hosts=localhost,bazarr.media.example.com,127.0.0.1" ]] || fail_ "trusted, set already (any order): nothing written"; pass
+[[ "$(bh 1 '["Bazarr.LAN."]' 0 0)" == "fails=0 posts=1 hosts=bazarr.lan,bazarr.media.example.com,127.0.0.1,localhost" ]] || fail_ "trusted, a name of yours: kept, the stack's added: $(bh 1 '["Bazarr.LAN."]' 0 0)"; pass
+[[ "$(bh 0 '["bazarr.media.example.com","127.0.0.1","localhost"]' 0 0)" == "fails=0 posts=1 hosts=" && "$(cat "$T/bh-posts")" == "" ]] && grep -q "answers any host name again" "$T/bh-out" \
+    || fail_ "not trusted (the portal gone, its port open), the stack's names: taken off, read back: $(bh 0 '["bazarr.media.example.com","127.0.0.1","localhost"]' 0 0) $(cat "$T/bh-out")"; pass
+[[ "$(bh 0 '[]' 0 0)" == "fails=0 posts=0 hosts=" ]] && grep -q "its port is open to your network, where the names it is reached by are yours" "$T/bh-out" \
+    || fail_ "not trusted, none set: nothing guessed, said why: $(cat "$T/bh-out")"; pass
+[[ "$(bh 0 '["bazarr.lan","127.0.0.1","localhost","bazarr.media.example.com"]' 0 0)" == "fails=0 posts=1 hosts=bazarr.lan" ]] || fail_ "not trusted, a name of yours among the stack's: yours kept: $(bh 0 '["bazarr.lan","127.0.0.1","localhost","bazarr.media.example.com"]' 0 0)"; pass
+[[ "$(bh 0 '["bazarr.lan"]' 0 0)" == "fails=0 posts=0 hosts=bazarr.lan" ]] || fail_ "not trusted, yours alone: untouched"; pass
+[[ "$(bh 1 '[]' 1 0)" == "fails=0 posts=0 hosts=" ]] && grep -q "would: bazarr: answer only the names it is reached by" "$T/bh-out" || fail_ "a dry run: says, writes nothing: $(cat "$T/bh-out")"; pass
+[[ "$(bh 1 '[]' 0 1)" == "fails=1 posts=1 hosts=" ]] && grep -q "reads back otherwise" "$T/bh-out" || fail_ "accepted but not taken: a failure: $(cat "$T/bh-out")"; pass
+awk '/^bazarr_wire\(\)/,/^}/' services/bazarr/bazarr.sh | grep -A1 '^    bazarr_login$' | grep '^    bazarr_allowed_hosts$' >/dev/null && grep -q 'bazarr_allowed_hosts' <(declare -f bazarr_gate_login) \
+    || fail_ "wire sets its host names after its login; the portal's going takes the stack's off"; pass
 # set-credentials arr: every running app with <svc>_arr_login_follow follows, found by its name, with the old login
 ( arr_instances() { :; }; svc_enabled() { return 1; }; env_set() { :; }; env_get() { echo "old-$1"; }; info() { :; }; ok() { :; }
   svc_enabled_managed() { printf '%s\n' bazarr cleanuparr lazylibrarian sonarr; }

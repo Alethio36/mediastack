@@ -13,9 +13,33 @@ Its address: `https://bazarr.<your domain>` with Traefik, or
 `http://<host>:6767` on the LAN — this host only while the portal guards it.
 It runs behind the VPN by default.
 
-**Then choose your languages and providers** (Settings → Languages, Settings →
-Providers): mediastack picks neither — the subtitle sites, like indexers, are
-yours.
+**Then choose your languages and providers**: mediastack picks neither — the
+subtitle sites, like indexers, are yours. Until you do, it finds nothing.
+
+## First steps
+
+1. **A languages profile** — Settings → Languages: add your languages to the
+   filter (Selection), then under Profiles, *Create profile* with them.
+2. **It as the default** — on the same Profiles tab, *Default Language Profiles
+   For Newly Added Shows*: turn on Series and Movies and pick it. **Save** (its
+   counter shows what is unsaved). This applies to titles added from now on.
+3. **Providers** — Settings → Providers → **+**, then **Save**:
+   - *Embedded Subtitles*: the subtitles already inside a video count, so a
+     file that carries your language needs nothing downloaded.
+   - *OpenSubtitles.com*: the widest coverage; a free account, its login in the
+     provider's own form.
+   - Others to taste. Bazarr drops providers whose sites go away
+     (Podnapisi and OpenSubtitles.org are gone), so pick from its list.
+4. **What is already there** — the default does not reach titles Bazarr knew
+   before: Movies (or Series) → *Select* → tick them → *Edit* → the profile.
+5. **A first search** — open a title → *Search* for what its profile still
+   misses, or *Manual* to see what every provider offers and pick one (it
+   searches even when the profile is met).
+
+It worked when the title's page lists the subtitle beside the video
+(`<name>.en.srt` in its folder), *History* shows it, ops hears "subtitles
+found", and Jellyfin's player offers it. Bazarr searches again on its own
+schedule (Settings → Scheduler).
 
 ## Signing in
 
@@ -47,6 +71,12 @@ The ones that touch Bazarr; every option is in
 - **Paired with the base Sonarr and Radarr** — their addresses and keys.
 - **Its notifications to the hub** (with the `apprise` profile): its "Apprise
   API" provider, on ops — subtitles found. A URL of yours there stays.
+- **The host names it answers** (Settings → General → Allowed hosts): behind
+  the portal its port is this host's alone, so the stack lists the names it is
+  reached by — its HTTPS name and `127.0.0.1` — and Bazarr refuses any other
+  (a DNS rebinding page). A name of yours stays. With its port open to your
+  network the names are yours: the stack takes its own off and leaves the list
+  to you (empty: any name, as Bazarr's health list then says).
 
 ## What stays yours
 

@@ -52,7 +52,60 @@ bazarr_login() { # bazarr_login [force] — Bazarr's own login follows gate_trus
     fi
 }
 
-bazarr_gate_login() { bazarr_login; }   # `disable authentik` (GATE_UNTRUSTED=1): its login back, read back — a failure counts in WIRE_FAILS
+bazarr_gate_login() { bazarr_login; bazarr_allowed_hosts; }   # `disable authentik` (GATE_UNTRUSTED=1): its login back, its host names freed for the reopened port, read back — a failure counts in WIRE_FAILS
+
+# ---- the host names it answers (Bazarr 1.6: general.allowed_hosts) ----
+# Empty, Bazarr answers any Host header — open to DNS rebinding, its health
+# list says (app/host_check.py, v1.6.3). Behind the portal its port is the
+# host's own (gate_trusted: published on 127.0.0.1 alone), so the names it is
+# reached by are known: its HTTPS name through Traefik, which passes the Host
+# on, and 127.0.0.1 for its health check and the stack's own calls (wire,
+# doctor). Those are added; a name of yours stays. With its port open to your
+# network the names are yours (an address, a host name): the stack's are taken
+# off again, never guessed at — a wrong list answers 400 to everyone but it.
+bazarr_hosts_ours() { # -> the names the stack reaches it by, one a line
+    local d; d=$(env_get STACK_DOMAIN)
+    [[ -z "$d" ]] || echo "$(svc_subdomain bazarr).$d"
+    printf '%s\n' 127.0.0.1 localhost   # addr-ok: the Host its health check and the stack's own calls (svc_local_url) carry, not app-to-app
+}
+bazarr_allowed_hosts() { # its host names follow gate_trusted, read back
+    local key url cur have want h out code form=() ours
+    key=$(bazarr_key); url=$(arr_url bazarr)
+    [[ -n "$key" ]] || return 0
+    cur=$(scurl -sS -m 20 -H "X-API-KEY: $key" "$url/api/system/settings" 2>&1) && jq -e '.general | type == "object"' <<<"$cur" >/dev/null 2>&1 \
+        || { wfail "bazarr: could not read its settings to check the host names it answers — $(oneline "$cur")"; return 0; }
+    have=$(jq -r '.general.allowed_hosts // [] | .[]' <<<"$cur" | tr 'A-Z' 'a-z' | sed 's/\.$//' | grep -v '^$' || true)
+    ours=$(bazarr_hosts_ours)
+    if gate_trusted bazarr; then
+        want=$(printf '%s\n%s\n' "$have" "$ours" | grep -v '^$' | awk '!seen[$0]++')
+        if [[ "$(sort <<<"$want")" == "$(sort <<<"$have")" ]]; then
+            ok "bazarr: answers only the names it is reached by ($(paste -sd' ' <<<"$want"))"; return 0
+        fi
+        w_would "bazarr: answer only the names it is reached by ($(paste -sd' ' <<<"$want"))" || return 0
+        while IFS= read -r h; do form+=(--data-urlencode "settings-general-allowed_hosts=$h"); done <<<"$want"
+    else
+        if [[ -z "$have" ]]; then
+            info "bazarr: answers any host name — its port is open to your network, where the names it is reached by are yours (its Settings → General → Allowed hosts)"; return 0
+        fi
+        want=$(grep -vxF -f <(printf '%s\n' "$ours") <<<"$have" || true)
+        if [[ "$want" == "$have" ]]; then ok "bazarr: answers the host names you set ($(paste -sd' ' <<<"$have"))"; return 0; fi
+        w_would "bazarr: the stack's host names taken off — its port is open to your network again" || return 0
+        if [[ -n "$want" ]]; then while IFS= read -r h; do form+=(--data-urlencode "settings-general-allowed_hosts=$h"); done <<<"$want"
+        else form=(--data-urlencode "settings-general-allowed_hosts="); fi
+    fi
+    out=$(scurl -sS -m 20 -w $'\n%{http_code}' -X POST -H "X-API-KEY: $key" "${form[@]}" "$url/api/system/settings" 2>&1) || out+=$'\n000'
+    code=${out##*$'\n'}
+    [[ "$code" =~ ^2 ]] || { wfail "bazarr: its host names were refused [HTTP $code]: $(oneline "${out%$'\n'*}")"; return 0; }
+    cur=$(scurl -sS -m 20 -H "X-API-KEY: $key" "$url/api/system/settings" 2>&1)
+    have=$(jq -r '.general.allowed_hosts // [] | .[]' <<<"$cur" 2>/dev/null | tr 'A-Z' 'a-z' | sed 's/\.$//' | grep -v '^$' || true)
+    if [[ "$(sort <<<"$have")" == "$(sort <<<"$want")" ]]; then
+        if gate_trusted bazarr; then ok "bazarr: answers only the names it is reached by ($(paste -sd' ' <<<"$want"))"
+        elif [[ -n "$want" ]]; then ok "bazarr: answers the host names you set ($(paste -sd' ' <<<"$want")) — the stack's taken off"
+        else ok "bazarr: answers any host name again — its port is open to your network"; fi
+    else
+        wfail "bazarr: took its host names [HTTP $code] but reads back otherwise — check its Settings → General → Allowed hosts"
+    fi
+}
 
 # ---- bazarr ----
 BAZARR_KEY_WAIT=90   # seconds a first start may take to write its key
@@ -87,6 +140,7 @@ bazarr_wire() { # wire's setup (lib/wire.sh): its key and readiness, analytics o
     fi
     bazarr_analytics_off "$bkey" "$burl"
     bazarr_login
+    bazarr_allowed_hosts
 }
 
 bazarr_analytics_read() { # KEY URL -> true|false (anything else: Bazarr's answer, rc 1)
