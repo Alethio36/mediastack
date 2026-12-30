@@ -607,6 +607,47 @@ for c in "172.31.250.2 172.31.250.2/32 0" "172.31.250.2 172.31.250.0/24 0" "172.
 done
 awk '/^qbittorrent_wire\(\)/,/^}/' services/qbittorrent/qbittorrent.sh | grep -A1 '^    qb_bind_tun0$' | grep '^    qb_gate_trust$' >/dev/null || fail_ "wire qbit: the gate's bypass after the tunnel bind"; pass
 
+# ---- qBittorrent: each download in its category's folder, on the data drive ----
+# Automatic management was off (qBittorrent's default) and the arrs send a category, never a folder:
+# every grab went to the image's /downloads/ — not mounted, "Permission denied" (the test box, Dec 2026)
+qs() { # qs PREFS-JSON DRY NOTAKE -> "fails=N posts=N tmm=T path=P temp=E"
+    ( WIRE_DRY=$2 WIRE_FAILS=0 NOTAKE=$3 QB_COOKIE=${NOCOOKIE-jar}; rm -f "$T/qs-posts"; printf '%s' "$1" > "$T/qs"
+      qb_api() { case "$1" in
+          /app/preferences) cat "$T/qs" ;;
+          /app/setPreferences) echo "${2#json=}" >> "$T/qs-posts"
+              (( NOTAKE )) || { jq -c --argjson w "${2#json=}" '. + $w' "$T/qs" > "$T/qs.n" && mv "$T/qs.n" "$T/qs"; } ;;
+          esac; }
+      qb_save_paths > "$T/qs-out" 2>&1
+      echo "fails=$WIRE_FAILS posts=$( [[ -f "$T/qs-posts" ]] && wc -l < "$T/qs-posts" || echo 0) $(jq -r '"tmm=\(.auto_tmm_enabled) path=\(.save_path) temp=\(.temp_path_enabled)"' "$T/qs")" )
+}
+QI='{"auto_tmm_enabled":false,"save_path":"/downloads/","temp_path_enabled":false,"temp_path":"/downloads/incomplete/"}'
+[[ "$(qs "$QI" 0 0)" == "fails=0 posts=1 tmm=true path=/data/torrent temp=false" ]] && grep -q "OK qbittorrent: each download lands in its category's folder, the rest under /data/torrent" "$T/qs-out" \
+    || fail_ "the image's defaults: automatic management on, the data drive the default, read back: $(qs "$QI" 0 0) $(cat "$T/qs-out")"; pass
+[[ "$(qs '{"auto_tmm_enabled":true,"save_path":"/data/torrent/","temp_path_enabled":false}' 0 0)" == "fails=0 posts=0 tmm=true path=/data/torrent/ temp=false" ]] \
+    || fail_ "set already (its trailing slash is the same folder): nothing written"; pass
+[[ "$(qs '{"auto_tmm_enabled":true,"save_path":"/data/torrent","temp_path_enabled":true,"temp_path":"/data/torrent/incomplete"}' 0 0)" == "fails=0 posts=1 tmm=true path=/data/torrent temp=false" ]] \
+    || fail_ "an incomplete folder of its own: taken off"; pass
+[[ "$(qs "$QI" 1 0)" == "fails=0 posts=0 tmm=false path=/downloads/ temp=false" ]] && grep -q "would: qbittorrent: each download in its category's folder" "$T/qs-out" \
+    || fail_ "a dry run: says what it would do, writes nothing: $(cat "$T/qs-out")"; pass
+[[ "$(qs "$QI" 0 1)" == "fails=1 posts=1 tmm=false path=/downloads/ temp=false" ]] && grep -q 'reads back otherwise' "$T/qs-out" \
+    || fail_ "accepted but not taken: a failure: $(cat "$T/qs-out")"; pass
+[[ "$(NOCOOKIE='' qs "$QI" 0 0)" == "fails=0 posts=0 tmm=false path=/downloads/ temp=false" ]] || fail_ "no session: skipped"; pass
+awk '/^qbittorrent_wire\(\)/,/^}/' services/qbittorrent/qbittorrent.sh | grep -A1 '^    qb_gate_trust$' | grep '^    qb_save_paths$' >/dev/null || fail_ "wire qbit: where downloads land, set every wire"; pass
+grep -q 'qb_save_ok' <(declare -f qbittorrent_doctor_tun0) || fail_ "doctor judges where qBittorrent's downloads land"; pass
+# its categories: made, or their folder put back (a folder of its own sent every grab elsewhere)
+qc() { # qc CATEGORIES-JSON NAME -> "fails=N calls=..."
+    ( WIRE_DRY=0 WIRE_FAILS=0; rm -f "$T/qc-calls"
+      qb_api() { echo "$*" >> "$T/qc-calls"; }
+      qb_category "$1" "$2" > "$T/qc-out" 2>&1
+      echo "fails=$WIRE_FAILS calls=$( [[ -f "$T/qc-calls" ]] && paste -sd'|' "$T/qc-calls" || echo none)" )
+}
+[[ "$(qc '{}' movies)" == "fails=0 calls=/torrents/createCategory category=movies savePath=/data/torrent/movies" ]] || fail_ "missing: made with its folder: $(qc '{}' movies)"; pass
+[[ "$(qc '{"movies":{"name":"movies","savePath":"/data/torrent/movies"}}' movies)" == "fails=0 calls=none" ]] || fail_ "there, its folder right: untouched"; pass
+[[ "$(qc '{"movies":{"name":"movies","savePath":"/data/torrent/movies/"}}' movies)" == "fails=0 calls=none" ]] || fail_ "there, its folder with a trailing slash: the same, untouched"; pass
+[[ "$(qc '{"movies":{"name":"movies","savePath":"/downloads/movies"}}' movies)" == "fails=0 calls=/torrents/editCategory category=movies savePath=/data/torrent/movies" ]] \
+    && grep -q "category 'movies' files into /data/torrent/movies" "$T/qc-out" || fail_ "there, its folder elsewhere: put back: $(qc '{"movies":{"name":"movies","savePath":"/downloads/movies"}}' movies)"; pass
+[[ "$(qc '{"movies":{"name":"movies","savePath":""}}' movies)" == "fails=0 calls=/torrents/editCategory category=movies savePath=/data/torrent/movies" ]] || fail_ "there, no folder at all: put back"; pass
+
 # ---- invite with Wizarr: --link-only prints the link alone (the panel's copy button copies all) ----
 wi() { # wi [EXPIRES] [LINK-ONLY] -> what wizarr_invite printed
     ( env_get() { case "$1" in WIZARR_API_KEY) echo KEY ;; STACK_DOMAIN) echo media.example.com ;; esac; }

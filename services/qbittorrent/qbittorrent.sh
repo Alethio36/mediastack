@@ -90,6 +90,31 @@ qb_gate_trust() { # requires QB_COOKIE — the gate's bypass set (or taken away)
     fi
 }
 
+# ---- where downloads land: each in its category's folder, on the data drive ----
+# qBittorrent files a torrent in its category's folder only with Automatic
+# Torrent Management on — off by default — and the arrs send a category, never
+# a folder, so every grab went to the image's default /downloads/: not mounted,
+# "Permission denied" (the test box, Dec 2026). Were it writable, the files
+# would sit inside the container: gone at the next recreate, never a hardlink
+# into the library. The default folder is on the data drive too, for a torrent
+# added with no category; no separate incomplete folder (the same drive).
+QB_SAVE_ROOT=/data/torrent
+qb_save_ok() { # qb_save_ok PREFS-JSON — rc 0 when downloads land by category, the rest under QB_SAVE_ROOT
+    jq -e --arg r "$QB_SAVE_ROOT" '.auto_tmm_enabled == true and ((.save_path // "") | rtrimstr("/")) == $r and .temp_path_enabled == false' <<<"$1" >/dev/null
+}
+qb_save_paths() { # requires QB_COOKIE — automatic management on, the default folder on the data drive; read back
+    [[ -n "$QB_COOKIE" ]] || { info "no qBittorrent session — where its downloads land unchecked"; return 0; }
+    local cur
+    cur=$(qb_api /app/preferences) || { wfail "qbittorrent: its preferences are unreadable — where its downloads land unchecked: $(oneline "$cur")"; return 0; }
+    if ! qb_save_ok "$cur"; then
+        w_would "qbittorrent: each download in its category's folder (automatic management on), the rest under $QB_SAVE_ROOT" || return 0
+        qb_api /app/setPreferences "json=$(jq -cn --arg r "$QB_SAVE_ROOT" '{auto_tmm_enabled: true, save_path: $r, temp_path_enabled: false}')" >/dev/null || true   # the read-back below is the verdict
+        cur=$(qb_api /app/preferences) || { wfail "qbittorrent: its preferences are unreadable after the change: $(oneline "$cur")"; return 0; }
+        qb_save_ok "$cur" || { wfail "qbittorrent: took the change but reads back otherwise — check Tools → Options → Downloads (Default Torrent Management Mode: Automatic, default save path $QB_SAVE_ROOT, no incomplete folder)"; return 0; }
+    fi
+    ok "qbittorrent: each download lands in its category's folder, the rest under $QB_SAVE_ROOT"
+}
+
 qbittorrent_gate_login() { # `disable authentik` (GATE_UNTRUSTED=1): its login back for everyone, proven — a failure counts in WIRE_FAILS
     qb_login "$(env_get QBITTORRENT_USER)" "$(env_get QBITTORRENT_PASSWORD)" \
         || { wfail "qbittorrent: cannot sign in with the stored login to take its portal bypass away — $QB_LOGIN_BODY"; return 0; }
@@ -227,25 +252,36 @@ qbittorrent_wire() {
     # even a firewall wipe inside gluetun cannot make qbit talk past tun0
     qb_bind_tun0
     qb_gate_trust
+    qb_save_paths
     # categories: one per service that sends it downloads (mediastack.category:
     # each arr instance, LazyLibrarian's books), distinct save paths = hardlink discipline
     [[ -n "$QB_COOKIE" ]] || { info "no qBittorrent session — its API key and categories skipped"; return 0; }
     qb_key_sync
-    local existing s cat cexists
+    local existing s cat
     existing=$(qb_api /torrents/categories || true)
     render   # in this scope: each $(svc_label) below reuses it (render's CACHING SEMANTICS)
     for s in $(svc_enabled_managed); do
         cat=$(svc_label "$s" mediastack.category); [[ -n "$cat" ]] || continue
-        cexists=no; grep -q "\"$cat\"" <<<"$existing" && cexists=yes
-        ensure_resource "$cexists" "create category '$cat' -> /data/torrent/$cat" \
-            "category '$cat' exists" "category '$cat' creation failed" \
-            -- qb_api /torrents/createCategory "category=$cat" "savePath=/data/torrent/$cat"
+        qb_category "$existing" "$cat"
     done
-    # manual grabs from prowlarr get their own bucket
-    cexists=no; grep -q '"prowlarr"' <<<"$existing" && cexists=yes
-    ensure_resource "$cexists" "create category 'prowlarr' -> /data/torrent/prowlarr (manual grabs)" \
-        "category 'prowlarr' exists" "category 'prowlarr' creation failed" \
-        -- qb_api /torrents/createCategory "category=prowlarr" "savePath=/data/torrent/prowlarr"
+    qb_category "$existing" prowlarr "(manual grabs)"   # manual grabs from prowlarr get their own bucket
+}
+
+qb_category() { # qb_category CATEGORIES-JSON NAME [NOTE] — the category made, or its folder put back where the stack files it (QB_SAVE_ROOT/NAME)
+    local want="$QB_SAVE_ROOT/$2" have cexists=no
+    jq -e --arg c "$2" 'has($c)' <<<"$1" >/dev/null 2>&1 && cexists=yes
+    if [[ "$cexists" == yes ]]; then
+        have=$(jq -r --arg c "$2" '.[$c].savePath // ""' <<<"$1")
+        if [[ "${have%/}" != "$want" ]]; then
+            ensure_resource no "category '$2': its folder ${have:-(none)} -> $want" \
+                "category '$2' files into $want" "category '$2': its folder could not be set" \
+                -- qb_api /torrents/editCategory "category=$2" "savePath=$want"
+            return 0
+        fi
+    fi
+    ensure_resource "$cexists" "create category '$2' -> $want${3:+ $3}" \
+        "category '$2' exists" "category '$2' creation failed" \
+        -- qb_api /torrents/createCategory "category=$2" "savePath=$want"
 }
 
 # ---- its API key (qBittorrent 5.2+): what the arrs, Prowlarr and Cleanuparr sign in with ----
@@ -335,6 +371,12 @@ if svc_enabled qbittorrent && [[ "$(c_state "$(svc_cname qbittorrent)")" == runn
         else
             [[ "$iface" == tun0 ]] && ok "qBittorrent transfers bound to tun0" \
                 || warn "qBittorrent is NOT bound to tun0 (currently: '${iface:-unset}') — fix: ./mediastack.sh wire qbittorrent"
+        fi
+        local prefs; prefs=$(qb_api /app/preferences 2>/dev/null || true)
+        if qb_save_ok "$prefs"; then ok "qBittorrent files each download in its category's folder (under $QB_SAVE_ROOT)"
+        else d_fail "qBittorrent does not file downloads in their category's folders" \
+                "automatic management is off or its default folder is not $QB_SAVE_ROOT — the arrs' grabs land where nothing imports them, or fail" \
+                "./mediastack.sh wire qbittorrent"
         fi
     else
         warn "could not sign in to qBittorrent to verify the tun0 bind"

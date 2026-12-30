@@ -49,7 +49,9 @@ client's own forwarded-address header ([docs/design-logins.md](../../docs/design
 - **Downloads** go to `data/torrent/<category>`: one category per app that
   sends it work (each arr's, LazyLibrarian's `books`, Prowlarr's `prowlarr`).
   The arrs see the same folders, so an import is a hardlink — no copy, the
-  torrent seeding on.
+  torrent seeding on. Automatic torrent management is on, so a category's
+  folder is used (the arrs send a category, never a folder); a torrent added
+  with none lands in `data/torrent`.
 - **Port forwarding**, where the VPN provider gives a port: it listens on that
   port, its random port and UPnP off, set again when the port changes
   ([docs/design-vpn.md](../../docs/design-vpn.md)).
@@ -63,7 +65,7 @@ The ones that touch qBittorrent; every option is in
 ```
 ./mediastack.sh status qbittorrent            # a deep view: state, health, version, address
 ./mediastack.sh logs qbittorrent              # its log, live (--no-follow: what is there now)
-./mediastack.sh wire qbittorrent              # its login, API key, tun0 bind, gate trust, categories
+./mediastack.sh wire qbittorrent              # its login, API key, tun0 bind, gate trust, where downloads land, categories
 ./mediastack.sh leak-test                     # proves its traffic stays in the tunnel
 ./mediastack.sh credentials qbittorrent       # its login, and what it is for
 ./mediastack.sh set-credentials qbit          # a new login — Lidarr and LazyLibrarian follow (the others hold its key)
@@ -79,8 +81,12 @@ The ones that touch qBittorrent; every option is in
   download-client entry signs in with it (above).
 - **Transfers bound to the tunnel** (`tun0`): on top of gluetun's kill switch,
   even a firewall gone wrong inside gluetun cannot send them past the tunnel.
-- **Its categories**, each with its own folder (above), and `prowlarr` for
-  grabs from Prowlarr's own search.
+- **Its categories**, each with its own folder (above) — a folder changed in
+  its UI is put back — and `prowlarr` for grabs from Prowlarr's own search.
+- **Where downloads land**: automatic torrent management on, the default
+  folder `/data/torrent`, no separate incomplete folder. Off (qBittorrent's
+  default), every grab went to the image's `/downloads/`, which is not
+  mounted; `doctor` fails if it is off.
 - **The gate's trust** of Traefik's address while the portal guards it, taken
   away — and its login proven to ask again — before the portal goes.
 
