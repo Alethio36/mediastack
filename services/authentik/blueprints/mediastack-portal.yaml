@@ -751,7 +751,9 @@ entries:
   # task: no request), mediastack's calls (their agent says mediastack/ —
   # AK_AGENT), authentik's outposts, people using the portal (sign-up, a reset,
   # their own settings: the flow executor), a person's own account, tokens,
-  # sessions and sign-in devices. One message per person and object every 10
+  # sessions and sign-in devices, and the roles authentik makes for itself
+  # (ak-managed-role--user-N, when a person makes their first app password:
+  # the check list, 29 Dec 2026). One message per person and object every 10
   # minutes: an editor saved five times is one change. The transport is wire's,
   # as the lockout's (wire_authentik_alerts).
   - model: authentik_events.notificationwebhookmapping
@@ -796,6 +798,8 @@ entries:
         app = str(m.get("app") or "")
         kind = str(m.get("model_name") or "")
         if kind.endswith("device") or (app, kind) in (("authentik_core", "token"), ("authentik_core", "authenticatedsession")):
+            return False
+        if str(m.get("name") or "").startswith("ak-managed-role--"):
             return False
         if (app, kind) == ("authentik_core", "user") and str(m.get("pk")) == str(who.get("pk")):
             return False

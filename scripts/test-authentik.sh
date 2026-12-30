@@ -2194,6 +2194,10 @@ out=$(change_says model_updated '{"pk":11,"username":"robin"}' "$RULE" "$BROWSER
     || fail_ "a person's own account: quiet"; pass
 [[ "$(change_says model_created '{"pk":11,"username":"robin"}' '{"pk":"t","app":"authentik_core","name":"phone","model_name":"token"}' "$BROWSER")" == quiet ]] \
     || fail_ "an app password (a token): quiet"; pass
+[[ "$(change_says model_created '{"pk":10,"username":"tester"}' '{"pk":"r","app":"authentik_rbac","name":"ak-managed-role--user-10","model_name":"role"}' '{"path":"/api/v3/core/tokens/","method":"POST","user_agent":"Mozilla/5.0"}')" == quiet ]] \
+    || fail_ "the role authentik makes for a person's first app password (ak-managed-role--): quiet"; pass
+[[ "$(change_says model_created '{"pk":11,"username":"robin"}' '{"pk":"r2","app":"authentik_rbac","name":"editors","model_name":"role"}' "$BROWSER")" == notify* ]] \
+    || fail_ "a role a person adds in the screens: still told"; pass
 [[ "$(change_says model_updated '{"pk":3,"username":"ak-outpost-abc"}' '{"pk":"o","app":"authentik_outposts","name":"ldap","model_name":"outpost"}' '{"path":"/api/v3/outposts/instances/o/","user_agent":"goauthentik.io/outpost/2026.8"}')" == quiet ]] \
     || fail_ "authentik's outposts: quiet"; pass
 [[ "$(change_says model_updated '{"pk":11,"username":"robin"}' "$RULE" "$BROWSER" 1)" == quiet ]] \
