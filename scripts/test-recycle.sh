@@ -167,8 +167,8 @@ grep -q 'Recycle bin emptied' "$T/notified" && grep -q 'radarr: 1 file(s), 3.0Ki
 # the digest: what moved in since the last one, once
 rm -f "$T/notified"; state_del "$RECYCLE_DIGEST_STATE"; recycle_digest
 grep -q '1 file(s) moved in since' "$T/notified" && grep -q '(sonarr 1)' "$T/notified" || fail_ "the digest: what moved in, per arr: $(cat "$T/notified" 2>/dev/null)"; pass
-rm -f "$T/notified"   # at once: since the last digest, nothing moved in
-recycle_digest
+rm -f "$T/notified"   # a second on: since the last digest, nothing moved in (whole minutes, and whole seconds, told it again: CI, 31 Dec 2026)
+sleep 1; recycle_digest
 [[ ! -e "$T/notified" ]] || fail_ "nothing moved in since: no digest: $(cat "$T/notified")"; pass
 
 # no arr enabled: no recycle bin to have, and doctor does not ask for one

@@ -387,13 +387,15 @@ recycle_empty() { # recycle_empty [ARR] [--older-than DAYS] [--yes] — what goe
 
 recycle_digest() { # nightly (with the manifest): what the arrs moved in since the last digest, to ops — nothing moved, nothing said
     recycle_on || return 0
-    local root since now mins s n b lines="" total_n=0 total_b=0 u
+    local root since now s n b lines="" total_n=0 total_b=0 u
     root=$(recycle_root); sudo test -d "$root" || return 0
-    now=$EPOCHSECONDS; since=$(state_get "$RECYCLE_DIGEST_STATE"); [[ "$since" =~ ^[0-9]+$ ]] || since=$(( now - 86400 ))
-    mins=$(( (now - since + 59) / 60 ))
+    # to the microsecond: a file moved in earlier in the second of the last digest was told by it (CI, 31 Dec 2026)
+    now=${EPOCHREALTIME/,/.}; since=$(state_get "$RECYCLE_DIGEST_STATE"); [[ "$since" =~ ^[0-9]+(\.[0-9]+)?$ ]] || since=$(( EPOCHSECONDS - 86400 ))
     for s in $(arr_instances); do
         sudo test -d "$root/$s" || continue
-        read -r n b < <(sudo find "$root/$s" -type f -cmin "-$mins" -printf '%s\n' 2>/dev/null | awk '{ n++; b += $1 } END { printf "%d %d\n", n, b }')
+        # moved in after the last digest: whole minutes (-cmin, rounded up) told a file moved in within
+        # the minute before it again (CI, 31 Dec 2026)
+        read -r n b < <(sudo find "$root/$s" -type f -newerct "@$since" -printf '%s\n' 2>/dev/null | awk '{ n++; b += $1 } END { printf "%d %d\n", n, b }')
         (( n )) || continue
         total_n=$((total_n + n)); total_b=$((total_b + b)); lines+="$s $n, "
     done
@@ -402,5 +404,5 @@ recycle_digest() { # nightly (with the manifest): what the arrs moved in since t
     u=$(recycle_usage) || u=""
     # shellcheck disable=SC2086  # three numbers (or none)
     set -- $u
-    notify ops "Recycle bin" "$total_n file(s) moved in since $(date -d "@$since" '+%a %H:%M') (${lines%, }), $(recycle_h "$total_b") — an upgrade's old copy or a delete, kept $(recycle_days) days.${1:+ The bin holds $(recycle_h "$1"); the media drive has $(recycle_h "$3") free.}"$'\n'"See: \`./mediastack.sh recycle\`" info
+    notify ops "Recycle bin" "$total_n file(s) moved in since $(date -d "@${since%.*}" '+%a %H:%M') (${lines%, }), $(recycle_h "$total_b") — an upgrade's old copy or a delete, kept $(recycle_days) days.${1:+ The bin holds $(recycle_h "$1"); the media drive has $(recycle_h "$3") free.}"$'\n'"See: \`./mediastack.sh recycle\`" info
 }
