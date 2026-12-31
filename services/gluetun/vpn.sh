@@ -333,6 +333,7 @@ cmd_vpn_guard() {
     if (( boot )); then maint_lock "the boot guard" "$MAINT_WAIT" || die "vpn-guard: an update or backup held the stack for $(( MAINT_WAIT / 3600 )) hours"
     else maint_lock vpn-guard 0; fi
     (( boot )) && stopped_recover
+    (( boot )) && runs_cut_notify   # a run the shutdown stopped part way: ops told now (lib/runs.sh)
     (( boot )) && dns_heal --wait
     local gcn; gcn=$(svc_cname gluetun)
     if [[ $(c_state "$gcn") == absent ]]; then

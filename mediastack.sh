@@ -1801,6 +1801,7 @@ main() {
         own|read) ;;
         *) die "registry: '$cmd' has no lock column (lock, own or read) — VERBS, mediastack.sh" ;;
     esac
+    shutdown_hold_for "$cmd"   # a reboot refused while it runs (lib/runs.sh)
     "cmd_${cmd//-/_}" "$@"
 }
 

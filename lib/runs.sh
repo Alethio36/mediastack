@@ -315,6 +315,62 @@ run_fds_close() { # in a background helper: let go of the record's pipes, so the
     return 0
 }
 
+# ---- a shutdown refused while the stack is half way through a change ----
+# A reboot typed during a run killed it part way (the test box, 29 Dec 2026: the night's update, while it
+# pulled). While a run has the stack half changed — a restore, a rollback, an upgrade, a rotation, an update
+# recreating containers, a backup with services stopped — it holds systemd's shutdown lock, and a reboot or
+# power-off is refused with why ("systemctl reboot -i" overrides; systemd 257 holds root to it too). The lock
+# is systemd's alone, nothing on disk: it ends with the hold's release, or with this run's process however it
+# ends (tail --pid: an upgrade's exec keeps the pid, a kill -9 ends it).
+SHUTDOWN_DEPTH=0 SHUTDOWN_PID="" SHUTDOWN_OWNER=""
+SHUTDOWN_SYSTEMD=${SHUTDOWN_SYSTEMD:-/run/systemd/system}   # its presence: systemd runs this host (tests point it away: testhead.sh, CI)
+shutdown_hold() { # shutdown_hold WHAT — refuse a shutdown until the matching release, or until this run ends
+    SHUTDOWN_DEPTH=$(( SHUTDOWN_DEPTH + 1 ))
+    (( SHUTDOWN_DEPTH == 1 )) || return 0
+    [[ -d "$SHUTDOWN_SYSTEMD" ]] || return 0   # no systemd here: no shutdown it could refuse
+    command -v systemd-inhibit >/dev/null || { warn "a reboot is not refused while $1 runs: no systemd-inhibit on this host"; return 0; }
+    local who="mediastack ($$)" i
+    ( run_fds_close; exec sudo -n systemd-inhibit --what=shutdown --mode=block --who="$who" \
+        --why="$1 is running — wait for it to finish, or: systemctl reboot -i" tail --pid="$$" -f /dev/null ) </dev/null >/dev/null 2>&1 &
+    SHUTDOWN_PID=$! SHUTDOWN_OWNER=$BASHPID
+    for (( i = 0; i < 10; i++ )); do
+        systemd-inhibit --list --no-pager --no-legend 2>/dev/null | grep -F "$who" >/dev/null && return 0
+        sleep 0.2
+    done
+    warn "a reboot is not refused while $1 runs: systemd did not take the stack's shutdown lock (systemd-inhibit --list)"
+}
+shutdown_release() { # shutdown_release — the matching hold's end; the lock goes with the outermost one
+    (( SHUTDOWN_DEPTH > 0 )) && SHUTDOWN_DEPTH=$(( SHUTDOWN_DEPTH - 1 ))
+    (( SHUTDOWN_DEPTH == 0 )) || return 0
+    # only the shell that took it ends it: a subshell's copy of the counter must not end its parent's lock
+    if [[ -n "$SHUTDOWN_PID" && "$SHUTDOWN_OWNER" == "$BASHPID" ]]; then kill "$SHUTDOWN_PID" 2>/dev/null || true; SHUTDOWN_PID=""; fi
+    return 0
+}
+SHUTDOWN_HOLD_VERBS=" restore rollback upgrade rotate-secrets "   # the whole run: half done, each leaves the stack half changed
+shutdown_hold_for() { # shutdown_hold_for VERB — main(): the verbs held for their whole run
+    [[ "$SHUTDOWN_HOLD_VERBS" == *" $1 "* ]] && shutdown_hold "mediastack $1"
+    return 0
+}
+
+# at boot: a run the shutdown stopped part way is told to ops now, not by the next morning's doctor
+RUNS_CUT_TOLD=runs-cut-told   # local/state: the records already told
+runs_cut_notify() {
+    local bt f verb by started rc step told lines="" n=0
+    bt=$(awk '$1 == "btime" { print $2 }' /proc/stat 2>/dev/null); [[ "$bt" =~ ^[0-9]+$ ]] || return 0
+    told=$(state_get "$RUNS_CUT_TOLD")
+    while IFS=$'\t' read -r f verb by started rc step; do
+        [[ -n "$f" ]] || continue
+        (( $(stat -c %Y "$f") <= bt )) || continue           # it ended before this boot: the shutdown ended it
+        [[ $'\n'"$told"$'\n' != *$'\n'"${f##*/}"$'\n'* ]] || continue
+        lines+="${lines:+$'\n'}- $verb (started $started, by $by)${step:+, in \"$step\"} — its record: local/runs/${f##*/}"
+        told+="${told:+$'\n'}${f##*/}"; n=$((n + 1))
+    done < <(run_stopped 2; run_unfinished 2 | awk -F'\t' -v OFS='\t' '{ print $1, $2, $3, $4, "-", "" }')
+    (( n )) || return 0
+    warn "the host restarted while $n run(s) were going — what came after did not run:"$'\n'"$lines"
+    notify ops "Restarted during a run" "The host restarted while $n run(s) were going; what came after did not run:"$'\n'"$lines"$'\n'"Doctor lists them too. A restore cut off is the one to finish first: \`./mediastack.sh restore\` again." warning
+    state_set "$RUNS_CUT_TOLD" "$(tail -n 50 <<<"$told")"
+}
+
 run_record_end() { # run_record_end RC — on exit: restore the screen, let the stamper write the footer
     local rc=${RUN_SIGNALLED:-$1} o e s1 s2 p waited=0
     (( RUN_OWNER )) || return 0

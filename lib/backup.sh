@@ -387,6 +387,7 @@ stopped_run() { # stopped_run WHAT "SVC..." CMD [ARG...] — stop SVC ("" = what
     # is from before — forgotten, or the leak gate at the start waits it out
     local gip="" rc=0
     if [[ " $svcs " == *" gluetun "* ]]; then gip=$(gluetun_addr); fi
+    shutdown_hold "mediastack $what (services stopped)"   # until they are up again (released below, whatever the work did)
     (
         trap stopped_restart EXIT
         trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
@@ -404,6 +405,7 @@ stopped_run() { # stopped_run WHAT "SVC..." CMD [ARG...] — stop SVC ("" = what
     # parent still read it running)
     # shellcheck disable=SC2034  # the inspect cache lives in the entrypoint (CACHE RULE at c_inspect)
     INSPECT_JSON=""
+    shutdown_release
     return "$rc"
 }
 
@@ -1043,6 +1045,7 @@ update_apply() { # update_apply [--restore] TARGET... — apply the pulled image
     if [[ "${1:-}" == --restore ]]; then restored=1; APPLY_VERB=restore; shift; fi
     edge_pages_state "$APPLY_VERB"   # an app down meanwhile says why (services/traefik/pages.sh); cleared when the run ends, or by up
     targets=("$@"); UPDATE_GUARDED=0
+    shutdown_hold "mediastack $APPLY_VERB (recreating containers)"   # released below; a die ends the run, and the lock with it
     vgrp=" $(vpn_group | paste -sd' ') "
     for t in "${targets[@]}"; do
         if [[ "$t" == gluetun ]] && { (( restored )) || gluetun_recreates; }; then gchg=1; fi
@@ -1068,6 +1071,7 @@ update_apply() { # update_apply [--restore] TARGET... — apply the pulled image
         esac
     fi
     UPDATE_GCHG=$gchg
+    shutdown_release
 }
 
 # An app's own word on a pulled image, before it is applied: <svc>_update_ready

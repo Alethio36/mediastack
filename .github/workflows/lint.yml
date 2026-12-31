@@ -3,6 +3,10 @@ on: [push, pull_request]
 jobs:
   lint:
     runs-on: ubuntu-24.04   # pinned: ubuntu-latest moves to 26.04 gradually; move deliberately
+    env:
+      # the runner is a systemd host: a test's update or restore would ask its logind for the stack's
+      # shutdown lock (lib/runs.sh); scripts/test-shutdown-hold.sh tests the lock with its own fakes
+      SHUTDOWN_SYSTEMD: /nonexistent
     steps:
       - uses: actions/checkout@v5
         with:

@@ -18,6 +18,8 @@ lib=${0##*/}; lib=$(mktemp ".${lib%.sh}.XXXXXX")
 T=$(mktemp -d)
 trap 'rm -rf "$lib" "$T"' EXIT
 sed '$d' mediastack.sh > "$lib"
+# a systemd host: no test asks its logind for the stack's shutdown lock (lib/runs.sh; test-shutdown-hold.sh fakes it)
+export SHUTDOWN_SYSTEMD=${SHUTDOWN_SYSTEMD:-/nonexistent}
 # shellcheck disable=SC1090
 source "$lib"
 

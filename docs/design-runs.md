@@ -156,6 +156,26 @@ journal: the run's own words, without sudo's `COMMAND=` audit lines (which
 carry home paths) — the 12 Nov notice showed four of them for one useful
 line.
 
+## A reboot refused while the stack is half changed (31 Dec 2026)
+
+A reboot typed during the night's update killed it part way (the test box, 29
+Dec 2026); nothing had warned. While a run has the stack half changed — a
+`restore`, a `rollback`, an `upgrade` or a `rotate-secrets` (the whole run), an
+update's or a restore's recreate of containers, a backup with services stopped
+(that part alone) — it holds systemd's shutdown lock (`systemd-inhibit
+--what=shutdown --mode=block`), and a reboot or power-off is refused, saying
+which run and how to go ahead anyway (`systemctl reboot -i`). systemd 257 holds
+root to it too (proven on Debian 13). The lock is systemd's alone, nothing on
+disk, and it ends with the run's process however that ends (`tail --pid`: an
+upgrade's hand-over keeps the pid, a `kill -9` ends it). A plain image pull or
+a read-only check holds nothing: a reboot is refused only when it would leave
+something half done.
+
+What no lock stops — a power cut, the hypervisor stopping the machine, `reboot
+-f`, an override — the run records catch: at boot the boot guard tells ops which
+runs the shutdown cut (a signal's exit, or no footer at all), and doctor lists
+them for 7 days. A restore cut off is the one to finish first.
+
 ## The support bundle
 
 ### Usage — **agreed**
