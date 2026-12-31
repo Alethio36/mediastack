@@ -886,6 +886,13 @@ _doctor_runs() { # runs that never finished (lib/runs.sh): a dropped SSH session
         warn "a run never finished: $verb (started $started, by $by) — what it did last: local/runs/${f##*/}"
         n=$((n + 1))
     done < <(run_unfinished 7)
+    local rc step why
+    while IFS=$'\t' read -r f verb by started rc step; do
+        [[ -n "$f" ]] || continue
+        case $rc in 129) why="its terminal hung up" ;; 130) why="Ctrl-C" ;; *) why="a reboot, a shutdown or a kill" ;; esac
+        warn "a run was stopped part way: $verb (started $started, by $by) — exit $rc, $why${step:+, in \"$step\"}: what came after did not run — its record: local/runs/${f##*/}"
+        n=$((n + 1))
+    done < <(run_stopped 7)
     (( n )) || ok "every run of the last 7 days finished (local/runs/)"
     if [[ -n "$(rotate_inflight)" ]]; then
         d_fail "a rotation never finished: $(rotate_inflight) was in flight (local/rotate/journal)" \

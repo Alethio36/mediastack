@@ -203,6 +203,18 @@ kill "$alive" 2>/dev/null || true
     || fail_ "not a finished run, one still going, or one older than 7 days: $out"; pass
 reset; mkdir -p "$T/local/runs"; out=$(bash -c "source \"\$T/fx.sh\"; _doctor_runs")
 [[ "$out" == *"every run of the last 7 days finished"* ]] || fail_ "none unfinished: said so: $out"; pass
+# a run a signal ended has its footer, yet what came after never ran (the test box, 29 Dec 2026: the night's
+# update, killed by a reboot while it pulled, read "every run finished")
+reset; mkdir -p "$T/local/runs"; d=$T/local/runs
+{ hdr "update --auto" "systemd mediastack-update" 2026-12-29T04:00:05-08:00; echo "04:00:12 ── Update: restore point first ────────"
+  echo "04:04:17 ── Pulling images ────────────────────────────"; echo "04:04:17 :: pulling from registries"; printf -- '---\nexit:     143 after 295s\n'; } > "$d/20261229-040005-update--auto-815923.log"
+{ hdr "leak-test" terminal t; printf -- '---\nexit:     2 after 9s\n'; } > "$d/20261229-050000-leak-test-1.log"
+{ hdr "wire" terminal t; echo "01:00:00 ── wire: jellyfin (1 of 2) ──────"; printf -- '---\nexit:     130 after 3s\n'; } > "$d/20261229-010000-wire-2.log"
+out=$(bash -c "source \"\$T/fx.sh\"; _doctor_runs")
+[[ "$out" == *"a run was stopped part way: update --auto (started 2026-12-29T04:00:05-08:00, by systemd mediastack-update) — exit 143, a reboot, a shutdown or a kill, in \"Pulling images\": what came after did not run — its record: local/runs/20261229-040005-update--auto-815923.log"* ]] \
+    || fail_ "a run a signal ended: named, its signal, the step it was in, its record: $out"; pass
+[[ "$out" == *"wire (started t, by terminal) — exit 130, Ctrl-C, in \"wire: jellyfin (1 of 2)\""* && "$out" != *leak-test* && "$out" != *"every run"* ]] \
+    || fail_ "Ctrl-C said as such; a run that failed on its own is not one: $out"; pass
 
 # ---- who started it ----
 by() { local f; f=$(rec fx); footer "$f" >/dev/null; sed -n 4p "$f"; }   # read once finished: its last step rewrites it (the scrub), and a read then found it empty

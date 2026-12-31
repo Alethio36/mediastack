@@ -236,6 +236,20 @@ run_unfinished() { # run_unfinished DAYS -> one line per run from the last DAYS 
     done
 }
 
+run_stopped() { # run_stopped DAYS -> one line per run from the last DAYS days a signal ended: FILE<TAB>verb<TAB>by<TAB>started<TAB>exit<TAB>its last step
+    # its footer is written (exit 129, 130, 143), so it counts as finished — yet what came after the signal never
+    # ran: the 29 Dec update, killed by a reboot while it pulled, read "every run finished" (the test box, Dec 2026)
+    local f rc step since=$(( EPOCHSECONDS - $1 * 86400 ))
+    for f in "$(run_records_dir)"/*.log; do
+        [[ -e "$f" ]] || continue
+        (( $(stat -c %Y "$f") >= since )) || continue
+        rc=$(tail -n 1 "$f"); [[ "$rc" =~ ^exit:\ +(129|130|143)\  ]] || continue
+        rc=${BASH_REMATCH[1]}
+        step=$(sed -n '/^[0-9:]* ── /{ s/^[0-9:]* ── //; s/ ─.*$//; p; }' "$f" | tail -n 1)   # its last section's title
+        printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$f" "$(sed -n 's/^verb: *//p' "$f")" "$(sed -n 's/^by: *//p' "$f")" "$(sed -n 's/^started: *//p' "$f")" "$rc" "$step"
+    done
+}
+
 run_record_start() { # run_record_start VERB ARG... — record this run, or carry on the record this process inherited
     on_exit run_record_end   # also arms the EXIT trap: main() may run in a subshell (a test), which has none of its own
     if [[ -n "${MS_RUN_RECORD:-}" ]]; then
