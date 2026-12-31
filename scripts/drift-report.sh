@@ -95,10 +95,14 @@ END {
         dt = (TM[s, int((c1 + c2) / 2)] - TM[s, int((b1 + b2) / 2)]) / 86400
         growth = (dt > 0) ? (mC - mB) / dt : 0
         # its swing within the middle third: a sawtooth (a log that rotates) swings wide and comes back;
-        # growth counts only when the thirds move apart by more than half that swing
+        # growth counts only when the thirds move apart by more than half that swing. And it must go on
+        # into the last third: a step up before the middle, then level, moves the first two apart and
+        # leaves only noise between the last two (qBittorrent getting work: a leak half the time on noise
+        # alone, found by its test, 31 Dec 2026). Steady growth, even slowing, keeps moving: the last two
+        # apart by more than a quarter of the first two
         lo = V[s, b1]; hi = V[s, b1]
         for (i = b1; i <= b2; i++) { if (V[s, i] < lo) lo = V[s, i]; if (V[s, i] > hi) hi = V[s, i] }
-        rising = (mC > mB && mB > mA && growth > 0 && (mC - mA) > (hi - lo) / 2)
+        rising = (mC > mB && mB > mA && growth > 0 && (mC - mA) > (hi - lo) / 2 && (mC - mB) > (mB - mA) / 4)
         if (bad) { fails++; continue }   # past its limit or unreadable already: that is the finding
         # a pile with a retention: it grows to its limit by design, and the limit rule above holds it
         if (index(s, "pile/") == 1 && lim != "") { printf "ok   %s: within its retention (%s of %s)\n", s, human(V[s, m]), human(lim); continue }

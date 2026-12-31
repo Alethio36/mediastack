@@ -58,13 +58,14 @@ health_sample
 
 # ---- doctor's judgement, on 48 hours of made-up samples (every 15 minutes) ----
 mk() { # mk FILE — a leak (sonarr), a flat noisy app (jellyfin), a start-up that levels off (bazarr), a process leak (radarr), a core held (lidarr), a core held 2 h (prowlarr)
-    awk -v now="$EPOCHSECONDS" 'BEGIN { srand(7)
+    awk -v now="$EPOCHSECONDS" -v seed=7 'function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }   # its own: mawk ignores the srand seed (Debian mawk 1.3.4: random on every run)
+    BEGIN {
         for (i = 192; i >= 0; i--) { t = now - i * 900; h = (192 - i) / 4
-            printf "%d\tmem/sonarr\t%d\t-\n", t, 400e6 + h * 8e6 + rand() * 5e6
-            printf "%d\tmem/jellyfin\t%d\t-\n", t, 900e6 + rand() * 200e6
-            printf "%d\tmem/bazarr\t%d\t-\n", t, (h < 6 ? 100e6 + h * 50e6 : 400e6) + rand() * 2e6
+            printf "%d\tmem/sonarr\t%d\t-\n", t, 400e6 + h * 8e6 + rnd() * 5e6
+            printf "%d\tmem/jellyfin\t%d\t-\n", t, 900e6 + rnd() * 200e6
+            printf "%d\tmem/bazarr\t%d\t-\n", t, (h < 6 ? 100e6 + h * 50e6 : 400e6) + rnd() * 2e6
             printf "%d\tpids/radarr\t%d\t-\n", t, 40 + int(h * 2)
-            printf "%d\tpids/jellyfin\t%d\t-\n", t, 60 + int(rand() * 4)
+            printf "%d\tpids/jellyfin\t%d\t-\n", t, 60 + int(rnd() * 4)
             printf "%d\tcpu/lidarr\t%.1f\t-\n", t, (h > 40 ? 97 : 4)
             printf "%d\tcpu/prowlarr\t%.1f\t-\n", t, (h > 46 ? 99 : 2)
             printf "%d\tcpu/jellyfin\t%.1f\t-\n", t, (i == 3 ? 20 : 95) } }' > "$1"
@@ -82,13 +83,14 @@ out=$(apphealth_judge "$T/s.tsv" "$T/d.tsv" 2>&1)
 [[ "$out" == *"most memory now: jellyfin "*", sonarr "*", bazarr "* ]] || fail_ "who holds the memory, the most first: $out"; pass
 # ---- growth judged within one run (the test box, Dec 2026: six apps that stepped up from idle to busy across
 #      restarts read as leaks) — qBittorrent's real pattern, every 15 minutes over 48 h ----
-awk -v now="$EPOCHSECONDS" 'BEGIN { srand(3)
+awk -v now="$EPOCHSECONDS" -v seed=3 'function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }   # its own: mawk ignores the srand seed (Debian mawk 1.3.4: random on every run)
+BEGIN {
     for (i = 192; i >= 0; i--) { t = now - i * 900; h = (192 - i) / 4
         run = (h < 20 ? 1 : (h < 26 ? 2 : (h < 34 ? 3 : 4)))          # restarted at 20 h, 26 h, 34 h (the 14 h since: one run)
         base = (run == 1 ? 19e6 : 57e6); if (run == 4) base = 21e6 + (h > 40 ? 36e6 : 0)   # a step up when it got work, then level
-        printf "%d\tmem/qbittorrent\t%d\t-\n", t, base + rand() * 2e6
+        printf "%d\tmem/qbittorrent\t%d\t-\n", t, base + rnd() * 2e6
         printf "%d\trun/qbittorrent\t%d\t-\n", t, now - 200000 + run * 1000
-        printf "%d\tmem/sonarr\t%d\t-\n", t, (h < 34 ? 300e6 : 300e6 + (h - 34) * 12e6) + rand() * 3e6   # leaking within its run
+        printf "%d\tmem/sonarr\t%d\t-\n", t, (h < 34 ? 300e6 : 300e6 + (h - 34) * 12e6) + rnd() * 3e6   # leaking within its run
         printf "%d\trun/sonarr\t%d\t-\n", t, now - 200000 + (h < 34 ? 1 : 2) * 1000 } }' > "$T/r.tsv"
 out=$(apphealth_judge "$T/r.tsv" "$T/none-disk.tsv" 2>&1)
 [[ "$out" != *"qbittorrent: its memory"* ]] || fail_ "steps up across restarts, level within each run: no leak: $out"; pass

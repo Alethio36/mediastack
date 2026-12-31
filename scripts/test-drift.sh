@@ -21,11 +21,12 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 
 # gen NAME KIND [SEED] -> 48h of samples ("EPOCH NAME VALUE LIMIT")
 gen() {
-    awk -v name="$1" -v kind="$2" -v seed="${3:-7}" 'BEGIN {
-        srand(seed); t0 = 1764000000
+    awk -v name="$1" -v kind="$2" -v seed="${3:-7}" 'function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }   # its own: mawk ignores the srand seed (Debian mawk 1.3.4: random on every run)
+    BEGIN {
+        t0 = 1764000000
         for (i = 0; i < 192; i++) {
             t = t0 + i * 900; h = i / 4; d = h / 24; lim = "-"; v = 0
-            noise = (rand() - 0.5) * 10
+            noise = (rnd() - 0.5) * 10
             if (kind == "flat")      v = 100 + noise
             if (kind == "leak")      v = 100 + 20 * d + noise                                # ~20 a day on 100: 20%/day
             if (kind == "sawtooth")  v = (i % 24) * 4 + noise / 5                        # up for 6 h, then reset
