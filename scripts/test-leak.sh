@@ -143,13 +143,37 @@ HOK=0 tun '{"ip":"203.0.113.9"}'
 [[ $(lt_exit_code) == 2 ]] || fail_ "no usable host record: UNPROVEN, not a pass"; pass
 
 # ---- UDP ----
-udp() { EXEC_OUT=$1; lt_reset; lt_udp_identity mediastack-gluetun 1 > "$T/out" 2>&1; }
+# Google's resolver names the subnet; Akamai's nameserver the address, asked only when Google names none
+# (the test box, 30 Dec 2026: Google left the subnet out once — UNPROVEN on one answer alone)
+AKAMAI_OUT=""
+sudo() { [[ "$2" == exec ]] || return 1; echo "$*" >> "$T/udp_asked"
+    case "$*" in *akamai*) echo "$AKAMAI_OUT" ;; *) echo "$EXEC_OUT" ;; esac; }
+sleep() { :; }   # vpn_try's gap between tries
+udp() { EXEC_OUT=$1; AKAMAI_OUT=${2:-}; rm -f "$T/udp_asked"; lt_reset; lt_udp_identity mediastack-gluetun 1 > "$T/out" 2>&1; }
+AK_OK=$'Server:\t\tns1-1.akamaitech.net\nAddress:\t193.108.88.1:53\n\nNon-authoritative answer:\nName:\twhoami.akamai.net\nAddress: 203.0.113.77\n'
 udp $'o-o.myaddr.l.google.com\ttext = "172.253.11.26"\no-o.myaddr.l.google.com\ttext = "edns0-client-subnet 203.0.113.0/24"'
-[[ $(lt_exit_code) == 0 ]] || fail_ "the VPN's subnet: PASS — $(cat "$T/out")"; pass
+[[ $(lt_exit_code) == 0 ]] && grep -q "OK UDP exits from 203.0.113.0/24 (Google's resolver)" "$T/out" && ! grep -q akamai "$T/udp_asked" \
+    || fail_ "the VPN's subnet: PASS, Akamai never asked — $(cat "$T/out")"; pass
 udp 'o-o.myaddr.l.google.com text = "edns0-client-subnet 198.51.101.0/24"'
 [[ $(lt_exit_code) == 1 ]] || fail_ "the host network's subnet: FAIL"; pass
-udp 'o-o.myaddr.l.google.com text = "172.253.11.26"'
-[[ $(lt_exit_code) == 2 ]] || fail_ "no client subnet in the answer: UNPROVEN"; pass
+udp 'o-o.myaddr.l.google.com text = "172.253.11.26"' "$AK_OK"
+[[ $(lt_exit_code) == 0 ]] && grep -q "OK UDP exits from 203.0.113.77 (Akamai's nameserver (Google's resolver named no subnet in 3 tries))" "$T/out" \
+    && [[ "$(grep -c myaddr "$T/udp_asked")" == 3 ]] || fail_ "no subnet from Google in 3 tries: Akamai's address judged, PASS — $(cat "$T/out")"; pass
+udp 'o-o.myaddr.l.google.com text = "172.253.11.26"' "${AK_OK/203.0.113.77/198.51.100.7}"
+[[ $(lt_exit_code) == 1 ]] && grep -q "THIS HOST'S OWN address (Akamai's nameserver" "$T/out" || fail_ "Akamai names the host's own address: FAIL — $(cat "$T/out")"; pass
+udp 'o-o.myaddr.l.google.com text = "172.253.11.26"' "${AK_OK/203.0.113.77/198.51.103.9}"
+[[ $(lt_exit_code) == 1 ]] && grep -q "inside your own network's block 198.51.100.0/22 (Akamai's nameserver" "$T/out" || fail_ "Akamai names an address of the host's network: FAIL — $(cat "$T/out")"; pass
+udp 'o-o.myaddr.l.google.com text = "172.253.11.26"' $'Server:\t\tns1-1.akamaitech.net\nAddress:\t193.108.88.1:53\n\n** server can\'t find whoami.akamai.net: REFUSED'
+[[ $(lt_exit_code) == 2 ]] && grep -q "UNPROVEN: UDP exit: Google's resolver reported no client subnet in 3 tries (.*172.253.11.26.*), and Akamai's nameserver gave no address (.*REFUSED" "$T/out" \
+    || fail_ "neither names one: UNPROVEN with both answers (the server's own Address line is never taken) — $(cat "$T/out")"; pass
+# the subnet on a later try: Google's, no Akamai
+echo 0 > "$T/g_n"
+sudo() { [[ "$2" == exec ]] || return 1; echo "$*" >> "$T/udp_asked"; local n; n=$(( $(cat "$T/g_n") + 1 )); echo "$n" > "$T/g_n"
+    (( n >= 2 )) && { echo 'o-o.myaddr.l.google.com text = "edns0-client-subnet 203.0.113.0/24"'; return 0; }; echo 'text = "172.253.11.26"'; }
+rm -f "$T/udp_asked"; lt_reset; lt_udp_identity mediastack-gluetun 1 > "$T/out" 2>&1
+[[ $(lt_exit_code) == 0 ]] && grep -q "(Google's resolver)" "$T/out" && ! grep -q akamai "$T/udp_asked" || fail_ "the subnet on the second try: PASS — $(cat "$T/out")"; pass
+unset -f sleep
+sudo() { [[ "$2" == exec ]] || return 1; echo "$EXEC_OUT"; return "$EXEC_RC"; }
 
 # ---- resolvers (bash.ws) ----
 BWS_ID=c11558d8cf7d7d5f BWS_JSON=""

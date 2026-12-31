@@ -17,7 +17,8 @@
 #   host side    RIPEstat: your address, its network (ASN) and that network's
 #                IPv4 blocks, kept in local/host-identity, refreshed once a day
 #   tunnel side  Mullvad's checker (the exit address), Google's resolver (the
-#                UDP client subnet), bash.ws (which resolvers answer) — asked
+#                UDP client subnet; Akamai's nameserver the UDP address when
+#                Google names none), bash.ws (which resolvers answer) — asked
 #                from inside gluetun, so they only ever see the VPN's address
 # The comparison is local: a tunnel address that is one of yours, or inside
 # your network's blocks, is a leak. docs/privacy.md lists every flow.
@@ -203,16 +204,39 @@ lt_tunnel_ip() { # lt_tunnel_ip GLUETUN HOSTID_OK — the exit address (Mullvad'
     fi
 }
 
-lt_udp_identity() { # lt_udp_identity GLUETUN HOSTID_OK — Google's resolver, asked over plain UDP, names the subnet the query came from
-    local gcn=$1 hok=$2 out net m
-    out=$(gluetun_probe "$gcn" nslookup -type=txt o-o.myaddr.l.google.com 8.8.8.8 2>&1 || true)
+lt_udp_google() { # lt_udp_google GLUETUN -> the subnet Google's resolver saw the UDP query from; rc 1 with its answer when it names none
+    local out net
+    out=$(gluetun_probe "$1" nslookup -type=txt o-o.myaddr.l.google.com 8.8.8.8 2>&1 || true)
     net=$(grep -oE 'edns0-client-subnet [0-9.]+/[0-9]+' <<<"$out" | awk 'NR == 1 { print $2 }' || true)
-    [[ -n "$net" ]] || { lt_unproven "UDP exit: Google's resolver reported no client subnet ($(oneline "$out"))"; return 0; }
-    (( hok )) || { lt_unproven "UDP exit $net not compared: $HOSTID_WHY"; return 0; }
-    if m=$(hostid_get prefix | ip4_in_prefixes "${net%/*}"); then
-        lt_fail "UDP leaves from $net, inside your own network's block $m — UDP (torrents' main protocol) bypasses the VPN"
+    [[ -n "$net" ]] || { printf '%s' "$out"; return 1; }
+    echo "$net"
+}
+lt_udp_akamai() { # lt_udp_akamai GLUETUN -> the address Akamai's own nameserver saw the UDP query from; rc 1 with its answer when it gives none
+    local out ip
+    out=$(gluetun_probe "$1" nslookup whoami.akamai.net ns1-1.akamaitech.net 2>&1 || true)
+    # the answer's Address, after its Name (the first Address line is the server asked)
+    ip=$(awk '/^Name:[[:space:]]*whoami\.akamai\.net/ { n = 1; next } n && /^Address:/ { print $2; exit }' <<<"$out")
+    ip4_valid "$ip" || { printf '%s' "$out"; return 1; }
+    echo "$ip"
+}
+lt_udp_identity() { # lt_udp_identity GLUETUN HOSTID_OK — where a plain UDP query leaves from: Google's resolver names its subnet,
+    # Akamai's nameserver its address when Google does not (Google leaves the subnet out now and then: the test box,
+    # 30 Dec 2026, one run in many — UNPROVEN on one answer alone)
+    local gcn=$1 hok=$2 out net m from gwhy
+    if vpn_try out lt_udp_google "$gcn"; then net=$out; from="Google's resolver"
     else
-        lt_pass "UDP exits from $net: the VPN's side, not yours"
+        gwhy=$(oneline "$out")
+        out=$(lt_udp_akamai "$gcn") \
+            || { lt_unproven "UDP exit: Google's resolver reported no client subnet in $VPN_TRIED tries ($gwhy), and Akamai's nameserver gave no address ($(oneline "$out"))"; return 0; }
+        net=$out; from="Akamai's nameserver (Google's resolver named no subnet in $VPN_TRIED tries)"
+    fi
+    (( hok )) || { lt_unproven "UDP exit $net not compared: $HOSTID_WHY"; return 0; }
+    if [[ "$net" != */* ]] && hostid_get ip | grep -xF "$net" >/dev/null; then
+        lt_fail "UDP leaves from $net, THIS HOST'S OWN address ($from) — UDP (torrents' main protocol) bypasses the VPN"
+    elif m=$(hostid_get prefix | ip4_in_prefixes "${net%/*}"); then
+        lt_fail "UDP leaves from $net, inside your own network's block $m ($from) — UDP (torrents' main protocol) bypasses the VPN"
+    else
+        lt_pass "UDP exits from $net ($from): the VPN's side, not yours"
     fi
 }
 

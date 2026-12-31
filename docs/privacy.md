@@ -26,7 +26,7 @@ downloads to your home.
 | Cloudflare and Google (a ping to 1.1.1.1 or 8.8.8.8 every minute), cloudflare.com and github.com (a TLS handshake every 5 minutes) | gluetun's own health check | that a gluetun runs |
 | With Unbound recursive: the root servers, each top-level domain's (`.com`, `.org`, ...) and each site's own name servers | Unbound, for every app in the tunnel | each only its part of every name (Unbound tells each server only as much as it answers for) — unencrypted past the VPN's exit, as DNS between servers always is, so your VPN provider could read them too |
 | With Unbound over TLS: the servers you name (`UNBOUND_TLS_SERVERS`) | Unbound, for every app in the tunnel | every name those apps look up — encrypted on the way |
-| Mullvad's address checker, Google's resolver, bash.ws | `leak-test` and `doctor` | the VPN's exit address and which resolvers answer for it |
+| Mullvad's address checker, Google's resolver, Akamai's nameserver (only when Google's answer names no subnet), bash.ws | `leak-test` and `doctor` | the VPN's exit address and which resolvers answer for it |
 
 **Why public resolvers and not your VPN provider's DNS:** many queries from
 the same VPN exit mix with other people's, so a resolver cannot build a
@@ -194,7 +194,8 @@ databases), and Jellyfin's plugin repositories (above: its own, and the search p
   a random time (`host-identity`, its own timer) — never inside a leak-test, so
   no run asks about your home address and the VPN's side by side.
 - **The VPN side**, from inside gluetun: Mullvad's checker gives the exit
-  address, Google's resolver the subnet a UDP query came from, bash.ws every
+  address, Google's resolver the subnet a UDP query came from (Akamai's
+  nameserver its address, when Google's answer leaves the subnet out), bash.ws every
   resolver that answered ten never-seen names.
 - **What the host itself sees**, with no outside party at all: every
   connection the host tracks from gluetun's address (conntrack) must go to the
