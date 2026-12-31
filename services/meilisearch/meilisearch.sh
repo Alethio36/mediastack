@@ -14,11 +14,13 @@ meilisearch_questions() { # the questionnaire: its master key (a machine secret)
 # ---- its API, from inside its own container ----
 # The master key goes in on stdin, into curl as a header file: sudo logs a
 # command line, ps shows one (printf is the shell's own). The body, when there
-# is one, follows the key on stdin.
-MEILI_CODE_F=""
+# is one, follows the key on stdin. Its HTTP code goes to a file named by
+# this run's PID: meili_api runs inside $( ) and its caller reads the code
+# after (a name made inside the $( ) never reached the caller — every code
+# read 000, the first wire on the test box, 31 Dec 2026)
+MEILI_CODE_F="${TMPDIR:-/tmp}/.mediastack-meili-code.$$"
 meili_api() { # meili_api METHOD PATH [json] -> the body on stdout; rc 0 on 2xx (meili_code: its HTTP code; 000 when nothing answered)
     local m=$1 p=$2 b=${3:-} out
-    [[ -n "$MEILI_CODE_F" ]] || MEILI_CODE_F=$(mktemp)
     out=$( { printf '%s\n' "$(env_get MEILI_MASTER_KEY)"; printf '%s' "$b"; } | sudo docker exec -i "$(svc_cname meilisearch)" sh -c '
         IFS= read -r k; body=$(cat)
         if [ -n "$body" ]; then
@@ -26,7 +28,9 @@ meili_api() { # meili_api METHOD PATH [json] -> the body on stdout; rc 0 on 2xx 
         else
             printf "Authorization: Bearer %s\n" "$k" | curl -s -m 20 -X "$1" -H @- -w "\n%{http_code}" "http://127.0.0.1:7700$2"   # addr-ok: the same loopback. curl-ok: the same
         fi' _ "$m" "$p" 2>/dev/null) || true
-    printf '%s' "${out##*$'\n'}" > "$MEILI_CODE_F"
+    local code=${out##*$'\n'}
+    [[ "$code" =~ ^[0-9]{3}$ ]] || code=000   # no answer at all (docker exec refused, no curl): nothing answered
+    printf '%s' "$code" > "$MEILI_CODE_F"
     [[ "$out" == *$'\n'* ]] && printf '%s' "${out%$'\n'*}"
     [[ "$(meili_code)" =~ ^2 ]]
 }
@@ -95,7 +99,11 @@ meilisearch_update_probe() { # the search index survived the update (an index fr
         else info "search index: empty (an empty library? Jellyfin's own search answers meanwhile)"; fi
         return 0
     fi
-    warn "search index GONE after the update (Meilisearch answers HTTP $(meili_code)) — Jellyfin's own search answers meanwhile; rebuild it: ./mediastack.sh wire jellyfin"
+    if [[ "$(meili_code)" == 404 ]]; then
+        warn "search index GONE after the update — Jellyfin's own search answers meanwhile; rebuild it: ./mediastack.sh wire jellyfin"
+    else
+        warn "search index unconfirmed after the update: Meilisearch did not answer (HTTP $(meili_code)) — Jellyfin's own search answers meanwhile"
+    fi
     warn "if Meilisearch itself does not start: ./mediastack.sh rollback meilisearch"
     return 1
 }

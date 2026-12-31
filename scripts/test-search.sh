@@ -119,6 +119,25 @@ o=$( source services/meilisearch/meilisearch.sh; env_set MEILI_MASTER_KEY sekrit
 [[ "$o" == '{"key":"k"} rc=0 code=201' ]] && ! grep -q sekrit "$T/argv" && [[ "$(head -n1 "$T/stdin")" == sekrit-master ]] && grep -q '"uid":"u"' "$T/stdin" \
     || fail_ "the master key on stdin only, the body after it, the code kept: $o / $(cat "$T/argv")"; pass
 
+# the real calls in the real order, a made-up Meilisearch behind docker exec: its first key made, then kept.
+# Each call runs inside $( ) and its caller reads the code after — every code read 000 when the code file
+# was named inside the $( ) (the first wire on the test box, 31 Dec 2026: "did not answer [HTTP 000]")
+o=$( source services/meilisearch/meilisearch.sh; env_set MEILI_MASTER_KEY sekrit-master; rm -f "$T/fk" "$T/fcalls"
+     sudo() { local m=${*: -2:1} p=${*: -1} k body; IFS= read -r k; body=$(cat)
+              echo "$m $p" >> "$T/fcalls"; [[ "$k" == sekrit-master ]] || { printf '{"message":"bad key"}\n403'; return 0; }
+              case "$m $p" in
+                  "GET /keys/$MEILI_SEARCH_KEY_UID") if [[ -s "$T/fk" ]]; then cat "$T/fk"; printf '\n200'; else printf '{"code":"api_key_not_found"}\n404'; fi ;;
+                  "POST /keys") jq -c '. + {key: "made-by-meili"}' <<<"$body" > "$T/fk"; cat "$T/fk"; printf '\n201' ;;
+                  *) printf '{}\n500' ;;
+              esac; }
+     k1=$(meili_search_key); r1=$?; k2=$(meili_search_key); r2=$?
+     echo "$r1 $k1 $r2 $k2 | $(paste -sd'|' "$T/fcalls")" )
+[[ "$o" == "0 made-by-meili 0 made-by-meili | GET /keys/$MEILI_SEARCH_KEY_UID|POST /keys|GET /keys/$MEILI_SEARCH_KEY_UID" ]] \
+    || fail_ "the real calls: no key yet (404) makes it, the next run keeps it: $o"; pass
+o=$( source services/meilisearch/meilisearch.sh; env_set MEILI_MASTER_KEY x; sudo() { cat >/dev/null; return 1; }
+     m=$(meili_search_key); echo "$m rc=$?" )
+[[ "$o" == "Meilisearch did not answer for its keys [HTTP 000] rc=1" ]] || fail_ "nothing answers: 000, said: $o"; pass
+
 # ---- doctor ----
 doc() { reset; jellyfin_doctor_search key; }
 rm -f "$T/plugins"; echo '[]' > "$T/plugins"; doc; grep -q "DFAIL jellyfin: its search plugin is not installed" "$T/out" || fail_ "doctor: not installed: $(cat "$T/out")"; pass
@@ -140,6 +159,9 @@ reset; echo 50 > "$T/docs"; meilisearch_update_probe && grep -q "OK search index
 reset; echo 0 > "$T/docs"; meilisearch_update_probe && grep -q "INFO search index: empty" "$T/out" || fail_ "an empty index (an empty library): said, not a failure"; pass
 reset; : > "$T/noindex"; meilisearch_update_probe; rc=$?
 (( rc == 1 )) && grep -q "WARN search index GONE after the update" "$T/out" || fail_ "an index gone: the update's check fails"; pass
+reset; rc=0; ( meili_api() { echo 000 > "$T/mcode"; return 1; }; meilisearch_update_probe ) || rc=$?
+(( rc == 1 )) && grep -q "WARN search index unconfirmed after the update: Meilisearch did not answer (HTTP 000)" "$T/out" && ! grep -q GONE "$T/out" \
+    || fail_ "Meilisearch not answering is not an index gone: $(cat "$T/out")"; pass
 
 # ---- JellySearch retired: the migration ----
 : > "$ENV_FILE"; env_set COMPOSE_PROFILES jellyfin,meilisearch,jellysearch,seerr; env_set JELLYSEARCH_INDEX_CRON "0 0 0/2 ? * * *"; env_set JELLYSEARCH_UPDATE true
