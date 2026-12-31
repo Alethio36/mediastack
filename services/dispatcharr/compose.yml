@@ -62,6 +62,9 @@ services:
       mediastack.tier: "admin"   # channels and sources are set up here; the household watches in Jellyfin
       # its log lines carry their level after the time (2026-11-24 21:12:04,060 -0800 ERROR …); nginx's in brackets
       mediastack.errors: '^[0-9-]+ [0-9:,]+ [+-][0-9]{4} (error|critical) |\[(error|crit|alert|emerg)\]'
+      # its own "custom" M3U account (made by its first migration, for streams added by hand) has no URL and no
+      # file, and its nightly refresh logs both lines for it on every install (the test box, Dec 2026)
+      mediastack.errors.except: 'No M3U source available \(missing URL and file\)|Failed to refresh M3U groups for account [0-9]+: \(.Refresh in progress'
     healthcheck:
       # its version endpoint answers without a login once nginx and Django run
       test: ["CMD-SHELL", "curl -fsS --max-time 5 http://127.0.0.1:9191/api/core/version/ >/dev/null || exit 1"]

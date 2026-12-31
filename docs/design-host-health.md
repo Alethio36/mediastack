@@ -78,7 +78,26 @@ against its own history — the owner's calls, 21 Dec 2026:
 
 - **A kind** is a line reduced to its shape: numbers, ids, addresses, paths
   and quoted text taken out (`Couldn't connect to <url> after <n>s`). It
-  gets a number within its app, kept for good, never given twice.
+  gets a number within its app, kept for good, never given twice. A JSON line
+  (authentik's) is reduced by its message (`event`, `msg` or `message`): its
+  shape alone, every string a `<q>`, made most of its errors one kind
+  (31 Dec 2026).
+- **When it happened** is the time Docker stamped on the line, not the night
+  it was read: `log-errors show` gives the first and last as logged, each
+  line counted on its own day (31 Dec 2026: every error read as "first seen
+  06:00").
+- **The stack's own runs** are not counted. A backup, an update, an upgrade,
+  `up`, `wire`, a restore — every verb that starts, stops or changes the stack
+  — stops apps that others call, and those others log errors until they
+  reconnect: Cleanuparr, Bazarr and the arrs' health checks, every night at
+  the backup (the test box, 30 Dec 2026: nine bursts, each at one of the
+  stack's runs). A line logged during such a run (its run record,
+  `local/runs/`), from 30 seconds before it to 5 minutes after it ends, is the
+  run's: its own checks — up's health, wire, doctor, the leak gate — speak for
+  what it left broken. An error that goes on after is counted as ever.
+- **An app no longer enabled** (turned off, or retired) keeps its record — its
+  acknowledgements come back with it — but is not listed, nor counted by
+  doctor and the report; the list says how many.
 - **Which lines.** An app's labels: `mediastack.errors` (its error lines),
   `.errors.except` (routine ones it logs at that level), `.errors.fatal` and
   `mediastack.warnings` — warnings only where an app logs a level (the arrs,

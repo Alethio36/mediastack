@@ -223,6 +223,7 @@
         "mediastack.config": "true",
         "mediastack.desc": "Live TV — IPTV channels and their guide, one tuner in Jellyfin",
         "mediastack.errors": "^[0-9-]+ [0-9:,]+ [+-][0-9]{4} (error|critical) |\\[(error|crit|alert|emerg)\\]",
+        "mediastack.errors.except": "No M3U source available \\(missing URL and file\\)|Failed to refresh M3U groups for account [0-9]+: \\(.Refresh in progress",
         "mediastack.kinds": "recordings:/data/recordings",
         "mediastack.links": "livetv",
         "mediastack.managed": "true",

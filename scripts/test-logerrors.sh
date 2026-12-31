@@ -18,6 +18,10 @@
 #     counted; nothing on a quiet night
 #   * restore points carry the state; a rollback brings an app's back
 #   * the report and doctor: counts, never lines
+#   * a line's time is Docker's stamp (first, last, its day), the stamp off
+#     before the labels; a JSON line's kind is its message; a line logged in
+#     one of the stack's own runs (its record) or 5 minutes after is the run's;
+#     an app no longer enabled is not listed or counted, its record kept
 # Sources the real entrypoint (minus its last line, main "$@"); Docker,
 # notify and the state are stubs, the files live in the scratch directory.
 #
@@ -35,6 +39,8 @@ state_set() { ST[$1]=$2; }
 repo_owned() { :; }
 sudo() { "$@"; }
 leak_gate_closed() { return 1; }
+svc_enabled_managed() { printf '%s\n' sonarr radarr; }   # what is enabled: the apps listed, the report's and doctor's
+svc_shard() { printf '%s\n' "$@"; }
 svc_label() { # the arrs' labels as their compose files say; "plain": none
     case "$1:$2" in
         sonarr:mediastack.errors) echo '\[(Error|Fatal)\]' ;;
@@ -124,7 +130,7 @@ creep=0; for d in $(seq 15 21); do lines 25 "[Error] Slow sync of library @" | n
 
 # ---- numbers ----
 printf '7\tE\t%s\t%s\t1\t0\t-\t\t[Error] Old one\tx\n' "$EPOCHSECONDS" "$EPOCHSECONDS" > "$F"   # its "#next" line lost
-: > "$EV"; printf 'E\t[Error] Brand new\n' | logerr_merge "$F" "$EPOCHSECONDS" "$EV" > "$F.new"; mv "$F.new" "$F"
+: > "$EV"; printf 'E\t-\t[Error] Brand new\n' | logerr_merge "$F" "$EPOCHSECONDS" "$EV" > "$F.new"; mv "$F.new" "$F"
 grep -qP '^NEW\t8\t' "$EV" && grep -qxP '#next\t9' "$F" || fail_ "a number is never given twice: $(cat "$EV")"; pass
 
 # ---- ack, unack ----
@@ -159,9 +165,9 @@ unset 'ST[logerr-week-at]' 'ST[logerr-week-from]'; rm -f "$T/sent"; logerr_run
 ST[logerr-week-at]=$(( EPOCHSECONDS - 8 * DAY )); rm -f "$T/sent"; logerr_run
 [[ "$(cat "$T/sent")" == "ops|Log warnings this week: 1 new kind(s)|info" && "${ST[logerr-week-from]}" =~ ^[0-9]+$ ]] || fail_ "a week on: the roll-up, and the next one from here: $(cat "$T/sent" 2>/dev/null)"; pass
 printf '#next\t2\n1\tW\t%s\t%s\t0\t0\tnew\t\t[Warn] Old\tx\n' "$(( EPOCHSECONDS - 3 * DAY ))" "$EPOCHSECONDS" > "$T/w.tsv"
-: > "$EV"; printf 'W\t[Warn] Old\n' | logerr_merge "$T/w.tsv" "$EPOCHSECONDS" "$EV" "$(( EPOCHSECONDS - DAY ))" >/dev/null
+: > "$EV"; printf 'W\t-\t[Warn] Old\n' | logerr_merge "$T/w.tsv" "$EPOCHSECONDS" "$EV" "$(( EPOCHSECONDS - DAY ))" >/dev/null
 ! grep -q WARNWEEK "$EV" || fail_ "a warning first seen before the last roll-up is not in the next"; pass
-: > "$EV"; printf 'W\t[Warn] Old\n' | logerr_merge "$T/w.tsv" "$EPOCHSECONDS" "$EV" "$(( EPOCHSECONDS - 5 * DAY ))" >/dev/null
+: > "$EV"; printf 'W\t-\t[Warn] Old\n' | logerr_merge "$T/w.tsv" "$EPOCHSECONDS" "$EV" "$(( EPOCHSECONDS - 5 * DAY ))" >/dev/null
 grep -q WARNWEEK "$EV" || fail_ "one first seen after it is"; pass
 # its lock is the repo owner's, whoever made it (found live: the scheduled run is root's)
 repo_owned() { echo "$*" >> "$T/owned"; }; rm -f "$T/owned"; ( logerr_lock ); grep -qx "$LOGERR_DIR/.lock" "$T/owned" || fail_ "the lock handed to the repo owner"; pass
@@ -176,6 +182,56 @@ logerr_point_restore "$T/point" radarr >/dev/null
 awk -F'\t' '$1 == 1 { exit !($5 == 1) }' "$LOGERR_DIR/radarr.tsv" || fail_ "a rollback brings the app's acknowledgements back as they were"; pass
 logerr_point_restore "$T/point" ghost >/dev/null; [[ ! -e "$LOGERR_DIR/ghost.tsv" ]] || fail_ "an app the point has none for: nothing made"; pass
 grep -q 'logerr_point_save "$dest"' lib/backup.sh && grep -q 'logerr_point_restore "$broot/$from" "$m"' lib/backup.sh || fail_ "the backups and restore carry it"; pass
+
+# ---- when a line was logged: Docker's stamp, not the time it was read (the test box, 31 Dec 2026:
+#      every error "first seen" at 06:00, the doctor's time) ----
+out=$(printf '%s\n' '2026-12-30T11:24:17.220114815Z [Error] CommandExecutor: Http request timed out' '[Error] no stamp here' | logerr_lines sonarr)
+[[ "$out" == $'E\t1798629857\t[Error] CommandExecutor: Http request timed out\nE\t-\t[Error] no stamp here' ]] \
+    || fail_ "its time from the stamp (UTC), the stamp off the line; none: -: $out"; pass
+# the labels see the line without the stamp: theirs anchor at ^ (ErsatzTV's)
+( svc_label() { [[ "$2" != mediastack.errors ]] || echo '^\[[0-9:.]+ (ERR|FTL)\]'; }
+  out=$(echo '2026-12-30T04:20:33.935161232Z [20:20:33 ERR] An error occurred using the connection to database' | logerr_lines ersatztv)
+  [[ "$out" == $'E\t1798604433\t[20:20:33 ERR] An error occurred using the connection to database' ]] ) || fail_ "an anchored label (ErsatzTV's) matches a stamped line"; pass
+G="$T/g.tsv"; printf '#next\t1\n' > "$G"; NOWT=$(( 1798629857 + 2 * DAY ))
+: > "$EV"; printf '%s\n' '2026-12-30T11:24:17Z [Error] Timeout 1' '2026-12-31T09:00:00Z [Error] Timeout 2' '2026-12-30T11:20:00Z [Error] Timeout 3' \
+    | logerr_lines sonarr | logerr_merge "$G" "$NOWT" "$EV" > "$G.new"; mv "$G.new" "$G"
+awk -F'\t' 'NF >= 10 { exit !($3 == 1798629600 && $4 == 1798707600 && $8 == "20817:2,20818:1") }' "$G" \
+    || fail_ "first and last as logged, each line on its own day: $(cat "$G")"; pass
+[[ "$(cd "$T" && LOGERR_DIR=$T && TZ=UTC logerr_show g 1 | grep -E 'first|last' | paste -sd' ')" == *"first:  2026-12-30 11:20"*"last:   2026-12-31 09:00"* ]] \
+    || fail_ "show says when it was logged: $(cd "$T" && LOGERR_DIR=$T && TZ=UTC logerr_show g 1)"; pass
+
+# ---- a JSON line (authentik's): its message is the kind, not its shape ----
+J1='{"event": "Internal Server Error: /api/v3/flows/executor/mediastack-ldap-bind/", "exception": [{"exc_type": "OperationalError"}], "level": "error", "timestamp": "2026-12-29T12:05:04"}'
+J2='{"event": "Consumer encountered a connection error: connection failed", "level": "error", "logger": "dramatiq", "timestamp": "2026-12-29T12:05:05"}'
+J3='{"event": "Internal Server Error: /api/v3/core/users/", "exception": [{"exc_type": "OperationalError"}], "level": "error", "timestamp": "2026-12-30T01:00:00"}'
+printf '#next\t1\n' > "$G"; : > "$EV"
+printf '%s\n' "$J1" "$J2" "$J3" | logerr_lines plain | logerr_merge "$G" "$EPOCHSECONDS" "$EV" > "$G.new"; mv "$G.new" "$G"
+[[ "$(awk -F'\t' 'NF >= 10 { print $9 }' "$G" | paste -sd'|')" == "Internal Server Error: <path>|Consumer encountered a connection error: connection failed" ]] \
+    || fail_ "two kinds, by what they say (the paths one kind); the line kept as the sample: $(cut -f9,10 "$G")"; pass
+awk -F'\t' 'NF >= 10 && $1 == 1 { exit !(index($10, "{\"event\"") == 1) }' "$G" || fail_ "the sample is the line as logged"; pass
+
+# ---- the stack's own runs: their lines are theirs (the test box, 30 Dec 2026: Cleanuparr's and Bazarr's bursts at
+#      each backup and upgrade) ----
+logerr_quiet_verb backup && logerr_quiet_verb update && logerr_quiet_verb upgrade && logerr_quiet_verb wire && logerr_quiet_verb up \
+    && logerr_quiet_verb restore && logerr_quiet_verb vpn-guard --boot || fail_ "backup, update, upgrade, wire, up, restore, the boot guard: the stack's own stops and starts"; pass
+! logerr_quiet_verb doctor && ! logerr_quiet_verb vpn-watch && ! logerr_quiet_verb people-sync && ! logerr_quiet_verb backup verify && ! logerr_quiet_verb wire --verify \
+    && ! logerr_quiet_verb log-errors || fail_ "a read (doctor, verify, the 5-minute leak check, people-sync) is none"; pass
+R="$T/runs"; mkdir -p "$R"
+printf '# mediastack run\nverb:     backup --auto\nstarted:  2026-12-30T05:00:00-08:00\n---\n' > "$R/20261230-050000-backup--auto-1.log"; touch -d @1798635660 "$R/20261230-050000-backup--auto-1.log"   # ended 13:01 UTC
+printf '# mediastack run\nverb:     doctor --scheduled\nstarted:  2026-12-30T06:00:00-08:00\n---\n' > "$R/20261230-060000-doctor--scheduled-2.log"; touch -d @1798639300 "$R/20261230-060000-doctor--scheduled-2.log"
+printf '# mediastack run\nverb:     backup --auto\nstarted:  2026-12-20T05:00:00-08:00\n---\n' > "$R/20261220-050000-backup--auto-3.log"; touch -d @1797771700 "$R/20261220-050000-backup--auto-3.log"
+w=$(RUNS_DIR=$R logerr_quiet_windows 1798500000)
+[[ "$w" == $'1798635570\t1798635960\tbackup' ]] || fail_ "the backup's window: 30 s before it, 5 minutes after; the doctor and an old one not: $w"; pass
+out=$(printf 'E\t1798635500\tbefore\nE\t1798635700\tduring\nE\t1798635950\tafter, reconnecting\nE\t1798636000\tlater\nE\t-\tno time\n' | logerr_unquiet "$w")
+[[ "$out" == $'E\t1798635500\tbefore\nE\t1798636000\tlater\nE\t-\tno time' ]] || fail_ "the lines in it left out, the rest kept: $out"; pass
+grep -q 'docker logs --timestamps --since "$since" "$cn" 2>&1 | logerr_lines "$s" | logerr_unquiet "$quiet" | logerr_merge' lib/logerrors.sh \
+    || fail_ "the nightly read stamps each line and leaves the runs' out"; pass
+
+# ---- an app no longer enabled (retired: JellySearch, schema 73): its record kept, not listed, not counted ----
+printf '#next\t2\n1\tE\t1\t1\t0\t0\tnew\t\t[Error] gone app\tx\n' > "$LOGERR_DIR/jellysearch.tsv"
+out=$(logerr_list 2>&1)
+[[ "$out" == *"sonarr"* && "$out" != *"jellysearch"* && "$out" == *"not listed: 1 app(s) no longer enabled"* ]] || fail_ "a retired app: not listed, said, its file kept: $out"; pass
+[[ "$(logerr_summary | cut -f1 | sort | paste -sd' ')" == "radarr sonarr" && -f "$LOGERR_DIR/jellysearch.tsv" ]] || fail_ "nor counted by doctor and the report: $(logerr_summary | cut -f1)"; pass
 
 # ---- the report and doctor ----
 rep=$(report_sec_log_errors)
@@ -238,15 +294,24 @@ ak_label() { # ak_label SERVICE LABEL -> its value in services/authentik/compose
       '2026-12-29 05:00:12.456 PST [80] FATAL:  the database system is shutting down' \
       '2026-12-29 05:00:13.001 PST [12] FATAL:  could not open file "base/16384/2601": No such file or directory' \
       | logerr_lines authentik-db)
-  [[ "$out" == $'F\t2026-12-29 05:00:13.001 PST [12] FATAL:  could not open file "base/16384/2601": No such file or directory' ]] \
+  [[ "$out" == $'F\t-\t2026-12-29 05:00:13.001 PST [12] FATAL:  could not open file "base/16384/2601": No such file or directory' ]] \
       || { echo "authentik-db: a stop's two FATALs left out, a real one still fatal: $out"; exit 1; }
   for s in authentik authentik-worker authentik-ldap; do
       out=$(printf '%s\n' \
           '{"event": "Consumer encountered a connection error: connection failed: FATAL:  the database system is shutting down", "level": "critical", "logger": "dramatiq"}' \
           '{"event": "worker gone", "level": "fatal", "logger": "authentik"}' \
           | logerr_lines "$s")
-      [[ "$out" == $'F\t{"event": "worker gone", "level": "fatal", "logger": "authentik"}\nE\t{"event": "Consumer encountered a connection error: connection failed: FATAL:  the database system is shutting down", "level": "critical", "logger": "dramatiq"}' ]] \
+      [[ "$out" == $'E\t-\t{"event": "Consumer encountered a connection error: connection failed: FATAL:  the database system is shutting down", "level": "critical", "logger": "dramatiq"}\nF\t-\t{"event": "worker gone", "level": "fatal", "logger": "authentik"}' ]] \
           || { echo "$s: fatal by its level, a quoted Postgres FATAL an error: $out"; exit 1; }
   done ) || fail_ "authentik's labels: a stop is not fatal, a fatal level is"; pass
+# Dispatcharr's own empty "custom" M3U account: its nightly refresh's two lines are routine (the test box, Dec 2026)
+( svc_label() { awk -v l="      $2: " 'index($0, l) == 1 { v = substr($0, length(l) + 1); sub(/[[:space:]]+#.*/, "", v); print v; exit }' services/dispatcharr/compose.yml | sed "s/^'//; s/'\$//"; }
+  out=$(printf '%s\n' \
+      '2026-12-30 23:32:00,101 -0800 ERROR apps.m3u.tasks No M3U source available (missing URL and file)' \
+      "2026-12-30 23:32:00,202 -0800 ERROR apps.m3u.tasks Failed to refresh M3U groups for account 1: ('Refresh in progress...', None)" \
+      '2026-12-30 23:33:00,303 -0800 ERROR apps.m3u.tasks Failed to refresh M3U groups for account 2: HTTP 401' \
+      | logerr_lines dispatcharr)
+  [[ "$out" == $'E\t-\t2026-12-30 23:33:00,303 -0800 ERROR apps.m3u.tasks Failed to refresh M3U groups for account 2: HTTP 401' ]] \
+      || { echo "dispatcharr: the custom account's two lines left out, a real failure kept: $out"; exit 1; } ) || fail_ "Dispatcharr's routine M3U lines"; pass
 
 echo "test-logerrors: $checks checks passed"

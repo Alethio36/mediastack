@@ -47,6 +47,14 @@ logerr_current() { # logerr_current SVC FILE -> its state, less any kind its ign
 
 # state columns: NUM LEVEL(E|F|W) FIRST LAST ACKED(0|1) ACKDAY REASON COUNTS(day:n,...) SIGNATURE SAMPLE; one line "#next<TAB>N"
 LOGERR_AWK_NORM='
+# a JSON line (authentik, its worker and outpost): its message is the kind; its shape alone, every string
+# a <q>, made one kind of most of its errors (the test box, 31 Dec 2026)
+function jmsg(s,    v) {
+    if (s !~ /^[ \t]*\{/) return s
+    if (!match(s, /"(event|msg|message)"[ \t]*:[ \t]*"([^"\\]|\\.)*"/)) return s
+    v = substr(s, RSTART, RLENGTH); sub(/^"[a-z]*"[ \t]*:[ \t]*"/, "", v); sub(/"$/, "", v)
+    return v
+}
 function norm(s) {
     gsub(/\r/, "", s); gsub(/\033\[[0-9;]*[A-Za-z]/, "", s); gsub(/\t/, " ", s)
     gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^ "'"'"'<>()\[\]]+/, "<url>", s)
@@ -60,26 +68,43 @@ function norm(s) {
     return substr(s, 1, 160)
 }'
 
-logerr_lines() { # logerr_lines SVC < log -> LEVEL TAB LINE for each error (E), fatal (F) and warning (W) line, by its labels
-    # grep's ERE throughout (the labels' \b): awk's differs between gawk and mawk
-    local er ex fr wr log errs
+logerr_lines() { # logerr_lines SVC < log -> LEVEL TAB TIME TAB LINE for each error (E), fatal (F) and warning (W) line, by its labels
+    # TIME: when the line was logged, from Docker's own stamp (docker logs --timestamps), taken off before the
+    # labels see the line (theirs anchor at ^); "-" for a line with none (it counts as read now). It is the time
+    # log-errors show gives, not when the doctor read it (found 31 Dec 2026: every error "first seen" at 06:00).
+    # grep's ERE throughout (the labels' \b): awk's differs between gawk and mawk; the sets are line numbers
+    local er ex fr wr raw body ts e f w
     er=$(svc_label "$1" mediastack.errors); er=${er:-$LOG_ERRORS_DEFAULT}
     ex=$(svc_label "$1" mediastack.errors.except)
     fr=$(svc_label "$1" mediastack.errors.fatal); fr=${fr:-$LOGERR_FATAL_DEFAULT}
     wr=$(svc_label "$1" mediastack.warnings)
-    log=$(cat)
-    errs=$(grep -iE -- "$er" <<<"$log" || true)
+    raw=$(cat); [[ -n "$raw" ]] || return 0
+    ts=$(TZ=UTC awk '{ if ($0 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9][.0-9]*Z /)
+                           print mktime(substr($0, 1, 4) " " substr($0, 6, 2) " " substr($0, 9, 2) " " substr($0, 12, 2) " " substr($0, 15, 2) " " substr($0, 18, 2))
+                       else print "-" }' <<<"$raw")
+    body=$(sed -E 's/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.0-9]*Z //' <<<"$raw")
+    e=$(logerr_nums -i "$er" <<<"$body")
     # the default (no pattern of its own): words, so a line another level names is left out — case-sensitive, a level is written in capitals
-    [[ -n "$(svc_label "$1" mediastack.errors)" || -z "$errs" ]] || errs=$(grep -vE -- "$LOGERR_NOT_ERROR_LEVEL" <<<"$errs" || true)
-    [[ -z "$ex" || -z "$errs" ]] || errs=$(grep -viE -- "$ex" <<<"$errs" || true)
-    if [[ -n "$errs" ]]; then
-        { grep -iE -- "$fr" <<<"$errs" || true; } | sed 's/^/F\t/'
-        { grep -viE -- "$fr" <<<"$errs" || true; } | sed 's/^/E\t/'
+    [[ -n "$(svc_label "$1" mediastack.errors)" ]] || e=$(logerr_minus "$e" "$(logerr_nums "" "$LOGERR_NOT_ERROR_LEVEL" <<<"$body")")
+    [[ -z "$ex" ]] || e=$(logerr_minus "$e" "$(logerr_nums -i "$ex" <<<"$body")")
+    f=$(logerr_minus "$e" "$(logerr_minus "$e" "$(logerr_nums -i "$fr" <<<"$body")")")   # e and fr's both
+    e=$(logerr_minus "$e" "$f")
+    w=""
+    if [[ -n "$wr" ]]; then
+        w=$(logerr_minus "$(logerr_nums -i "$wr" <<<"$body")" "$(logerr_nums -i "$er" <<<"$body")")
+        [[ -z "$ex" ]] || w=$(logerr_minus "$w" "$(logerr_nums -i "$ex" <<<"$body")")
     fi
-    [[ -n "$wr" ]] || return 0
-    local warns; warns=$(grep -iE -- "$wr" <<<"$log" | grep -viE -- "$er" || true)
-    [[ -z "$ex" || -z "$warns" ]] || warns=$(grep -viE -- "$ex" <<<"$warns" || true)
-    [[ -z "$warns" ]] || sed 's/^/W\t/' <<<"$warns"
+    awk -v F=" ${f//$'\n'/ } " -v E=" ${e//$'\n'/ } " -v W=" ${w//$'\n'/ } " 'FNR == NR { t[FNR] = $0; next }
+        { k = " " FNR " "; l = index(F, k) ? "F" : index(E, k) ? "E" : index(W, k) ? "W" : ""
+          if (l != "") print l "\t" t[FNR] "\t" $0 }' <(printf '%s\n' "$ts") <(printf '%s\n' "$body")
+}
+logerr_nums() { # logerr_nums [-i|""] ERE < lines -> the numbers of the lines it matches
+    { grep -n${1:+i}E -- "$2" || true; } | cut -d: -f1
+}
+logerr_minus() { # logerr_minus A B -> the numbers in A and not in B (newline lists)
+    [[ -n "$1" ]] || return 0
+    [[ -n "$2" ]] || { printf '%s\n' "$1"; return 0; }
+    awk 'FNR == NR { b[$0]; next } !($0 in b)' <(printf '%s\n' "$2") <(printf '%s\n' "$1")
 }
 
 logerr_merge() { # logerr_merge STATE NOW EVENTS [WARN-FROM] < LEVEL TAB LINE (WARN-FROM: a warning first seen after it is the roll-up's) -> the new state on stdout; what happened to EVENTS (TYPE NUM LEVEL TONIGHT SIG DETAIL)
@@ -96,11 +121,17 @@ FNR == NR {
     k = $2 SUBSEP $9; K[++nk] = k; num[k] = $1; lvl[k] = $2; first[k] = $3; last[k] = $4; ack[k] = $5; ackd[k] = $6; why[k] = $7; cnts[k] = $8; sig[k] = $9; smp[k] = $10
     next
 }
-{   l = $1; line = substr($0, 3); s = norm(line); if (s == "") next
+{   # LEVEL TAB TIME TAB LINE: TIME when it was logged ("-": none, read now) — its day, its first and last
+    l = $1; t = ($2 == "-" || $2 == "") ? now : $2 + 0; line = substr($0, length($1) + length($2) + 3)
+    s = norm(jmsg(line)); if (s == "") next
     k = l SUBSEP s
-    if (!(k in num)) { K[++nk] = k; num[k] = nx++; lvl[k] = l; first[k] = now; last[k] = 0; ack[k] = 0; ackd[k] = today; why[k] = "new"; cnts[k] = ""; sig[k] = s
+    if (!(k in num)) { K[++nk] = k; num[k] = nx++; lvl[k] = l; first[k] = t; last[k] = 0; ack[k] = 0; ackd[k] = today; why[k] = "new"; cnts[k] = ""; sig[k] = s
                        smp[k] = substr(line, 1, 300); gsub(/\t/, " ", smp[k]); isnew[k] = 1 }
+    else if (isnew[k] && t < first[k] + 0) first[k] = t
     tonight[k]++
+    d = int(t / 86400); if (!((k, d) in TD)) TDL[k] = TDL[k] " " d; TD[k, d]++
+    if (!(k in tf) || t < tf[k]) tf[k] = t
+    if (t > tl[k] + 0) tl[k] = t
 }
 END {
     print "#next", nx
@@ -108,9 +139,9 @@ END {
         # the days kept, tonight added
         delete D; n = split(cnts[k], parts, ",")
         for (j = 1; j <= n; j++) { split(parts[j], dc, ":"); if (dc[1] + 0 >= today - keep) D[dc[1] + 0] += dc[2] }
-        if (c) D[today] += c
+        if (c) { nd = split(TDL[k], dl, " "); for (j = 1; j <= nd; j++) D[dl[j] + 0] += TD[k, dl[j]] }   # each line on the day it was logged
         out = ""; for (d = today - keep; d <= today; d++) if (d in D) out = out (out == "" ? "" : ",") d ":" D[d]
-        prevlast = last[k]; if (c) last[k] = now
+        prevlast = last[k]; if (c && tl[k] > last[k] + 0) last[k] = tl[k]
         ev = ""; detail = ""
         if (lvl[k] == "F") { if (c) ev = "FATAL" }
         else if (lvl[k] == "E") {
@@ -119,7 +150,7 @@ END {
                 # judged against its own days since it was acknowledged (that rate was called normal)
                 from = (ackd[k] + 0 > int(first[k] / 86400)) ? ackd[k] + 0 : int(first[k] / 86400)
                 nh = 0; for (d = (from > today - keep ? from : today - keep); d < today; d++) H[++nh] = D[d] + 0
-                if (prevlast && now - prevlast >= ret * 86400) { ev = "RETURN"; detail = int((now - prevlast) / 86400) " days gone" }
+                if (prevlast && tf[k] - prevlast >= ret * 86400) { ev = "RETURN"; detail = int((tf[k] - prevlast) / 86400) " days gone" }
                 else if (nh >= 7) {
                     m = med(H, nh); for (j = 1; j <= nh; j++) dev[j] = (H[j] > m ? H[j] - m : m - H[j]); mad = med(dev, nh)
                     if (c > m + kmad * mad && c >= m + kmin) { ev = "SPIKE"; detail = "usually ~" int(m + 0.5) " a day" }
@@ -147,11 +178,42 @@ logerr_lock() { # its state's lock — the repo owner's, made by whoever came fi
     flock -w 30 8 || die "log-errors: another run holds its state — try again in a minute"
 }
 
+# The stack's own stops and starts (a backup, an update, an upgrade, up, wire...) make the apps that call the
+# stopped ones log errors: Cleanuparr, Bazarr and the arrs' health checks, every night at the backup (the test
+# box, 30 Dec 2026: nine bursts, each at one of the stack's runs). A line logged during such a run, or in the
+# minutes after while the apps reconnect, is the run's — its own checks (up's health, wire, doctor, the leak
+# gate) speak for what it left broken — and is not counted. Which runs: the run records (lib/runs.sh) of the
+# verbs that start, stop or change the stack (the maintenance lock's, docs above VERBS), and the own-lock
+# verbs that stop or start apps.
+LOGERR_QUIET_BEFORE=30    # seconds before such a run starts
+LOGERR_QUIET_AFTER=300    # seconds after it ends: the apps that called a stopped one reconnect
+logerr_quiet_verb() { # logerr_quiet_verb VERB [ARG] -> 0 when a run of it starts, stops or changes apps
+    case "$1 ${2:-}" in "backup verify"*|"backup list"*|"wire --dry-run"*|"wire --verify"*|"update --dry-run"*) return 1 ;; esac
+    case "$1" in update|backup|vpn-guard) return 0 ;; esac
+    [[ "$(verb_entry "$1" 2>/dev/null | awk -F'~' '{ print $6 }')" == lock ]]
+}
+logerr_quiet_windows() { # logerr_quiet_windows SINCE -> FROM TAB TO TAB VERB for each such run that ended after SINCE
+    local f v a t0 t1
+    for f in "$(run_records_dir)"/*.log; do
+        [[ -e "$f" ]] || continue
+        t1=$(stat -c %Y "$f") || continue; (( t1 + LOGERR_QUIET_AFTER >= $1 )) || continue
+        read -r v a _ <<<"$(sed -n '/^verb: */{ s/^verb: *//p; q; }' "$f")"
+        [[ -n "${v:-}" ]] && logerr_quiet_verb "$v" "${a:-}" || continue
+        t0=$(date -d "$(sed -n '/^started: */{ s/^started: *//p; q; }' "$f")" +%s 2>/dev/null) || continue
+        printf '%s\t%s\t%s\n' "$(( t0 - LOGERR_QUIET_BEFORE ))" "$(( t1 + LOGERR_QUIET_AFTER ))" "$v"
+    done
+}
+logerr_unquiet() { # logerr_unquiet WINDOWS < LEVEL TAB TIME TAB LINE -> the lines logged outside every window (one without a time is kept)
+    awk -F'\t' -v W="$1" 'BEGIN { n = split(W, wl, "\n"); for (i = 1; i <= n; i++) { split(wl[i], p, "\t"); if (p[1] != "") { a[++m] = p[1] + 0; b[m] = p[2] + 0 } } }
+        { if ($2 != "-") for (i = 1; i <= m; i++) if ($2 + 0 >= a[i] && $2 + 0 <= b[i]) next; print }'
+}
+
 logerr_collect() { # the scheduled doctor: every running app's log since the last run, merged; -> the events, "SVC TAB event" a line
-    local s cn since now=$EPOCHSECONDS f ev tmp wfrom
+    local s cn since now=$EPOCHSECONDS f ev tmp wfrom quiet
     wfrom=$(state_get logerr-week-from); [[ "$wfrom" =~ ^[0-9]+$ ]] || wfrom=0
     install -d -m 700 "$LOGERR_DIR"; repo_owned "$LOGERR_DIR"
     logerr_lock
+    quiet=$(logerr_quiet_windows "$(( now - 8 * 86400 ))")
     ev=$(mktemp); tmp=$(mktemp "$LOGERR_DIR/.tmp.XXXXXX")
     # shellcheck disable=SC2046  # a word list of services
     for s in $(svc_shard $(svc_enabled_managed)); do
@@ -161,7 +223,7 @@ logerr_collect() { # the scheduled doctor: every running app's log since the las
         logerr_current "$s" "$f" > "$tmp" && mv -f "$tmp" "$f" && repo_owned "$f"; tmp=$(mktemp "$LOGERR_DIR/.tmp.XXXXXX")
         since=$(state_get "logerr-at-$s"); [[ "$since" =~ ^[0-9]+$ ]] || since=$(( now - 86400 ))
         : > "$ev"
-        sudo docker logs --since "$since" "$cn" 2>&1 | logerr_lines "$s" | logerr_merge "$f" "$now" "$ev" "$wfrom" > "$tmp" || continue
+        sudo docker logs --timestamps --since "$since" "$cn" 2>&1 | logerr_lines "$s" | logerr_unquiet "$quiet" | logerr_merge "$f" "$now" "$ev" "$wfrom" > "$tmp" || continue
         mv -f "$tmp" "$f"; repo_owned "$f"; tmp=$(mktemp "$LOGERR_DIR/.tmp.XXXXXX")
         state_set "logerr-at-$s" "$now"
         sed "s/^/$s\t/" "$ev"
@@ -237,10 +299,21 @@ logerr_run() { # the scheduled doctor's step: collect, then tell ops what is new
     fi
 }
 
-logerr_summary() { # -> SVC TAB WAITING TAB ACKNOWLEDGED TAB FATAL-24H TAB NEW-24H TAB BACK-AGAIN, one line per app with state
-    local f now=$EPOCHSECONDS
+logerr_apps() { # -> the apps with a state file that are still enabled (one turned off, or retired, keeps its file: its acknowledgements come back with it)
+    local on f s
+    # shellcheck disable=SC2046  # a word list of services
+    on=" $(svc_shard $(svc_enabled_managed) | paste -sd' ') "
     for f in "$LOGERR_DIR"/*.tsv; do
         [[ -e "$f" ]] || continue
+        s=$(basename "$f" .tsv); [[ "$on" == *" $s "* ]] && echo "$s"
+    done
+    return 0
+}
+
+logerr_summary() { # -> SVC TAB WAITING TAB ACKNOWLEDGED TAB FATAL-24H TAB NEW-24H TAB BACK-AGAIN, one line per enabled app with state
+    local f s now=$EPOCHSECONDS
+    for s in $(logerr_apps); do
+        f=$(logerr_file "$s")
         awk -F'\t' -v s="$(basename "$f" .tsv)" -v now="$now" '
             NF >= 10 { if ($2 == "E" && $5 == 0) { w++; if ($7 ~ /^(spike|creep|return)$/) b++ } else if ($2 == "E") a++
                        if ($2 == "F" && $4 >= now - 86400) f++
@@ -310,10 +383,10 @@ logerr_app_file() { # logerr_app_file APP -> its state file; dies naming the app
 
 logerr_list() {
     [[ -d "$LOGERR_DIR" ]] || { info "no app's errors read yet — the scheduled doctor (06:00) reads them every night"; return 0; }
-    local f s any=0
-    for f in "$LOGERR_DIR"/*.tsv; do
-        [[ -e "$f" ]] || continue
-        s=$(basename "$f" .tsv)
+    local f s any=0 apps off
+    apps=$(logerr_apps)
+    for s in $apps; do
+        f=$(logerr_file "$s")
         awk -F'\t' -v s="$s" -v now="$EPOCHSECONDS" '
             function ago(t) { return t ? int((now - t) / 86400) "d ago" : "never" }
             NF >= 10 && ($2 == "F" || $2 == "E") {
@@ -322,6 +395,8 @@ logerr_list() {
         any=1
     done
     (( any )) || info "no errors recorded"
+    off=$(( $(compgen -G "$LOGERR_DIR/*.tsv" | wc -l) - $(wc -w <<<"$apps") ))
+    (( off <= 0 )) || info "not listed: $off app(s) no longer enabled — what they recorded is kept, for if they come back"
     echo "Acknowledge: ./mediastack.sh log-errors ack <app> <number>...   the line itself: log-errors show <app> <number>"
 }
 
