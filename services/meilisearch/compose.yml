@@ -1,6 +1,5 @@
 # Meilisearch: Jellyfin's search engine — Jellyfin's Meilisearch plugin
 # (services/jellyfin/search.sh) indexes the library into it and asks it.
-# support: nothing yet — the stack part and doctor cover it (lib/support.sh)
 
 x-logging: &logging
   driver: json-file

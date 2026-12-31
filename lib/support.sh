@@ -9,7 +9,7 @@
 SUPPORT_DIR=""              # LOCAL_DIR/support, set when it runs
 SUPPORT_RECORDS=10          # the newest run records in the bundle (plus every failed or unfinished one of the last 7 days)
 # every few minutes, much the same each time: only the latest of each (and any that failed)
-SUPPORT_ROUTINE=" vpn-watch frontdoor-refresh people-sync "
+SUPPORT_ROUTINE=" vpn-watch frontdoor-refresh people-sync activity "
 # the bundle runs these fresh: their old records add nothing
 SUPPORT_NOT_RECORDS=" doctor support "
 SUPPORT_RECORD_LINES=400    # each cut to its last this many lines
@@ -64,6 +64,39 @@ support_stamp() { # the system: enough to rule the host out, or to build one lik
     sp_try "ntp synchronised" timedatectl show -p NTPSynchronized --value
     sp_try "host time zone" timedatectl show -p Timezone --value
     echo "stack time zone (TZ): $(env_get TZ)"
+    echo; echo "## boots (the last $SUPPORT_BOOTS, how each ended)"
+    support_boots
+}
+
+# The host's boots and how each ended: a run stopped part way (exit 143) says when, not why — the test box's
+# 29 Dec update was killed by a reboot someone typed, found only with six commands (Dec 2026)
+SUPPORT_BOOTS=5
+support_boot_end() { # support_boot_end < the end of a boot's journal -> how it ended, in words
+    awk '
+        /COMMAND=[^ ]*(reboot|shutdown|poweroff|halt)( |$)|COMMAND=[^ ]*systemctl (reboot|poweroff|halt)/ {
+            u = $0; sub(/^.*sudo\[[0-9]+\]: */, "", u); sub(/ *:.*$/, "", u); c = $0; sub(/^.*COMMAND=/, "", c); who = "by " u " (sudo " c ")" }
+        /qemu-ga.*guest-shutdown|guest-shutdown called/ { who = "by the hypervisor (its guest agent)" }
+        /Power key pressed|power button/ { if (who == "") who = "by the power button or ACPI (the hypervisor, or a person)" }
+        /unattended-upgrade.*[Rr]eboot/ { if (who == "") who = "by unattended-upgrades (its automatic reboot)" }
+        /The system will (reboot|power off|halt) now|System is (rebooting|powering down)/ { asked = 1; if ($0 ~ /reboot/) kind = "rebooted"; else kind = "powered off" }
+        /systemd(-shutdown)?\[1\]: (Shutting down|Reached target (reboot|poweroff|halt)\.target)/ { clean = 1; if (kind == "") kind = ($0 ~ /poweroff|halt/) ? "powered off" : "shut down" }
+        END {
+            if (!clean && !asked) { print "no clean shutdown: a power cut, a crash or a hard reset"; exit }
+            print (kind == "" ? "shut down" : kind) " cleanly" (who != "" ? ", " who : (asked ? ", asked on the host (by a timer or a tool: no person named)" : ""))
+        }'
+}
+support_boots() {
+    local list idx first last
+    list=$(sudo journalctl --list-boots --no-pager -q 2>/dev/null | tail -n "$SUPPORT_BOOTS") \
+        || { echo "  (the journal could not be read: sudo journalctl --list-boots)"; return 0; }
+    [[ -n "$list" ]] || { echo "  (none: the journal keeps no boots — Storage=volatile?)"; return 0; }
+    while read -r idx _ first last; do
+        [[ "$idx" =~ ^-?[0-9]+$ ]] || continue
+        # first and last as the journal gives them: day date time zone, each
+        read -r -a f <<<"$first $last"
+        if (( idx == 0 )); then echo "  this boot: up since ${f[1]} ${f[2]} ${f[3]}"; continue; fi
+        echo "  boot $idx: ${f[1]} ${f[2]} to ${f[5]} ${f[6]} ${f[7]} — $(sudo journalctl -b "$idx" -n 3000 --no-pager -q -o short-iso 2>/dev/null | support_boot_end)"
+    done <<<"$list"
 }
 
 support_install() { # the code and what is yours
@@ -131,9 +164,23 @@ support_markers() { # what the stack is in the middle of: names and dates, value
     echo "mediastack runs going now:"
     # one run's $( ) subshells share its command line: each command once, with how many processes
     sp_list "$(pgrep -af 'mediastack\.sh' 2>/dev/null | cut -d' ' -f2- | grep -v ' support' | sort | uniq -c | awk '{ n = $1; $1 = ""; print substr($0, 2) (n > 1 ? " (" n " processes)" : "") }' || true)"
-    echo "local/state (names and dates only):"
-    sp_list "$(for f in "$STATE_DIR"/*; do [[ -e "$f" ]] && echo "${f##*/} ($(date -r "$f" --iso-8601=seconds))"; done; true)"
+    # the state that says what happened when; the rest are one-time setup marks (and some names carry ids: a Discord
+    # sender's is its webhook's) — counted, never named
+    local n=0 la=0 lo="" ln=""
+    echo "local/state (what happened when; names and dates only):"
+    for f in "$STATE_DIR"/*; do
+        [[ -e "$f" ]] || continue
+        k=${f##*/}
+        if [[ "$k" == logerr-at-* ]]; then
+            v=$(date -r "$f" --iso-8601=seconds); la=$((la + 1))
+            [[ -z "$lo" || "$v" < "$lo" ]] && lo=$v; [[ -z "$ln" || "$v" > "$ln" ]] && ln=$v
+        elif [[ "$k" =~ $SUPPORT_STATE_SAID ]]; then echo "  $k ($(date -r "$f" --iso-8601=seconds))"
+        else n=$((n + 1)); fi
+    done
+    (( la == 0 )) || echo "  logerr-at-*: $la apps' logs read, the oldest $lo, the newest $ln"
+    echo "  ($n one-time setup marks — not listed)"
 }
+SUPPORT_STATE_SAID='^(applied|leak-[a-z-]+|notify-[a-z-]+|log-errors|logerr-week-(at|from)|recycle-digest|apphealth-[a-z-]+|doctor-told-at|gluetun-providers|people-followed|traefik-static-at|wire-restore-taken|stack-down|[A-Z_]*REPOINT|UID_HANDOVER)$'
 
 # reachability: what the stack needs from outside, from this host (not through the VPN)
 SUPPORT_REACH=(
@@ -215,6 +262,20 @@ support_services() {
 sp_running() { [[ "$(c_state "$(svc_cname "$1")")" == running ]] || { echo "not running — nothing to ask"; return 1; }; }
 
 support_doctor() { timeout "$SUPPORT_WAIT" "$SCRIPT_DIR/mediastack.sh" doctor 2>&1; }
+support_log_errors() { # each enabled app's kinds of error — shapes, never a line (a line can hold titles, names, paths); when each was logged
+    [[ -d "$LOGERR_DIR" ]] || { echo "(none read yet — the scheduled doctor reads them every night)"; return 0; }
+    local s f any=0
+    for s in $(logerr_apps); do
+        f=$(logerr_file "$s")
+        awk -F'\t' -v s="$s" 'function t(e) { return e ? strftime("%Y-%m-%d %H:%M", e) : "-" }
+            NF >= 10 && ($2 == "F" || $2 == "E") {
+                st = ($2 == "F" ? "fatal" : ($5 == 1 ? "acknowledged" : "WAITING (" $7 ")"))
+                n = 0; m = split($8, d, ","); for (i = 1; i <= m; i++) { split(d[i], p, ":"); n += p[2] }
+                printf "%s #%s %s — first %s, last %s, %d in the last 28 days — %s\n", s, $1, st, t($3), t($4), n, $9 }' <(logerr_current "$s" "$f")
+        any=1
+    done
+    (( any )) || echo "(no errors recorded)"
+}
 support_verify() { timeout "$SUPPORT_WAIT" "$SCRIPT_DIR/mediastack.sh" wire --verify 2>&1; }
 
 # doctor's history (docs/design-host-health.md section 7): from its records of
@@ -416,6 +477,7 @@ cmd_support() { # the bundle to send to whoever helps (docs/design-runs.md)
     support_part "each service" support_services
     support_part "doctor" support_doctor
     support_part "doctor's history ($SUPPORT_HISTORY_DAYS days)" support_doctor_history
+    support_part "the apps' errors (kinds, not lines)" support_log_errors
     support_part "wire --verify" support_verify
     support_part "run records" support_records
     (( ${#svcs[@]} )) && support_part "container logs (--logs)" support_logs_asked

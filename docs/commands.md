@@ -905,9 +905,10 @@ through Recyclarr ([trash-sync.md](trash-sync.md)). Your own overrides in
 ### support
 `support [--note TEXT] [--logs SVC,...] [--custom] [--host-events]`
 
-One text file to send to whoever helps you: the system, settings (never
-secrets), each container, each service's own view, whether this host reaches
-what the stack needs, a fresh `doctor` and `wire --verify`, and recent runs.
+One text file to send to whoever helps you: the system and its recent boots
+(and how each ended), settings (never secrets), each container, each
+service's own view, whether this host reaches what the stack needs, a fresh
+`doctor` and `wire --verify`, the apps' kinds of error, and recent runs.
 Secrets, your domain, public addresses, emails and names are taken out, and a
 bundle that still holds a secret is deleted. It is written to
 `local/support/` and never sent anywhere by itself: it tells you how to copy

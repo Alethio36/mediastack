@@ -70,6 +70,18 @@ meili_index_docs() { # -> the plugin's index's document count (rc 1: no such ind
     jq -r '.numberOfDocuments // empty' <<<"$out" | grep .
 }
 
+# ---- support (lib/support.sh): its version, the plugin's index and key — never a key's value ----
+support_meilisearch() {
+    sp_running meilisearch || return 0
+    local out
+    if out=$(meili_api GET /version); then echo "version $(jq -r '.pkgVersion // "?"' <<<"$out")"; else echo "version: no answer [HTTP $(meili_code)]"; fi
+    if out=$(meili_api GET "/indexes/$MEILI_SEARCH_INDEX/stats"); then
+        jq -r --arg i "$MEILI_SEARCH_INDEX" '"index \($i): \(.numberOfDocuments // 0) documents\(if .isIndexing then ", indexing now" else "" end)"' <<<"$out"
+    else echo "index $MEILI_SEARCH_INDEX: none [HTTP $(meili_code)] — Jellyfin's plugin builds it at wire"; fi
+    meili_api GET "/keys/$MEILI_SEARCH_KEY_UID" >/dev/null
+    case "$(meili_code)" in 200) echo "the plugin's key: present (its own, limited to its index)" ;; 404) echo "the plugin's key: missing — wire jellyfin makes it" ;; *) echo "the plugin's key: unknown [HTTP $(meili_code)]" ;; esac
+}
+
 # ---- rotate-secrets (lib/rotate.sh) ----
 meilisearch_secrets() { svc_enabled meilisearch && printf 'MEILI_MASTER_KEY\tsearch\n'; return 0; }
 meilisearch_secret_rotate() { rotate_env MEILI_MASTER_KEY "$(gen_secret 44)" meili_key_proven; }

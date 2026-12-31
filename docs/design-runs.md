@@ -204,7 +204,11 @@ carries on.
    - network: IPv6 route or not, the default interface's MTU (a tunnel inside
      a small MTU fails in odd ways);
    - clocks: host time, NTP sync, the host's time zone against the stack's
-     (`TZ`): a mismatch and a future-dated restore point were both bugs once.
+     (`TZ`): a mismatch and a future-dated restore point were both bugs once;
+   - boots: the last five, and how each ended — rebooted by whom (a `sudo
+     reboot`), the hypervisor's guest agent, the power button, a reboot asked
+     with nobody named, or no clean shutdown at all (31 Dec 2026: a nightly
+     update killed by a reboot someone typed took six commands to find).
 2. **The install:** commit and branch, `ENV_SCHEMA`, and `git status --short`
    (a local edit to the script), the names of the files in `custom/`.
 3. **Settings:** the `.env` keys the schema marks as not secret, nothing else.
@@ -216,7 +220,10 @@ carries on.
    failed units, the restore points (date and kind) and the pins.
 5. **State markers**, names and dates only: stopped with `down`, services a
    cut-off backup stopped, a leak-gate hold, the maintenance lock and who holds
-   it, pending repoints.
+   it, pending repoints, and the state that says what happened when (the
+   version applied, the last leak proof, notifications sent and failed, the
+   apps' logs read). The one-time setup marks are counted, never named: some
+   names carry an id (a Discord sender's is its webhook's).
 6. **Reachability from the host:** for each outside endpoint the stack needs —
    `repo.jellyfin.org` (blocked twice by a LAN filter), the image registries,
    GitHub (the TRaSH guides), NordVPN's and Cloudflare's APIs, RIPEstat — the
@@ -227,7 +234,12 @@ carries on.
    caught Jellyfin 12 resetting its transcode path.
 8. **Each service's own facts** (below).
 9. **Run records:** the newest 10, plus every failed or unfinished run from
-   the last 7 days; each cut to its last 400 lines.
+   the last 7 days; each cut to its last 400 lines. A timer that runs every few
+   minutes (vpn-watch, activity, people-sync, the panel's refresh) gives only
+   its latest.
+10. **The apps' errors** (`log-errors`): each enabled app's kinds — the shape,
+   its state, when it was first and last logged, how often in 28 days. Never
+   a line itself: a line can hold a title, a name or a path.
 
 Only when asked:
 - `--logs jellyfin,authentik` — each one's last 300 lines. Apps log people's

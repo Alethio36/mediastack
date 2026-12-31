@@ -9,7 +9,13 @@
 #     webhooks, token= parameters) — none survive; counted by kind
 #   * settings: secrets as <set>/<empty>, keys the schema does not know by
 #     name only
-#   * run records: the newest 10 and every failed one of the last 7 days
+#   * run records: the newest 10 and every failed one of the last 7 days; a
+#     routine timer's latest alone (activity among them)
+#   * local/state: the times that tell something; one-time marks counted, never
+#     named (a name can carry a webhook's id)
+#   * boots: how each ended (who rebooted, the hypervisor, ACPI, no clean
+#     shutdown), no boot ids; the apps' errors as kinds and times, never a line;
+#     Meilisearch's version, index and key presence, never a key's value
 #   * a value the redaction missed deletes the bundle and fails loud
 #   * the summary: the file, how to read it, the scp line, the public-issue
 #     warning, and — the very last line — the proofread warning
@@ -105,12 +111,18 @@ rec 20261113-010000-leak-test-1.log 1 \
     "ipv6 2001:db8:85a3::8a2e:370:7334 and fe80::1" \
     "UA Chrome/142.0.0.0 Safari/537.36 from 203.0.113.9 at http://198.51.100.7/x, Version=21.0.0.0, LDAP Authentication_22.0.0.0" \
     "Loaded plugin: TMDb 12.0.0.0 and 192.0.2.44 asked"
+for k in applied leak-proven notify-ops-ok discord-sender-4242424242424242424 authentik-kit-icon-radarr KAVITA_STATS_OFF logerr-at-radarr logerr-at-sonarr; do : > "$T/local/state/$k"; done
 run 'cmd_support --note "it broke, my pw is Sup3rS3cretArrPass"' || fail_ "support runs"
 b=$(bundle); [[ -n "$b" && "$(stat -c %a "$b")" == 600 ]] || fail_ "one file, yours alone"; pass
-for p in "the system" "the install" "settings (.env)" "the stack" "in progress" doctor "wire --verify" "run records"; do
+for p in "the system" "the install" "settings (.env)" "the stack" "in progress" doctor "the apps' errors (kinds, not lines)" "wire --verify" "run records"; do
     grep -qx "===== $p =====" "$b" || fail_ "the part '$p' is in it"
 done; pass
 grep -q '(this part ended with exit 3' "$b" && grep -q 'verify: a write would happen' "$b" || fail_ "a part that fails is said, its output kept"; pass
+# local/state: what happened when, the one-time marks counted — a name can carry an id (a Discord sender's is its webhook's)
+st=$(sed -n '/^local\/state/,/one-time setup marks/p' "$b")
+[[ "$st" == *"  applied ("* && "$st" == *"  leak-proven ("* && "$st" == *"  notify-ops-ok ("* && "$st" == *"logerr-at-*: 2 apps' logs read, the oldest "* \
+   && "$st" == *"(4 one-time setup marks — not listed)"* && "$st" != *discord* && "$st" != *4242424242424242424* && "$st" != *kit-icon* ]] \
+    || fail_ "state: the times that tell something, the rest counted, no names with ids: $st"; pass
 [[ "$(sed -n 3p "$b")" == "# What went wrong, in the sender's words: it broke, my pw is <secret:ARR_PASSWORD>" ]] || fail_ "the note at the top, redacted too"; pass
 
 # ---- nothing that must not leave ----
@@ -141,6 +153,7 @@ grep -q 'mediastack-bad: running, health unhealthy, restarts 4, exit 0, OOM-KILL
 reset
 for i in $(seq -w 1 14); do rec "202611${i}-000000-status-$i.log" 0 "status $i"; done
 for i in 1 2 3; do rec "2026111${i}-000001-vpn-watch-7$i.log" 0 "watch $i"; done
+for i in 1 2 3; do rec "2026111${i}-000004-activity-8$i.log" 0 "activity $i"; done   # every 5 minutes, mostly empty: routine
 rec 20261110-000002-vpn-watch-79.log 1 "watch failed"; touch -d '1 day ago' "$T/local/runs/20261110-000002-vpn-watch-79.log"
 rec 20261113-000003-doctor-80.log 1 "an old doctor"
 rec 20261102-000001-wire-50.log 1 "wire failed"; touch -d '2 days ago' "$T/local/runs/20261102-000001-wire-50.log"
@@ -149,8 +162,9 @@ rec 20261101-000001-wire-52.log 1 "old failure"; touch -d '9 days ago' "$T/local
 run 'cmd_support --note x' || fail_ "support runs (records)"
 b=$(bundle); r=$(grep -c '^--- 2026' "$b")
 grep -q 'status 14$' "$b" && grep -q 'status 05$' "$b" && ! grep -q 'status 04$' "$b" && grep -q 'wire failed' "$b" && grep -q 'up cut off' "$b" \
-    && ! grep -q 'old failure' "$b" && (( r == 14 )) || fail_ "the newest 10 and the failed or unfinished of the last 7 days ($r)"; pass
+    && ! grep -q 'old failure' "$b" && (( r == 15 )) || fail_ "the newest 10 and the failed or unfinished of the last 7 days ($r)"; pass
 grep -q 'watch 3$' "$b" && ! grep -q 'watch 2$' "$b" && grep -q 'watch failed$' "$b" || fail_ "a routine timer: its latest run, and any that failed"; pass
+grep -q 'activity 3$' "$b" && ! grep -q 'activity 2$' "$b" || fail_ "activity (every 5 minutes) is routine: its latest alone"; pass
 ! grep -q 'an old doctor' "$b" || fail_ "no old doctor records (the bundle has a fresh one)"; pass
 mapfile -t order < <(grep '^--- 2026' "$b"); [[ "$(printf '%s\n' "${order[@]}" | sort)" == "$(printf '%s\n' "${order[@]}")" ]] || fail_ "in the order they ran"; pass
 
@@ -203,11 +217,11 @@ for d in services/*/; do
 done; pass
 # the dispatch: a hook, the arr family, none, one that fails, compose that cannot render
 out=$(bash -c "source \"\$T/fx.sh\"
-    render() { :; }; svc_enabled_managed() { echo jellyfin radarr meilisearch traefik; }
+    render() { :; }; svc_enabled_managed() { echo jellyfin radarr kavita traefik; }
     svc_label() { [[ \$1 == radarr && \$2 == mediastack.arrtype ]] && echo radarr; true; }
     support_jellyfin() { echo 'jf facts'; }; support_arr() { echo \"arr facts for \$1\"; }; support_traefik() { echo partial; false; }
     support_services" 2>&1)
-[[ "$out" == $'--- jellyfin\njf facts\n--- radarr\narr facts for radarr\n--- meilisearch\n(no facts of its own yet: the stack part and doctor cover it)\n--- traefik\npartial\n(its facts ended with an error — what it printed is above)' ]] \
+[[ "$out" == $'--- jellyfin\njf facts\n--- radarr\narr facts for radarr\n--- kavita\n(no facts of its own yet: the stack part and doctor cover it)\n--- traefik\npartial\n(its facts ended with an error — what it printed is above)' ]] \
     || fail_ "each enabled service: its hook, the arr family's, or none said; a failing one said: $out"; pass
 out=$(bash -c "source \"\$T/fx.sh\"; render() { echo 'compose: bad'; return 1; }; support_services" 2>&1) && fail_ "an unrenderable stack fails the part"
 [[ "$out" == *"compose cannot render the stack"* ]] || fail_ "and says why: $out"; pass
@@ -261,6 +275,44 @@ mkdir -p "$T/local/state"; printf 'bob\ton\ncarol\toff\n' > "$T/local/navidrome-
 [[ "$(hook support_seerr)" == $'version 3.5.2\njellyfin: jellyfin:8096, 1 libraries enabled\nradarr Radarr: localhost:7878, default, profile Any, folder /data/media/movies' ]] || fail_ "Seerr: $(hook support_seerr)"; pass
 [[ "$(hook support_gluetun)" == $'provider nordvpn (wireguard, proven live 2026-09); categories any; regions any; countries any; cities any; isps any; flags any; hostnames any; DNS resolvers: cloudflare\nport forwarding: off\nlast leak-test: passed\nleak gate: open\nthe running gluetun was proven before the VPN\'d services started' ]] || fail_ "gluetun: $(hook support_gluetun)"; pass
 [[ "$(hook support_navidrome)" == $'the stack\'s admin signs in\nperson bob: on\nperson carol: off' ]] || fail_ "Navidrome: $(hook support_navidrome)"; pass
+
+# ---- boots: how each ended (the test box, 29 Dec 2026: an update killed by a reboot someone typed) ----
+ends() { bash -c "source \"\$T/fx.sh\"; support_boot_end" 2>&1; }
+[[ "$(printf '%s\n' '2026-12-29T04:05:00-08:00 h sudo[839869]:  bob : TTY=pts/0 ; PWD=/x ; USER=root ; COMMAND=/usr/sbin/reboot' \
+    '2026-12-29T04:05:00-08:00 h systemd-logind[763]: The system will reboot now!' '2026-12-29T04:05:00-08:00 h systemd-logind[763]: System is rebooting.' \
+    '2026-12-29T04:05:13-08:00 h systemd[1]: Reached target reboot.target - System Reboot.' '2026-12-29T04:05:13-08:00 h systemd[1]: Shutting down.' | ends)" \
+    == "rebooted cleanly, by bob (sudo /usr/sbin/reboot)" ]] || fail_ "a reboot someone typed: who and what"; pass
+[[ "$(printf '%s\n' 'x qemu-ga[600]: info: guest-shutdown called, mode: powerdown' 'x systemd-logind[1]: System is powering down.' 'x systemd[1]: Reached target poweroff.target - System Power Off.' 'x systemd[1]: Shutting down.' | ends)" \
+    == "powered off cleanly, by the hypervisor (its guest agent)" ]] || fail_ "the hypervisor's guest agent"; pass
+[[ "$(printf '%s\n' 'x systemd-logind[1]: Power key pressed short.' 'x systemd-logind[1]: System is powering down.' 'x systemd[1]: Shutting down.' | ends)" == "powered off cleanly, by the power button or ACPI (the hypervisor, or a person)" ]] || fail_ "ACPI"; pass
+[[ "$(printf '%s\n' 'x systemd-logind[1]: The system will reboot now!' 'x systemd[1]: Shutting down.' | ends)" == "rebooted cleanly, asked on the host (by a timer or a tool: no person named)" ]] || fail_ "asked, nobody named"; pass
+[[ "$(printf '%s\n' 'x dockerd[9]: level=info msg="ok"' 'x kernel: eth0 up' | ends)" == "no clean shutdown: a power cut, a crash or a hard reset" ]] || fail_ "no shutdown in its journal: said so"; pass
+[[ "$(printf '%s\n' 'x sudo[1]:  root : TTY=unknown ; PWD=/r ; USER=root ; COMMAND=/usr/bin/docker compose stop' 'x systemd[1]: Shutting down.' | ends)" == "shut down cleanly" ]] || fail_ "the stack's own sudo is nobody's reboot"; pass
+out=$(bash -c "source \"\$T/fx.sh\"
+    journalctl() { case \"\$*\" in
+        --list-boots*) printf '%s\n' 'IDX BOOT ID                          FIRST ENTRY                 LAST ENTRY' \
+            ' -1 0000aaaa1111bbbb2222cccc3333dddd Tue 2026-12-29 04:22:54 PST Tue 2026-12-29 16:16:51 PST' \
+            '  0 4444eeee5555ffff6666aaaa7777bbbb Tue 2026-12-29 16:17:36 PST Thu 2026-12-31 05:42:20 PST' ;;
+        \"-b -1 \"*) echo 'x systemd[1]: Shutting down.' ;; esac; }
+    support_boots" 2>&1)
+[[ "$out" == $'  boot -1: 2026-12-29 04:22:54 to 2026-12-29 16:16:51 PST — shut down cleanly\n  this boot: up since 2026-12-29 16:17:36 PST' && "$out" != *0000aaaa* ]] \
+    || fail_ "boots: each with how it ended, this one's start, no boot ids: $out"; pass
+
+# ---- the apps' errors: kinds and when, never a line ----
+mkdir -p "$T/le"
+printf '#next\t3\n1\tE\t1798629857\t1798707600\t0\t20817\tnew\t20817:2,20818:1\t[Error] Import failed: <path>\t[Error] Import failed: /data/media/movies/A Private Title (1999)/x.mkv\n2\tE\t1798629857\t1798629857\t1\t20817\tnew\t20817:5\t[Error] Timeout to <url>\tx\n' > "$T/le/radarr.tsv"
+printf '#next\t2\n1\tE\t1\t1\t0\t0\tnew\t\t[Error] retired\tx\n' > "$T/le/jellysearch.tsv"
+out=$(bash -c "source \"\$T/fx.sh\"; LOGERR_DIR=\$T/le; svc_enabled_managed() { echo radarr; }; svc_shard() { printf '%s\\n' \"\$@\"; }; svc_label() { :; }; TZ=UTC support_log_errors" 2>&1)
+[[ "$out" == $'radarr #1 WAITING (new) — first 2026-12-30 11:24, last 2026-12-31 09:00, 3 in the last 28 days — [Error] Import failed: <path>\nradarr #2 acknowledged — first 2026-12-30 11:24, last 2026-12-30 11:24, 5 in the last 28 days — [Error] Timeout to <url>' ]] \
+    && [[ "$out" != *"Private Title"* && "$out" != *retired* ]] || fail_ "each enabled app's kinds, state, when logged and how often — never the line (a title): $out"; pass
+
+# ---- Meilisearch: its version, the plugin's index and key, never a key's value ----
+out=$(bash -c "source \"\$T/fx.sh\"; source \"\$T/hooks.sh\"
+    meili_api() { case \"\$2\" in /version) echo 200 > \"\$T/mc\"; echo '{\"pkgVersion\":\"1.34.3\"}' ;; /indexes/*) echo 200 > \"\$T/mc\"; echo '{\"numberOfDocuments\":22,\"isIndexing\":true}' ;;
+        /keys/*) echo 200 > \"\$T/mc\"; echo '{\"key\":\"the-secret-value\"}' ;; esac; }; meili_code() { cat \"\$T/mc\"; }
+    support_meilisearch" 2>&1)
+[[ "$out" == $'version 1.34.3\nindex jellyfin: 22 documents, indexing now\nthe plugin\'s key: present (its own, limited to its index)' && "$out" != *the-secret-value* ]] \
+    || fail_ "Meilisearch: version, index, its key present — never its value: $out"; pass
 
 # ---- the verb ----
 bash -c "source \"$PWD/$lib\"; verb_entry support >/dev/null" || fail_ "support is a verb"; pass
