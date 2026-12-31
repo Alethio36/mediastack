@@ -55,11 +55,28 @@ function jmsg(s,    v) {
     v = substr(s, RSTART, RLENGTH); sub(/^"[a-z]*"[ \t]*:[ \t]*"/, "", v); sub(/"$/, "", v)
     return v
 }
+function sq(s,    out, i, k, p, j, rest, n) {   # each single-quoted token set off as a quote -> <q>
+    out = ""
+    while ((i = index(s, "'"'"'")) > 0) {
+        p = (i == 1) ? " " : substr(s, i - 1, 1)
+        rest = substr(s, i + 1); j = 0; n = length(rest)
+        if (p ~ /[ =:(\[,]/)
+            for (k = 1; k <= n; k++)
+                if (substr(rest, k, 1) == "'"'"'" && (k == n || substr(rest, k + 1, 1) ~ /[ ,;:.)\]]/)) { j = k; break }
+        if (!j) { out = out substr(s, 1, i); s = rest; continue }
+        out = out substr(s, 1, i - 1) "<q>"; s = substr(rest, j + 1)
+    }
+    return out s
+}
 function norm(s) {
     gsub(/\r/, "", s); gsub(/\033\[[0-9;]*[A-Za-z]/, "", s); gsub(/\t/, " ", s)
     gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^ "'"'"'<>()\[\]]+/, "<url>", s)
-    # double quotes only: an apostrophe in prose paired with a later one ate the line (found live, 22 Dec 2026)
+    # double quotes, then single ones set off as quotes — an apostrophe inside a word (it'"'"'s, won'"'"'t) is
+    # none: one in prose paired with a later one ate the line (found live, 22 Dec 2026). A single-quoted
+    # value is text a person typed: Jellyfin'"'"'s search plugin logs the term searched for — one kind per
+    # search, and what the household searches for in the nightly message (the test box, 31 Dec 2026)
     gsub(/"[^"]*"/, "<q>", s)
+    s = sq(s)
     # a path runs on through spaces and brackets (media titles hold both): to a quote, a comma, a semicolon or the end
     gsub(/\/[^"<>,;\[\]]*\/[^"<>,;\[\]]*/, "<path>", s)
     gsub(/[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][-0-9A-Fa-f]*/, "<id>", s)

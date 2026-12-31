@@ -78,7 +78,11 @@ against its own history — the owner's calls, 21 Dec 2026:
 
 - **A kind** is a line reduced to its shape: numbers, ids, addresses, paths
   and quoted text taken out (`Couldn't connect to <url> after <n>s`). It
-  gets a number within its app, kept for good, never given twice. A JSON line
+  gets a number within its app, kept for good, never given twice. Text in
+  single quotes is taken out too, where it stands as a quote (an apostrophe
+  inside a word is left): Jellyfin's search plugin logs the term searched for,
+  which made a kind per search and put what the household searched for in the
+  nightly message (31 Dec 2026). A JSON line
   (authentik's) is reduced by its message (`event`, `msg` or `message`): its
   shape alone, every string a `<q>`, made most of its errors one kind
   (31 Dec 2026).

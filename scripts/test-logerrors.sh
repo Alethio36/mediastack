@@ -55,9 +55,16 @@ DAY=86400
 # ---- a line's shape ----
 [[ "$(norm $'\e[31m[Error] Couldn\'t connect to http://10.0.0.5:9696/api after 30.5s (id 7f3a9c21e4b8d6f0)')" \
     == "[Error] Couldn't connect to <url> after <n>s (id <id>)" ]] || fail_ "a shape: $(norm $'\e[31m[Error] Couldn\'t connect to http://10.0.0.5:9696/api after 30.5s (id 7f3a9c21e4b8d6f0)')"; pass
-# an apostrophe in prose is no quote (found live, 22 Dec 2026: it ate the start of ErsatzTV's lines)
-[[ "$(norm "[22:31:00 WRN] The migration '20250101_Fix_Names' won't run in a transaction. If it's stopped")" == "[<n> WRN] The migration '<id>_Fix_Names' won't run in a transaction. If it's stopped" ]] \
-    || fail_ "apostrophes kept: $(norm "[22:31:00 WRN] The migration '20250101_Fix_Names' won't run in a transaction. If it's stopped")"; pass
+# an apostrophe in prose is no quote (found live, 22 Dec 2026: it ate the start of ErsatzTV's lines); a token
+# single-quoted as a quote is
+[[ "$(norm "[22:31:00 WRN] The migration '20250101_Fix_Names' won't run in a transaction. If it's stopped")" == "[<n> WRN] The migration <q> won't run in a transaction. If it's stopped" ]] \
+    || fail_ "apostrophes kept, a quoted name out: $(norm "[22:31:00 WRN] The migration '20250101_Fix_Names' won't run in a transaction. If it's stopped")"; pass
+[[ "$(norm "[Error] Couldn't reach the users' share, it's 'down' (code=5)")" == "[Error] Couldn't reach the users' share, it's <q> (code=<n>)" ]] || fail_ "apostrophes in and after words kept"; pass
+# a search term is what a person typed: one kind for every search, and never what was searched for (the test box,
+# 31 Dec 2026: Jellyfin's search plugin, Meilisearch stopped — a kind per term, the terms in the nightly message)
+a=$(norm "[10:31:00] [ERR] [33] Jellyfin.Plugin.Meilisearch.MeilisearchClientWrapper: Error searching Meilisearch for term 'a mispelt titel'")
+[[ "$a" == "$(norm "[10:31:02] [ERR] [33] Jellyfin.Plugin.Meilisearch.MeilisearchClientWrapper: Error searching Meilisearch for term 'another'")" \
+   && "$a" == *"for term <q>" ]] || fail_ "two searches, one kind, no term: $a"; pass
 [[ "$(norm "[Error] Timeout to 10.0.0.5:9696 after 30s")" == "$(norm "[Error] Timeout to 192.168.1.9:443 after 5s")" ]] || fail_ "two timeouts are one kind"; pass
 [[ "$(norm "[Error] Import failed, path does not exist: /data/media/tv/Show (2019)/S01E02.mkv")" == "[Error] Import failed, path does not exist: <path>" ]] \
     || fail_ "a path out: $(norm "[Error] Import failed, path does not exist: /data/media/tv/Show (2019)/S01E02.mkv")"; pass
