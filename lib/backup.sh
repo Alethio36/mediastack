@@ -172,6 +172,7 @@ backup_take() { # backup_take KIND NOTE — a full cold restore point into the G
         "$BACKUP_PARTIAL")
             notify ops "Backup failed" "Restore point \`$dest\` finished with errors — **do not trust it**. Inspect on the host; the next backup removes it." failure
             die "Backup finished WITH ERRORS — $dest is kept for inspection, never restored from, and removed by the next backup." ;;
+        "$STOPPED_DOWN") die "Backup stopped early, and what it stopped is not all running (above) — nothing was kept as a restore point. Run: ./mediastack.sh up" ;;
         *) die "Backup stopped early (exit $rc) — the services were started again; nothing was kept as a restore point." ;;
     esac
     prune_backups
@@ -337,6 +338,20 @@ backup_snapshot() { # backup_snapshot CROOT DEST — runs with the stack stopped
 # `restore` stays out on purpose: restarting a service on a half-extracted
 # config is worse than leaving it down for the restore to be run again.
 BACKUP_PARTIAL=3   # the work finished, but an archive failed (not an interruption)
+STOPPED_DOWN=5     # what it stopped did not all start again (the stack, or part of it, is down)
+
+dc_running() { # -> the running services the stack still defines, one a line; rc 1 when compose cannot say
+    # compose lists every running container of the project, a retired app's too, then refuses it by name
+    # ("no such service": JellySearch at schema 73, the test box, 31 Dec 2026 — the upgrade's restore point
+    # failed on it). Such a container is said and left alone: the next up removes it (--remove-orphans)
+    local run defd s
+    run=$(DC ps --services --status running) || return 1
+    defd=$(DC config --services) || return 1
+    for s in $run; do
+        if grep -qxF "$s" <<<"$defd"; then echo "$s"
+        else info "$s: running, but no longer part of the stack — left as it is; the next ./mediastack.sh up removes it" >&2; fi
+    done
+}
 
 stopped_starting() { # stopped_starting SVC... -> those Docker still calls "starting": its healthcheck has not judged them yet
     local s
@@ -351,7 +366,7 @@ stopped_run() { # stopped_run WHAT "SVC..." CMD [ARG...] — stop SVC ("" = what
     # "" is named now, as what is running: the trap starts again only what this
     # run stopped (starting every enabled service would undo a `down`)
     if [[ -z "$svcs" ]]; then
-        svcs=$(DC ps --services --status running) || { fail "$what: could not list the running services"; return 1; }
+        svcs=$(dc_running) || { fail "$what: could not list the running services"; return 1; }
         svcs=$(paste -sd' ' <<<"$svcs")
         [[ -n "$svcs" ]] || { info "$what: nothing is running — nothing to stop or start"; "$@"; return; }
     fi
@@ -393,10 +408,16 @@ stopped_run() { # stopped_run WHAT "SVC..." CMD [ARG...] — stop SVC ("" = what
 }
 
 stopped_start() { # start what STOP_MARKER names; the marker goes only once they are up (or the leak gate holds them)
-    local what svcs s group=() rest=() rc=0 vg
+    local what svcs s group=() rest=() rc=0 vg defd
     { read -r what; read -r svcs || true; } < "$STOP_MARKER"
     # a marker cut short (power loss mid-write) names nothing: everything enabled
     [[ -n "$svcs" ]] || svcs=$(svc_enabled_managed | paste -sd' ')
+    # a name the stack no longer defines (retired since the marker was written) is refused by compose,
+    # and every start with it — this one, each boot's — would fail: dropped, said (31 Dec 2026)
+    if defd=$(DC config --services 2>/dev/null) && [[ -n "$defd" ]]; then
+        for s in $svcs; do grep -qxF "$s" <<<"$defd" || info "$what: $s is no longer part of the stack — not started" >&2; done
+        svcs=$(for s in $svcs; do grep -xF "$s" <<<"$defd" || true; done | paste -sd' ')
+    fi
     # the VPN group last, through the leak gate (services/gluetun/gate.sh)
     vg=" $(vpn_group | paste -sd' ') "
     for s in $svcs; do
@@ -406,7 +427,10 @@ stopped_start() { # start what STOP_MARKER names; the marker goes only once they
     # pulled) is update's to apply, with its restore point and its proofs
     # (found live Nov 2026: this restart moved gluetun to a new image, and the
     # update after it saw nothing to prove)
-    if (( ${#rest[@]} )); then DC up -d --no-recreate "${rest[@]}" >/dev/null 2>&1 || return 1; fi   # gate-ok: starts what it stopped, recreates nothing
+    local out
+    if (( ${#rest[@]} )); then   # compose's own words kept: its reason is the failure's (found 31 Dec 2026: a bare "did not start again")
+        out=$(DC up -d --no-recreate "${rest[@]}" 2>&1) || { STOPPED_WHY=$(oneline "$out"); return 1; }   # gate-ok: starts what it stopped, recreates nothing
+    fi
     if (( ${#group[@]} )); then
         if ! wait_verdict --recover gluetun; then
             # the copy is done: what is left is the VPN group, and starting it is the 5-minute check's job — through
@@ -435,10 +459,11 @@ stopped_restart() { # stopped_run's EXIT trap: the services come back first, mes
         exit 0
     fi
     info "$what: starting again what it stopped (up to ~1 min)"
+    STOPPED_WHY=""
     if ! stopped_start; then
-        fail "$what: the services it stopped did not start again — run: ./mediastack.sh up"
-        notify ops "The stack is down" "The $what stopped services that did not start again. Run \`./mediastack.sh up\` on the host." failure
-        exit 1
+        fail "$what: the services it stopped did not start again${STOPPED_WHY:+ (compose: $STOPPED_WHY)} — run: ./mediastack.sh up"
+        notify ops "The stack is down" "The $what stopped services that did not start again${STOPPED_WHY:+ (compose: $STOPPED_WHY)}. Run \`./mediastack.sh up\` on the host." failure
+        exit "$STOPPED_DOWN"
     fi
     if (( rc != 0 && rc != BACKUP_PARTIAL )); then
         warn "$what stopped early (exit $rc) — the services it stopped were started again"
@@ -539,6 +564,7 @@ preupdate_backup() {
         case $src in
             0) ;;
             "$BACKUP_PARTIAL") rc=1 ;;
+            "$STOPPED_DOWN") die "Pre-update restore point stopped early, and $s is not running (above) — nothing was kept, nothing updated. Run: ./mediastack.sh up" ;;
             *) die "Pre-update restore point stopped early (exit $src) — $s was started again; nothing was kept, nothing updated." ;;
         esac
     done

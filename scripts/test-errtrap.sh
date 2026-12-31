@@ -41,7 +41,7 @@ f_sub()    { ( true; test "$secret" = nope ); echo "f_sub went on"; }   # FX:sub
 f_arith()  { local n=0; (( n > 0 )); echo "f_arith went on"; }   # FX:arith
 f_psub()   { local l; while read -r l; do :; done < <(grep nomatch /dev/null | sort -u); echo "f_psub went on"; }
 # stopped_run's world, stubbed: compose and sudo record, the marker lives in $T
-DC()         { if [[ "$1" == ps ]]; then echo radarr; return; fi; echo "DC $*" >> "$T/dc"; }   # radarr runs
+DC()         { if [[ "$1" == ps || "$1" == config ]]; then echo radarr; return; fi; echo "DC $*" >> "$T/dc"; }   # radarr runs (and is the stack's)
 sudo()       { "$@"; }
 repo_owned() { :; }
 notify()     { :; }

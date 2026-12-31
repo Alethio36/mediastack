@@ -294,7 +294,7 @@ upgrade_restore_point() { # upgrade_restore_point <commit before the pull> -> UP
     # the way back; what it stops stays stopped for upgrade_apply's up
     ( export STOPPED_LEAVE_DOWN="the upgrade's up"; backup_take upgrade "before the upgrade from ${before:0:7}" ) || die "upgrade: no restore point — this version's code is in place, nothing of it is applied yet.
   Back to ${before:0:7}: git -C $SCRIPT_DIR reset --hard $before && cp $UPGRADE_KEEP $ENV_FILE
-  Or keep this version: free space, ./mediastack.sh backup --note \"before applying the upgrade\", then ./mediastack.sh up"
+  Or keep this version: fix what stopped the restore point (above), then ./mediastack.sh upgrade — it finishes this version's steps"
     dest="$(env_get BACKUP_ROOT)/$(latest_restore_point)"
     UPGRADE_POINT=$dest
     # the stack may be stopped now (for the up below): a failure here warns, never stops the upgrade

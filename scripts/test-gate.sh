@@ -293,6 +293,7 @@ maint_try_lock() { return 0; }; STOP_MARKER="$T/stopped"; : > "$STOP_MARKER"
 # ---- a backup starts what it stopped: the group last, through the gate ----
 VSG_RC=0
 sudo() { if [[ "$1" == rm ]]; then shift; rm "$@"; fi; return 0; }
+DC() { if [[ "$1" == config ]]; then printf '%s\n' gluetun jellyfin qbittorrent sonarr; return; fi; echo "DC $*" >> "$UP_LOG"; }   # what the stack defines
 # stubbed past the real one tested above (eval: shellcheck would read a redefinition as a use-before-define)
 eval 'vpn_start_group() { echo "gate $*" >> "$UP_LOG"; return "$VSG_RC"; }'
 printf 'backup\ngluetun jellyfin qbittorrent sonarr\n' > "$STOP_MARKER"; : > "$UP_LOG"

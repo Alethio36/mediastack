@@ -285,7 +285,7 @@ dockerwait_doctor() { # doctor: Docker held for the host's resolver — placed a
 dns_defaulted() { # -> the running services Docker gave its default resolvers (it found none usable when it started them)
     local s f vg; vg=" gluetun $(vpn_group | paste -sd' ') "
     INSPECT_JSON=""; c_inspect_all
-    for s in $(DC ps --services --status running); do
+    for s in $(dc_running 2>/dev/null); do
         [[ "$vg" == *" $s "* ]] && continue
         f=$(c_get "$(svc_cname "$s")" '.ResolvConfPath')
         [[ -n "$f" ]] || continue

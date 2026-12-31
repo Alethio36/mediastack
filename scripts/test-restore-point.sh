@@ -70,7 +70,7 @@ printf 'CONFIG_ROOT=/cfg\nBACKUP_ROOT=/nas\n' > "$ENV_FILE"
 # (radarr and sonarr are what runs: a whole-stack stop names them, and only them)
 printf 'BACKUP_ROOT=%s/bk\n' "$T" > "$ENV_FILE"
 sudo() { "$@"; }
-DC() { if [[ "$1" == ps ]]; then printf 'radarr\nsonarr\n'; return; fi; echo "DC $*" >> "$T/log"; [[ "$1" != up ]] || return "${DC_UP_RC:-0}"; }
+DC() { if [[ "$1" == ps || "$1" == config ]]; then printf 'radarr\nsonarr\n'; return; fi; echo "DC $*" >> "$T/log"; [[ "$1" != up ]] || { [[ -z "${DC_UP_RC:-}" ]] || echo "Error response from daemon: no space left on device" >&2; return "${DC_UP_RC:-0}"; }; }
 notify() { echo "NOTIFY $2" >> "$T/log"; }
 fail() { echo "FAIL $*" >> "$T/log"; }; warn() { echo "WARN $*" >> "$T/log"; }; info() { :; }; ok() { :; }
 mkdir -p "$T/bk/20260927-040000.partial"
@@ -115,8 +115,8 @@ out=$(run "" work_ok)
 out=$(run "sonarr " work_ok)
 [[ "$out" == *"DC stop sonarr|"*"DC up -d --no-recreate sonarr|"* ]] || fail_ "a scoped stop starts exactly what it stopped: $out"; pass
 out=$(DC_UP_RC=1 run "" work_ok)
-[[ "$out" == "rc=1 | "*"FAIL"*"did not start again"*"NOTIFY The stack is down"*"marker=yes" ]] \
-    || fail_ "services that will not start: a failure, an alert, the marker kept for boot: $out"; pass
+[[ "$out" == "rc=$STOPPED_DOWN | "*"FAIL backup: the services it stopped did not start again (compose: Error response from daemon: no space left on device)"*"NOTIFY The stack is down"*"marker=yes" ]] \
+    || fail_ "services that will not start: a failure with compose's reason, an alert, its own exit code (not 'started again'), the marker kept for boot: $out"; pass
 # found reproducing the bug: a failed copy under the caller's || (where bash
 # ignores set -e) must still fail — not finish as a complete point
 mkdir -p "$T/cfg/sonarr" "$T/pt"
@@ -144,10 +144,10 @@ out=$(run "" "backup_snapshot $T/cfg $T/pt")
 grep -qx 'traefik/acme/acme.json' <<<"$(tar -tzf "$T/pt/traefik.tar.gz")" || fail_ "Traefik's certificates are in it"; pass
 grep -q 'mediastack.backup: "true"' services/traefik/compose.yml || fail_ "Traefik's folder is backed up (mediastack.backup)"; pass
 svc_managed_where() { echo sonarr; }
-DC() { if [[ "$1" == ps ]]; then printf 'radarr\nsonarr\n'; return; fi; echo "DC $*" >> "$T/log"; [[ "$1" != stop ]]; }
+DC() { if [[ "$1" == ps || "$1" == config ]]; then printf 'radarr\nsonarr\n'; return; fi; echo "DC $*" >> "$T/log"; [[ "$1" != stop ]]; }
 out=$(run "" work_ok)
 [[ "$out" == "rc=1 | "*"could not stop"*"DC up -d --no-recreate radarr sonarr|"*"marker=no" && "$out" != *WORK* ]] || fail_ "a failed stop: no work on running services: $out"; pass
-DC() { if [[ "$1" == ps ]]; then printf 'radarr\nsonarr\n'; return; fi; echo "DC $*" >> "$T/log"; [[ "$1" != up ]] || return "${DC_UP_RC:-0}"; }
+DC() { if [[ "$1" == ps || "$1" == config ]]; then printf 'radarr\nsonarr\n'; return; fi; echo "DC $*" >> "$T/log"; [[ "$1" != up ]] || { [[ -z "${DC_UP_RC:-}" ]] || echo "Error response from daemon: no space left on device" >&2; return "${DC_UP_RC:-0}"; }; }
 printf 'backup\n\n' > "$STOP_MARKER"   # what a power cut leaves
 svc_enabled_managed() { printf 'radarr\nsonarr\n'; }   # what is enabled: the cut-short marker names nothing
 rm -f "$T/log"; stopped_recover; [[ "$(cat "$T/log")" == *"DC up -d --no-recreate radarr sonarr"*"NOTIFY Backup cut off — services started again at boot"* && ! -f "$STOP_MARKER" ]] \
