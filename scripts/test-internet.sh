@@ -36,6 +36,9 @@ c_state() { echo running; }
 net_box_probe() { local n; n=$(( $(cat "$T/box-tries" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$T/box-tries"
     case "$BOX" in up) return 0 ;; flaky) (( n > 1 )) ;; *) echo "Could not resolve host"; return 6 ;; esac; }
 getent() { return 2; }
+# the stack's resolvers and Docker's boot wait are test-dockerdns.sh's: here they would ask this machine's
+# compose and systemd (CI red from the commit that put them in this check: compose absent, a systemd host)
+dns_defaulted() { :; }; dockerwait_doctor() { :; }
 # a container: TOOLS (who has a tool), STACK up|down|flaky; the probe's container in $T/asked
 timeout() { shift 3; "$@"; }
 sudo() { [[ "$1 $2" == "docker exec" ]] || return 9; local cn=$3 tool=$4 url=${*: -1}
