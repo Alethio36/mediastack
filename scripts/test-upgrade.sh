@@ -104,7 +104,7 @@ source "$lib"
 ENV_FILE=$T/no-env; UPGRADE_KEEP=$T/keep; STATE_DIR=$T/state; mkdir -p "$STATE_DIR"
 load_env() { :; }; provision() { :; }; vpn_gen() { :; }
 CHANGED=""; PENDING=""; HEAD_NOW=ccc3333dddd4444
-git() { case "$1 ${3:-}" in "diff "*) printf '%s\n' "$CHANGED" ;; "-C rev-parse") echo "$HEAD_NOW" ;; *) return 1 ;; esac; }
+git() { [[ "$1" != -c ]] || shift 2; case "$1 ${3:-}" in "diff "*) printf '%s\n' "$CHANGED" ;; "-C rev-parse") echo "$HEAD_NOW" ;; *) return 1 ;; esac; }
 compose_pending() { [[ -z "$PENDING" ]] || printf '%s\n' $PENDING; }
 # the overlay first: provision renders, and an overlay naming a service this
 # version removed stops every render (traefik-socket, found live 7 Dec 2026)
@@ -191,12 +191,12 @@ eq "no point: the copy stays where the message says" "$(cat "$UPGRADE_KEEP")" $'
 # the one that stopped (found live 8 Dec 2026)
 POINT_FAILS=0; backup_take() { mkdir -p "$B/$PT"; : > "$B/$PT/SHA256SUMS"; }
 fresh; printf 'ENV_SCHEMA=56\nOLDER=1\n' > "$UPGRADE_KEEP"; state_set applied eee5555fff6666
-git() { case "$1 ${3:-}" in "diff "*) printf '%s\n' "$CHANGED" ;; "-C rev-parse") echo "$HEAD_NOW" ;; "cat-file eee5555fff6666^{commit}") return 0 ;; *) return 1 ;; esac; }
+git() { [[ "$1" != -c ]] || shift 2; case "$1 ${3:-}" in "diff "*) printf '%s\n' "$CHANGED" ;; "-C rev-parse") echo "$HEAD_NOW" ;; "cat-file eee5555fff6666^{commit}") return 0 ;; *) return 1 ;; esac; }
 as_run upgrade_finish "$before"
 [[ "$OUT" == *"stays the way back's"* && "$OUT" == *"reset --hard eee5555fff6666"* && "$OUT" != *"reset --hard $before"* ]] \
     || fail_ "an unfinished upgrade's .env: kept, and the way back names the version applied: $OUT"; pass
 eq "the point holds the older .env" "$(cat "$B/$PT/env.pre-upgrade")" $'ENV_SCHEMA=56\nOLDER=1'; pass
-git() { case "$1 ${3:-}" in "diff "*) printf '%s\n' "$CHANGED" ;; "-C rev-parse") echo "$HEAD_NOW" ;; *) return 1 ;; esac; }
+git() { [[ "$1" != -c ]] || shift 2; case "$1 ${3:-}" in "diff "*) printf '%s\n' "$CHANGED" ;; "-C rev-parse") echo "$HEAD_NOW" ;; *) return 1 ;; esac; }
 state_del applied
 
 # ---- applied: what the point stopped is started by up, on this version
@@ -251,7 +251,7 @@ grep -q 'case "$cmd" in help|upgrade|install|configure) ;; \*) \[\[ ! -t 1 \]\] 
 # upgrade, nothing to pull: finishes from the version recorded, or this one when git no longer knows it
 exec() { echo "exec MS_UPGRADE_FROM=${MS_UPGRADE_FROM:-} $*" >> "$LOG"; exit 0; }   # the hand-over ends this process
 maint_lock() { :; }   # MAINT_LOCKED is already 1 here (the hand-over section)
-git() { case "$1 ${3:-}" in "status "*|"pull "*) return 0 ;; "rev-parse "*|"-C rev-parse") echo "$HEAD_NOW" ;; "cat-file "*) [[ "$3" == "aaa1111bbbb2222^{commit}" ]] ;; *) return 1 ;; esac; }
+git() { [[ "$1" != -c ]] || shift 2; case "$1 ${3:-}" in "status "*|"pull "*) return 0 ;; "rev-parse "*|"-C rev-parse") echo "$HEAD_NOW" ;; "cat-file "*) [[ "$3" == "aaa1111bbbb2222^{commit}" ]] ;; *) return 1 ;; esac; }
 : > "$LOG"; state_set applied aaa1111bbbb2222; out=$(cmd_upgrade 2>&1)
 [[ "$(cat "$LOG")" == "exec MS_UPGRADE_FROM=aaa1111bbbb2222 $SCRIPT_DIR/mediastack.sh upgrade" && "$out" == *"finishing it now"* ]] || fail_ "up to date, another version applied: finished from it: $(cat "$LOG") $out"; pass
 : > "$LOG"; state_set applied 9999999deadbeef; ( cmd_upgrade ) >/dev/null 2>&1

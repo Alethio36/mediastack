@@ -5,6 +5,10 @@
 #   * script_behind against a real clone: current, behind (newest five),
 #     ahead, off (nothing fetched), no branch followed, a fetch that fails
 #   * a root run's git is the repo owner's (setpriv), and never prompts
+#   * a run by someone other than the repo's owner (a timer runs as root, no
+#     SUDO_UID) still reads it: the version applied, the run's commit — every
+#     git call on the repo names it safe (git's own test switch plays the
+#     other owner); an unreadable version is said, never taken for applied
 #   * the update run tells ops once per new tip, and once of a check that
 #     cannot run; current clears both
 #   * doctor's section; the update run asks before anything can refuse it
@@ -59,7 +63,7 @@ o=$( id() { echo 0; }
      getent() { echo "u:x:1234:2345::/home/u:/bin/sh"; }
      setpriv() { echo "$*" > "$T/sp"; while [[ $1 == --* ]]; do shift; done; "$@"; }
      script_git rev-parse --abbrev-ref HEAD; cat "$T/sp" )
-[[ "$o" == $'stable\n--reuid=1234 --regid=2345 --clear-groups env HOME=/home/u GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND=ssh -o BatchMode=yes timeout '"$SCRIPT_FETCH_TIMEOUT"' git -C '"$T/install"' rev-parse --abbrev-ref HEAD' ]] \
+[[ "$o" == $'stable\n--reuid=1234 --regid=2345 --clear-groups env HOME=/home/u GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND=ssh -o BatchMode=yes timeout '"$SCRIPT_FETCH_TIMEOUT"' git -c safe.directory='"$T/install"' -C '"$T/install"' rev-parse --abbrev-ref HEAD' ]] \
     || fail_ "root: git as the repo's owner (its uid, gid and home), no prompt, bounded: $o"; pass
 o=$( setpriv() { echo USED; }; script_git rev-parse --abbrev-ref HEAD )
 [[ "$o" == stable ]] || fail_ "not root: git as itself: $o"; pass
@@ -104,6 +108,31 @@ grep -q 'not checked against its branch (SCRIPT_UPDATES=off)' <<<"$(_doctor_upst
 printf 'SCRIPT_UPDATES=notify\n' > "$ENV_FILE"; commit "$T/install" "mine"
 grep -q 'WARN this checkout has 1 commit(s) that origin/stable does not' <<<"$(_doctor_upstream)" || fail_ "doctor, ahead: warned (upgrade cannot fast-forward)"; pass
 [[ " ${DOCTOR_SECTIONS[*]} " == *" upstream "* ]] || fail_ "doctor runs the section"; pass
+
+# ---- another owner's run (a timer: root, no SUDO_UID) reads the repo (found live, 1 Jan 2027) ----
+# git refuses a repo it does not own; its own test switch makes it take this one for another's
+cd "$REPO"
+head=$(g -C "$T/install" rev-parse HEAD); first=$(g -C "$T/install" rev-list --max-parents=0 HEAD)
+( export GIT_TEST_ASSUME_DIFFERENT_OWNER=1
+  git -C "$T/install" rev-parse HEAD >/dev/null 2>&1 && { echo "the switch plays another owner: a bare git refuses"; exit 1; }
+  state_set "$APPLIED_STATE" "$first"
+  [[ "$(applied_gap)" == "this version (${head:0:7}) arrived without its upgrade steps — the version applied is ${first:0:7}" ]] \
+      || { echo "another owner: the version applied without its steps is seen: $(applied_gap)"; exit 1; }
+  applied_record; [[ "$(state_get "$APPLIED_STATE")" == "$head" && -z "$(applied_gap)" ]] || { echo "another owner: the version recorded, no gap after"; exit 1; }
+  [[ "$(run_commit)" == "${head:0:7} (stable)" ]] || { echo "another owner: the run's commit: $(run_commit)"; exit 1; } ) > "$T/own" 2>&1 \
+    || fail_ "a run by another owner reads the repo — $(cat "$T/own")"; pass
+( SCRIPT_DIR=$T/not-a-repo; mkdir -p "$SCRIPT_DIR"; state_set "$APPLIED_STATE" "$head"
+  [[ "$(applied_gap)" == "the version of the code on disk is unreadable: "*"not a git repository"* ]] || { echo "$(applied_gap)"; exit 1; } ) > "$T/own" 2>&1 \
+    || fail_ "an unreadable version is said, never taken for applied — $(cat "$T/own")"; pass
+( SCRIPT_DIR=$T/not-a-repo; state_set "$APPLIED_STATE" "$head"
+  o=$(applied_record 2>&1); [[ "$o" == "WARN the version applied could not be recorded: "*"not a git repository"* && "$(state_get "$APPLIED_STATE")" == "$head" ]] \
+      || { echo "$o / $(state_get "$APPLIED_STATE")"; exit 1; } ) > "$T/own" 2>&1 \
+    || fail_ "a version git cannot read is said, the record left as it was (never emptied) — $(cat "$T/own")"; pass
+# the rule: a git call on the repo names it safe (repo_git, script_git); upgrade's own, by its owner, are bare
+bad=$(awk 'FNR == 1 { fn = "" } /^[a-z_][a-z0-9_]*\(\) *\{/ { fn = $1 }
+           (/git -C "\$SCRIPT_DIR"/ || /\$\(git [a-z]/ || /^[[:space:]]*git [a-z]/) && !/safe\.directory/ && fn !~ /^(cmd_upgrade|upgrade_finish)\(/ { print FILENAME ":" FNR ": " $0 }' \
+      lib/*.sh mediastack.sh services/*/*.sh)
+[[ -z "$bad" ]] || fail_ "a git call on the repo without safe.directory (use repo_git): $bad"; pass
 
 # ---- the update run asks first, auto runs only ----
 cd "$REPO"

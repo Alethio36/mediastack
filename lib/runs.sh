@@ -50,8 +50,8 @@ run_by() { # who started this run: terminal | panel | systemd <unit> | other
 
 run_commit() { # the code this run is: short commit and branch
     local c b
-    c=$(git -c safe.directory="$SCRIPT_DIR" -C "$SCRIPT_DIR" rev-parse --short HEAD 2>/dev/null) || { echo unknown; return 0; }
-    b=$(git -c safe.directory="$SCRIPT_DIR" -C "$SCRIPT_DIR" symbolic-ref --short -q HEAD 2>/dev/null) || b=detached
+    c=$(repo_git rev-parse --short HEAD 2>/dev/null) || { echo unknown; return 0; }
+    b=$(repo_git symbolic-ref --short -q HEAD 2>/dev/null) || b=detached
     echo "$c ($b)"
 }
 

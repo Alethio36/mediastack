@@ -103,7 +103,7 @@ support_install() { # the code and what is yours
     echo "commit: $(run_commit)"
     echo "env schema: $(env_get ENV_SCHEMA) (this script: $SCRIPT_SCHEMA)"
     echo "local edits to tracked files (git status):"
-    sp_list "$(git -c safe.directory="$SCRIPT_DIR" -C "$SCRIPT_DIR" status --short -uno 2>&1 || true)"
+    sp_list "$(repo_git status --short -uno 2>&1 || true)"
     echo "files in custom/ (names only — --custom adds their contents):"
     sp_list "$(find "$CUSTOM_DIR" -type f -printf '%P (%s bytes)\n' 2>/dev/null | sort || true)"
 }

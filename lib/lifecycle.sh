@@ -135,12 +135,19 @@ cmd_upgrade() {
 # way) and nothing said an upgrade existed. A fetch, never a pull: doctor
 # says how far behind, and the update run tells ops once per new tip.
 SCRIPT_FETCH_TIMEOUT=60   # seconds: a fetch that hangs must not hold the update run
+# Git refuses a repo owned by someone else (its safe.directory rule): a timer
+# runs as root, with no SUDO_UID for git to recognise the owner by, so every
+# read failed there — the scheduled doctor never saw a version applied without
+# its steps, the 06:00 report carried no commit (found live, 1 Jan 2027). Every
+# git call on this repo names it safe; only upgrade's own, run by its owner,
+# call git bare (scripts/test-script-updates.sh holds the rule).
+repo_git() { git -c safe.directory="$SCRIPT_DIR" -C "$SCRIPT_DIR" "$@"; }   # repo_git ARGS... — a read of this repo, whoever runs
 script_git() { # script_git ARGS... — git in this repo, as the repo's owner, never asking
     # A root run (a timer, the panel) fetching as root would leave .git files
     # the owner's own pull cannot write. No prompt either: an unattended run
     # has nobody to type a passphrase, so a remote that wants one fails loud.
     local own; own=$(stat -c %u "$SCRIPT_DIR")
-    local -a run=(env GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes" timeout "$SCRIPT_FETCH_TIMEOUT" git -C "$SCRIPT_DIR")
+    local -a run=(env GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes" timeout "$SCRIPT_FETCH_TIMEOUT" git -c safe.directory="$SCRIPT_DIR" -C "$SCRIPT_DIR")
     if (( $(id -u) == 0 && own != 0 )); then
         run=(setpriv --reuid="$own" --regid="$(stat -c %g "$SCRIPT_DIR")" --clear-groups
              env HOME="$(getent passwd "$own" | cut -d: -f6)" "${run[@]:1}")
@@ -261,9 +268,15 @@ UPGRADE_KEEP="$LOCAL_DIR/env.pre-upgrade"   # the old .env until the point holds
 # the generated compose files, a restore point, up, wire — waits for this record
 # to say what was applied, and `upgrade` with nothing to pull finishes it.
 APPLIED_STATE=applied   # local/state/applied: the commit whose steps last ran whole
-applied_record() { state_set "$APPLIED_STATE" "$(git -C "$SCRIPT_DIR" rev-parse HEAD)"; }
+applied_record() { # the code on disk is the version applied; one git cannot read is said, never recorded empty
+    local h
+    h=$(repo_git rev-parse HEAD 2>&1) || { warn "the version applied could not be recorded: $(oneline "$h") — doctor will call this version one whose steps did not run"; return 0; }
+    state_set "$APPLIED_STATE" "$h"
+}
 applied_gap() { # -> "" when the code on disk is the version applied; else why not (one line)
-    local have head; have=$(state_get "$APPLIED_STATE"); head=$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null) || return 0
+    local have head; have=$(state_get "$APPLIED_STATE")
+    # an unreadable version is said, never taken for "applied"
+    head=$(repo_git rev-parse HEAD 2>&1) || { echo "the version of the code on disk is unreadable: $(oneline "$head")"; return 0; }
     [[ -f "$ENV_FILE" && "$have" != "$head" ]] || return 0   # no .env: nothing was ever applied, nothing is owed
     if [[ -z "$have" ]]; then echo "this version (${head:0:7}) has no record of its upgrade steps having run"
     else echo "this version (${head:0:7}) arrived without its upgrade steps — the version applied is ${have:0:7}"; fi
@@ -328,7 +341,7 @@ upgrade_undo_say() { # upgrade_undo_say <commit before the pull> — the way bac
     # the next up recreates them all on their tags (the same images) — found
     # live, the next upgrade restarted every service; up here does it now
     local code="  git -C $SCRIPT_DIR reset --hard $1"$'\n'
-    [[ "$1" != "$(git -C "$SCRIPT_DIR" rev-parse HEAD)" ]] || code=""   # this version's own steps finished: the code stays, the data goes back
+    [[ "$1" != "$(repo_git rev-parse HEAD)" ]] || code=""   # this version's own steps finished: the code stays, the data goes back
     info "The way back to ${1:0:7}, should this version misbehave:
 ${code}  sudo cat $UPGRADE_OLD_ENV > $ENV_FILE
   rm -f $OVERLAY_FILE $PROVIDER_FILE     # this version's generated compose files: the old one writes its own

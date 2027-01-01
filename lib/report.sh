@@ -109,8 +109,8 @@ report_unavailable() { # report_unavailable SOURCE REASON -> a section that coul
 
 report_sec_mediastack() {
     local commit branch upd=null
-    commit=$(git -C "$SCRIPT_DIR" rev-parse --short HEAD 2>/dev/null) || commit=""
-    branch=$(git -C "$SCRIPT_DIR" branch --show-current 2>/dev/null) || branch=""
+    commit=$(repo_git rev-parse --short HEAD 2>/dev/null) || commit=""
+    branch=$(repo_git branch --show-current 2>/dev/null) || branch=""
     # the update run's last answer (lib/lifecycle.sh): a tip ops was told of is an upgrade waiting — never a fetch here
     if [[ "$(env_get SCRIPT_UPDATES)" != off ]]; then
         if [[ -n "$(state_get script-check-failed)" ]]; then upd=null
