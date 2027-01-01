@@ -204,7 +204,8 @@ notify_stream_events_of() { # notify_stream_events_of STREAM TYPE -> its Seerr e
     for e in ${NOTIFY_EVENTS[$1]}; do [[ "${NOTIFY_EVENT_TYPE[$e]:-info}" != "$2" ]] || out+="${out:+, }$e"; done
     echo "$out"
 }
-notify_footer() { echo "$(hostname -s 2>/dev/null || echo mediastack) · $1"; }   # notify_footer STREAM -> a card's footer
+notify_host() { local h; h=$(env_get BRAND_HOST); [[ -n "$h" ]] || h=$(hostname -s 2>/dev/null || true); echo "${h:-mediastack}"; }   # -> the name cards give this host: BRAND_HOST, else its short hostname
+notify_footer() { echo "$(notify_host) · $1"; }   # notify_footer STREAM -> a card's footer (a keyed app's copy adds its name: hub_key_cfg)
 notify_cfg_render() { # -> the configuration, YAML, from NOTIFY_MODEL and NOTIFY_YOURS
     local s u ty evs foot tdir=/config/$HUB_TEMPLATES_DIR
     [[ -n "${NOTIFY_MODEL//[[:space:]]/}${NOTIFY_YOURS//[[:space:]]/}" ]] || return 0   # nothing left: no configuration (hub_cfg_put removes it)

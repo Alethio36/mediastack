@@ -835,7 +835,7 @@ requests) and **users** (the household: new media, restarts, invites).
 ```
 
 ### brand
-`brand [status|colour <type> <#hex>|default|accent <#hex>|default|icon|logo|background <file>|default|app-icon <svc> <file.png>|default]`
+`brand [status|colour <type> <#hex>|default|accent <#hex>|default|host <name>|default|icon|logo|background <file>|default|app-icon <svc> <file.png>|default]`
 
 The household's look: name, icon, logo, background, colours and app icons,
 carried into the notification cards, the portal and each app as far as it
@@ -850,6 +850,8 @@ seconds. What you set in authentik's own screens stays yours.
 - `brand colour <type> <#hex>|default` — a notification card's colour, for
   `info`, `success`, `warning` or `failure`.
 - `brand accent <#hex>|default` — the accent colour (the portal, the apps).
+- `brand host <name>|default` — the name a notification card's footer gives
+  this host (`<name> · ops`); by default its hostname.
 - `brand icon|logo|background <file>|default` — your picture, or back to the
   default.
 - `brand app-icon <svc> <file.png>|default` — a service's icon on the portal.

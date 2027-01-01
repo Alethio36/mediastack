@@ -16,6 +16,8 @@
 #               (Apprise's map for mediastack's, the hub entries for Seerr's)
 #   accent      BRAND_ACCENT — the portal's buttons and links, the button in
 #               its emails, Jellyfin's web client (each app's own when unset)
+#   host        BRAND_HOST — the name a message card's footer gives this host
+#               ("<host> · ops"; its short hostname when unset)
 # Where each shows: the portal (services/authentik/kit.sh), Jellyfin — its
 # accent, the background behind its sign-in, a sign-in line naming the
 # household (services/jellyfin/kit.sh), Seerr's and the web panel's title
@@ -100,7 +102,7 @@ brand_name_discord_problem() { # brand_name_discord_problem NAME -> why Discord 
     [[ "$l" != *discord* && "$l" != *clyde* ]] || echo "Discord refuses a sender's name with \"discord\" or \"clyde\" in it"
 }
 
-cmd_brand() { # brand [status | colour TYPE C|default | accent C|default | icon|logo|background FILE|default | app-icon SVC FILE|default]
+cmd_brand() { # brand [status | colour TYPE C|default | accent C|default | host NAME|default | icon|logo|background FILE|default | app-icon SVC FILE|default]
     local what=${1:-status}
     (( $# )) && shift
     case "$what" in
@@ -109,9 +111,10 @@ cmd_brand() { # brand [status | colour TYPE C|default | accent C|default | icon|
             (( $# == 2 )) || die "usage: brand colour ${BRAND_TYPES[*]// /|} <colour, e.g. #3AA337>|default"
             brand_colour_set "$1" "$2" ;;
         accent) (( $# == 1 )) || die "usage: brand accent <colour, e.g. #E6701E>|default"; brand_accent_set "$1" ;;
+        host) (( $# == 1 )) || die "usage: brand host <name>|default"; brand_host_set "$1" ;;
         icon|logo|background) (( $# == 1 )) || die "usage: brand $what <file>|default"; brand_file_set "$what" "$1" ;;
         app-icon) (( $# == 2 )) || die "usage: brand app-icon <service> <file.png>|default"; brand_app_icon_set "$1" "$2" ;;
-        *) die "unknown 'brand' action '$what' (accepts: status, colour, accent, icon, logo, background, app-icon)" ;;
+        *) die "unknown 'brand' action '$what' (accepts: status, colour, accent, host, icon, logo, background, app-icon)" ;;
     esac
 }
 
@@ -141,6 +144,9 @@ brand_status() {
     else info "app icons: mediastack's (yours: ./mediastack.sh brand app-icon <service> <file.png>)"; fi
     v=$(env_get BRAND_ACCENT)
     if [[ -n "$v" ]]; then info "accent: $(brand_swatch "$v")#$v"; else info "accent: authentik's (yours: ./mediastack.sh brand accent <colour>)"; fi
+    v=$(env_get BRAND_HOST)
+    if [[ -n "$v" ]]; then info "host: $v  (message cards: \"$(notify_footer ops)\")"
+    else info "host: $(notify_host), the host's name  (message cards: \"$(notify_footer ops)\"; yours: ./mediastack.sh brand host <name>)"; fi
     for t in "${BRAND_TYPES[@]}"; do
         v=$(env_get "BRAND_COLOUR_${t^^}")
         info "colour, $t: $(brand_swatch "$v")#$v$([[ "$v" == "${ENV_DEFAULT[BRAND_COLOUR_${t^^}]}" ]] && echo "  (mediastack's)")"
@@ -171,6 +177,25 @@ brand_accent_set() { # brand_accent_set COLOUR|default
         env_set BRAND_ACCENT "$v"; ok "the portal's accent: $(brand_swatch "$v")#$v"
     fi
     brand_apply_apps
+}
+
+BRAND_HOST_MAX=64   # characters: a card's footer, beside the stream and the app
+brand_host_problem() { # brand_host_problem NAME -> why it cannot be the host's name on the cards ("" when fine)
+    [[ -n "${1//[[:space:]]/}" ]] || { echo "it is blank"; return 0; }
+    (( ${#1} <= BRAND_HOST_MAX )) || { echo "it is ${#1} characters — at most $BRAND_HOST_MAX"; return 0; }
+    [[ "$1" != *[[:cntrl:]]* ]] || { echo "it holds a control character"; return 0; }
+    [[ "$1" == "${1#[[:space:]]}" && "$1" == "${1%[[:space:]]}" ]] || echo "it starts or ends with a space"
+}
+brand_host_set() { # brand_host_set NAME|default
+    local p
+    load_env
+    if [[ "$1" == default ]]; then
+        env_del BRAND_HOST; ok "message cards name this host by its hostname: \"$(notify_footer ops)\""
+    else
+        p=$(brand_host_problem "$1"); [[ -z "$p" ]] || die "'$1' cannot be the host's name on the cards: $p"
+        env_set BRAND_HOST "$1"; ok "message cards name this host: \"$(notify_footer ops)\""
+    fi
+    brand_apply_messages
 }
 
 brand_file_put() { # brand_file_put SRC DEST — into custom/branding/, yours (the folder made, handed to the repo's owner)
@@ -255,6 +280,11 @@ _doctor_brand() {
         [[ -z "$p" ]] || d_fail "the app icon custom/branding/icons/$k.png is unusable: $p" "$k's card keeps the icon it has" \
             "./mediastack.sh brand app-icon $k <file.png> (or brand app-icon $k default)"
     done
+    if [[ -n "$(env_get BRAND_HOST)" ]]; then
+        p=$(brand_host_problem "$(env_get BRAND_HOST)")
+        [[ -z "$p" ]] || d_fail "BRAND_HOST in .env cannot be the host's name on the message cards: $p" "the cards carry it as it is" \
+            "./mediastack.sh brand host <name> (or brand host default)"
+    fi
     p=$(brand_name_discord_problem "$(env_get PORTAL_TITLE)")
     if [[ -n "$p" ]] && hub_enabled && hub_running && grep -q 'discord://' <<<"$( (hub_cfg_get) 2>/dev/null )"; then
         warn "the name '$(env_get PORTAL_TITLE)' (PORTAL_TITLE) is not a Discord sender's name — $p; the webhook keeps the name it has (change it: ./mediastack.sh configure)"

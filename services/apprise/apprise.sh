@@ -19,6 +19,8 @@
 # endpoint, a slow one must not block where mediastack points them, and with
 # none set yet it fails (delivery is what `notify test` checks). Updates skip
 # it with forceSave; a new entry is made with its events off, then given them.
+# Each posts under its own key (hub_key: mediastack-<svc>), so its cards name
+# it; an entry made before that (key mediastack) is moved to it like its tag.
 APPRISE_ENTRY_TAGS='["ops"]'
 APPRISE_TYPES=(info success warning failure)   # Servarr's AppriseNotificationType: the select's values 0-3, in order
 APPRISE_ARR_ENTRIES=(   # name<TAB>type<TAB>events ("-": the app's news events, given per app)
@@ -32,11 +34,12 @@ APPRISE_PROWLARR_NEWS="onApplicationUpdate"                                     
 
 apprise_type_num() { local i; for i in "${!APPRISE_TYPES[@]}"; do [[ "${APPRISE_TYPES[$i]}" == "$1" ]] && { echo "$i"; return 0; }; done; return 1; }
 
-apprise_entry_want() { # apprise_entry_want ENTRY-JSON NAME TYPE "EVENTS" "ALL-EVENTS" -> the entry as mediastack wants it: its name, tag and type, and of the hub's events exactly its own on
-    jq -c --arg n "$2" --argjson ty "$(apprise_type_num "$3")" --argjson t "$APPRISE_ENTRY_TAGS" --arg on "$4" --arg all "$5" '
+apprise_entry_want() { # apprise_entry_want ENTRY-JSON NAME TYPE "EVENTS" "ALL-EVENTS" KEY -> the entry as mediastack wants it: its name, key, tag and type, and of the hub's events exactly its own on
+    jq -c --arg n "$2" --argjson ty "$(apprise_type_num "$3")" --argjson t "$APPRISE_ENTRY_TAGS" --arg on "$4" --arg all "$5" --arg k "$6" '
         ($on | split(" ")) as $on | ($all | split(" ")) as $all
         | .name = $n
-        | .fields = [ .fields[] | if .name == "tags" then .value = $t elif .name == "notificationType" then .value = $ty else . end ]
+        | .fields = [ .fields[] | if .name == "tags" then .value = $t elif .name == "notificationType" then .value = $ty
+                                  elif .name == "configurationKey" then .value = $k else . end ]
         | reduce $all[] as $k (.; if has($k) then .[$k] = ($on | index($k) != null) else . end)' <<<"$1"
 }
 apprise_entry_drift() { # apprise_entry_drift HAVE-JSON WANT-JSON "ALL-EVENTS" -> what differs, in words ("" when nothing)
@@ -44,7 +47,8 @@ apprise_entry_drift() { # apprise_entry_drift HAVE-JSON WANT-JSON "ALL-EVENTS" -
     jq -rn --argjson h "$1" --argjson w "$2" --arg all "$3" '
         def f($e; $n): [$e.fields[]? | select(.name == $n) | .value][0];
         ["info","success","warning","failure"] as $ty
-        | [ (if f($h; "tags") != f($w; "tags") then "re-tag \(f($h; "tags") // [] | tojson) -> \(f($w; "tags") | tojson)" else empty end),
+        | [ (if f($h; "configurationKey") != f($w; "configurationKey") then "key \(f($h; "configurationKey") // "" | tojson) -> \(f($w; "configurationKey") | tojson)" else empty end),
+            (if f($h; "tags") != f($w; "tags") then "re-tag \(f($h; "tags") // [] | tojson) -> \(f($w; "tags") | tojson)" else empty end),
             (if f($h; "notificationType") != f($w; "notificationType") then "type \($ty[f($h; "notificationType") // 0] // "?") -> \($ty[f($w; "notificationType")])" else empty end),
             ([$all | split(" ")[] | . as $k | select($w | has($k)) | select($h[$k] != $w[$k]) | "\(.) \(if $w[.] then "on" else "off" end)"] | if length > 0 then join(", ") else empty end)
           ] | join("; ")'
@@ -58,7 +62,7 @@ apprise_entry_sync() { # apprise_entry_sync SVC API-BASE KEY LIST-JSON NAME TYPE
     local s="$1" base="$2" key="$3" name="$5" have want drift out
     have=$(jq -c --arg n "$name" '[.[]? | select(.name == $n)][0]' <<<"$4")
     apprise_entry_typed "$s" "$have" || return 0
-    want=$(apprise_entry_want "$have" "$name" "$6" "$7" "$8")
+    want=$(apprise_entry_want "$have" "$name" "$6" "$7" "$8" "$(hub_key "$s")")
     drift=$(apprise_entry_drift "$have" "$want" "$8")
     [[ -n "$drift" ]] || { ok "$s: its hub entry $name is current ($6)"; return 0; }
     w_would "$s: its hub entry $name: $drift" || return 0
@@ -71,12 +75,19 @@ apprise_entry_sync() { # apprise_entry_sync SVC API-BASE KEY LIST-JSON NAME TYPE
 }
 
 apprise_arr_hub() { # apprise_arr_hub SVC "NEWS-EVENTS" — the app's hub entries (APPRISE_ARR_ENTRIES): re-pointed, made current, made when missing
-    local s="$1" news="$2" key url ver notes row name type evs all have schema="" tmpl body resp st id
+    local s="$1" news="$2" key url ver notes row name type evs all have schema="" tmpl body resp st id cfg
     key=$(arr_key "$s"); url=$(arr_url "$s"); ver=$(arr_apiver "$s")
     [[ -n "$key" ]] || { wfail "$s: no ApiKey readable — re-run wire in a minute"; return 0; }
     notes=$(api GET "$url/api/$ver/notification" "$key") \
         || { wfail "$s: could not read its notifications — nothing created [$(oneline "$notes")]"; return 0; }
     all="$news onHealthIssue onHealthRestored"
+    # its copy of the configuration before any entry posts under its key (a
+    # scoped wire runs no hub setup: apprise_keys_check)
+    if hub_configured && ! hub_key_ready "$s" && w_would "$s: the hub's copy for its key $(hub_key "$s") (its cards name it)"; then
+        cfg=$(hub_cfg_get) || { wfail "$s: $cfg — its hub entries not changed"; return 0; }
+        hub_keys_sync "$cfg" >/dev/null
+        ok "$s: the hub's copy for its key $(hub_key "$s") written"
+    fi
     for row in "${APPRISE_ARR_ENTRIES[@]}"; do
         IFS=$'\t' read -r name type evs <<<"$row"
         [[ "$evs" != - ]] || evs=$news
@@ -95,7 +106,7 @@ apprise_arr_hub() { # apprise_arr_hub SVC "NEWS-EVENTS" — the app's hub entrie
             apprise_entry_sync "$s" "$url/api/$ver" "$key" "$notes" "$name" "$type" "$evs" "$all"
             continue
         fi
-        w_would "$s: notify the hub of ${evs// /, } as $type (entry $name, tag ops)" || continue
+        w_would "$s: notify the hub of ${evs// /, } as $type (entry $name, key $(hub_key "$s"), tag ops)" || continue
         if [[ -z "$schema" ]]; then
             schema=$(api GET "$url/api/$ver/notification/schema" "$key") \
                 || { wfail "$s: could not read its notification types — nothing created [$(oneline "$schema")]"; return 0; }
@@ -103,8 +114,8 @@ apprise_arr_hub() { # apprise_arr_hub SVC "NEWS-EVENTS" — the app's hub entrie
         tmpl=$(jq -c '[.[] | select(.implementation=="Apprise")][0] // empty' <<<"$schema" 2>/dev/null)
         [[ -n "$tmpl" ]] || { wfail "$s: its API offers no Apprise notification type — is the image very old?"; return 0; }
         apprise_entry_typed "$s" "$tmpl" || return 0
-        body=$(apprise_entry_want "$tmpl" "$name" "$type" "$evs" "$all" | jq -c --arg srv "http://$(svc_addr apprise)" '
-            .fields = [ .fields[] | if .name == "serverUrl" then .value = $srv elif .name == "configurationKey" then .value = "mediastack" else . end ]')
+        body=$(apprise_entry_want "$tmpl" "$name" "$type" "$evs" "$all" "$(hub_key "$s")" | jq -c --arg srv "http://$(svc_addr apprise)" '
+            .fields = [ .fields[] | if .name == "serverUrl" then .value = $srv else . end ]')
         # made with every event off, then given them: Servarr tests a new entry
         # with any event on, forceSave or not (on create it drops only the
         # warnings; on update it skips the test), and the test needs the hub to
@@ -191,6 +202,7 @@ apprise_wire() { # wire's setup (lib/wire.sh): the hub's endpoints and routing; 
             ok "notification entries updated"
         fi
         if (( ! WIRE_DRY )); then hub_templates_sync; discord_senders_sync; fi
+        apprise_keys_check "$want"
     elif [[ -z "$(state_get "$NOTIFY_URLS_STATE")" ]]; then
         info "no notification URLs to store — ./mediastack.sh configure asks them (or: ./mediastack.sh notify set)"
     else
@@ -198,6 +210,16 @@ apprise_wire() { # wire's setup (lib/wire.sh): the hub's endpoints and routing; 
             apprise_store_recorded || { wfail "the hub did not take the endpoints configure recorded (its answer is above) — check the URL syntax against https://github.com/caronc/apprise/wiki"; wire_halt; return 0; }
             info "a test notification went to the ops stream — check it arrived"
         fi
+    fi
+}
+
+apprise_keys_check() { # apprise_keys_check TEXT — wire: each keyed app's copy of the configuration current (hub_keys_sync), said
+    local stale
+    stale=$(hub_keys_sync "$1" check)
+    if [[ -z "$stale" ]]; then ok "the hub's copies for the apps' own keys current (their cards name them)"
+    elif w_would "the hub's copies for the apps' own keys: $stale (each app's cards name it; an app no longer enabled loses its copy)"; then
+        hub_keys_sync "$1" >/dev/null
+        ok "the hub's copies for the apps' own keys written: $stale"
     fi
 }
 

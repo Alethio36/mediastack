@@ -11,7 +11,10 @@
 #   hub_send TAG TITLE BODY TYPE    -> "code<TAB>body" of its answer; rc 1 when unreachable
 #   hub_outcome CODE BODY           -> "" when delivered, else why not (for people)
 #   hub_cfg_get                     the stored configuration text (empty when none)
-#   hub_cfg_put TEXT                store it (empty: remove the configuration)
+#   hub_cfg_put TEXT                store it (empty: remove the configuration), each keyed app's copy with it
+#   hub_key [SVC]                   the configuration's key: mediastack's own, or SVC's (hub_keyed SVC)
+#   hub_keys_sync TEXT [check]      each keyed app's copy made current -> the apps changed (check: named, nothing written)
+#   hub_keyed SVC / hub_key_ready SVC  rc 0: SVC posts under a key of its own / its copy is stored
 #   hub_notify_url                  where an app on the stack network posts a message (its address follows the VPN)
 #   hub_apprise_url STREAM          the hub's own Apprise URL for a stream, for an app that speaks Apprise itself
 #   hub_apprise_ours URL            rc 0 when URL is one hub_apprise_url wrote (any address)
@@ -30,6 +33,15 @@
 
 HUB_SVC=apprise
 HUB_KEY=mediastack   # the configuration's key in Apprise (every URL mediastack stores is under it)
+# An app whose messages say nothing of who sent them posts under a key of its
+# own, mediastack-<svc>: a copy of the configuration with its name added to
+# every card's footer ("media01 · ops · radarr"). The arrs and Prowlarr send a
+# fixed title and the message alone (Servarr's Apprise.cs: title, body, type,
+# tag) — five "Health Check Failure" cards after a reboot named no app (seen 1
+# Jan 2027). The copies are mediastack's: written from the configuration on
+# every change to it, never edited; an app no longer keyed loses its copy.
+hub_key() { echo "$HUB_KEY${1:+-$1}"; }   # hub_key [SVC] -> the key SVC posts under (none: mediastack's own)
+hub_keyed() { [[ "$1" == prowlarr ]] || arr_known "$(svc_label "$1" mediastack.arrtype)"; }   # hub_keyed SVC — rc 0 when it posts under a key of its own
 HUB_TEMPLATES_DIR=mediastack-templates   # under its /config: mediastack's Discord templates
 
 hub_enabled() { svc_enabled "$HUB_SVC"; }
@@ -61,6 +73,7 @@ hub_cfg_file() { # -> the file holding the configuration ("" when none)
     return 0
 }
 hub_configured() { hub_enabled && [[ -n "$(hub_cfg_file)" ]]; }
+hub_key_ready() { local e; for e in yml cfg; do sudo test -s "$(hub_cfg_dir)/$(hub_key "$1").$e" && return 0; done; return 1; }   # hub_key_ready SVC — rc 0 when its copy is stored
 
 hub_send() { # hub_send TAG TITLE BODY TYPE -> "code<TAB>body" of the hub's answer; rc 1 when unreachable
     local out
@@ -99,22 +112,57 @@ hub_templates_sync() { # the templates in the repo, copied into the hub's config
 hub_cfg_text_ok() { # TEXT -> 0 when it is text (a control character other than tab or line ends: not a configuration)
     ! LC_ALL=C grep -q $'[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]' <<<"$1"
 }
-hub_cfg_put() { # hub_cfg_put TEXT — store it, YAML or Apprise's text format (empty: remove the configuration)
-    local dir ext=cfg other=yml tmp
+hub_cfg_empty() { [[ -z "$(grep -v '^[[:space:]]*$' <<<"$1" || true)" ]]; }   # hub_cfg_empty TEXT — rc 0 when nothing is left to store
+hub_cfg_ext() { if grep -qE '^(version|urls):' <<<"$1"; then echo yml; else echo cfg; fi; }   # hub_cfg_ext TEXT -> yml (YAML) or cfg (Apprise's text format)
+hub_cfg_write() { # hub_cfg_write KEY TEXT — TEXT as KEY's file, the other format's removed; dies when it cannot be written
+    local dir ext other tmp
+    dir=$(hub_cfg_dir); ext=$(hub_cfg_ext "$2"); other=yml; [[ "$ext" == cfg ]] || other=cfg
+    dir_ensure "$dir" 755 "$(env_get APPRISE_UID)" "$(env_get MEDIA_GROUP_GID)"
+    # the hub's user alone reads it: every stream's webhook URLs are in it
+    tmp=$(mktemp); chmod 600 "$tmp"; printf '%s\n' "$2" > "$tmp"
+    sudo install -m 600 -o "$(env_get APPRISE_UID)" -g "$(env_get MEDIA_GROUP_GID)" "$tmp" "$dir/$1.$ext" \
+        || { rm -f "$tmp"; die "the hub's configuration could not be written to $dir/$1.$ext"; }
+    rm -f "$tmp"; sudo rm -f "$dir/$1.$other"
+}
+hub_cfg_put() { # hub_cfg_put TEXT — store it, YAML or Apprise's text format (empty: remove the configuration), and each keyed app's copy of it
     # what is not text is never stored, and never taken for "empty" either: an
     # unreadable configuration once became a removal (found live, 6 Dec 2026)
     hub_cfg_text_ok "$1" || die "the hub's configuration given is not text — nothing stored, nothing removed"
-    dir=$(hub_cfg_dir)
-    if [[ -z "$(grep -v '^[[:space:]]*$' <<<"$1" || true)" ]]; then   # nothing left to store
-        sudo rm -f "$dir/$HUB_KEY.yml" "$dir/$HUB_KEY.cfg"; return 0
+    if hub_cfg_empty "$1"; then   # nothing left to store
+        sudo rm -f "$(hub_cfg_dir)/$HUB_KEY.yml" "$(hub_cfg_dir)/$HUB_KEY.cfg"
+    else
+        [[ "$(hub_cfg_ext "$1")" != yml ]] || hub_templates_sync   # what it names must be there first
+        hub_cfg_write "$HUB_KEY" "$1"
     fi
-    if grep -qE '^(version|urls):' <<<"$1"; then ext=yml; other=cfg; hub_templates_sync; fi   # what it names must be there first
-    dir_ensure "$dir" 755 "$(env_get APPRISE_UID)" "$(env_get MEDIA_GROUP_GID)"
-    # the hub's user alone reads it: every stream's webhook URLs are in it
-    tmp=$(mktemp); chmod 600 "$tmp"; printf '%s\n' "$1" > "$tmp"
-    sudo install -m 600 -o "$(env_get APPRISE_UID)" -g "$(env_get MEDIA_GROUP_GID)" "$tmp" "$dir/$HUB_KEY.$ext" \
-        || { rm -f "$tmp"; die "the hub's configuration could not be written to $dir/$HUB_KEY.$ext"; }
-    rm -f "$tmp"; sudo rm -f "$dir/$HUB_KEY.$other"
+    hub_keys_sync "$1" >/dev/null
+}
+hub_key_cfg() { # hub_key_cfg TEXT SVC -> SVC's copy: every card's footer (a Discord URL's :footer=, URL-encoded) with " · SVC" added
+    local add; add=$(jq -rn --arg s " · $2" '$s | @uri')
+    sed -E "s/(:footer=[A-Za-z0-9%._~-]*)/\1$add/g" <<<"$1"
+}
+hub_keys_sync() { # hub_keys_sync TEXT [check] — each enabled keyed app's copy of TEXT current, any other app's copy removed -> the apps changed, space-separated ("" when none); check: named, nothing written
+    local dir s f want have keep=" " out=""
+    dir=$(hub_cfg_dir)
+    if ! hub_cfg_empty "$1"; then
+        for s in $(svc_enabled_managed); do
+            hub_keyed "$s" || continue
+            keep+="$s "
+            want=$(hub_key_cfg "$1" "$s"); f="$dir/$(hub_key "$s").$(hub_cfg_ext "$1")"
+            have=$(sudo cat "$f" 2>/dev/null || true)
+            [[ "$have" != "$want" ]] || continue
+            out+="${out:+ }$s"
+            [[ "${2:-}" == check ]] || hub_cfg_write "$(hub_key "$s")" "$want"
+        done
+    fi
+    # the copies of apps no longer enabled or keyed (and every copy when nothing is stored)
+    while IFS= read -r f; do
+        [[ -n "$f" ]] || continue
+        s=${f##*/}; s=${s%.*}; s=${s#"$HUB_KEY"-}
+        [[ "$keep" != *" $s "* ]] || continue
+        [[ " $out " == *" $s "* ]] || out+="${out:+ }$s"
+        [[ "${2:-}" == check ]] || sudo rm -f "$f"
+    done < <(sudo find "$dir" -maxdepth 1 -type f \( -name "$HUB_KEY-*.yml" -o -name "$HUB_KEY-*.cfg" \) 2>/dev/null | sort || true)
+    echo "$out"
 }
 hub_store_read() { # FILE -> the configuration a hash-store file holds, as text; rc 1, the reason in its place, when it holds none
     # The hash store compresses every configuration with gzip whatever its

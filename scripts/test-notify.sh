@@ -9,8 +9,10 @@
 #   * URLs are shown without their secrets
 #   * a send's outcome is judged by the hub's answer (a 204/424 is not
 #     "delivered") and recorded per stream; `send` checks its arguments
-#   * an arr's hub entry carries mediastack's tag (ops): --verify names a stale
-#     one, wire re-tags it and changes nothing else; mediastack's own writes
+#   * an arr's hub entry carries mediastack's tag (ops) and the app's own key
+#     (mediastack-<app>): --verify names a stale one, wire re-tags it and
+#     changes nothing else; the app's copy of the configuration (its name in
+#     each card's footer) is stored before any entry posts under its key; mediastack's own writes
 #     to it skip the app's test (forceSave; a new one made with its events
 #     off, then given them), a download client's do not
 #   * Apprise defaults outside the VPN; the schema-32 migration marks its
@@ -251,17 +253,17 @@ api() { echo "$1 $2" >> "$T/calls"; [[ "$1" == PUT ]] && printf '%s' "$4" > "$T/
 sync_() { apprise_entry_sync radarr http://h/api/v3 k "$1" mediastack-apprise info "$APPRISE_ARR_NEWS" "$ALL"; }
 : > "$T/calls"; WIRE_DRY=1; WIRE_CHANGES=0
 sync_ "$notes" > "$T/o"
-grep -qF 'would: radarr: its hub entry mediastack-apprise: re-tag ["activity"] -> ["ops"]; onHealthIssue off, onHealthRestored off' "$T/o" \
-    || fail_ "--verify names the stale tag and the health events the news entry still sends: $(cat "$T/o")"; pass
+grep -qF 'would: radarr: its hub entry mediastack-apprise: key "mediastack" -> "mediastack-radarr"; re-tag ["activity"] -> ["ops"]; onHealthIssue off, onHealthRestored off' "$T/o" \
+    || fail_ "--verify names the shared key, the stale tag and the health events the news entry still sends: $(cat "$T/o")"; pass
 (( WIRE_CHANGES == 1 )) && [[ ! -s "$T/calls" ]] || fail_ "--verify counts the drift and writes nothing"; pass
 : > "$T/calls"; WIRE_DRY=0; WIRE_CHANGES=0
 sync_ "$notes" > "$T/o"
 [[ "$(cat "$T/calls")" == "PUT http://h/api/v3/notification/7?forceSave=true" ]] \
     || fail_ "one PUT, to mediastack's entry, without the app's own test (forceSave): $(cat "$T/calls")"; pass
-[[ "$(jq -c '.fields | map({(.name): .value}) | add' "$T/put")" == '{"serverUrl":"http://gluetun:8000","configurationKey":"mediastack","authPassword":"********","notificationType":0,"tags":["ops"]}' ]] \
+[[ "$(jq -c '.fields | map({(.name): .value}) | add' "$T/put")" == '{"serverUrl":"http://gluetun:8000","configurationKey":"mediastack-radarr","authPassword":"********","notificationType":0,"tags":["ops"]}' ]] \
     && [[ "$(jq -c '[.onGrab, .onDownload, .onApplicationUpdate, .onHealthIssue, .onHealthRestored]' "$T/put")" == '[true,true,true,false,false]' ]] \
-    || fail_ "only the tag and the health events change; a masked secret goes back as-is: $(cat "$T/put")"; pass
-grep -q 'radarr: its hub entry mediastack-apprise: re-tag' "$T/o" || fail_ "the change is reported"; pass
+    || fail_ "only the key, the tag and the health events change; a masked secret goes back as-is: $(cat "$T/put")"; pass
+grep -q 'radarr: its hub entry mediastack-apprise: key .*; re-tag' "$T/o" || fail_ "the change is reported"; pass
 : > "$T/calls"; WIRE_CHANGES=0
 sync_ "[$(cat "$T/put")]" > "$T/o"
 [[ ! -s "$T/calls" ]] && (( WIRE_CHANGES == 0 )) && grep -q 'its hub entry mediastack-apprise is current (info)' "$T/o" || fail_ "a current entry is left alone"; pass
@@ -304,7 +306,7 @@ hub_
     || fail_ "then given their events by the made entry's id, with forceSave: $(cat "$T/calls")"; pass
 [[ "$(jq -s -c 'map(.id)' "$T/hubput")" == '[1,2]' ]] || fail_ "the update carries the entry's id: $(cat "$T/hubput")"; pass
 [[ "$(jq -c 'select(.name=="mediastack-apprise-health") | [(.fields[]|select(.name=="notificationType").value), .onHealthIssue, .onHealthRestored, .onGrab, .includeHealthWarnings, (.fields[]|select(.name=="tags").value[0]), (.fields[]|select(.name=="serverUrl").value), (.fields[]|select(.name=="configurationKey").value)]' "$T/hubput")" \
-    == '[3,true,false,false,false,"ops","http://apprise:8000","mediastack"]' ]] \
+    == '[3,true,false,false,false,"ops","http://apprise:8000","mediastack-radarr"]' ]] \
     || fail_ "a failing check: its own entry, type failure (red), errors only: $(cat "$T/hubput")"; pass
 [[ "$(jq -c 'select(.name=="mediastack-apprise-restored") | [(.fields[]|select(.name=="notificationType").value), .onHealthRestored, .onHealthIssue]' "$T/hubput")" == '[1,true,false]' ]] \
     || fail_ "a restored check: its own entry, type success (green): $(cat "$T/hubput")"; pass
@@ -314,6 +316,18 @@ hub_
 unset HUB_PUT_RC
 [[ "$(grep -c 'made, but its events were refused (the next wire retries)' "$T/o")" == 2 ]] || fail_ "a refused update after the create is said: $(cat "$T/o")"; pass
 [[ "$(grep -c 'notification/schema' "$T/calls")" == 1 ]] || fail_ "the schema read once for both"; pass
+# its copy of the configuration (its name on the cards) is stored before any entry posts under its key;
+# --verify names it and writes nothing; a stored copy is not written again
+keyed_() ( hub_configured() { :; }; hub_key_ready() { return "${READY:-1}"; }; hub_cfg_get() { echo CFG; }
+           hub_keys_sync() { echo "SYNC $*" >> "$T/calls"; }; hub_ )
+CUR="[$(cat "$T/put")]"; : > "$T/calls"; : > "$T/post"; : > "$T/hubput"; WIRE_DRY=0
+keyed_
+[[ "$(grep -E '^(SYNC|POST|PUT)' "$T/calls" | sed -n 1p)" == "SYNC CFG" ]] \
+    && grep -q 'the hub.s copy for its key mediastack-radarr written' "$T/o" || fail_ "the app's copy is stored before its entries are made: $(cat "$T/calls") $(cat "$T/o")"; pass
+: > "$T/calls"; WIRE_DRY=1; keyed_
+! grep -q '^SYNC' "$T/calls" && grep -q "would: radarr: the hub's copy for its key mediastack-radarr" "$T/o" || fail_ "--verify names the copy, writes nothing: $(cat "$T/o")"; pass
+: > "$T/calls"; WIRE_DRY=0; READY=0 keyed_
+! grep -q '^SYNC' "$T/calls" || fail_ "a stored copy is not written again"; pass
 # both owners of hub entries (each arr, and Prowlarr) go through the one function, Prowlarr with its own news —
 # the arrs' from Apprise's side, Prowlarr's from its own (12b stage 4b: else a cycle)
 [[ "$(declare -f apprise_notifications_connect)" == *'apprise_arr_hub "$c" "$APPRISE_ARR_NEWS"'* ]] \
@@ -517,7 +531,7 @@ w=$(sed -n 's/^      - UWSGI_PROCESSES=\([0-9]*\)$/\1/p' services/apprise/compos
     || fail_ "the hub runs several workers (UWSGI_PROCESSES >= 2) under a master: got '${w:-none}'"; pass
 ! grep -nE '/(get|add|del)/' services/apprise/*.sh || fail_ "nothing of mediastack's uses the hub's configuration API (it is locked)"; pass
 ( CONFIG_ROOT=$T/hubcfg; ENV_FILE=$T/hub.env; printf 'CONFIG_ROOT=%s\nAPPRISE_UID=%s\nMEDIA_GROUP_GID=%s\n' "$CONFIG_ROOT" "$(id -u)" "$(id -g)" > "$ENV_FILE"
-  sudo() { "$@"; }; hub_enabled() { :; }; hub_templates_sync() { echo SYNC >> "$T/sync"; }; : > "$T/sync"
+  sudo() { "$@"; }; hub_enabled() { :; }; hub_templates_sync() { echo SYNC >> "$T/sync"; }; : > "$T/sync"; svc_enabled_managed() { :; }
   [[ -z "$(hub_cfg_get)" ]] && ! hub_configured || { echo "nothing stored: empty, not configured"; exit 1; }
   hub_cfg_put $'urls:\n  - ntfy://x:\n    tag: ops'
   f=$CONFIG_ROOT/apprise/mediastack.yml
@@ -562,6 +576,37 @@ w=$(sed -n 's/^      - UWSGI_PROCESSES=\([0-9]*\)$/\1/p' services/apprise/compos
   out=$( (hub_cfg_put $'\x01\x02\x1f') 2>&1 ) && { echo "put of binary: refused"; exit 1; }
   [[ "$out" == *"not text"* && "$(hub_cfg_get)" == $'urls:\n  - ntfy://keep' ]] || { echo "put of binary: nothing removed: $out"; exit 1; } ) > "$T/hc" 2>&1 \
     || fail_ "the hub's configuration as a file: written 600, read back, one format, removed when empty, an older store (gzip) adopted once, binary refused — $(cat "$T/hc")"; pass
+# each keyed app's copy (the arrs and Prowlarr: their messages name no app): the configuration with
+# the app's name in every card's footer, written with it, checked without writing, an app no longer
+# enabled losing its copy, every copy gone with the configuration, the format following it
+( CONFIG_ROOT=$T/keycfg; ENV_FILE=$T/key.env; printf 'CONFIG_ROOT=%s\nAPPRISE_UID=%s\nMEDIA_GROUP_GID=%s\n' "$CONFIG_ROOT" "$(id -u)" "$(id -g)" > "$ENV_FILE"
+  sudo() { "$@"; }; hub_templates_sync() { :; }
+  svc_enabled_managed() { printf '%s\n' prowlarr radarr seerr; }
+  svc_label() { [[ "$1:$2" == radarr:mediastack.arrtype ]] && echo radarr; return 0; }
+  d=$CONFIG_ROOT/apprise
+  cfg=$'urls:\n  - "discord://1/tA?avatar=no&template=/config/t/plain.json&:footer=box%20%C2%B7%20ops":\n      - tag: ops\n  - "ntfy://ntfy.sh/x":\n      - tag: ops'
+  hub_cfg_put "$cfg"
+  [[ -f $d/mediastack.yml && -f $d/mediastack-radarr.yml && -f $d/mediastack-prowlarr.yml && ! -e $d/mediastack-seerr.yml ]] \
+      || { echo "a copy for each enabled arr and Prowlarr, none for another app: $(ls "$d")"; exit 1; }
+  [[ "$(stat -c %a "$d/mediastack-radarr.yml")" == 600 ]] || { echo "a copy is the hub's user's alone"; exit 1; }
+  [[ "$(cat "$d/mediastack-radarr.yml")" == "${cfg/footer=box%20%C2%B7%20ops/footer=box%20%C2%B7%20ops%20%C2%B7%20radarr}" ]] \
+      || { echo "radarr's copy: its name after the footer, every other line as stored: $(cat "$d/mediastack-radarr.yml")"; exit 1; }
+  [[ -z "$(hub_keys_sync "$cfg" check)" ]] || { echo "current copies: nothing to do"; exit 1; }
+  echo stale > "$d/mediastack-radarr.yml"; echo old > "$d/mediastack-lidarr.yml"
+  [[ "$(hub_keys_sync "$cfg" check)" == "radarr lidarr" && "$(cat "$d/mediastack-radarr.yml")" == stale && -e $d/mediastack-lidarr.yml ]] \
+      || { echo "check: a stale copy and an app no longer enabled named, nothing written"; exit 1; }
+  [[ "$(hub_keys_sync "$cfg")" == "radarr lidarr" && ! -e $d/mediastack-lidarr.yml && "$(cat "$d/mediastack-radarr.yml")" != stale ]] \
+      || { echo "sync: the stale copy rewritten, the other app's removed"; exit 1; }
+  hub_cfg_put 'ops=discord://1/tA?:footer=box'
+  [[ "$(cat "$d/mediastack-prowlarr.cfg")" == 'ops=discord://1/tA?:footer=box%20%C2%B7%20prowlarr' && ! -e $d/mediastack-prowlarr.yml ]] \
+      || { echo "a text-format configuration: text-format copies, the YAML ones gone: $(ls "$d")"; exit 1; }
+  hub_cfg_put ''
+  [[ -z "$(find "$d" -maxdepth 1 -type f)" ]] || { echo "nothing stored: no copy left: $(ls "$d")"; exit 1; } ) > "$T/kc" 2>&1 \
+    || fail_ "each keyed app's copy of the configuration — $(cat "$T/kc")"; pass
+( env_get() { [[ "$1" == BRAND_HOST ]] && echo "$BH"; return 0; }; hostname() { echo box7; }
+  BH=""; [[ "$(notify_footer ops)" == "box7 · ops" ]] || { echo "unset: the short hostname: $(notify_footer ops)"; exit 1; }
+  BH="Media Hall"; [[ "$(notify_footer users)" == "Media Hall · users" ]] || { echo "BRAND_HOST: yours: $(notify_footer users)"; exit 1; } ) > "$T/bh" 2>&1 \
+    || fail_ "a card's footer names the host as BRAND_HOST says, else its hostname — $(cat "$T/bh")"; pass
 grep -B1 'if hub_enabled; then hub_cfg_adopt; fi' mediastack.sh | grep '# before the hub starts locked' >/dev/null \
     && [[ "$(awk '/^cmd_up\(\)/,/^}/' mediastack.sh | grep -n 'hub_cfg_adopt\|DC up -d' | awk 'NR == 1')" == *hub_cfg_adopt* ]] \
     || fail_ "up adopts an older store before anything starts"; pass

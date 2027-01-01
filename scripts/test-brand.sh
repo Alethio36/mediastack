@@ -72,6 +72,18 @@ hostname() { echo testhost; }
 got=$(notify_cfg_render)
 grep -q ":color=$((16#2E8B57))&" <<<"$got" || fail_ "Seerr's success cards: the kit's colour: $got"; pass
 grep -q ":color=$((16#${ENV_DEFAULT[BRAND_COLOUR_FAILURE]}))&" <<<"$got" || fail_ "the colours left alone: the schema's"; pass
+# the host's name on the cards: checked, stored, in the rendered footer; default: the hostname again
+grep -q '%C2%B7%20ops' <<<"$got" && grep -q ':footer=testhost%20' <<<"$got" || fail_ "unset: the footer names the hostname: $got"; pass
+brand_host_set "Media Hall" >/dev/null
+grep -qx 'BRAND_HOST="Media Hall"' "$ENV_FILE" || grep -qx 'BRAND_HOST=Media Hall' "$ENV_FILE" || fail_ "brand host: stored in .env: $(cat "$ENV_FILE")"; pass
+grep -q ':footer=Media%20Hall%20%C2%B7%20ops' <<<"$(notify_cfg_render)" || fail_ "the footer names the host as set: $(notify_cfg_render)"; pass
+for bad in "" "  " " lead" "trail " "$(printf 'a%.0s' {1..65})" $'two\nlines'; do
+    ( brand_host_set "$bad" ) >/dev/null 2>&1 && fail_ "'$bad' as the host's name: refused"; pass
+done
+grep -q 'BRAND_HOST=.*Media Hall' "$ENV_FILE" || fail_ "refused: the name stays"; pass
+[[ -z "$(brand_host_problem "$(printf 'a%.0s' {1..64})")" ]] || fail_ "64 characters: fine"; pass
+brand_host_set default >/dev/null
+! grep -q BRAND_HOST "$ENV_FILE" && grep -q ':footer=testhost%20' <<<"$(notify_cfg_render)" || fail_ "brand host default: out of .env, the hostname again"; pass
 brand_colour_set success default >/dev/null
 ! grep -q BRAND_COLOUR_SUCCESS "$ENV_FILE" && [[ "#$(env_get BRAND_COLOUR_SUCCESS)" == "#${ENV_DEFAULT[BRAND_COLOUR_SUCCESS]}" ]] || fail_ "brand colour default: out of .env"; pass
 

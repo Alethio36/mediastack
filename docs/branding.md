@@ -21,6 +21,7 @@ applied at once.
 | **Background** | `brand background <file>` | the portal's sign-in background, and the picture behind Jellyfin's sign-in | each app's own |
 | **App icons** | `brand app-icon <service> <file.png>` | that app's card on the portal's dashboard | the shipped icon (`services/<name>/icon.png`) |
 | **Accent** | `brand accent <#hex>` | the portal's buttons and links, the button in its emails, Jellyfin's web client | each app's own |
+| **Host name** | `brand host <name>` | the foot of each message card: `<name> · ops`, and `· radarr` after it on a card an arr or Prowlarr sent | the host's short name |
 | **Message colours** | `brand colour info\|success\|warning\|failure <#hex>` | the colour bar of each kind of message card (mediastack's and Seerr's, through the hub) | mediastack's colours |
 
 Kavita, Audiobookshelf and Navidrome take none of it. People reach them

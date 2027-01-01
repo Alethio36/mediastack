@@ -79,7 +79,9 @@ The ones that touch the hub; every option is in
 Every message is a title, a short markdown text and
 a type — info, success, warning or failure — so any service Apprise reaches
 shows it its own way. On **Discord** each message is a card in its type's
-colour, with the host and stream at its foot; Seerr's events are cards with
+colour, with the host and stream at its foot (`media01 · ops`; the host's
+name is yours with `brand host`), and the app after them on a card an arr or
+Prowlarr sent (`media01 · ops · radarr`); Seerr's events are cards with
 the title's poster, large below the text (a neutral placeholder when Seerr has none; a poster
 address that stopped working simply shows no picture). Every message comes
 from the webhook itself, named *Mediastack* with mediastack's icon:
@@ -95,7 +97,12 @@ info, a failing health check as failure, and a check that recovered as
 success. Only failing checks are sent, not warnings, as the apps default.
 `wire apprise` keeps the three named `mediastack-apprise`,
 `mediastack-apprise-health` and `mediastack-apprise-restored`; the other
-settings in them are yours.
+settings in them are yours. Their messages carry no app name (a fixed title,
+"Health Check Failure", and the message), so each app posts under a key of
+its own, `mediastack-<app>`: a copy of the configuration that mediastack
+writes on every change to it, with the app's name added to each card's foot.
+Edit the configuration, never a copy — `wire apprise` rewrites them. A
+service other than Discord shows the message as the app sent it.
 
 | App | ops (you) | users (the household) |
 |---|---|---|
@@ -199,7 +206,7 @@ it in Apprise's UI.
 
 | What | Where | In a restore point |
 |---|---|---|
-| its configuration (your URLs), mediastack's card templates | `config/apprise/` | yes |
+| its configuration (your URLs), each arr's and Prowlarr's copy of it, mediastack's card templates | `config/apprise/` | yes |
 | each stream's last delivery and failure | `local/state/` | no |
 
 ## Known gaps
